@@ -67,7 +67,9 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         #expect(window.tab.accessoryView == nil)
-        let title = window.title
+        let title = "Deep work"
+        controller.simulateTerminalTitle(title)
+        window.setContentSize(NSSize(width: window.minSize.width, height: 400))
 
         sendStatus("state=blocked:app=codex:kind=permission:id=startup/trust", to: controller)
         try await waitFor("Codex requesting input") {
@@ -77,12 +79,15 @@ extension TerminalWindowTests {
         #expect(marker.accessibilityLabel() == "Needs Input")
         #expect(window.subtitle == "Needs Input")
         #expect(window.title == title)
+        try expectCenteredWindowTitle(
+            "\(title) – Needs Input", in: window, truncating: .byTruncatingHead)
 
         sendStatus("state=working:app=codex:id=startup/trust", to: controller)
         try await waitFor("Codex working") {
             !controller.needsInput && window.tab.accessoryView == nil
         }
         #expect(window.subtitle.isEmpty)
+        try expectCenteredWindowTitle(title, in: window)
     }
 
     @Test
