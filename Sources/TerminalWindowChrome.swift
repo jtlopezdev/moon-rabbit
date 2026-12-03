@@ -1,5 +1,40 @@
 import AppKit
 
+final class TerminalTitlebar: NSView {
+    private let label = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        label.font = .titleBarFont(ofSize: 0)
+        label.alignment = .center
+        label.maximumNumberOfLines = 1
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(title: String, subtitle: String) {
+        label.stringValue = subtitle.isEmpty ? title : "\(title) – \(subtitle)"
+        label.lineBreakMode = subtitle.isEmpty ? .byTruncatingTail : .byTruncatingHead
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let window else { return }
+        // AppKit places the accessory beside the traffic lights. Use equal space on
+        // either side of the window midpoint within that accessory.
+        let midpoint = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil).x
+        let halfWidth = max(0, min(midpoint - bounds.minX, bounds.maxX - midpoint))
+        let height = label.intrinsicContentSize.height
+        label.frame = NSRect(
+            x: midpoint - halfWidth, y: bounds.midY - height / 2,
+            width: halfWidth * 2, height: height)
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? { nil }
+}
+
 final class TerminalPaneChrome: NSView {
     private let terminal: NSView
 

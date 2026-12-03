@@ -5,6 +5,7 @@ final class TerminalWindow: NSWindow {
     static let defaultContentRect = NSRect(x: 0, y: 0, width: 720, height: 450)
     private(set) var theme: TerminalTheme = .moonRabbit
     private let chrome = NSView()
+    private let titlebar = TerminalTitlebar()
     private var split: TerminalSplitView? { chrome.subviews.first as? TerminalSplitView }
     var onResponderFocused: ((NSView) -> Void)?
     var onOrderChange: (() -> Void)?
@@ -27,7 +28,10 @@ final class TerminalWindow: NSWindow {
     }
 
     func setTerminalTitle(_ label: String, toolTip: String) {
-        if title != label { title = label }
+        if title != label {
+            title = label
+            titlebar.update(title: title, subtitle: subtitle)
+        }
         if tab.toolTip != toolTip { tab.toolTip = toolTip }
     }
 
@@ -47,6 +51,10 @@ final class TerminalWindow: NSWindow {
         titlebarAppearsTransparent = true
         titlebarSeparatorStyle = .none
         contentView = chrome
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .top
+        accessory.view = titlebar
+        addTitlebarAccessoryViewController(accessory)
         installContent(TerminalPaneChrome(terminal: terminal))
     }
 
@@ -99,5 +107,6 @@ final class TerminalWindow: NSWindow {
         guard (tab.accessoryView as? TerminalTabBadge)?.indicator != indicator else { return }
         tab.accessoryView = indicator.map { TerminalTabBadge($0, theme: theme) }
         subtitle = indicator?.label ?? ""
+        titlebar.update(title: title, subtitle: subtitle)
     }
 }
