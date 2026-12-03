@@ -98,6 +98,6 @@ final class TerminalWindow: NSWindow {
     func setTabIndicator(_ indicator: TerminalTabIndicator?) {
         guard (tab.accessoryView as? TerminalTabBadge)?.indicator != indicator else { return }
         tab.accessoryView = indicator.map { TerminalTabBadge($0, theme: theme) }
-        subtitle = indicator == .needsInput ? TerminalTabIndicator.needsInput.label : ""
+        subtitle = indicator?.label ?? ""
     }
 }

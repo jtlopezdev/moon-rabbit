@@ -86,25 +86,20 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func ignoresOtherProgramsAndClearsClaudeInputOnExit() async throws {
+    func genericProgramNeedsInputClearsOnExit() async throws {
         let app = AppFixture(statusFixture)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
 
         sendStatus("app=another-program:state=blocked", to: controller)
-        try await waitFor("unsupported program status") {
+        try await waitFor("the generic program to request input") {
             controller.terminal.programStatusRecords.first?.app == "another-program"
-        }
-        #expect(!controller.needsInput)
-        #expect(window.tab.accessoryView == nil)
-
-        sendStatus("app=claude-code:state=blocked:kind=question", to: controller)
-        try await waitFor("Claude Code requesting input") {
-            controller.needsInput && window.tab.accessoryView != nil
+                && controller.needsInput
+                && window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
         }
         sendStatus("exit", to: controller)
-        try await waitFor("Claude Code fixture exit") {
+        try await waitFor("the generic program to exit") {
             !controller.terminal.process.running && !controller.needsInput
                 && window.tab.accessoryView == nil
         }

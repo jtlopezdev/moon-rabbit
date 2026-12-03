@@ -1,0 +1,44 @@
+import SwiftTerm
+
+@testable import MoonRabbit
+
+@MainActor
+enum ProgramBadgeFixture {
+    static var shell: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            stty -echo || exit 1
+            while IFS= read -r command; do
+                case "$command" in
+                    blocked|working) printf '\033]7501;state=%s\007' "$command" ;;
+                    done) printf '\033]7501;app=fixture-backup:state=done\007' ;;
+                    done-with-blocked-child) printf '\033]7501;app=fixture-backup:state=done\007\033]7501;id=prompt:state=blocked\007' ;;
+                    mouse-done)
+                        mode=$(/bin/stty -g)
+                        /bin/stty -icanon min 1 time 0 || exit 1
+                        printf '\033[?1003h\033]7501;app=fixture-mouse:state=done\007'
+                        bytes=$(/bin/dd bs=1 count=12 2>/dev/null | /usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
+                        /bin/stty "$mode" || exit 1
+                        printf '\rmouse=<%s>\n' "$bytes" ;;
+                    block-child) printf '\033]7501;app=fixture-build:state=working\007\033]7501;id=prompt:state=blocked\007' ;;
+                    clear-child) printf '\033]7501;id=prompt:state=clear\007' ;;
+                    redraw) printf '\033[?2026h\033[39m\033[49m\033[0m\033[11;3H\033[?25h\033[?2026l\033]0;Fixture redraw complete\007' ;;
+                    done-and-prompt) printf '\033]7501;state=done\007\033]133;A\007\033]0;Fixture shell prompt\007' ;;
+                    *) printf '\rfixture=<%s>\n' "$command" ;;
+                esac
+            done
+            """#)
+    }
+
+    static func writeLine(_ value: String, in terminal: LocalProcessTerminalView) async throws {
+        terminal.send(txt: value + "\n")
+        try await awaitLine(value, in: terminal)
+    }
+
+    static func awaitLine(_ value: String, in terminal: LocalProcessTerminalView) async throws {
+        try await waitFor("the child to receive \(value)") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains(
+                "fixture=<\(value)>")
+        }
+    }
+}

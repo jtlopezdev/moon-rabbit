@@ -15,10 +15,13 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         window.makeKeyAndOrderFront(nil)
         try await waitForOutput("paste-ready", in: controller)
+        controller.terminal.feed(text: "\u{1B}]7501;state=done\u{7}")
 
         try await cancelUnsafePastes(in: controller, window: window)
+        #expect(controller.terminal.programStatusRecords.first?.isAcknowledged == false)
         controller.terminal.pasteText("safe")
         try await waitForOutput("safe", in: controller)
+        #expect(controller.terminal.programStatusRecords.first?.isAcknowledged == true)
         controller.terminal.send(txt: "\r")
         try await waitForOutput("[received:safe]", in: controller)
         #expect(!clipboardOutput(controller.terminal).contains("[received:discarded]"))
@@ -104,6 +107,7 @@ extension TerminalWindowTests {
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         if !unchanged { controller.terminal.send(txt: String(repeating: "x", count: 17)) }
         try await waitForOutput(unchanged ? "read-approved" : "read-blocked", in: controller)
+        #expect(controller.terminal.programStatusRecords.first?.isAcknowledged == !unchanged)
     }
 
     @Test
@@ -155,6 +159,7 @@ extension TerminalWindowTests {
             /bin/stty -icanon min 1 time 0
             expected=$(printf '\033]52;p;c2VjcmV0\033\\')
             printf '\033]52;p;?\033\\'
+            printf '\033]7501;state=done\007'
             printf 'read-query-sent\n'
             actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
             if [ "$actual" = "$expected" ]; then printf 'read-approved\n'

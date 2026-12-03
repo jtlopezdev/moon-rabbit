@@ -49,6 +49,16 @@ extension TerminalWindowTests {
         try await waitFor("the title to reflect the shell directory") { window.title == "var" }
     }
 
+    @Test
+    func projectsThePaneIndicatorFromOneStatusSnapshot() {
+        let session = CompositionSession(frame: .zero)
+        session.launch(compositionLaunchPlan)
+        session.latestProgramStatuses = [ProgramStatus(id: "", state: .done, isAcknowledged: false)]
+        let pane = TerminalPane(session: session)
+        #expect(pane.tabIndicator == .resultReady)
+        #expect(session.programStatusReads == 1)
+    }
+
     private var compositionLaunchPlan: ShellLaunchPlan {
         ShellLaunchPlan(
             executable: "/bin/sh", arguments: [], argumentZero: "sh", directory: "/private/tmp")
@@ -71,9 +81,15 @@ private final class CompositionSession: TerminalSession {
     let view: NSView
     private(set) var launchPlan: ShellLaunchPlan?
     private(set) var isClosed = false
-    let agentStatuses: [AgentStatus] = []
+    var latestProgramStatuses: [ProgramStatus] = []
+    private(set) var programStatusReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var directory: String?
+
+    var programStatuses: [ProgramStatus] {
+        programStatusReads += 1
+        return latestProgramStatuses
+    }
 
     var isRunning: Bool { launchPlan != nil && !isClosed }
     var canLaunch: Bool { !isRunning && !isClosed }
@@ -84,7 +100,6 @@ private final class CompositionSession: TerminalSession {
 
     func installAppearance(theme: TerminalTheme) {}
     func applyTheme(_ theme: TerminalTheme) {}
-    func watchForOutput(_ onOutput: (@MainActor () -> Void)?) {}
     func find(_ sender: NSMenuItem) {}
     func zoomText(_ zoom: TerminalTextZoom) {}
     func performHistoryAction(_ action: TerminalHistoryAction) {}
