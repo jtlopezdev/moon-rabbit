@@ -1,0 +1,27 @@
+{
+  "fill": {
+    "solid": "extended-srgb:0.18823529,0.16078431,0.25098039,1"
+  },
+  "groups": [
+    {
+      "name": "Waving star",
+      "layers": [
+        {
+          "name": "Moon Rabbit",
+          "image-name": "Star.svg",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+.DS_Store
+/.build/
+/DerivedData/
+*.xcresult/
+*.profraw
+xcuserdata/
+*.xcuserstate
+__pycache__/

@@ -1,0 +1,85 @@
+import AppKit
+
+enum TerminalClosePrompt: Equatable, Sendable {
+    case close
+    case closePane
+    case closeTab
+    case quit(Int)
+}
+
+@MainActor
+final class TerminalCloseConfirmation {
+    typealias Reply = @MainActor (Bool) -> Void
+    typealias Presenter = @MainActor (TerminalClosePrompt, NSWindow, @escaping Reply) -> Void
+
+    private struct Request {
+        let id = UUID()
+        let prompt: TerminalClosePrompt
+    }
+
+    private let present: Presenter
+    private var pending: Request?
+    var pendingPrompt: TerminalClosePrompt? { pending?.prompt }
+
+    init(present: @escaping Presenter = TerminalCloseConfirmation.presentAlert) {
+        self.present = present
+    }
+
+    func ask(_ prompt: TerminalClosePrompt, in window: NSWindow, reply: @escaping Reply) {
+        guard pending == nil, window.canPresentCloseConfirmation else { return }
+        let request = Request(prompt: prompt)
+        pending = request
+        present(prompt, window) { [weak self] approved in
+            guard let self, self.pending?.id == request.id else { return }
+            self.pending = nil
+            reply(approved)
+        }
+    }
+
+    static func presentAlert(
+        _ prompt: TerminalClosePrompt, in window: NSWindow, reply: @escaping Reply
+    ) {
+        makeAlert(for: prompt).beginSheetModal(for: window) { response in
+            reply(response == .alertSecondButtonReturn)
+        }
+    }
+
+    private static func makeAlert(for prompt: TerminalClosePrompt) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let cancel = alert.addButton(withTitle: "Cancel")
+        cancel.keyEquivalent = "\u{1B}"
+        let content = alertContent(for: prompt)
+        alert.messageText = content.title
+        alert.informativeText = content.detail
+        alert.addButton(withTitle: content.button).hasDestructiveAction = true
+        return alert
+    }
+
+    private static func alertContent(for prompt: TerminalClosePrompt)
+        -> (title: String, detail: String, button: String)
+    {
+        switch prompt {
+        case .close:
+            ("Close this terminal?", "A command may still be running in this session.", "Close")
+        case .closePane:
+            ("Close this pane?", "A command may still be running in this pane.", "Close")
+        case .closeTab:
+            ("Close both panes?", "Commands may still be running in this tab.", "Close")
+        case .quit(let count):
+            (
+                "Quit Moon Rabbit?",
+                count == 1
+                    ? "A command may still be running in one session."
+                    : "Commands may still be running in \(count) sessions.",
+                "Quit"
+            )
+        }
+    }
+}
+
+extension NSWindow {
+    var canPresentCloseConfirmation: Bool {
+        isVisible && !isMiniaturized && attachedSheet == nil
+    }
+}

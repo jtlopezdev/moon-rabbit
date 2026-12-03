@@ -1,0 +1,196 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root="$(pwd -P)"
+project="MoonRabbit.xcodeproj"
+swiftlint="$(scripts/install-swiftlint --path)"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+check_microphone_usage() {
+    local description
+    description=$(plutil -extract NSMicrophoneUsageDescription raw -expect string -o - "$1") ||
+        fail "Missing microphone usage string in $1."
+    [[ "$description" =~ [^[:space:]] ]] || fail "Blank microphone usage description in $1."
+}
+
+check_log() {
+    local log="$1"
+    shift
+    if ! "$@" 2>&1 | tee "$log"; then
+        fail "Command failed. See $log"
+    fi
+    if LC_ALL=C grep -Eiq '(^|[[:space:]])warning:|^LLVM Profile Error:' "$log"; then
+        fail "Build diagnostics must be resolved. See $log"
+    fi
+}
+
+lint() {
+    if [[ -d "$swift_libraries/sourcekitdInProc.framework" ]]; then
+        DYLD_FRAMEWORK_PATH="$swift_libraries${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}" \
+            "$swiftlint" lint --config "$root/.swiftlint.yml" --strict --no-cache --quiet "$@"
+        return
+    fi
+    "$swiftlint" lint --config "$root/.swiftlint.yml" --strict --no-cache --quiet "$@"
+}
+
+format_lint() {
+    swift format lint --strict --no-color-diagnostics --configuration "$root/.swift-format" "$@"
+}
+
+[[ -x "$swiftlint" ]] || fail "SwiftLint is missing. Run make tools."
+[[ "$("$swiftlint" version)" == "${swiftlint##*-}" ]] || fail "Run make tools to install pinned SwiftLint."
+swift_executable="$(xcrun --find swift)"
+# Command Line Tools put SourceKit here. Full Xcode can use SwiftLint's standard discovery.
+swift_libraries="$(dirname "$swift_executable")/../lib"
+echo '==> Quality tooling'
+python3 -B -m unittest discover -s scripts -p 'test_*.py'
+mkdir -p .build
+results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
+
+cat > "$results/Good.swift" <<'SWIFT'
+import AppKit
+
+struct LaunchPlan {
+    let executable: String
+}
+SWIFT
+printf 'struct BadFormat{let value:Int}\n' > "$results/BadFormat.swift"
+mkdir -p "$results/Sources/Policy"
+cat > "$results/Sources/Policy/GoodPolicy.swift" <<'SWIFT'
+import Foundation
+
+// import AppKit
+let example = "import SwiftTerm"
+SWIFT
+bad_policy="$results/Sources/Policy/BadPolicy.swift"
+cat > "$bad_policy" <<'SWIFT'
+import AppKit
+
+final class UncheckedState: @unchecked Sendable {}
+
+func choose(_ input: Int) -> Int {
+    if input == 1 { return 1 }
+    if input == 2 { return 2 }
+    if input == 3 { return 3 }
+    if input == 4 { return 4 }
+    if input == 5 { return 5 }
+    if input == 6 { return 6 }
+    return 0
+}
+
+func unwrap(_ input: Int?) -> Int {
+    input!
+}
+SWIFT
+
+check_log "$results/format-smoke.log" format_lint "$results/Good.swift"
+check_log "$results/lint-smoke.log" lint "$results/Good.swift" "$results/Sources/Policy/GoodPolicy.swift"
+if format_lint "$results/BadFormat.swift" > "$results/bad-format.log" 2>&1; then
+    fail "The formatter accepted an invalid fixture."
+fi
+grep -Fq 'error: [Spacing]' "$results/bad-format.log" ||
+    fail "The formatter did not report a spacing violation as an error."
+if lint "$bad_policy" > "$results/bad-lint.log" 2>&1; then
+    fail "SwiftLint accepted an invalid fixture."
+fi
+for rule in cyclomatic_complexity force_unwrapping policy_platform_import unchecked_concurrency; do
+    if ! grep -Eq "error: .*\($rule\)" "$results/bad-lint.log"; then
+        cat "$results/bad-lint.log" >&2
+        fail "SwiftLint did not report $rule as an error."
+    fi
+done
+import_fixture="$results/Sources/Policy/InvalidImport.swift"
+while IFS= read -r declaration; do
+    printf '%s\n' "$declaration" > "$import_fixture"
+    if lint "$import_fixture" > "$results/bad-import.log" 2>&1; then
+        fail "SwiftLint accepted a platform import in policy: $declaration"
+    fi
+    grep -Eq 'error: .*\(policy_platform_import\)' "$results/bad-import.log" ||
+        fail "SwiftLint did not report policy_platform_import for: $declaration"
+done <<'SWIFT'
+private import AppKit
+@preconcurrency import AppKit
+import class AppKit.NSWindow
+import `AppKit`
+SWIFT
+
+git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
+files=()
+has_source=false
+has_tests=false
+while IFS= read -r -d '' path; do
+    [[ -f "$path" ]] || continue
+    case "$path" in
+        Sources/*) has_source=true ;;
+        Tests/*) has_tests=true ;;
+        *) fail "Place first-party Swift files under Sources/ or Tests/: $path" ;;
+    esac
+    files+=("$root/$path")
+done < "$results/swift-files"
+
+if ! "$has_source" && ! "$has_tests" && [[ ! -e "$project" ]]; then
+    printf 'Foundation checks passed. App build and coverage begin with the first source.\n'
+    exit 0
+fi
+
+"$has_source" || fail "The Xcode project must include application source under Sources/."
+"$has_tests" || fail "Application source requires tests under Tests/."
+[[ -f "$project/xcshareddata/xcschemes/MoonRabbit.xcscheme" ]] ||
+    fail "Application source requires the shared MoonRabbit Xcode scheme."
+
+echo '==> Format and lint'
+check_log "$results/format.log" format_lint "${files[@]}"
+check_log "$results/swiftlint.log" lint "${files[@]}"
+check_log "$results/lint-exceptions.log" python3 -B scripts/check_lint_exceptions.py \
+    "$swiftlint" "${files[@]}"
+xcodebuild -version >/dev/null || fail "Select full Xcode for app builds."
+bash scripts/prepare-swiftterm
+
+derived_data="$results/DerivedData"
+profile_dir="$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-profile.XXXXXXXX")"
+trap 'rm -rf -- "$derived_data" "$profile_dir"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+xcode_options=(
+    -project "$project"
+    -scheme MoonRabbit
+    -derivedDataPath "$derived_data"
+    -clonedSourcePackagesDirPath "$root/.build/SourcePackages"
+    -disableAutomaticPackageResolution
+    CODE_SIGN_IDENTITY=-
+    CODE_SIGN_STYLE=Manual
+)
+# Xcode also instruments the SwiftTerm generator. Its plugin sandbox can write to TMPDIR.
+export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
+echo '==> Debug build and tests'
+check_log "$results/test.log" xcodebuild "${xcode_options[@]}" \
+    -destination "platform=macOS,arch=$(uname -m)" ONLY_ACTIVE_ARCH=YES \
+    -configuration Debug -parallel-testing-enabled NO \
+    -resultBundlePath "$results/Tests.xcresult" test
+echo '==> Coverage and Debug bundle'
+xcrun xccov view --report --json "$results/Tests.xcresult" > "$results/coverage.json"
+check_microphone_usage "$derived_data/Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
+python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files"
+echo '==> Release build and bundle'
+check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
+    -destination 'generic/platform=macOS' -configuration Release build
+release_app="$derived_data/Build/Products/Release/Moon Rabbit.app"
+release_executable="$release_app/Contents/MacOS/Moon Rabbit"
+release_info="$release_app/Contents/Info.plist"
+[[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
+    fail "Release must display the name Moon Rabbit."
+check_microphone_usage "$release_info"
+[[ "$(plutil -extract CFBundleIconName raw -o - "$release_info")" == MoonRabbit &&
+    -s "$release_app/Contents/Resources/Assets.car" ]] ||
+    fail "Release must contain the compiled Moon Rabbit app icon."
+release_archs="$(xcrun lipo -archs "$release_executable")"
+[[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
+release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
+[[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
+mv "$release_app" "$results/Moon Rabbit.app"

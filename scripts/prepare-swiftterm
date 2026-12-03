@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+revision=$(cat Config/SwiftTermRevision)
+patches=(
+    "$PWD/Config/SwiftTermClipboard.patch"
+    "$PWD/Config/SwiftTermProgramStatus.patch"
+    "$PWD/Config/SwiftTermHostColors.patch"
+)
+stamp="$revision $(cat "${patches[@]}" | shasum -a 256 | awk '{print $1}')"
+destination="$PWD/.build/Dependencies/SwiftTerm"
+mkdir -p "$(dirname "$destination")"
+lock="$(dirname "$destination")/.prepare-lock"
+while ! /usr/bin/shlock -f "$lock" -p "$$"; do sleep 0.1; done
+scratch=
+trap '[[ -z "$scratch" ]] || rm -rf -- "$scratch"; rm -f -- "$lock"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [[ -f "$destination/.moon-rabbit-pin" ]] &&
+    [[ $(cat "$destination/.moon-rabbit-pin") == "$stamp" ]]; then
+    exit 0
+fi
+
+scratch=$(mktemp -d "$(dirname "$destination")/swiftterm.XXXXXXXX")
+cached="$PWD/.build/SourcePackages/checkouts/SwiftTerm"
+if git -C "$cached" cat-file -e "$revision^{commit}" 2>/dev/null; then
+    git clone --quiet --no-checkout "$cached" "$scratch/SwiftTerm"
+else
+    git init --quiet "$scratch/SwiftTerm"
+    git -C "$scratch/SwiftTerm" fetch --quiet --no-tags --depth=1 \
+        https://github.com/migueldeicaza/SwiftTerm "$revision"
+fi
+git -C "$scratch/SwiftTerm" checkout --quiet --detach "$revision"
+git -C "$scratch/SwiftTerm" apply --unidiff-zero --check "${patches[@]}"
+git -C "$scratch/SwiftTerm" apply --unidiff-zero "${patches[@]}"
+printf '%s\n' "$stamp" > "$scratch/SwiftTerm/.moon-rabbit-pin"
+if [[ -d "$destination" ]]; then
+    mv "$destination" "$scratch/previous"
+fi
+mv "$scratch/SwiftTerm" "$destination"
