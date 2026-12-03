@@ -64,6 +64,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal = SystemAppearanceTerminalView(
             frame: frame, font: .monospacedSystemFont(ofSize: size, weight: .regular),
             options: options)
+        terminal.registerFileDrops()
         terminal.optionAsMetaSide = .left
         terminal.optionAsMetaKeyForFunctionalKeys = true
         clipboard = TerminalClipboard(
@@ -134,10 +135,12 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         clipboard.deactivate()
         agentAttention.stop()
         terminal.terminate()
+        terminal.discardPromisedFiles()
         terminal.updateUiClosed()
     }
 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
+        terminal.discardPromisedFiles()
         clipboard.deactivate()
         agentAttention.stop()
         onEvent?(.exited(exitCode))
@@ -184,31 +187,5 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         return withUnsafeBytes(of: info.pvi_cdir.vip_path) { bytes in
             String(bytes: bytes.prefix { $0 != 0 }, encoding: .utf8)
         }
-    }
-}
-
-@MainActor
-private final class SystemAppearanceTerminalView: LocalProcessTerminalView {
-    private var theme: TerminalTheme?
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        refreshAppearance()
-    }
-
-    func applyTheme(_ theme: TerminalTheme) {
-        guard self.theme != theme else { return }
-        self.theme = theme
-        refreshAppearance()
-    }
-
-    private func refreshAppearance() {
-        guard let theme else { return }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            setHostDefaultColors(
-                foreground: theme.foregroundColor, background: theme.backgroundColor)
-        }
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        updateColorScheme(isDark ? .dark : .light)
     }
 }
