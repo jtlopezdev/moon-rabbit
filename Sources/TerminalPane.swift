@@ -1,0 +1,97 @@
+import AppKit
+import Darwin
+
+@MainActor
+final class TerminalPane {
+    private enum Title {
+        case directory(String?)
+        case fixed(String)
+    }
+
+    let session: any TerminalSession
+    private var title = Title.fixed("Moon Rabbit")
+    private var shellName = "Shell"
+    private(set) var background: NSColor?
+
+    var view: NSView { session.view }
+
+    var needsInput: Bool {
+        session.isRunning && !session.isClosed
+            && AgentAttention.needsInput(for: session.agentStatuses)
+    }
+
+    var requiresCloseConfirmation: Bool {
+        !session.isClosed
+            && TerminalClosePolicy.requiresConfirmation(
+                foreground: session.foregroundActivity(), needsInput: needsInput)
+    }
+
+    var usesDirectoryTitle: Bool {
+        if case .directory = title { return !session.isClosed }
+        return false
+    }
+
+    init(session: any TerminalSession) {
+        self.session = session
+    }
+
+    func prepare(_ plan: ShellLaunchPlan) {
+        shellName = plan.executable.split(separator: "/").last.map(String.init) ?? "Shell"
+        title = .directory(plan.directory)
+    }
+
+    func receive(_ event: TerminalSessionEvent) {
+        switch event {
+        case .exited(let code):
+            title = .fixed(TerminalTabTitle.exited(status: code))
+        case .launchFailed:
+            title = .fixed("Moon Rabbit — Shell launch failed")
+        case .titleChanged(let title):
+            changeTitle(to: title)
+        case .programStatusesChanged:
+            break
+        case .backgroundChanged(let color):
+            background = color
+        }
+    }
+
+    private func changeTitle(to value: String) {
+        guard !session.isClosed, session.isRunning else { return }
+        if let explicit = TerminalTabTitle.explicit(value) {
+            title = .fixed(explicit)
+        } else {
+            title = .directory(session.shellDirectory())
+        }
+    }
+
+    var usableDirectory: String? {
+        guard let path = session.shellDirectory() else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+            isDirectory.boolValue, access(path, X_OK) == 0
+        else { return nil }
+        return path
+    }
+
+    func refreshDirectory() {
+        guard let directory = session.shellDirectory() else { return }
+        title = .directory(directory)
+    }
+
+    func tabTitle(homeDirectory: String) -> (label: String, toolTip: String) {
+        switch title {
+        case .directory(let directory):
+            let label = TerminalTabTitle.label(
+                directory: directory, homeDirectory: homeDirectory, shellName: shellName)
+            return (label, directory ?? label)
+        case .fixed(let label):
+            return (label, label)
+        }
+    }
+
+    func close() {
+        guard !session.isClosed else { return }
+        session.onEvent = nil
+        session.close()
+    }
+}

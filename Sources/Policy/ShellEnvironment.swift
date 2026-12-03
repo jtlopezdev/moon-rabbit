@@ -1,0 +1,14 @@
+enum ShellEnvironment {
+    static func entries(inheriting parent: [String: String], terminalName: String) -> [String] {
+        let inheritedKeys = ["DISPLAY", "HOME", "LANG", "LOGNAME", "SSH_AUTH_SOCK", "USER"]
+        var environment = parent.filter { name, _ in
+            name.hasPrefix("LC_") || inheritedKeys.contains(name)
+        }
+        if environment["LANG", default: ""].isEmpty {
+            environment["LANG"] = "en_US.UTF-8"
+        }
+        environment["TERM"] = terminalName
+        environment["COLORTERM"] = "truecolor"
+        return environment.map { "\($0.key)=\($0.value)" }.sorted()
+    }
+}

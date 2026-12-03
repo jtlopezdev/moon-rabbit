@@ -1,0 +1,117 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root="$(pwd -P)"
+bash scripts/prepare-swiftterm
+test_name=realCodexQuestionLifecycleInZsh
+codex_path="$(command -v "${MOON_RABBIT_CODEX_BIN:-codex}")" || {
+    printf 'error: Codex CLI was not found. Set MOON_RABBIT_CODEX_BIN to its path.\n' >&2
+    exit 1
+}
+codex_path="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$codex_path")"
+if [[ ! -f "$codex_path" || ! -x "$codex_path" ]]; then
+    printf 'error: Codex CLI is not an executable file: %s\n' "$codex_path" >&2
+    exit 1
+fi
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-codex.XXXXXXXX")"
+scratch="$(cd "$scratch" && pwd -P)"
+server_pid=
+
+cleanup() {
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null || true
+        wait "$server_pid" 2>/dev/null || true
+    fi
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p .build "$scratch/workspace" "$scratch/codex" "$scratch/tmp"
+results="$(mktemp -d "$root/.build/codex-smoke.XXXXXXXX")"
+python3 -B scripts/mock-codex-responses.py "$scratch/port" > "$results/model.log" 2>&1 &
+server_pid=$!
+for ((attempt = 0; attempt < 100; attempt++)); do
+    [[ -s "$scratch/port" ]] && break
+    kill -0 "$server_pid" 2>/dev/null || break
+    sleep 0.05
+done
+if [[ ! -s "$scratch/port" ]]; then
+    printf 'error: The mock model did not start. See %s/model.log\n' "$results" >&2
+    exit 1
+fi
+port="$(cat "$scratch/port")"
+[[ "$port" =~ ^[0-9]+$ ]]
+
+python3 - "$scratch" "$codex_path" "$port" <<'PY'
+import json
+import pathlib
+import sys
+
+scratch, codex, port = sys.argv[1:]
+quote = lambda value: json.dumps(value, ensure_ascii=False)
+profile = f"""(version 1)
+(allow default)
+(deny network*)
+(allow network-outbound (remote ip "localhost:{port}"))
+(deny file-write*)
+(allow file-write* (subpath {quote(scratch)})
+    (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))
+(deny process-exec)
+(allow process-exec (literal {quote(codex)}))
+"""
+pathlib.Path(scratch, "codex.sb").write_text(profile, encoding="utf-8")
+PY
+
+provider="model_providers.moon_rabbit_smoke={name=\"Moon Rabbit test\","
+provider+="base_url=\"http://127.0.0.1:$port/v1\",wire_api=\"responses\","
+provider+='experimental_bearer_token="moon-rabbit-test",requires_openai_auth=false,'
+provider+='supports_websockets=false}'
+launch_arguments=(
+    # Use Codex's profile override only in this child process.
+    /usr/bin/env -i TERM=xterm-256color PATH=/usr/bin:/bin "TMPDIR=$scratch/tmp"
+    "CODEX_HOME=$scratch/codex"
+    /usr/bin/sandbox-exec -f "$scratch/codex.sb" "$codex_path"
+    --no-daemon --no-alt-screen -m gpt-5.4 -a never -s read-only
+    -c 'model_provider="moon_rabbit_smoke"' -c "$provider"
+    -c check_for_update_on_startup=false
+    -c 'cli_auth_credentials_store="ephemeral"' -c 'history.persistence="none"'
+    -c analytics.enabled=false -c feedback.enabled=false
+    -c "projects={\"$scratch/workspace\"={trust_level=\"trusted\"}}"
+    -c features.enable_request_compression=false -c features.codex_hooks=false
+    -c features.plugins=false -c features.apps=false -c features.shell_snapshot=false
+    -c features.shell_snapshot_v2=false -c 'web_search="disabled"' -c 'notify=[]'
+)
+{
+    printf '#!/bin/bash\nexec'
+    printf ' %q' "${launch_arguments[@]}"
+    printf '\n'
+} > "$scratch/launch-codex"
+chmod +x "$scratch/launch-codex"
+
+export TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_LAUNCHER="$scratch/launch-codex"
+export TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_DIRECTORY="$scratch/workspace"
+profile_dir="$scratch/profiles"
+mkdir "$profile_dir"
+export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
+
+derived_data="${MOON_RABBIT_CODEX_TEST_DERIVED_DATA:-$results/DerivedData}"
+printf 'Codex smoke test logs: %s\n' "$results"
+xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbit \
+    -destination "platform=macOS,arch=$(uname -m)" -configuration Debug \
+    -derivedDataPath "$derived_data" -clonedSourcePackagesDirPath "$root/.build/SourcePackages" \
+    -disableAutomaticPackageResolution -parallel-testing-enabled NO \
+    "-only-testing:MoonRabbitTests/TerminalWindowTests/$test_name()" \
+    -resultBundlePath "$results/Tests.xcresult" \
+    CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual ONLY_ACTIVE_ARCH=YES test \
+    2>&1 | tee "$results/test.log"
+if ! grep -Fq "Test $test_name() passed" "$results/test.log"; then
+    printf 'error: The real Codex test did not report a pass. See %s/test.log\n' "$results" >&2
+    exit 1
+fi
+if grep -Fq 'The canceled fixture question received an answer' "$results/model.log"; then
+    printf 'error: Codex submitted an answer to the canceled question. See %s/model.log\n' "$results" >&2
+    exit 1
+fi

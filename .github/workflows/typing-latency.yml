@@ -1,0 +1,75 @@
+name: Typing latency
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Base commit or branch to compare with the selected ref
+        required: true
+        default: main
+  pull_request:
+    paths:
+      - '.github/workflows/typing-latency.yml'
+      - 'scripts/latency/**'
+      - 'Sources/SwiftTermSession.swift'
+      - 'Config/SwiftTerm*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typing-latency-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compare:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.baseline }}
+          path: base
+          persist-credentials: false
+      - name: Build both Release apps
+        shell: bash
+        run: |
+          for revision in base head; do
+            (
+              cd "$revision"
+              echo "- $revision: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+              bash scripts/prepare-swiftterm
+              xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbit -configuration Release \
+                -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/$revision" \
+                -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" -disableAutomaticPackageResolution \
+                ARCHS=arm64 ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
+                CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
+              executable="$RUNNER_TEMP/$revision/Build/Products/Release/Moon Rabbit.app/Contents/MacOS/Moon Rabbit"
+              xcrun otool -l "$executable" > "$RUNNER_TEMP/$revision-sections.txt"
+              if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$RUNNER_TEMP/$revision-sections.txt"; then
+                echo "error: $revision Release executable contains coverage instrumentation" >&2
+                exit 1
+              fi
+            )
+          done
+      - name: Compare keypress to captured echo
+        shell: bash
+        run: |
+          python3 head/scripts/latency/compare.py \
+            "$RUNNER_TEMP/base/Build/Products/Release/Moon Rabbit.app" \
+            "$RUNNER_TEMP/head/Build/Products/Release/Moon Rabbit.app" latency-results | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save samples
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typing-latency-${{ github.run_attempt }}
+          path: latency-results/
+          retention-days: 7
+          if-no-files-found: ignore

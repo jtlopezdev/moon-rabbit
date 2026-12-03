@@ -1,0 +1,102 @@
+import AppKit
+import SwiftTerm
+import Testing
+
+@testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test
+    func promptMenuItemsMoveBetweenMarkedRows() async throws {
+        let app = AppFixture(
+            shellFixture(
+                #"""
+                for name in first second; do
+                    printf '\033]133;A\007%s-prompt> \033]133;B\007command\n' "$name"
+                    printf '\033]133;C\007'
+                    for line in $(/usr/bin/jot 100); do printf '%s-output-%s\n' "$name" "$line"; done
+                    printf '\033]133;D;0\007'
+                done
+                printf '\033]133;A\007history-ready\n'
+                IFS= read -r line
+                """#))
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        try await waitFor("current prompt at the bottom") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
+        }
+
+        try app.performHistoryItem("Previous Prompt")
+        #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
+        try app.performHistoryItem("Previous Prompt")
+        #expect(terminal.visibleRowsText(0..<1) == ["first-prompt> command"])
+        try app.performHistoryItem("Previous Prompt")
+        #expect(terminal.visibleRowsText(0..<1) == ["first-prompt> command"])
+        try app.performHistoryItem("Next Prompt")
+        #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
+    }
+
+    @Test
+    func selectLastCommandOutputTargetsOnlyTheActiveTab() async throws {
+        let app = AppFixture(
+            shellFixture(
+                #"""
+                printf '\033]133;A\007prompt> \033]133;B\007first-command\n'
+                printf '\033]133;C\007old-output\n\033]133;D;0\007'
+                printf '\033]133;A\007prompt> \033]133;B\007second-command\n'
+                printf '\033]133;C\007first-line\n\nlast-line\n\033]133;D;0\007'
+                printf '\033]133;A\007history-ready\n'
+                IFS= read -r line
+                """#))
+        defer { app.close() }
+        let first = try #require(app.delegate.controllers.first)
+        let window = try #require(first.window)
+        try app.press("t", keyCode: 17, in: window)
+        let tab = try #require(app.delegate.controllers.last)
+        try #require(tab !== first)
+        try await waitFor("current prompt in both tabs") {
+            [first, tab].allSatisfy {
+                String(decoding: $0.terminal.getBufferAsData(), as: UTF8.self)
+                    .contains("history-ready")
+            }
+        }
+
+        try app.performHistoryItem("Select Last Command Output")
+        #expect(tab.terminal.getSelection() == "first-line\n\nlast-line")
+        #expect(first.terminal.getSelection() == nil)
+    }
+
+    @Test
+    func historyMenuPreservesPlainOutputAndSelection() async throws {
+        let app = AppFixture(
+            shellFixture(
+                #"""
+                for line in $(/usr/bin/jot 160); do printf 'plain-output-%s\n' "$line"; done
+                IFS= read -r line
+                """#))
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        try await waitFor("plain output") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+                .contains("plain-output-160")
+        }
+        terminal.scrollTo(row: 40)
+        terminal.setSelectionRange(
+            start: Position(col: 0, row: 40), end: Position(col: 5, row: 40))
+
+        try app.performHistoryItem("Previous Prompt")
+        #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
+        try app.performHistoryItem("Next Prompt")
+        #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
+        try app.performHistoryItem("Select Last Command Output")
+        #expect(terminal.getSelection() == "plain")
+    }
+}
+
+extension AppFixture {
+    fileprivate func performHistoryItem(_ title: String) throws {
+        let menu = try #require(application.mainMenu?.item(withTitle: "View")?.submenu)
+        let item = try #require(menu.item(withTitle: title))
+        let action = try #require(item.action)
+        try #require(application.sendAction(action, to: item.target, from: item))
+    }
+}

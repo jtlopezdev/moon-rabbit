@@ -1,0 +1,155 @@
+diff --git a/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift b/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift
+index 70e5dae7..406fe95c 100644
+--- a/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift
++++ b/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift
+@@ -133,2 +133,3 @@ extension TerminalView {
+-    /// input. A paste that the safety policy rejected is sent again with the
+-    /// policy relaxed.
++    /// input. On macOS a host can set an unsafe text paste handler to decide
++    /// whether to retry a rejected paste. Without a handler rejection is retried
++    /// as before.
+@@ -139,3 +140,37 @@ extension TerminalView {
+-        var result = withTerminal { $0.paste(request) }
+-        if result == .rejected {
+-            result = withTerminal { $0.paste(request, allowUnsafe: true) }
++#if os(macOS)
++        if let handler = unsafeTextPasteHandler {
++            pasteTextRequiringApproval(text, request: request, handler: handler)
++            return
++        }
++#endif
++        if withTerminal({ $0.paste(request) }) == .rejected {
++            _ = withTerminal { $0.paste(request, allowUnsafe: true) }
++        }
++    }
++
++#if os(macOS)
++    @MainActor
++    private func pasteTextRequiringApproval(
++        _ text: String,
++        request: TerminalPasteRequest,
++        handler: UnsafeTextPasteHandler
++    ) {
++        let hasCarriageReturn = text.utf8.contains(0x0d)
++        let (sourceID, bracketed, result) = withTerminal { terminal in
++            let bracketed = terminal.bracketedPasteMode
++            let result: TerminalPasteResult = hasCarriageReturn && !bracketed
++                ? .rejected : terminal.paste(request)
++            return (ObjectIdentifier(terminal), bracketed, result)
++        }
++        guard result == .rejected else { return }
++
++        var awaitingDecision = true
++        handler(text) { [weak self] approved in
++            guard awaitingDecision else { return }
++            awaitingDecision = false
++            guard approved, let self else { return }
++            self.withTerminal { terminal in
++                guard ObjectIdentifier(terminal) == sourceID,
++                      terminal.bracketedPasteMode == bracketed else { return }
++                _ = terminal.paste(request, allowUnsafe: true)
++            }
+@@ -143 +177,0 @@ extension TerminalView {
+-        _ = result
+@@ -144,0 +179 @@ extension TerminalView {
++#endif
+diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+index 00e1105..663594d 100644
+--- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
++++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+@@ -256,0 +257,33 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
++    public typealias UnsafeTextPasteHandler =
++        @MainActor @Sendable (String, @escaping @MainActor (Bool) -> Void) -> Void
++
++    /// Called on the main actor when a text paste requires approval, after the
++    /// terminal lock has been released. A true decision retries the same text
++    /// once using the terminal's paste encoder. The host must reject decisions
++    /// invalidated by a change in the lifetime of the running program.
++    public final var unsafeTextPasteHandler: UnsafeTextPasteHandler?
++
++    public typealias ClipboardWriteHandler = @MainActor @Sendable (Data) -> Void
++
++    /// Handles OSC 52 writes on the main actor. When set, the handler owns the
++    /// write decision. A nil handler preserves the terminal delegate behavior.
++    public final var clipboardWriteHandler: ClipboardWriteHandler? {
++        get { clipboardWriteHandlerStorage.withLock { $0 } }
++        set { clipboardWriteHandlerStorage.withLock { $0 = newValue } }
++    }
++
++    public typealias ClipboardReadRequestHandler =
++        @MainActor @Sendable (String, @escaping @MainActor (Data?) -> Void) -> Void
++
++    private nonisolated let clipboardReadRequestHandlerStorage =
++        Locked<ClipboardReadRequestHandler?>(nil)
++
++    /// Handles OSC 52 read requests on the main actor. Return the approved
++    /// clipboard bytes once, or nil to deny. Hosts must discard requests
++    /// invalidated by session or clipboard changes. A nil handler keeps the
++    /// existing terminal delegate behavior.
++    public final var clipboardReadRequestHandler: ClipboardReadRequestHandler? {
++        get { clipboardReadRequestHandlerStorage.withLock { $0 } }
++        set { clipboardReadRequestHandlerStorage.withLock { $0 = newValue } }
++    }
++
+@@ -1382 +1415 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+-        if let terminal, withTerminal({ $0.foregroundColor }) != newValue.getTerminalColor() { return }
++        if terminal != nil, withTerminal({ $0.foregroundColor }) != newValue.getTerminalColor() { return }
+@@ -1394 +1427 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+-        if let terminal, withTerminal({ $0.backgroundColor }) != newValue.getTerminalColor() { return }
++        if terminal != nil, withTerminal({ $0.backgroundColor }) != newValue.getTerminalColor() { return }
+@@ -1850,3 +1883,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+-    /// The system clipboard that the Copy and Paste commands use. Tests
+-    /// replace it.
+-    var selectionPasteboard: NSPasteboard = .general
++    /// The pasteboard that the Copy and Paste commands use. Hosts can supply
++    /// a different pasteboard, for example for an isolated terminal session.
++    public final var selectionPasteboard: NSPasteboard = .general
+@@ -4568 +4601,2 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+-        let capturedContent = content
++        let handler = clipboardWriteHandlerStorage.withLock { $0 }
++        let sourceID = ObjectIdentifier(source)
+@@ -4571 +4605,7 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+-            self.terminalDelegate?.clipboardCopy(source: self, content: capturedContent)
++            if let handler {
++                guard let terminal = self.terminal,
++                      ObjectIdentifier(terminal) == sourceID else { return }
++                handler(content)
++            } else {
++                self.terminalDelegate?.clipboardCopy(source: self, content: content)
++            }
+@@ -4574,0 +4615,27 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
++    public nonisolated func clipboardReadRequest(source: Terminal, selection: String) -> Bool {
++        guard let handler = clipboardReadRequestHandlerStorage.withLock({ $0 }) else {
++            return false
++        }
++        // Some applications provide several selection identifiers in priority
++        // order. Echo only OSC 52 selector characters into the response.
++        guard selection.utf8.allSatisfy({ (0x30...0x37).contains($0) || [0x63, 0x70, 0x71, 0x73].contains($0) }) else {
++            return true
++        }
++        let sourceID = ObjectIdentifier(source)
++        onMain { [weak self] in
++            guard let self, let terminal = self.terminal,
++                  ObjectIdentifier(terminal) == sourceID else { return }
++            var awaitingReply = true
++            handler(selection) { [weak self] content in
++                guard awaitingReply else { return }
++                awaitingReply = false
++                guard let self, let terminal = self.terminal,
++                      ObjectIdentifier(terminal) == sourceID, let content else { return }
++                let base64 = content.base64EncodedString()
++                let reply = Array("\u{1b}]52;\(selection);\(base64)\u{1b}\\".utf8)
++                self.send(data: reply[...])
++            }
++        }
++        return true
++    }
++
+@@ -4664,0 +4732,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
++
++    private nonisolated let clipboardWriteHandlerStorage =
++        Locked<ClipboardWriteHandler?>(nil)
+@@ -4829 +4899,2 @@ extension TerminalView {
+-        return shortName(host) == shortName(String(cString: buffer))
++        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
++        return shortName(host) == shortName(String(decoding: bytes, as: UTF8.self))

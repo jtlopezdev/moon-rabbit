@@ -1,0 +1,23 @@
+# Design principles for Moon Rabbit
+
+## Product decisions
+
+- Build Moon Rabbit as a fast terminal for macOS that works well with minimal configuration. Prefer a macOS convention or a well-chosen default. Before adding a preference, identify the user need that a single default leaves unmet.
+- Keep the Swift wrapper small. AppKit owns windows, tabs, menus, and focus. SwiftTerm owns emulation, rendering, scrollback, and local terminal I/O.
+- Prioritize typing responsiveness under sustained output when latency, throughput, and CPU use compete. Compare correct Release builds on the same workload. For renderer decisions, measure the delay from a keystroke to its visible echo and report the CPU and throughput tradeoffs.
+
+## Architecture decisions
+
+- Keep policy stateless. Express decisions in `Sources/Policy/` as pure Swift functions over immutable values. Read the clock, environment, preferences, filesystem, and platform state at the boundary. Pass those values in and apply the resulting decision at the boundary that owns the effect.
+- Give each function or type one responsibility you can name. Prefer plain functions, structs, and enums. Introduce an abstraction when it captures a coherent operation or isolates an effect.
+- Derive values from their owner when possible. Any app-owned mutable state needs one owner and a lifetime. Each window controller owns its session. Derive “Needs Input” from that session’s current status. Keep mutable app state out of globals and singletons.
+- Make state synchronization and cleanup idempotent. Receiving the same blocked status twice should leave one badge, and closing a session twice should terminate its child only once. Preserve every distinct input event, including consecutive identical keystrokes.
+- Keep UI mutations on the main actor. Use compiler-checked Swift 6 isolation and cooperative cancellation. Tie observers and tasks to the lifetime of the resource they serve.
+
+## Quality decisions
+
+- Prefer compiler or lint checks for rules the tools can enforce reliably. Every enabled lint finding and every build warning is a blocker. Apply the same Swift lint rules to production and test code. Fix findings at their source. File-wide suppressions, baselines, warning suppressions, and threshold changes to land a feature are prohibited. A single-line lint exception requires a demonstrated false positive, an inline reason, and explicit review.
+- Review the control flow of the whole operation. Splitting branches across helpers can lower a function’s cyclomatic complexity score while making its behavior harder to follow.
+- Test each meaningful policy outcome deterministically, including failures and boundary inputs. When changing session behavior, use a controlled child process to verify the affected launch, input, resize, exit, or cleanup behavior.
+
+The [README](README.md#development-checks) gives the required checks and coverage thresholds.

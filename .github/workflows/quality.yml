@@ -1,0 +1,88 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Prepare tools
+        id: tools
+        run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
+      - name: Check Moon Rabbit
+        id: checks
+        run: make check 2>&1 | tee "$RUNNER_TEMP/quality.log"
+      - name: Select Codex smoke test
+        id: select
+        if: github.event_name != 'push'
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo 'smoke=true' >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD^1 HEAD -- \
+            'Sources/*AgentAttention*' 'Sources/*ProgramStatus*' Sources/TerminalProcessGroup.swift \
+            Sources/SwiftTermSession.swift Sources/TerminalPane.swift Sources/TerminalWindowController.swift \
+            'Config/SwiftTerm*' scripts/prepare-swiftterm scripts/test-codex scripts/mock-codex-responses.py \
+            'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift .github/workflows/quality.yml; then
+            echo 'smoke=false' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            [[ "$status" == 1 ]] || exit "$status"
+            echo 'smoke=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install pinned Codex CLI
+        id: install
+        if: steps.select.outputs.smoke == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=codex-aarch64-apple-darwin.tar.gz
+          curl --fail --location --silent --show-error --retry 2 -o "$archive" \
+            "https://github.com/openai/codex/releases/download/rust-v0.173.0/$archive"
+          echo "b86f5558ea21fbbbbd17bab6144484ef22988cc9cefb3e58e2d438b463ad949e  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" codex-aarch64-apple-darwin
+          echo "MOON_RABBIT_CODEX_BIN=$PWD/codex-aarch64-apple-darwin" >> "$GITHUB_ENV"
+      - name: Exercise Codex in stock zsh
+        id: smoke
+        if: steps.select.outputs.smoke == 'true'
+        run: make test-codex 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+      - name: Summarize results
+        if: always() && !cancelled()
+        env:
+          QUALITY_STEPS: ${{ toJSON(steps) }}
+        run: python3 -B scripts/quality_summary.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Save failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-diagnostics-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .build/check.*/*.log
+            .build/check.*/Tests.xcresult/
+            .build/check.*/coverage.json
+            .build/codex-smoke.*/*.log
+            .build/codex-smoke.*/Tests.xcresult/
+            ${{ runner.temp }}/tools.log
+            ${{ runner.temp }}/quality.log
+            ${{ runner.temp }}/smoke.log

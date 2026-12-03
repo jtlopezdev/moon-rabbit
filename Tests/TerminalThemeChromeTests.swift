@@ -1,0 +1,83 @@
+import AppKit
+import Testing
+
+@testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test(arguments: [TerminalTabIndicator.needsInput, .unread])
+    func tabChangesItsPixelArtInPlace(_ indicator: TerminalTabIndicator) throws {
+        let controller = TerminalWindowController()
+        let window = try #require(controller.window as? TerminalWindow)
+        defer { window.close() }
+        window.setTabIndicator(indicator)
+        let badge = try #require(window.tab.accessoryView as? NSImageView)
+        var images = Set<Data>()
+        for theme in TerminalTheme.allCases {
+            window.applyTheme(theme)
+            window.setTabIndicator(indicator)
+            #expect(window.tab.accessoryView === badge)
+            let ink = indicator == .needsInput ? theme.attentionColor : theme.accentColor
+            #expect(badge.contentTintColor?.usingColorSpace(.sRGB) == ink.usingColorSpace(.sRGB))
+            let image = try #require(badge.image)
+            #expect(image.size == NSSize(width: 14, height: 14))
+            #expect(image.isTemplate)
+            images.insert(try #require(image.tiffRepresentation))
+        }
+        #expect(images.count == TerminalTheme.allCases.count)
+    }
+
+    @Test func splitEdgeFollowsTheFocusedPaneAndCurrentTheme() throws {
+        let controller = TerminalWindowController()
+        let window = try #require(controller.window as? TerminalWindow)
+        defer { window.close() }
+        let left = controller.terminalView
+        let right = NSView(frame: left.frame)
+        window.installSplit(left: left, right: right)
+        let split = try #require(left.superview?.superview as? NSSplitView)
+        #expect(split.dividerThickness == 10)
+        window.setFocusedPane(left)
+        let moonEdge = try dividerColor(split, leading: true)
+        window.setFocusedPane(right)
+        #expect(try dividerColor(split, leading: false) == moonEdge)
+        split.needsDisplay = false
+        window.applyTheme(.mercuryMist)
+        #expect(split.needsDisplay)
+        #expect(try dividerColor(split, leading: false) != moonEdge)
+        let chrome = try #require(window.contentView)
+        chrome.layoutSubtreeIfNeeded()
+        #expect(left.frame == left.superview?.bounds.insetBy(dx: 14, dy: 11))
+        #expect(right.frame == right.superview?.bounds.insetBy(dx: 14, dy: 11))
+        try expectNativeDividerWidth(split)
+    }
+
+    private func expectNativeDividerWidth(_ split: NSSplitView) throws {
+        let left = try #require(split.arrangedSubviews.first?.frame)
+        let right = try #require(split.arrangedSubviews.last?.frame)
+        #expect(right.minX - left.maxX == split.dividerThickness)
+    }
+
+    private func bitmap(width: Int, height: Int, draw: () -> Void) throws -> NSBitmapImageRep {
+        let pixels = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: pixels))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        draw()
+        return pixels
+    }
+
+    private func dividerColor(_ split: NSSplitView, leading: Bool) throws -> NSColor {
+        let pixels = try bitmap(width: 10, height: 4) {
+            split.drawDivider(in: NSRect(x: 0, y: 0, width: 10, height: 4))
+        }
+        for x in 0..<10 {
+            let alpha = try #require(pixels.colorAt(x: x, y: 2)?.alphaComponent)
+            #expect(alpha == ((leading ? x < 2 : x >= 8) ? 1 : 0))
+        }
+        return try #require(pixels.colorAt(x: leading ? 0 : 9, y: 2))
+    }
+}
