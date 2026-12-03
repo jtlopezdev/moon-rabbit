@@ -4,6 +4,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
+import re
 
 
 QUESTION = {
@@ -83,9 +84,24 @@ def response_item(tools, inputs):
             return accept_answer(item)
         if item.get("role") != "user":
             continue
-        for content in item.get("content", []):
+        contents = item.get("content", [])
+        for content in contents:
             if isinstance(content, dict) and content.get("type") == "input_text":
                 prompt = content["text"].removeprefix("/plan ").strip()
+                if re.sub(r"^(?:\[Image #\d+\]\s*)+", "", prompt) == "Inspect the dropped screenshot.":
+                    image_count = sum(
+                        entry.get("type") == "input_image"
+                        and entry.get("image_url", "").startswith("data:image/png;base64,")
+                        for entry in contents
+                    )
+                    if image_count != 2:
+                        raise ValueError("Expected two PNG attachments on the user message")
+                    return "response-screenshot", {
+                        "type": "message",
+                        "role": "assistant",
+                        "id": "fixture-received-screenshot",
+                        "content": [{"type": "output_text", "text": "Fixture received both screenshots."}],
+                    }
                 if prompt in QUESTIONS:
                     if not contains_named_tool(tools, "request_user_input"):
                         raise ValueError("The Codex request must expose the request_user_input tool")
