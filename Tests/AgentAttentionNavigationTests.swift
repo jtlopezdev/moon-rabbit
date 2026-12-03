@@ -10,21 +10,23 @@ extension TerminalWindowTests {
         let app = AppFixture(statusFixture)
         defer { app.close() }
         let start = try #require(app.delegate.controllers.first?.window)
-        let codex = try openTabAndCheckIdleJump(from: start, in: app)
-        sendStatus("app=codex:state=blocked:kind=permission", to: codex)
+        let backup = try openTabAndCheckIdleJump(from: start, in: app)
+        sendStatus("app=fixture-backup:state=blocked:kind=permission", to: backup)
         let claude = try openWaitingWindow(app: app)
-        try await waitFor("both agents requesting input") { codex.needsInput && claude.needsInput }
-        let codexWindow = try #require(codex.window)
+        try await waitFor("both programs requesting input") {
+            backup.needsInput && claude.needsInput
+        }
+        let backupWindow = try #require(backup.window)
         let claudeWindow = try #require(claude.window)
 
         start.tabGroup?.selectedWindow = start
         try pressJump(in: start, app: app)
-        #expect(start.tabGroup?.selectedWindow === codexWindow)
-        try pressJump(in: codexWindow, app: app)
+        #expect(start.tabGroup?.selectedWindow === backupWindow)
+        try pressJump(in: backupWindow, app: app)
         #expect(app.application.orderedWindows.first === claudeWindow)
         try pressJump(in: claudeWindow, app: app)
-        #expect(app.application.orderedWindows.first === codexWindow)
-        #expect(codex.needsInput && claude.needsInput)
+        #expect(app.application.orderedWindows.first === backupWindow)
+        #expect(backup.needsInput && claude.needsInput)
     }
 
     @Test

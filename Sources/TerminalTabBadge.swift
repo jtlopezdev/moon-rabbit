@@ -21,8 +21,8 @@ final class TerminalTabBadge: NSImageView {
         case .needsInput:
             image = Self.pixelImage(theme.needsInputPixels.rows)
             contentTintColor = theme.attentionColor
-        case .unread:
-            image = Self.pixelImage(theme.unreadPixels.rows)
+        case .resultReady:
+            image = Self.pixelImage(theme.resultReadyPixels.rows)
             contentTintColor = theme.accentColor
         }
     }

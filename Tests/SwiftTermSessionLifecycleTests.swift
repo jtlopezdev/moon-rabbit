@@ -1,3 +1,5 @@
+import Darwin
+import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
@@ -69,9 +71,9 @@ extension TerminalWindowTests {
     @Test
     func statusChangesExposeBlockedRecordsFromUnrecognizedApplications() async throws {
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        var status: AgentStatus?
+        var status: ProgramStatus?
         session.onEvent = { [weak session] event in
-            if case .programStatusesChanged = event { status = session?.agentStatuses.first }
+            if case .programStatusesChanged = event { status = session?.programStatuses.first }
         }
         defer { session.close() }
         session.launch(
@@ -82,8 +84,44 @@ extension TerminalWindowTests {
                 """#))
 
         try await waitFor("program status notification") { status != nil }
-        #expect(status?.application == "unrecognized-fixture")
-        #expect(status?.isBlocked == true)
+        #expect(status?.state == .blocked)
+        #expect(status?.needsInput == true)
+    }
+
+    @Test
+    func clearsAJobThatExitsBeforeTheMainActorReceivesItsBlockedReport() async throws {
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+        defer { session.close() }
+        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        session.launch(
+            ShellLaunchPlan(
+                executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
+                directory: "/private/tmp"))
+        try await waitFor("stock zsh to show its prompt") {
+            terminal.terminalInputStateSnapshot()?.bracketedPasteMode == true
+        }
+        let shell = terminal.process.shellPid
+        terminal.send(
+            txt: #"/bin/sh -c 'printf "\033]7501;state=blocked\007"; IFS= read -r line'"# + "\n")
+        try whileHoldingMainActor("the foreground child to report blocked") {
+            terminal.programStatusRecords.first?.state == .blocked
+        }
+        terminal.send(txt: "finish\n")
+        try whileHoldingMainActor("zsh to retake the foreground") {
+            terminal.process.foregroundProcessGroup() == shell
+        }
+        try await waitFor("the exited child's blocked report to clear") {
+            !session.programStatuses.contains(where: \.needsInput)
+        }
+    }
+
+    // PTY parsing runs independently while main-actor status callbacks wait.
+    private func whileHoldingMainActor(_ description: String, until condition: () -> Bool) throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !condition() {
+            try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")
+            usleep(1_000)
+        }
     }
 
     private var waitingShell: ShellLaunchPlan {

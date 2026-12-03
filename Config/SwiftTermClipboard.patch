@@ -1,5 +1,5 @@
 diff --git a/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift b/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift
-index 70e5dae7..406fe95c 100644
+index 70e5dae..406fe95 100644
 --- a/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift
 +++ b/Sources/SwiftTerm/Apple/AppleKittyClipboard.swift
 @@ -133,2 +133,3 @@ extension TerminalView {
@@ -54,7 +54,6 @@ index 70e5dae7..406fe95c 100644
 @@ -144,0 +179 @@ extension TerminalView {
 +#endif
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-index 00e1105..663594d 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 @@ -256,0 +257,33 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
@@ -139,12 +138,15 @@ index 00e1105..663594d 100644
 +                      ObjectIdentifier(terminal) == sourceID, let content else { return }
 +                let base64 = content.base64EncodedString()
 +                let reply = Array("\u{1b}]52;\(selection);\(base64)\u{1b}\\".utf8)
-+                self.send(data: reply[...])
++                self.terminalDelegate?.send(source: self, data: reply[...])
 +            }
 +        }
 +        return true
 +    }
 +
+@@ -4591 +4658 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+-            self.send(data: reply[...])
++            self.terminalDelegate?.send(source: self, data: reply[...])
 @@ -4664,0 +4732,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 +
 +    private nonisolated let clipboardWriteHandlerStorage =

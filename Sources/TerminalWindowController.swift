@@ -8,7 +8,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((TerminalWindowController) -> Void)?
     private let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     private let isUnoccluded: @MainActor (NSWindow) -> Bool
-    private var tabActivity: TerminalTabActivity?
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
 
     var terminalView: NSView { activePane.view }
@@ -17,9 +16,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         panes.map { ($0.view, $0.needsInput) }
     }
     var needsInput: Bool { panes.contains(where: \.needsInput) }
-
     private var terminalWindow: TerminalWindow? { window as? TerminalWindow }
-
     var canSplit: Bool {
         panes.count == 1 && !activePane.session.isClosed
             && closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil
@@ -53,7 +50,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         installAppearance(for: pane, theme: window.theme)
         applyActivePanePresentation()
         window.minSize = NSSize(width: 260, height: 150)
-        tabActivity = TerminalTabActivity(window: window) { [weak self] in self?.panes ?? [] }
         window.delegate = self
         window.onOrderChange = { [weak self] in self?.synchronizeTabGroup() }
         window.center()
@@ -99,7 +95,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             pane.close()
         }
         directoryTitlePolling.suspend()
-        tabActivity = nil
         terminalWindow?.setTabIndicator(nil)
     }
 }
@@ -136,7 +131,6 @@ extension TerminalWindowController {
         window?.makeFirstResponder(pane.view)
         window?.contentView?.layoutSubtreeIfNeeded()
         applyActivePanePresentation()
-        tabActivity?.synchronize()
         pane.session.launch(plan)
         synchronizeDirectoryTitlePolling(refreshImmediately: false)
     }
@@ -145,10 +139,22 @@ extension TerminalWindowController {
         pane.session.onEvent = { [weak self, weak pane] event in
             guard let self, let pane else { return }
             pane.receive(event)
-            self.tabActivity?.updateIndicator()
+            switch event {
+            case .programStatusesChanged, .exited, .launchFailed:
+                self.terminalWindow?.setTabIndicator(self.tabIndicator)
+            case .titleChanged, .backgroundChanged:
+                break
+            }
             if pane === self.activePane { self.applyActivePanePresentation() }
         }
         pane.session.installAppearance(theme: theme)
+    }
+
+    private var tabIndicator: TerminalTabIndicator? {
+        let indicators = panes.compactMap(\.tabIndicator)
+        return terminalTabIndicator(
+            needsInput: indicators.contains(.needsInput),
+            hasReadyResult: indicators.contains(.resultReady))
     }
 }
 
@@ -179,7 +185,7 @@ extension TerminalWindowController {
         window.removeSplit(keeping: survivor.view)
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(survivor.view)
-        tabActivity?.updateIndicator()
+        window.setTabIndicator(tabIndicator)
         applyActivePanePresentation()
     }
 
@@ -202,15 +208,10 @@ extension TerminalWindowController {
     func windowDidBecomeKey(_: Notification) { synchronizeTabGroup() }
 
     private func synchronizeTabGroup() {
-        synchronizeTabPresentation()
-        for tab in window?.tabGroup?.windows ?? [] where tab !== window {
-            (tab.windowController as? TerminalWindowController)?.synchronizeTabPresentation()
-        }
-    }
-
-    private func synchronizeTabPresentation() {
-        tabActivity?.synchronize()
         synchronizeDirectoryTitlePolling()
+        for tab in window?.tabGroup?.windows ?? [] where tab !== window {
+            (tab.windowController as? TerminalWindowController)?.synchronizeDirectoryTitlePolling()
+        }
     }
 
     private var shouldPollDirectoryTitle: Bool {

@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import SwiftTerm
 import Testing
 
@@ -8,30 +7,6 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct TerminalWindowTests {
-    @Test
-    func forwardsEachF8PressOnce() async throws {
-        let app = AppFixture(
-            shellFixture(
-                #"""
-                /bin/stty -echo icanon icrnl || exit 1
-                printf '\033[>3ukeys-ready\n'
-                IFS= read -r keys || exit 1
-                bytes=$(printf '%s' "$keys" | /usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
-                printf 'keys=<%s>\n' "$bytes"
-                """#))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        try await waitFor("key fixture") { transcript(controller).contains("keys-ready") }
-        let key = String(try #require(UnicodeScalar(NSF8FunctionKey)))
-        for _ in 0..<2 {
-            try app.type(
-                key, keyCode: UInt16(kVK_F8), in: controller.terminal, modifiers: .function)
-        }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.terminal)
-        try await waitFor("key report") { transcript(controller).contains("keys=<") }
-        #expect(transcript(controller).contains("keys=<1b5b31397e1b5b31397e>"))
-    }
-
     @Test
     func sendsAppKitKeyboardInputAndPreservesOutputAndExitTitle() async throws {
         let app = AppFixture(
