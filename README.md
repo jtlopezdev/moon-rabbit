@@ -26,7 +26,7 @@ Drag a file from Finder into a terminal pane to paste its path. To attach a scre
 
 Choose one of the five built-in themes from **View > Theme**. Your choice applies to every window, tab, and split pane and is remembered when you reopen the app.
 
-| Theme | Senshi | Light / dark background | Focus edge and Needs Input badge | Unread mark |
+| Theme | Senshi | Light / dark background | Focus edge and Needs Input badge | Result Ready badge |
 | --- | --- | --- | --- | --- |
 | **Moon Rabbit** (default) | Usagi · Moon | Pearl lilac / midnight blue | Gold edge, rose rabbit | Four-point star |
 | **Mercury Mist** | Ami · Mercury | Ice blue / deep navy | Tidal teal edge, periwinkle droplet | Ripple |
@@ -36,9 +36,9 @@ Choose one of the five built-in themes from **View > Theme**. Your choice applie
 
 When macOS switches appearance, open windows update their theme colors. Programs can set their own foreground and background colors, and the title bar follows the focused pane’s background. Indexed colors use SwiftTerm’s standard ANSI colors and the xterm 256-color cube and grayscale ramp. Program-defined palette entries and truecolor output carry across theme changes. With two or more tabs, the standard macOS tab bar appears below it.
 
-Tab titles use the standard macOS system font. When either pane of a background tab receives output, its unread mark appears beside the title. Selecting the tab clears the mark. **Needs Input** takes priority over unread output.
+Tab titles use the standard macOS system font. Programs and scripts can report status using the [OSC 7501 Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status). Moon Rabbit shows **Result Ready** when either pane receives a `done` report on its root record. The result stays marked until that pane forwards a key press, paste, or pointer input, the program updates or clears the report, or a fresh session starts. Switching tabs, clipboard replies, terminal output, and title animations leave the badge alone.
 
-When a supported terminal agent reports that it’s waiting for your input, Moon Rabbit shows **Needs Input** on its tab. Press ⌘⇧U to jump to the next waiting pane across tabs and windows. The badge also clears when Moon Rabbit observes the local foreground job end and the shell take over, including in stock zsh. For an agent inside a running SSH or tmux session, clearing depends on the agent or shell reporting its status.
+**Needs Input** takes priority when a program in either pane reports that it’s waiting for you. Press ⌘⇧U to jump to the next waiting pane across tabs and windows. Moon Rabbit asks for confirmation before closing a waiting pane. Automatic cleanup uses the local job in the foreground when Moon Rabbit parses the report. The badge clears when that job ends and the shell takes over, including in stock zsh. When the shell already has the terminal, or the report comes through a running SSH or tmux session, clearing depends on a program or shell report.
 
 To use voice input in a local terminal program, start listening with the program’s own voice command or shortcut. Allow microphone access for Moon Rabbit when macOS asks. You can change that permission in **System Settings > Privacy & Security > Microphone**.
 
@@ -57,7 +57,7 @@ Use a Mac with full Xcode, Git, and Python 3.10 or later. `make tools` installs 
 
 Run `make check` before calling a change ready. CI runs the same command. It checks formatter and linter behavior, lints all first-party Swift, and runs the shared scheme’s Debug tests with coverage. It checks the microphone usage description in both app builds and verifies the Release app’s name, icon, executable architecture, and minimum macOS version. The scheme starts an AppKit test host whose fixtures launch their own child processes. Build logs, the test result bundle, and coverage are under `.build/check.*/`. Successful runs also keep `Moon Rabbit.app` there.
 
-The [Makefile](Makefile) includes an optional Codex CLI smoke test. It runs Codex in stock zsh with a temporary profile and a loopback mock model. It checks screenshot attachments, ⌘⇧U, answering and canceling a question, and returning to the shell. The test prints the path to its logs under `.build/`.
+The [Makefile](Makefile) includes an optional Codex CLI smoke test. It runs Codex in stock zsh with a temporary profile and a loopback mock model. It checks badge behavior at startup, turn completion and acknowledgment, screenshot attachments, ⌘⇧U, answering and canceling a question, and returning to the shell. The test prints the path to its logs under `.build/`.
 
 Debug and Release share `Config/Quality.xcconfig`. Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and every build warning fails the check. The same formatting and lint rules apply to first-party Swift source and tests. For a reviewed false positive, scope the exception to `this`, `next`, or `previous` and include the reason after ` - ` on the directive line.
 
@@ -76,8 +76,8 @@ Pull requests to `main` must pass the GitHub Actions `quality` job. New commits
 cancel superseded runs on the same pull request. The job summary reports test and
 coverage results. Failed runs retain available logs and Xcode result bundles for
 seven days. Use **Actions > Quality > Run workflow** to include the pinned Codex
-smoke test on demand. PRs affecting the agent integration, SwiftTerm patches, or
-smoke harness also run it against the loopback model.
+smoke test on demand. PRs affecting agent integration, tab badges and selection,
+SwiftTerm patches, or the smoke harness also run it against the loopback model.
 
 ### Comparing typing latency
 

@@ -57,12 +57,39 @@ struct AppFixture {
     }
 
     func type(
-        _ key: String, keyCode: UInt16, in view: NSView, modifiers: NSEvent.ModifierFlags = []
+        _ key: String, keyCode: UInt16, in view: NSView, modifiers: NSEvent.ModifierFlags = [],
+        eventType: NSEvent.EventType = .keyDown
     ) throws {
         let window = try #require(view.window)
         try #require(window.firstResponder === view)
-        let event = try keyEvent(key, keyCode: keyCode, in: window, modifiers: modifiers)
+        let event = try keyEvent(
+            key, keyCode: keyCode, in: window, modifiers: modifiers, eventType: eventType)
         window.sendEvent(event)
+    }
+
+    func selectOtherNativeTab(_ target: NSWindow) async throws {
+        let group = try #require(target.tabGroup)
+        try #require(group.windows.count == 2)
+        let selected = try #require(group.selectedWindow)
+        try #require(selected !== target)
+        let root = try #require(selected.contentView?.superview)
+        let title = target.tab.title ?? target.title
+        let controls = unselectedTabControls(in: root, titled: title)
+        try #require(controls.count == 1, "Expected one unselected native tab")
+        let control = try #require(controls.first)
+        try #require(control.accessibilityPerformPress())
+        try await waitFor("native tab activation to select \(title)") {
+            group.selectedWindow === target
+        }
+    }
+
+    private func unselectedTabControls(in view: NSView, titled title: String) -> [NSView] {
+        if view.accessibilityRole() == .radioButton, view.accessibilityTitle() == title,
+            let value = view.accessibilityValue() as? NSNumber, !value.boolValue
+        {
+            return [view]
+        }
+        return view.subviews.flatMap { unselectedTabControls(in: $0, titled: title) }
     }
 
     func splitRight(in controller: TerminalWindowController) throws -> LocalProcessTerminalView {
@@ -75,11 +102,12 @@ struct AppFixture {
     }
 
     private func keyEvent(
-        _ key: String, keyCode: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags
+        _ key: String, keyCode: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags,
+        eventType: NSEvent.EventType = .keyDown
     ) throws -> NSEvent {
         try #require(
             NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                with: eventType, location: .zero, modifierFlags: modifiers, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: key,
                 charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode))
     }

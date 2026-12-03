@@ -226,7 +226,8 @@ extension TerminalApplicationDelegate {
         }
         let activeView = activeController?.terminalView
         let current = panes.firstIndex { $0.view === activeView }
-        guard let index = AgentAttention.nextTab(after: current, in: panes.map(\.needsInput)) else {
+        guard let index = ProgramAttention.nextTab(after: current, in: panes.map(\.needsInput))
+        else {
             return
         }
         let window = panes[index].window

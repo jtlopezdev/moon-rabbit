@@ -48,13 +48,13 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func blockedAgentInShellShowsARealSheetAndCanBeCancelled() async throws {
+    func blockedProgramInShellShowsARealSheetAndCanBeCancelled() async throws {
         let app = AppFixture(closeShell)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         controller.terminal.send(txt: "block\n")
-        try await waitFor("blocked agent report") { controller.needsInput }
+        try await waitFor("blocked program report") { controller.needsInput }
         window.performClose(nil)
         let sheet = try #require(window.attachedSheet)
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
@@ -200,7 +200,7 @@ extension TerminalWindowTests {
             while IFS= read -r action; do
                 case "$action" in
                     work) /bin/sh -c 'printf "close-ready\n"; IFS= read -r line' ;;
-                    block) printf '\033]7501;app=codex:state=blocked\007' ;;
+                    block) printf '\033]7501;app=fixture-deploy:state=blocked\007' ;;
                 esac
             done
             """#

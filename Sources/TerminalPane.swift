@@ -17,7 +17,15 @@ final class TerminalPane {
 
     var needsInput: Bool {
         session.isRunning && !session.isClosed
-            && AgentAttention.needsInput(for: session.agentStatuses)
+            && ProgramAttention.needsInput(for: session.programStatuses)
+    }
+
+    var tabIndicator: TerminalTabIndicator? {
+        guard !session.isClosed else { return nil }
+        let statuses = session.programStatuses
+        return terminalTabIndicator(
+            needsInput: session.isRunning && ProgramAttention.needsInput(for: statuses),
+            hasReadyResult: statuses.contains(where: \.hasReadyResult))
     }
 
     var requiresCloseConfirmation: Bool {

@@ -16,14 +16,12 @@ protocol TerminalSession: AnyObject {
     var isRunning: Bool { get }
     var canLaunch: Bool { get }
     var isClosed: Bool { get }
-    var agentStatuses: [AgentStatus] { get }
-    // Publish programStatusesChanged after updating agentStatuses.
+    var programStatuses: [ProgramStatus] { get }
+    // Publish programStatusesChanged after updating programStatuses.
     var onEvent: ((TerminalSessionEvent) -> Void)? { get set }
 
     func installAppearance(theme: TerminalTheme)
     func applyTheme(_ theme: TerminalTheme)
-    // Arms once for child output. Passing nil cancels even a delivery queued on the main actor.
-    func watchForOutput(_ onOutput: (@MainActor () -> Void)?)
     func find(_ sender: NSMenuItem)
     func zoomText(_ zoom: TerminalTextZoom)
     func performHistoryAction(_ action: TerminalHistoryAction)
@@ -39,8 +37,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     private let terminal: SystemAppearanceTerminalView
     private let childEnvironment: [String]
     private let clipboard: TerminalClipboard
-    private let agentAttention: TerminalAgentAttention
-    private let outputObservation: TerminalOutputObservation
+    private let programAttention: TerminalProgramAttention
     private var backgroundObservation: NSKeyValueObservation?
     private(set) var isClosed = false
     var onEvent: ((TerminalSessionEvent) -> Void)?
@@ -48,8 +45,8 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     var view: NSView { terminal }
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { !isClosed && !isRunning && !terminal.process.windingDown }
-    var agentStatuses: [AgentStatus] {
-        terminal.programStatusRecords.map(AgentStatus.init)
+    var programStatuses: [ProgramStatus] {
+        terminal.programStatusRecords.map(ProgramStatus.init)
     }
 
     init(
@@ -69,8 +66,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal.optionAsMetaKeyForFunctionalKeys = true
         clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: clipboardPasteboard, isTargetWindow: isClipboardTarget)
-        agentAttention = TerminalAgentAttention(terminal: terminal)
-        outputObservation = TerminalOutputObservation(setHook: terminal.setProcessOutputHandler)
+        programAttention = TerminalProgramAttention(terminal: terminal)
         terminal.processDelegate = self
     }
 
@@ -84,11 +80,6 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func applyTheme(_ theme: TerminalTheme) {
         terminal.applyTheme(theme)
         reportBackground()
-    }
-
-    func watchForOutput(_ onOutput: (@MainActor () -> Void)?) {
-        guard !isClosed else { return }
-        outputObservation.watch(onOutput)
     }
 
     private func reportBackground() {
@@ -122,6 +113,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func launch(_ plan: ShellLaunchPlan) {
         guard canLaunch else { return }
+        terminal.clearProgramStatus(id: "")
         clipboard.activate()
         terminal.startProcess(
             executable: plan.executable, args: plan.arguments, environment: childEnvironment,
@@ -131,9 +123,9 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        outputObservation.watch(nil)
         clipboard.deactivate()
-        agentAttention.stop()
+        programAttention.stop()
+        terminal.setProgramStatusReceiptHandler(nil)
         terminal.terminate()
         terminal.discardPromisedFiles()
         terminal.updateUiClosed()
@@ -142,7 +134,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         terminal.discardPromisedFiles()
         clipboard.deactivate()
-        agentAttention.stop()
+        programAttention.stop()
         onEvent?(.exited(exitCode))
     }
 
@@ -156,7 +148,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     }
 
     func programStatusChanged(source: TerminalView, records: [TerminalProgramStatus]) {
-        if !isClosed { agentAttention.watch(records) }
+        if isRunning && !isClosed { programAttention.watch() }
         onEvent?(.programStatusesChanged)
     }
 

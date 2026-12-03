@@ -1,16 +1,16 @@
 enum TerminalTabIndicator {
     case needsInput
-    case unread
+    case resultReady
 
     var label: String {
         switch self {
         case .needsInput: "Needs Input"
-        case .unread: "New output"
+        case .resultReady: "Result Ready"
         }
     }
 }
 
-func terminalTabIndicator(needsInput: Bool, hasUnreadOutput: Bool) -> TerminalTabIndicator? {
+func terminalTabIndicator(needsInput: Bool, hasReadyResult: Bool) -> TerminalTabIndicator? {
     if needsInput { return .needsInput }
-    return hasUnreadOutput ? .unread : nil
+    return hasReadyResult ? .resultReady : nil
 }

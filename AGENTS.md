@@ -19,5 +19,7 @@
 - Prefer compiler or lint checks for rules the tools can enforce reliably. Every enabled lint finding and every build warning is a blocker. Apply the same Swift lint rules to production and test code. Fix findings at their source. File-wide suppressions, baselines, warning suppressions, and threshold changes to land a feature are prohibited. A single-line lint exception requires a demonstrated false positive, an inline reason, and explicit review.
 - Review the control flow of the whole operation. Splitting branches across helpers can lower a function’s cyclomatic complexity score while making its behavior harder to follow.
 - Test each meaningful policy outcome deterministically, including failures and boundary inputs. When changing session behavior, use a controlled child process to verify the affected launch, input, resize, exit, or cleanup behavior.
+- For changes to native controls, exercise the user action through the native control and verify the resulting visible or accessible UI in an integration test.
+- For UI state driven by asynchronous events, define when each event takes effect and which owner applies it. Use controlled fixtures to verify relevant event orders, including late delivery and the state after pending work has completed.
 
 The [README](README.md#development-checks) gives the required checks and coverage thresholds.

@@ -24,8 +24,9 @@ extension TerminalWindowTests {
         let codex = try #require(app.delegate.controllers.last)
         let codexWindow = try #require(codex.window)
 
-        try await launchCodex(launcher, in: codex)
+        try await launchCodex(launcher, in: codex, switchingTo: start, app: app)
         try await submitDroppedImage(in: codex, directory: directory, app: app)
+        try await verifyCompletedTurn(in: codex, whileViewing: start, app: app)
         try await submitCodexLine("/plan Ask the fixture question.", in: codex, app: app)
         start.tabGroup?.selectedWindow = start
         try await waitForQuestion("Continue the terminal test?", in: codex, window: codexWindow)
@@ -35,11 +36,21 @@ extension TerminalWindowTests {
         try await exitCodex(in: codex, window: codexWindow, app: app)
     }
 
-    private func launchCodex(_ launcher: String, in codex: TerminalWindowController) async throws {
+    private func launchCodex(
+        _ launcher: String, in codex: TerminalWindowController, switchingTo start: NSWindow,
+        app: AppFixture
+    ) async throws {
+        let window = try #require(codex.window)
         let quotedLauncher = "'" + launcher.replacingOccurrences(of: "'", with: "'\\''") + "'"
         let shellCommand = quotedLauncher + #"; printf 'Codex shell returned: %s\n' "$?""#
         codex.terminal.send(txt: shellCommand + "\r")
-        try await waitForCodex("real Codex CLI to start", in: codex) { codexIsIdle(codex) }
+        try await app.selectOtherNativeTab(start)
+        try await waitForCodex("real Codex CLI to start in the background", in: codex) {
+            codexIsIdle(codex)
+        }
+        #expect(window.tab.accessoryView == nil)
+        try await app.selectOtherNativeTab(window)
+        #expect(window.tab.accessoryView == nil)
     }
 
     private func submitDroppedImage(
@@ -61,12 +72,27 @@ extension TerminalWindowTests {
         }
         try await attachPromisedImage(data, in: codex)
         try await submitCodexLine("Inspect the dropped screenshot.", in: codex, app: app)
-        try await waitForCodex("the fixture model to receive the screenshot", in: codex) {
+    }
+
+    private func verifyCompletedTurn(
+        in codex: TerminalWindowController, whileViewing start: NSWindow, app: AppFixture
+    ) async throws {
+        let window = try #require(codex.window)
+        try await app.selectOtherNativeTab(start)
+        try await waitForCodex("Codex to mark the completed screenshot turn", in: codex) {
             codexTranscript(codex).contains("Fixture received both screenshots.")
+                && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
                 && codex.terminal.programStatusRecords.contains {
-                    $0.effectiveApp == "codex" && $0.state == .done
+                    $0.id.isEmpty && $0.effectiveApp == "codex" && $0.state == .done
                 }
         }
+        try await app.selectOtherNativeTab(window)
+        #expect(window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
+        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: codex.terminal)
+        try await waitForCodex("Codex to acknowledge completion on input", in: codex) {
+            codexIsIdle(codex) && window.tab.accessoryView == nil
+        }
+        try app.type("\u{7F}", keyCode: UInt16(kVK_Delete), in: codex.terminal)
     }
 
     private func attachPromisedImage(_ data: Data, in codex: TerminalWindowController)
@@ -114,7 +140,8 @@ extension TerminalWindowTests {
         try app.type("\r", keyCode: UInt16(kVK_Return), in: codex.terminal)
         try await waitForCodex("the fixture model to acknowledge the selected answer", in: codex) {
             codexTranscript(codex).contains("Fixture accepted Continue.")
-                && !codex.needsInput && window.tab.accessoryView == nil
+                && !codex.needsInput
+                && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
     }
 
