@@ -1,6 +1,8 @@
-# Moon Rabbit
+# <img src="docs/images/moon-rabbit-icon.png" alt="" width="48" height="48"> Moon Rabbit
 
 Moon Rabbit is a terminal for Mac with familiar windows and tabs. It opens your usual shell and is built to keep up with your typing, even while a command fills the screen with output.
+
+![Moon Rabbit in dark mode, with two tabs and side-by-side build and Git panes.](docs/images/moon-rabbit-terminal.png)
 
 ## Run locally
 
@@ -17,47 +19,44 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 
 ## Using the terminal
 
-Run a build in one pane and keep the other free for commands, or open a tab for each thing you’re working on. New tabs and splits start in the folder you’re in when Moon Rabbit can find it, and in your home folder otherwise.
-
 | To do this | Press |
 | --- | --- |
 | Open a new window | ⌘N |
 | Open a new tab | ⌘T |
 | Open a second terminal side by side | ⌘D |
 | Search output in the current pane | ⌘F |
+| Copy | ⌘C |
+| Paste | ⌘V |
 | Make text bigger | ⌘+ or ⌘= |
 | Make text smaller | ⌘− |
 | Reset text size | ⌘0 |
-| Close the active pane | ⌘W |
+| Close the active pane, or a tab with one pane | ⌘W |
+| Jump to the next pane that needs input, across tabs and windows | ⌘⇧U |
+| Toggle Option as Meta for text keys in the current pane | ⌘⌥O |
 
-Click a pane or choose **Window > Focus Other Pane** to switch. In a split tab, **⌘W** closes just the active pane. The window’s close button closes the whole tab. Moon Rabbit asks before closing or quitting when a command is running in the foreground, a tool is waiting for you, or it can’t tell whether closing would interrupt work. Each pane keeps up to 20,000 lines you can scroll back through, even after the shell exits.
-
-### Choose a theme
-
-Pick **Moon Rabbit**, **Mercury Mist**, **Mars Afterglow**, **Jupiter Clover**, or **Venus Ribbon** from **View > Theme**. Every theme follows your Mac’s light or dark appearance. Moon Rabbit remembers your choice and uses it in every window, tab, and pane.
+- **Tabs and panes.** New tabs and splits start in the current folder when Moon Rabbit can find it, or your home folder otherwise. Click a pane or choose **Window > Focus Other Pane** to switch. The window’s close button closes the whole tab.
+- **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting if a command is still using the pane, a tool is waiting for you, or closing might interrupt work.
+- **Themes.** Choose **Moon Rabbit**, **Mercury Mist**, **Mars Afterglow**, **Jupiter Clover**, or **Venus Ribbon** from **View > Theme**. Moon Rabbit remembers your choice across windows and follows your Mac’s light or dark appearance.
 
 ### See when a tool needs you
 
 When a tool supports status updates, look for them in the window title or on a tab.
 
-- **Needs Input** means a tool is waiting for you. Press **⌘⇧U** to jump to the next waiting pane, even in another window.
+- **Needs Input** means a tool is waiting for you.
 - **Result Ready** means a tool finished a task. Switching tabs leaves the badge in place. It clears when you send input to that pane, the tool updates or clears its status, or a fresh session starts.
 
-### Paste text, drop a file, or attach a screenshot
+### Clipboard, files, and voice input
 
-Drop a file from Finder into a pane to paste its path. When you’re running Codex CLI, drop a PNG or JPEG into the Codex pane to attach it to your prompt. You can also drag in the floating macOS screenshot thumbnail. When `[Image #1]` appears, add your message and press Return. Drop images one at a time to attach several.
-
-Most text pastes right away. If you see **Paste this text?**, Moon Rabbit is asking before sending text it flagged as unsafe. If a program asks to read your clipboard, choose **Allow Once** to let it read the current contents. Programs can write to the clipboard from the focused pane in Moon Rabbit’s active window.
-
-### Use voice input
-
-If a local terminal program supports voice input, use that program’s shortcut to start listening. Allow microphone access for Moon Rabbit when macOS asks. You can change it later in **System Settings > Privacy & Security > Microphone**.
+- **Clipboard.** Moon Rabbit asks before sending text it flags as unsafe. If a program asks to read the current clipboard contents, choose **Allow Once**. Programs can copy to the clipboard from the focused pane in the active window.
+- **File paths.** Drop a file from Finder into a pane to paste its path.
+- **Codex screenshots.** In a pane running Codex CLI, drop a PNG, a JPEG, or the floating macOS screenshot thumbnail. When `[Image #1]` appears, add your message and press Return. Drop one image at a time to attach several.
+- **Voice input.** If a local program supports voice input, start listening with its own shortcut and allow microphone access when macOS asks. Manage access in **System Settings > Privacy & Security > Microphone**.
 
 <details>
 <summary>Keyboard and shell details</summary>
 
-- **Option keys.** Right Option types symbols and accents from your Mac keyboard layout. Left Option sends Meta shortcuts to terminal programs. Either Option key works with Left Arrow, Right Arrow, or Delete for word editing. Press **⌘⌥O** to switch how Option works for text keys in the current pane.
-- **Find earlier commands.** If your shell is set up to mark prompts and command output (OSC 133), use **Previous Prompt**, **Next Prompt**, or **Select Last Command Output** in the **View** menu. Press **⌘C** to copy the selected output.
+- **Option keys.** Right Option types symbols and accents from your Mac keyboard layout. Left Option sends Meta shortcuts to terminal programs. Either Option key works with Left Arrow, Right Arrow, or Delete for word editing.
+- **Find earlier commands.** If your shell marks prompts and output (OSC 133), choose **Previous Prompt** or **Next Prompt** from **View**. Choose **Select Last Command Output** to select recent output for copying.
 - **Shell environment.** New shells inherit the app’s SSH agent socket (`SSH_AUTH_SOCK`) and locale settings (`LANG` and `LC_*`). Moon Rabbit defaults `LANG` to `en_US.UTF-8` when it’s empty or unset, and supplies `TERM` and `COLORTERM`.
 - **Program status.** The [program status protocol](https://www.superlogical.com/rex/docs/build/program-status) explains how tools report when they’re waiting or have finished. A waiting badge clears when a local foreground job exits and the shell takes over. When the shell is already in control, or the job is running through SSH or tmux, the badge depends on an update from the tool or shell.
 
@@ -72,7 +71,7 @@ make tools
 make check
 ```
 
-Run `make check` before submitting a change. The same check runs on GitHub and must pass before a pull request merges into `main`. It checks Swift formatting, lint, tests, coverage, and the Debug and Release app bundles. Find the logs, test results, and coverage under `.build/check.*/`. A successful run also saves a copy of `Moon Rabbit.app` there.
+Run `make check` before submitting a change. GitHub requires the same check before merging into `main`. Find logs, test results, coverage, and the successful Release app under `.build/check.*/`.
 
 <details>
 <summary>Build tools, quality gates, and the Codex smoke test</summary>
@@ -107,9 +106,9 @@ Choose **Actions > Typing latency > Run workflow** to compare a branch with a ba
 <details>
 <summary>How the benchmark works and how to run it locally</summary>
 
-Both apps are optimized Release builds. The same probe runs them in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run.
+The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 
-A controlled PTY child scrolls text below a reserved row. Each alternating key travels through the app’s normal key-event path. The child echoes it on a colored band, and ScreenCaptureKit observes that band in the composited Moon Rabbit window at up to 60 frames per second. The latency measurement includes frame sampling and callback delivery. CPU includes the in-process measurement probe. Throughput is scroll output accepted by the PTY per second. The job records the grid size, both commits, median and p95 latency, CPU, throughput, and individual samples. Use repeated comparisons to establish variability before setting a merge threshold.
+The report records the grid size, both commits, median and p95 latency, CPU (including the probe), throughput, and individual samples. Repeat comparisons to measure variability before setting a merge threshold.
 
 To compare two local ad hoc Release builds, run this from a logged-in Mac desktop.
 
