@@ -40,10 +40,14 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             echo 'smoke=true' >> "$GITHUB_OUTPUT"
           elif git diff --quiet HEAD^1 HEAD -- \
-            'Sources/*AgentAttention*' 'Sources/*ProgramStatus*' Sources/TerminalProcessGroup.swift \
+            'Sources/*ProgramAttention*' 'Sources/*ProgramStatus*' Sources/TerminalProcessGroup.swift \
             Sources/SwiftTermSession.swift Sources/TerminalPane.swift Sources/TerminalWindowController.swift \
+            Sources/MoonRabbit.swift Sources/TerminalWindow.swift 'Sources/TerminalTab*.swift' \
+            Sources/Policy/TerminalTabIndicator.swift \
             'Config/SwiftTerm*' scripts/prepare-swiftterm scripts/test-codex scripts/mock-codex-responses.py \
-            'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift .github/workflows/quality.yml; then
+            'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/ProgramTabBadgeTests.swift \
+            Tests/ProgramAttentionTests.swift Tests/TerminalTabIndicatorTests.swift \
+            Tests/Support/TerminalAppFixture.swift .github/workflows/quality.yml; then
             echo 'smoke=false' >> "$GITHUB_OUTPUT"
           else
             status=$?

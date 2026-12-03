@@ -1,4 +1,4 @@
-struct UnreadPixels {
+struct ResultReadyPixels {
     let rows: [Substring]
 
     private init(_ grid: String) {

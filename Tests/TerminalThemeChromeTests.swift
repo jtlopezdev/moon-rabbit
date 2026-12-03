@@ -4,7 +4,7 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test(arguments: [TerminalTabIndicator.needsInput, .unread])
+    @Test(arguments: [TerminalTabIndicator.needsInput, .resultReady])
     func tabChangesItsPixelArtInPlace(_ indicator: TerminalTabIndicator) throws {
         let controller = TerminalWindowController()
         let window = try #require(controller.window as? TerminalWindow)

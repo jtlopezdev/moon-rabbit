@@ -1,14 +1,18 @@
-struct AgentStatus: Sendable {
-    let application: String?
-    let isBlocked: Bool
-
-    var needsInput: Bool {
-        isBlocked && (application == "codex" || application == "claude-code")
+struct ProgramStatus: Sendable {
+    enum State: Sendable {
+        case blocked, done, other
     }
+
+    let id: String
+    let state: State
+    let isAcknowledged: Bool
+
+    var needsInput: Bool { state == .blocked }
+    var hasReadyResult: Bool { state == .done && id.isEmpty && !isAcknowledged }
 }
 
-enum AgentAttention {
-    static func needsInput(for records: [AgentStatus]) -> Bool {
+enum ProgramAttention {
+    static func needsInput(for records: [ProgramStatus]) -> Bool {
         records.contains(where: \.needsInput)
     }
 
