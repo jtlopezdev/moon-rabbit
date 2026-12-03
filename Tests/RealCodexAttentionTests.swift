@@ -25,6 +25,7 @@ extension TerminalWindowTests {
         let codexWindow = try #require(codex.window)
 
         try await launchCodex(launcher, in: codex)
+        try await submitDroppedImage(in: codex, directory: directory, app: app)
         try await submitCodexLine("/plan Ask the fixture question.", in: codex, app: app)
         start.tabGroup?.selectedWindow = start
         try await waitForQuestion("Continue the terminal test?", in: codex, window: codexWindow)
@@ -39,6 +40,43 @@ extension TerminalWindowTests {
         let shellCommand = quotedLauncher + #"; printf 'Codex shell returned: %s\n' "$?""#
         codex.terminal.send(txt: shellCommand + "\r")
         try await waitForCodex("real Codex CLI to start", in: codex) { codexIsIdle(codex) }
+    }
+
+    private func submitDroppedImage(
+        in codex: TerminalWindowController, directory: String, app: AppFixture
+    ) async throws {
+        let image = URL(fileURLWithPath: directory).appending(path: "It's a screenshot.png")
+        let data = try #require(
+            Data(
+                base64Encoded:
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNICbgDAAKsAZGKVPqkAAAAAElFTkSuQmCC"
+            ))
+        try data.write(to: image)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try #require(board.writeObjects([image as NSURL]))
+        try #require(codex.terminal.performDragOperation(FileDropDraggingInfo(board)))
+        try await waitForCodex("Codex to attach the dropped screenshot", in: codex) {
+            codexTranscript(codex).contains("[Image #1]")
+        }
+        try await attachPromisedImage(data, in: codex)
+        try await submitCodexLine("Inspect the dropped screenshot.", in: codex, app: app)
+        try await waitForCodex("the fixture model to receive the screenshot", in: codex) {
+            codexTranscript(codex).contains("Fixture received both screenshots.")
+                && codex.terminal.programStatusRecords.contains {
+                    $0.effectiveApp == "codex" && $0.state == .done
+                }
+        }
+    }
+
+    private func attachPromisedImage(_ data: Data, in codex: TerminalWindowController)
+        async throws
+    {
+        let view = try #require(codex.terminal as? SystemAppearanceTerminalView)
+        try #require(view.receivePromisedFiles([ScreenshotPromiseFixture(data: data)]))
+        try await waitForCodex("Codex to attach the promised screenshot", in: codex) {
+            codexTranscript(codex).contains("[Image #2]")
+        }
     }
 
     private func submitCodexLine(

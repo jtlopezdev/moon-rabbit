@@ -22,6 +22,8 @@ Use ⌘+ or ⌘= to increase text size in the focused pane, ⌘− to decrease i
 
 Ordinary paste is immediate. Pasting text that the terminal considers unsafe asks for confirmation. A program in the focused pane can request one-time access to clipboard text. Programmatic clipboard writes are allowed only from the focused pane in the key window.
 
+Drag a file from Finder into a terminal pane to paste its path. To attach a screenshot to an interactive Codex CLI prompt, drop a PNG or JPEG from Finder or drag the floating macOS screenshot thumbnail into the pane running Codex. When `[Image #1]` appears, add your message and press Return. Drop images one at a time to attach several to the same prompt.
+
 Choose one of the five Sailor Senshi themes from **View > Theme**. Your choice applies to every window, tab, and split pane and is remembered when you reopen the app.
 
 | Theme | Senshi | Light / dark background | Focus edge and Needs Input badge | Unread mark |
@@ -55,7 +57,7 @@ Use a Mac with full Xcode, Git, and Python 3.10 or later. `make tools` installs 
 
 Run `make check` before calling a change ready. CI runs the same command. It checks formatter and linter behavior, lints all first-party Swift, and runs the shared scheme’s Debug tests with coverage. It checks the microphone usage description in both app builds and verifies the Release app’s name, icon, executable architecture, and minimum macOS version. The scheme starts an AppKit test host whose fixtures launch their own child processes. Build logs, the test result bundle, and coverage are under `.build/check.*/`. Successful runs also keep `Moon Rabbit.app` there.
 
-The [Makefile](Makefile) includes an optional smoke test for the **Needs Input** workflow. It runs a supported CLI in stock zsh with a temporary profile and a loopback mock model. It checks ⌘⇧U, answering and canceling a question, and returning to the shell. The test prints the path to its logs under `.build/`.
+The [Makefile](Makefile) includes an optional Codex CLI smoke test. It runs Codex in stock zsh with a temporary profile and a loopback mock model. It checks screenshot attachments, ⌘⇧U, answering and canceling a question, and returning to the shell. The test prints the path to its logs under `.build/`.
 
 Debug and Release share `Config/Quality.xcconfig`. Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and every build warning fails the check. The same formatting and lint rules apply to first-party Swift source and tests. For a reviewed false positive, scope the exception to `this`, `next`, or `previous` and include the reason after ` - ` on the directive line.
 
