@@ -15,6 +15,7 @@ extension TerminalWindowTests {
         try await waitFor("first directory poll") { poll.waits == 1 }
         controller.terminal.send(txt: "title\n")
         try await waitFor("explicit title") { window.tab.title == "Logs" }
+        try expectCenteredWindowTitle("Logs", in: window)
         controller.open(directoryTitleFixture)
         try await changeDirectory(in: controller)
         poll.release()
@@ -27,6 +28,7 @@ extension TerminalWindowTests {
         try await waitFor("directory title and resumed polling") {
             window.tab.title == "var" && poll.waits == 2
         }
+        try expectCenteredWindowTitle("var", in: window)
         #expect(window.tab.toolTip == "/private/var")
     }
 

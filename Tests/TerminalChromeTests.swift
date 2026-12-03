@@ -80,6 +80,7 @@ extension TerminalWindowTests {
         defer { app.close() }
         let first = try #require(app.delegate.controllers.first?.window)
         #expect(first.tabGroup?.isTabBarVisible != true)
+        try expectCenteredWindowTitle("tmp", in: first)
         let secondController = try openChromeTab(from: first, in: app)
         let second = try #require(secondController.window)
         try await waitFor("the native tab row to appear") {
@@ -171,7 +172,29 @@ extension TerminalWindowTests {
         let controls = zoom.convert(zoom.bounds, to: nil)
         let tabs = accessory.view.convert(accessory.view.bounds, to: nil)
         #expect(tabs.midY < controls.midY)
+        try expectCenteredWindowTitle(window.title, in: window)
         return tabs.width
+    }
+
+    func expectCenteredWindowTitle(
+        _ title: String, in window: NSWindow,
+        truncating lineBreakMode: NSLineBreakMode = .byTruncatingTail
+    ) throws {
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        let accessory = try #require(
+            window.titlebarAccessoryViewControllers.first { $0.layoutAttribute == .top })
+        let label = try #require(accessory.view.subviews.first as? NSTextField)
+        #expect(label.window === window)
+        #expect(!label.visibleRect.isEmpty)
+        #expect(label.accessibilityValue() == title)
+        #expect(label.alignment == .center)
+        #expect(label.lineBreakMode == lineBreakMode)
+        let frame = label.convert(label.bounds, to: nil)
+        #expect(abs(frame.midX - window.frame.width / 2) <= 0.5)
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let control = try #require(window.standardWindowButton(button))
+            #expect(!frame.intersects(control.convert(control.bounds, to: nil)))
+        }
     }
 
     private func openChromeTab(from window: NSWindow, in app: AppFixture) throws
