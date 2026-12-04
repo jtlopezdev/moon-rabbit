@@ -132,7 +132,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private final class CompositionSessions {
+final class CompositionSessions {
     private(set) var created: [CompositionSession] = []
     private let directory: String?
 
@@ -149,9 +149,10 @@ private final class CompositionSessions {
 }
 
 @MainActor
-private final class CompositionSession: TerminalSession {
+final class CompositionSession: TerminalSession {
     let view: NSView
     private(set) var launchPlan: ShellLaunchPlan?
+    private var didExit = false
     private(set) var isClosed = false
     var latestProgramStatuses: [ProgramStatus] = []
     private(set) var programStatusReads = 0
@@ -164,11 +165,11 @@ private final class CompositionSession: TerminalSession {
         return latestProgramStatuses
     }
 
-    var isRunning: Bool { launchPlan != nil && !isClosed }
-    var canLaunch: Bool { !isRunning && !isClosed }
+    var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }
+    var canLaunch: Bool { launchPlan == nil && !isClosed }
 
     init(frame: NSRect) {
-        view = NSView(frame: frame)
+        view = CompositionTerminalView(frame: frame)
     }
 
     func installAppearance(theme: TerminalTheme) {}
@@ -179,6 +180,11 @@ private final class CompositionSession: TerminalSession {
 
     func launch(_ plan: ShellLaunchPlan) {
         launchPlan = plan
+    }
+
+    func exit(_ code: Int32) {
+        didExit = true
+        onEvent?(.exited(code))
     }
 
     func close() {
@@ -193,6 +199,10 @@ private final class CompositionSession: TerminalSession {
     func foregroundActivity() -> TerminalForeground {
         isRunning ? .shell : .inactive
     }
+}
+
+private final class CompositionTerminalView: NSView {
+    override var acceptsFirstResponder: Bool { true }
 }
 
 @MainActor

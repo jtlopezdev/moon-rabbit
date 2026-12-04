@@ -52,6 +52,62 @@ extension TerminalWindowTests {
         try expectNativeDividerWidth(split)
     }
 
+    @Test
+    func sessionEventsUpdateOnlyTheirNativeWindowPresentation() throws {
+        let sessions = CompositionSessions()
+        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
+        let app = AppFixture(plan, makeSession: sessions.make)
+        defer { app.close() }
+        let window = try #require(app.delegate.controllers.first?.window as? TerminalWindow)
+        let left = try #require(sessions.created.first)
+        try app.press("d", keyCode: 2, in: window)
+        try #require(sessions.created.count == 2)
+        let right = try #require(sessions.created.last)
+        try #require(window.firstResponder === right.view)
+        let split = try #require(right.view.superview?.superview as? NSSplitView)
+        right.onEvent?(.backgroundChanged(.red))
+
+        // Set window-owned presentation distinct from the active pane's cached values.
+        window.setFocusedPane(left.view)
+        let divider = try dividerColor(split, leading: true)
+        try expectRoutedSessionPresentation(in: window, from: right)
+        #expect(try dividerColor(split, leading: true) == divider)
+        #expect(window.firstResponder === right.view)
+    }
+
+    private func expectRoutedSessionPresentation(
+        in window: TerminalWindow, from session: CompositionSession
+    ) throws {
+        window.title = "Existing window title"
+        window.backgroundColor = .blue
+        session.latestProgramStatuses = [
+            ProgramStatus(id: "", state: .blocked, isAcknowledged: false)
+        ]
+        session.onEvent?(.programStatusesChanged)
+        let badge = try #require(window.tab.accessoryView)
+        #expect(badge.accessibilityLabel() == "Needs Input")
+        #expect(window.title == "Existing window title")
+        #expect(window.backgroundColor == .blue)
+
+        window.backgroundColor = .blue
+        session.onEvent?(.titleChanged("Build logs"))
+        #expect(window.title == "Build logs")
+        #expect(window.backgroundColor == .blue)
+        #expect(window.tab.accessoryView === badge)
+
+        window.title = "Existing window title"
+        session.onEvent?(.backgroundChanged(.green))
+        #expect(window.backgroundColor == .green)
+        #expect(window.title == "Existing window title")
+        #expect(window.tab.accessoryView === badge)
+
+        window.backgroundColor = .blue
+        session.exit(7)
+        #expect(window.title == "Moon Rabbit — Shell exited (status 7)")
+        #expect(window.tab.accessoryView == nil)
+        #expect(window.backgroundColor == .blue)
+    }
+
     private func expectNativeDividerWidth(_ split: NSSplitView) throws {
         let left = try #require(split.arrangedSubviews.first?.frame)
         let right = try #require(split.arrangedSubviews.last?.frame)
