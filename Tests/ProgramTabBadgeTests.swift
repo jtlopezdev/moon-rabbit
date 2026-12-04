@@ -58,6 +58,7 @@ extension TerminalWindowTests {
         let selected = try #require(second.window)
         first.terminal.send(txt: "done-and-prompt\n")
         let badge = try await awaitVisibleBadge("Result Ready", on: window, shownIn: selected)
+        #expect(second.terminal.programStatusRecords.isEmpty && selected.tab.accessoryView == nil)
         try await waitFor("the next shell prompt") { window.title == "Fixture shell prompt" }
         #expect(window.tab.accessoryView === badge)
 
@@ -71,22 +72,18 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func oneShotCompletionSurvivesProcessExitAndClearsOnFreshLaunch() async throws {
+    func resultSurvivesChildExitWithItsScrollback() async throws {
         let controller = TerminalWindowController()
         defer { controller.window?.close() }
         let window = try #require(controller.window)
-        controller.open(shellFixture(#"printf '\033]7501;state=done\007'"#))
+        controller.open(shellFixture(#"printf 'completed\n\033]7501;state=done\007'"#))
         try await waitFor("the completed child to exit with its result still marked") {
             window.title == TerminalTabTitle.exited(status: 0)
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
-        controller.open(shellFixture("printf 'fresh-launch\\n'; IFS= read -r line"))
-        try await waitFor("the new child to start") {
-            controller.terminal.visibleRowsText(0..<controller.terminal.terminalDimensions.rows)
-                .contains("fresh-launch")
-        }
-        #expect(window.tab.accessoryView == nil)
-        #expect(controller.terminal.programStatusRecords.isEmpty)
+        #expect(
+            String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self).contains(
+                "completed"))
     }
 
     @Test

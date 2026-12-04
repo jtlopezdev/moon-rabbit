@@ -58,7 +58,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func clipboardWriteFromPreviousShellIsDroppedAfterRelaunch() async throws {
+    func clipboardWriteFromExitedShellIsDroppedAfterOpeningAnotherPane() async throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         let app = AppFixture(clipboardWriteFixture) { frame in
@@ -67,18 +67,19 @@ extension TerminalWindowTests {
         }
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
         let terminal = controller.terminal
         try await requestClipboardWrite("original", from: terminal)
+        #expect(pasteboard.string(forType: .string) == "original")
         let previousWrite = try #require(terminal.clipboardWriteHandler)
 
         terminal.send(txt: "exit\n")
         try await waitFor("original shell to exit") {
-            window.title == "Moon Rabbit — Shell exited"
+            controller.window?.title == "Moon Rabbit — Shell exited"
         }
 
-        controller.open(clipboardWriteFixture)
-        try await requestClipboardWrite("replacement", from: terminal)
+        let replacement = try app.splitRight(in: controller)
+        #expect(controller.window?.firstResponder === replacement)
+        try await requestClipboardWrite("replacement", from: replacement)
         previousWrite(Data("stale".utf8))
         #expect(pasteboard.string(forType: .string) == "replacement")
     }

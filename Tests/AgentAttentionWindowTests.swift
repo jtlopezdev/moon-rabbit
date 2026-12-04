@@ -108,6 +108,7 @@ extension TerminalWindowTests {
             !controller.terminal.process.running && !controller.needsInput
                 && window.tab.accessoryView == nil
         }
+        #expect(controller.terminal.programStatusRecords.isEmpty)
     }
 
     @Test
@@ -131,30 +132,6 @@ extension TerminalWindowTests {
                 && controller.needsInput && window.tab.accessoryView != nil
         }
         #expect(controller.terminal.programStatusRecords.count == 1)
-    }
-
-    @Test
-    func replacementShellStartsWithoutThePreviousChildsBlockedReport() async throws {
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window)
-        defer { window.close() }
-        controller.open(statusFixture)
-        sendStatus("app=codex:state=blocked", to: controller)
-        try await waitFor("the original shell to request input") {
-            controller.needsInput && window.tab.accessoryView != nil
-        }
-        sendStatus("exit", to: controller)
-        try await waitFor("the original shell to exit") {
-            window.title == "Moon Rabbit — Shell exited"
-        }
-
-        controller.open(shellFixture("printf 'replacement-ready\\n'; IFS= read -r line"))
-        try await waitFor("the replacement shell to start") {
-            String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
-                .contains("replacement-ready")
-        }
-        #expect(controller.terminal.programStatusRecords.isEmpty)
-        #expect(!controller.needsInput && window.tab.accessoryView == nil)
     }
 
     var statusFixture: ShellLaunchPlan {
@@ -186,5 +163,8 @@ extension TerminalWindowTests {
             window.title == "Moon Rabbit — Shell exited (status 127)"
         }
         #expect(window.isVisible)
+        controller.open(statusFixture)
+        #expect(!controller.terminal.process.running)
+        #expect(window.title == "Moon Rabbit — Shell exited (status 127)")
     }
 }
