@@ -75,6 +75,32 @@ extension TerminalWindowTests {
         #expect(window.firstResponder === right.view)
     }
 
+    @Test
+    func inactiveSplitPresentationAppearsWhenFocused() throws {
+        let sessions = CompositionSessions()
+        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
+        let app = AppFixture(plan, makeSession: sessions.make)
+        defer { app.close() }
+        let window = try #require(app.delegate.controllers.first?.window)
+        let left = try #require(sessions.created.first)
+        try app.press("d", keyCode: 2, in: window)
+        try #require(sessions.created.count == 2)
+        let right = try #require(sessions.created.last)
+        try #require(window.firstResponder === right.view)
+
+        right.onEvent?(.titleChanged("Right logs"))
+        right.onEvent?(.backgroundChanged(.blue))
+        left.onEvent?(.titleChanged("Left logs"))
+        left.onEvent?(.backgroundChanged(.green))
+        #expect(window.firstResponder === right.view)
+        #expect(window.title == "Right logs")
+        #expect(window.backgroundColor == .blue)
+
+        try #require(window.makeFirstResponder(left.view))
+        #expect(window.title == "Left logs")
+        #expect(window.backgroundColor == .green)
+    }
+
     private func expectRoutedSessionPresentation(
         in window: TerminalWindow, from session: CompositionSession
     ) throws {
