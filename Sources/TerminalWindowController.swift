@@ -7,6 +7,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private let closeConfirmation: TerminalCloseConfirmation
     var onClose: ((TerminalWindowController) -> Void)?
     private let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
+    private let isUnoccluded: @MainActor (NSWindow) -> Bool
+    private let directoryTitlePolling: TerminalDirectoryTitlePolling
 
     var terminalView: NSView { activePane.view }
     var paneViews: [NSView] { panes.map(\.view) }
@@ -23,8 +25,16 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     init(
         session: any TerminalSession,
         theme: TerminalTheme = .moonRabbit,
-        closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation()
+        closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
+        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
+            $0.occlusionState.contains(.visible)
+        },
+        waitForDirectoryPoll: @escaping @MainActor () async throws -> Void = {
+            try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(250))
+        }
     ) {
+        self.isUnoccluded = isUnoccluded
+        directoryTitlePolling = TerminalDirectoryTitlePolling(wait: waitForDirectoryPoll)
         let pane = TerminalPane(session: session)
         panes = [pane]
         activePane = pane
@@ -41,7 +51,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         applyActivePanePresentation()
         window.minSize = NSSize(width: 260, height: 150)
         window.delegate = self
-        window.onReveal = { [weak self] in self?.refreshActiveDirectoryTitle() }
+        window.onOrderChange = { [weak self] in self?.synchronizeTabGroup() }
         window.center()
     }
 
@@ -84,6 +94,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         for pane in panes {
             pane.close()
         }
+        directoryTitlePolling.suspend()
         terminalWindow?.setTabIndicator(nil)
     }
 }
@@ -112,7 +123,6 @@ extension TerminalWindowController {
             pane !== activePane
         else { return }
         activePane = pane
-        pane.refreshDirectoryTitle()
         applyActivePanePresentation()
     }
 
@@ -121,6 +131,7 @@ extension TerminalWindowController {
         window?.contentView?.layoutSubtreeIfNeeded()
         applyActivePanePresentation()
         pane.session.launch(plan)
+        synchronizeDirectoryTitlePolling(refreshImmediately: false)
     }
 
     private func installAppearance(for pane: TerminalPane, theme: TerminalTheme) {
@@ -174,7 +185,6 @@ extension TerminalWindowController {
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(survivor.view)
         window.setTabIndicator(tabIndicator)
-        survivor.refreshDirectoryTitle()
         applyActivePanePresentation()
     }
 
@@ -192,15 +202,35 @@ extension TerminalWindowController {
 }
 
 extension TerminalWindowController {
-    func windowDidBecomeKey(_: Notification) { refreshActiveDirectoryTitle() }
+    func windowDidChangeOcclusionState(_: Notification) { synchronizeTabGroup() }
 
-    func windowDidBecomeMain(_: Notification) {
-        if window?.isKeyWindow == false { refreshActiveDirectoryTitle() }
+    func windowDidBecomeKey(_: Notification) { synchronizeTabGroup() }
+
+    private func synchronizeTabGroup() {
+        synchronizeDirectoryTitlePolling()
+        for tab in window?.tabGroup?.windows ?? [] where tab !== window {
+            (tab.windowController as? TerminalWindowController)?.synchronizeDirectoryTitlePolling()
+        }
     }
 
-    private func refreshActiveDirectoryTitle() {
-        activePane.refreshDirectoryTitle()
+    private var shouldPollDirectoryTitle: Bool {
+        activePane.usesDirectoryTitle && activePane.session.isRunning
+            && terminalWindow?.canPollDirectoryTitle(isUnoccluded: isUnoccluded) == true
+    }
+
+    private func synchronizeDirectoryTitlePolling(refreshImmediately: Bool = true) {
+        guard shouldPollDirectoryTitle else { return directoryTitlePolling.suspend() }
+        let started = directoryTitlePolling.start { [weak self] in
+            self?.refreshVisibleDirectoryTitle() == true
+        }
+        if started && refreshImmediately { _ = refreshVisibleDirectoryTitle() }
+    }
+
+    private func refreshVisibleDirectoryTitle() -> Bool {
+        guard shouldPollDirectoryTitle else { return false }
+        activePane.refreshDirectory()
         updateTitle()
+        return true
     }
 
     private func updateTitle() {
@@ -214,5 +244,6 @@ extension TerminalWindowController {
         if let window, let color = activePane.background, window.backgroundColor != color {
             window.backgroundColor = color
         }
+        synchronizeDirectoryTitlePolling(refreshImmediately: false)
     }
 }
