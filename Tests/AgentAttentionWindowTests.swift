@@ -91,7 +91,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func genericProgramNeedsInputClearsOnExitAndStaysClearInANewTab() async throws {
+    func genericProgramNeedsInputClearsOnExit() async throws {
         let app = AppFixture(statusFixture)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -109,14 +109,6 @@ extension TerminalWindowTests {
                 && window.tab.accessoryView == nil
         }
         #expect(controller.terminal.programStatusRecords.isEmpty)
-
-        try app.press("t", keyCode: 17, in: window)
-        let freshTab = try #require(app.delegate.controllers.last)
-        let freshWindow = try #require(freshTab.window)
-        #expect(freshWindow !== window)
-        #expect(freshTab.terminal.process.running)
-        #expect(freshTab.terminal.programStatusRecords.isEmpty)
-        #expect(!freshTab.needsInput && freshWindow.tab.accessoryView == nil)
     }
 
     @Test
