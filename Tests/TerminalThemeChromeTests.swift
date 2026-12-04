@@ -31,9 +31,11 @@ extension TerminalWindowTests {
         let window = try #require(controller.window as? TerminalWindow)
         defer { window.close() }
         let left = controller.terminalView
-        let right = NSView(frame: left.frame)
-        window.installSplit(left: left, right: right)
         let split = try #require(left.superview?.superview as? NSSplitView)
+        #expect(split.arrangedSubviews.count == 1)
+        let right = NSView(frame: left.frame)
+        window.addSplitPane(right)
+        #expect(split.arrangedSubviews.count == 2)
         #expect(split.dividerThickness == 10)
         window.setFocusedPane(left)
         let moonEdge = try dividerColor(split, leading: true)

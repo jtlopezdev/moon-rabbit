@@ -103,11 +103,10 @@ extension TerminalWindowController {
     func splitRight(from plan: ShellLaunchPlan, makeSession: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
         let plan = inheritedLaunchPlan(from: plan)
-        let left = activePane
-        let right = TerminalPane(session: makeSession(left.view.frame))
+        let right = TerminalPane(session: makeSession(activePane.view.frame))
         right.prepare(plan)
         panes.append(right)
-        window.installSplit(left: left.view, right: right.view)
+        window.addSplitPane(right.view)
         installAppearance(for: right, theme: window.theme)
         layoutAndLaunch(right, plan: plan)
     }
@@ -182,7 +181,7 @@ extension TerminalWindowController {
         panes = [survivor]
         activePane = survivor
         target.close()
-        window.removeSplit(keeping: survivor.view)
+        window.removeSplitPane(target.view)
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(survivor.view)
         window.setTabIndicator(tabIndicator)

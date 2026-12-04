@@ -6,7 +6,7 @@ final class TerminalWindow: NSWindow {
     private(set) var theme: TerminalTheme = .moonRabbit
     private let chrome = NSView()
     private let titlebar = TerminalTitlebar()
-    private var split: TerminalSplitView? { chrome.subviews.first as? TerminalSplitView }
+    private let split = TerminalSplitView()
     var onResponderFocused: ((NSView) -> Void)?
     var onOrderChange: (() -> Void)?
 
@@ -55,52 +55,46 @@ final class TerminalWindow: NSWindow {
         accessory.layoutAttribute = .top
         accessory.view = titlebar
         addTitlebarAccessoryViewController(accessory)
-        installContent(TerminalPaneChrome(terminal: terminal))
+        installSplitView()
+        split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
     }
 
-    func installSplit(left: NSView, right: NSView) {
-        guard let leftPane = left.superview as? TerminalPaneChrome else { return }
-        let split = TerminalSplitView(frame: leftPane.frame)
-        split.isVertical = true
-        split.dividerStyle = .paneSplitter
-        leftPane.removeFromSuperview()
-        for pane in [leftPane, TerminalPaneChrome(terminal: right)] {
-            pane.translatesAutoresizingMaskIntoConstraints = true
-            split.addArrangedSubview(pane)
-        }
-        installContent(split)
+    func addSplitPane(_ terminal: NSView) {
+        split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
         chrome.layoutSubtreeIfNeeded()
+        split.adjustSubviews()
         split.setPosition((split.bounds.width - split.dividerThickness) / 2, ofDividerAt: 0)
     }
 
-    func removeSplit(keeping terminal: NSView) {
-        guard let survivor = terminal.superview as? TerminalPaneChrome else { return }
-        survivor.removeFromSuperview()
-        split?.removeFromSuperview()
-        installContent(survivor)
+    func removeSplitPane(_ terminal: NSView) {
+        guard let pane = terminal.superview, pane.superview === split else { return }
+        split.removeArrangedSubview(pane)
+        split.adjustSubviews()
     }
 
-    private func installContent(_ view: NSView) {
-        view.translatesAutoresizingMaskIntoConstraints = false
-        chrome.addSubview(view)
+    private func installSplitView() {
+        split.isVertical = true
+        split.dividerStyle = .paneSplitter
+        split.translatesAutoresizingMaskIntoConstraints = false
+        chrome.addSubview(split)
         let area = chrome.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: area.topAnchor),
-            view.bottomAnchor.constraint(equalTo: area.bottomAnchor),
-            view.leftAnchor.constraint(equalTo: area.leftAnchor),
-            view.rightAnchor.constraint(equalTo: area.rightAnchor),
+            split.topAnchor.constraint(equalTo: area.topAnchor),
+            split.bottomAnchor.constraint(equalTo: area.bottomAnchor),
+            split.leftAnchor.constraint(equalTo: area.leftAnchor),
+            split.rightAnchor.constraint(equalTo: area.rightAnchor),
         ])
     }
 
     func applyTheme(_ theme: TerminalTheme) {
         guard self.theme != theme else { return }
         self.theme = theme
-        split?.needsDisplay = true
+        split.needsDisplay = true
         (tab.accessoryView as? TerminalTabBadge)?.applyTheme(theme)
     }
 
     func setFocusedPane(_ view: NSView) {
-        split?.setFocusedPane(view)
+        split.setFocusedPane(view)
     }
 
     func setTabIndicator(_ indicator: TerminalTabIndicator?) {
