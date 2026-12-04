@@ -33,20 +33,86 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func startsWithThePlannedTitleUntilTheFirstDirectoryPoll() async throws {
-        let session = CompositionSession(frame: .zero)
-        session.directory = "/private/var"
+    func directoryClockStartsAfterLaunchAndRestartsAfterLastClose() async throws {
+        let sessions = CompositionSessions(directory: "/private/var")
         let poll = DirectoryPoll()
-        let controller = TerminalWindowController(
-            session: session, isUnoccluded: { _ in true }, waitForDirectoryPoll: poll.wait)
-        let window = try #require(controller.window)
-        defer { window.close() }
-        controller.open(compositionLaunchPlan)
+        let app = AppFixture(
+            compositionLaunchPlan,
+            directoryTitlePolling: TerminalDirectoryTitlePolling(
+                wait: poll.wait, isUnoccluded: { _ in true }),
+            makeSession: sessions.make)
+        defer { app.close() }
+        let window = try #require(app.delegate.controllers.first?.window)
+        #expect(window.title == "tmp")
         try await waitFor("the first directory poll") { poll.waits == 1 }
+
+        try await poll.advance()
+        #expect(window.title == "var")
+        window.performClose(nil)
+        try await waitFor("the clock to stop after the last window closes") {
+            poll.cancellations == 1 && poll.pending == 0
+        }
+        #expect(app.delegate.controllers.isEmpty)
+        #expect(poll.waits == 2)
+
+        app.delegate.newWindow(nil)
+        let reopened = try #require(app.delegate.controllers.first?.window)
+        #expect(reopened.title == "tmp")
+        try await waitFor("the reopened window to start the clock") { poll.waits == 3 }
+        try await poll.advance()
+        #expect(reopened.title == "var")
+    }
+
+    @Test
+    func directoryTickSkipsHiddenAndOccludedWindowsAndRevealRefreshesImmediately() async throws {
+        let session = CompositionSession(frame: .zero)
+        let occlusion = DirectoryOcclusion()
+        let poll = DirectoryPoll()
+        let app = AppFixture(
+            compositionLaunchPlan,
+            directoryTitlePolling: TerminalDirectoryTitlePolling(
+                wait: poll.wait, isUnoccluded: { _ in occlusion.isUnoccluded }),
+            makeSession: { _ in session })
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        try await waitFor("the first directory poll") { poll.waits == 1 }
+
+        window.orderOut(nil)
+        try #require(!window.isVisible)
+        let hiddenReads = session.directoryReads
+        session.directory = "/private/var"
+        try await poll.advance()
+        #expect(session.directoryReads == hiddenReads)
         #expect(window.title == "tmp")
 
-        poll.release()
-        try await waitFor("the title to reflect the shell directory") { window.title == "var" }
+        window.makeKeyAndOrderFront(nil)
+        try await waitFor("a directory title update when the window is revealed") {
+            window.title == "var"
+        }
+        try await expectOccludedDirectoryIsSkipped(
+            in: window, controller: controller, session: session, occlusion: occlusion, poll: poll)
+    }
+
+    private func expectOccludedDirectoryIsSkipped(
+        in window: NSWindow, controller: TerminalWindowController, session: CompositionSession,
+        occlusion: DirectoryOcclusion, poll: DirectoryPoll
+    ) async throws {
+        #expect(poll.waits == 2)
+        let reads = session.directoryReads
+        session.directory = "/private/etc"
+        occlusion.isUnoccluded = false
+        let notification = Notification(
+            name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        controller.windowDidChangeOcclusionState(notification)
+        try await poll.advance()
+        #expect(session.directoryReads == reads)
+        #expect(window.title == "var")
+
+        occlusion.isUnoccluded = true
+        controller.windowDidChangeOcclusionState(notification)
+        #expect(window.title == "etc")
+        #expect(window.tab.toolTip == "/private/etc")
     }
 
     @Test
@@ -68,9 +134,15 @@ extension TerminalWindowTests {
 @MainActor
 private final class CompositionSessions {
     private(set) var created: [CompositionSession] = []
+    private let directory: String?
+
+    init(directory: String? = nil) {
+        self.directory = directory
+    }
 
     func make(_ frame: NSRect) -> any TerminalSession {
         let session = CompositionSession(frame: frame)
+        session.directory = directory
         created.append(session)
         return session
     }
@@ -83,6 +155,7 @@ private final class CompositionSession: TerminalSession {
     private(set) var isClosed = false
     var latestProgramStatuses: [ProgramStatus] = []
     private(set) var programStatusReads = 0
+    private(set) var directoryReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var directory: String?
 
@@ -113,10 +186,16 @@ private final class CompositionSession: TerminalSession {
     }
 
     func shellDirectory() -> String? {
-        directory
+        directoryReads += 1
+        return directory
     }
 
     func foregroundActivity() -> TerminalForeground {
         isRunning ? .shell : .inactive
     }
+}
+
+@MainActor
+private final class DirectoryOcclusion {
+    var isUnoccluded = true
 }
