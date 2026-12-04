@@ -15,6 +15,7 @@ struct AppFixture {
         _ plan: ShellLaunchPlan,
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
         defaults: UserDefaults = AppFixture.isolatedDefaults(),
+        directoryTitlePolling: TerminalDirectoryTitlePolling = .init(),
         makeSession: @escaping TerminalSessionFactory = { SwiftTermSession(frame: $0) }
     ) {
         #expect(
@@ -24,7 +25,7 @@ struct AppFixture {
         previousWindowsMenu = application.windowsMenu
         delegate = TerminalApplicationDelegate(
             launchPlan: plan, closeConfirmation: closeConfirmation, defaults: defaults,
-            makeSession: makeSession)
+            directoryTitlePolling: directoryTitlePolling, makeSession: makeSession)
         delegate.applicationDidFinishLaunching(
             Notification(name: NSApplication.didFinishLaunchingNotification, object: application))
     }
