@@ -21,20 +21,11 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 
 | To do this | Press |
 | --- | --- |
-| Open a new window | ⌘N |
-| Open a new tab | ⌘T |
 | Open a second terminal side by side | ⌘D |
-| Search output in the current pane | ⌘F |
-| Copy | ⌘C |
-| Paste | ⌘V |
-| Make text bigger | ⌘+ or ⌘= |
-| Make text smaller | ⌘− |
-| Reset text size | ⌘0 |
-| Close the active pane, or a tab with one pane | ⌘W |
 | Jump to the next pane that needs input, across tabs and windows | ⌘⇧U |
 | Toggle Option as Meta for text keys in the current pane | ⌘⌥O |
 
-- **Tabs and panes.** New tabs and splits start in the current folder when Moon Rabbit can find it, or your home folder otherwise. Click a pane or choose **Window > Focus Other Pane** to switch. The window’s close button closes the whole tab.
+- **Tabs and panes.** New tabs and splits start in the current folder when Moon Rabbit can find it, or your home folder otherwise. In a split tab, **⌘W** closes the active pane. The window’s close button closes the whole tab.
 - **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting if a command is still using the pane, a tool is waiting for you, or closing might interrupt work.
 - **Themes.** Choose **Moon Rabbit**, **Mercury Mist**, **Mars Afterglow**, **Jupiter Clover**, or **Venus Ribbon** from **View > Theme**. Moon Rabbit remembers your choice across windows and follows your Mac’s light or dark appearance.
 
