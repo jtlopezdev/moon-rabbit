@@ -6,8 +6,14 @@ import SwiftTerm
 
 @MainActor
 extension TerminalWindowController {
-    convenience init() {
-        self.init(session: SwiftTermSession(frame: TerminalWindow.defaultContentRect))
+    convenience init(
+        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
+            $0.occlusionState.contains(.visible)
+        }
+    ) {
+        self.init(
+            session: SwiftTermSession(frame: TerminalWindow.defaultContentRect),
+            isUnoccluded: isUnoccluded)
     }
 
     var terminal: LocalProcessTerminalView {
