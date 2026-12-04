@@ -26,7 +26,7 @@ protocol TerminalSession: AnyObject {
     func zoomText(_ zoom: TerminalTextZoom)
     func performHistoryAction(_ action: TerminalHistoryAction)
     func launch(_ plan: ShellLaunchPlan)
-    // Explicit close is permanent. A child exiting on its own leaves the session reusable.
+    // Each pane launches once. Natural exit leaves its contents available until close.
     func close()
     func shellDirectory() -> String?
     func foregroundActivity() -> TerminalForeground
@@ -34,17 +34,22 @@ protocol TerminalSession: AnyObject {
 
 @MainActor
 final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate {
+    private enum Lifetime {
+        case unlaunched, launched, closed
+    }
+
     private let terminal: SystemAppearanceTerminalView
     private let childEnvironment: [String]
     private let clipboard: TerminalClipboard
     private let programAttention: TerminalProgramAttention
     private var backgroundObservation: NSKeyValueObservation?
-    private(set) var isClosed = false
+    private var lifetime = Lifetime.unlaunched
     var onEvent: ((TerminalSessionEvent) -> Void)?
 
     var view: NSView { terminal }
     var isRunning: Bool { terminal.process.running }
-    var canLaunch: Bool { !isClosed && !isRunning && !terminal.process.windingDown }
+    var canLaunch: Bool { lifetime == .unlaunched }
+    var isClosed: Bool { lifetime == .closed }
     var programStatuses: [ProgramStatus] {
         terminal.programStatusRecords.map(ProgramStatus.init)
     }
@@ -113,8 +118,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func launch(_ plan: ShellLaunchPlan) {
         guard canLaunch else { return }
-        terminal.clearProgramStatus(id: "")
-        clipboard.activate()
+        lifetime = .launched
         terminal.startProcess(
             executable: plan.executable, args: plan.arguments, environment: childEnvironment,
             execName: plan.argumentZero, currentDirectory: plan.directory)
@@ -122,7 +126,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func close() {
         guard !isClosed else { return }
-        isClosed = true
+        lifetime = .closed
         clipboard.deactivate()
         programAttention.stop()
         terminal.setProgramStatusReceiptHandler(nil)
