@@ -1,33 +1,39 @@
+import AppKit
+
 @MainActor
 final class TerminalDirectoryTitlePolling {
     private let wait: @MainActor () async throws -> Void
+    let isUnoccluded: @MainActor (NSWindow) -> Bool
     private var task: Task<Void, Never>?
 
-    init(wait: @escaping @MainActor () async throws -> Void) {
+    init(
+        wait: @escaping @MainActor () async throws -> Void = {
+            try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(250))
+        },
+        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
+            $0.occlusionState.contains(.visible)
+        }
+    ) {
         self.wait = wait
+        self.isUnoccluded = isUnoccluded
     }
 
     deinit { task?.cancel() }
 
-    func start(_ refresh: @escaping @MainActor () -> Bool) -> Bool {
-        guard task == nil else { return false }
+    func start(_ refresh: @escaping @MainActor () -> Void) {
+        guard task == nil else { return }
         task = Task { [weak self, wait] in
             defer {
                 if !Task.isCancelled { self?.task = nil }
             }
-            do {
-                repeat {
-                    try Task.checkCancellation()
-                    try await wait()
-                } while !Task.isCancelled && refresh()
-            } catch {
-                return
+            while !Task.isCancelled, (try? await wait()) != nil {
+                guard !Task.isCancelled else { return }
+                refresh()
             }
         }
-        return true
     }
 
-    func suspend() {
+    func stop() {
         task?.cancel()
         task = nil
     }

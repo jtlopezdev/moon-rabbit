@@ -27,6 +27,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let launchPlan: ShellLaunchPlan
     private let makeSession: TerminalSessionFactory
     private let closeConfirmation: TerminalCloseConfirmation
+    private let directoryTitlePolling: TerminalDirectoryTitlePolling
     var themePreference: TerminalThemePreference
     private(set) var controllers: [TerminalWindowController] = []
 
@@ -34,11 +35,13 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         launchPlan: ShellLaunchPlan,
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
         defaults: UserDefaults = .standard,
+        directoryTitlePolling: TerminalDirectoryTitlePolling = TerminalDirectoryTitlePolling(),
         makeSession: @escaping TerminalSessionFactory
     ) {
         self.launchPlan = launchPlan
         self.makeSession = makeSession
         self.closeConfirmation = closeConfirmation
+        self.directoryTitlePolling = directoryTitlePolling
         themePreference = TerminalThemePreference(defaults: defaults)
     }
 
@@ -81,6 +84,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        directoryTitlePolling.stop()
         for controller in controllers {
             controller.closeSession()
         }
@@ -102,14 +106,12 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         activeController?.splitRight(from: launchPlan, makeSession: makeSession)
     }
 
-    @objc private func focusOtherPane(_ sender: Any?) {
-        activeController?.focusOtherPane()
-    }
-
     @objc private func closeFocusedPane(_ sender: Any?) {
         activeController?.closeFocusedPane()
     }
+}
 
+extension TerminalApplicationDelegate {
     var activeController: TerminalWindowController? {
         let application = NSApplication.shared
         let window =
@@ -121,17 +123,29 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         let plan = source?.inheritedLaunchPlan(from: launchPlan) ?? launchPlan
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
-            session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation)
+            session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
+            isUnoccluded: directoryTitlePolling.isUnoccluded)
         controller.onClose = { [weak self] closed in
-            self?.controllers.removeAll { $0 === closed }
+            self?.removeController(closed)
         }
         controllers.append(controller)
         if let source, let window = controller.window {
             source.window?.addTabbedWindow(window, ordered: .above)
         }
         controller.open(plan)
+        directoryTitlePolling.start { [weak self] in
+            guard let self else { return }
+            for controller in controllers { controller.refreshVisibleDirectoryTitle() }
+        }
     }
 
+    private func removeController(_ controller: TerminalWindowController) {
+        controllers.removeAll { $0 === controller }
+        if controllers.isEmpty { directoryTitlePolling.stop() }
+    }
+}
+
+extension TerminalApplicationDelegate {
     private func makeMenu(windowMenu: NSMenu) -> NSMenu {
         let menu = NSMenu()
         let application = NSMenu()
@@ -189,32 +203,6 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension TerminalApplicationDelegate {
-    private func makeWindowMenu() -> NSMenu {
-        let window = NSMenu(title: "Window")
-        window.addItem(
-            withTitle: "Show Previous Tab", action: #selector(NSWindow.selectPreviousTab(_:)),
-            keyEquivalent: "{")
-        window.addItem(
-            withTitle: "Show Next Tab", action: #selector(NSWindow.selectNextTab(_:)),
-            keyEquivalent: "}")
-        window.addItem(
-            withTitle: "Move Tab to New Window", action: #selector(NSWindow.moveTabToNewWindow(_:)),
-            keyEquivalent: "")
-        window.addItem(
-            withTitle: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)),
-            keyEquivalent: "")
-        window.addItem(.separator())
-        window.addItem(
-            withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: ""
-        ).target = self
-        window.addItem(
-            withTitle: "Jump to Next Needs Input",
-            action: #selector(jumpToNextNeedsInput(_:)),
-            keyEquivalent: "U"
-        ).target = self
-        return window
-    }
-
     @objc func jumpToNextNeedsInput(_ sender: Any?) {
         let panes = controllersInTabOrder.flatMap {
             controller -> [(view: NSView, needsInput: Bool, window: NSWindow)] in
