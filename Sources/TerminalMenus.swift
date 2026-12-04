@@ -81,3 +81,35 @@ extension TerminalApplicationDelegate {
         activeController?.performHistoryAction(.selectLastCommandOutput)
     }
 }
+
+extension TerminalApplicationDelegate {
+    func makeWindowMenu() -> NSMenu {
+        let window = NSMenu(title: "Window")
+        window.addItem(
+            withTitle: "Show Previous Tab", action: #selector(NSWindow.selectPreviousTab(_:)),
+            keyEquivalent: "{")
+        window.addItem(
+            withTitle: "Show Next Tab", action: #selector(NSWindow.selectNextTab(_:)),
+            keyEquivalent: "}")
+        window.addItem(
+            withTitle: "Move Tab to New Window", action: #selector(NSWindow.moveTabToNewWindow(_:)),
+            keyEquivalent: "")
+        window.addItem(
+            withTitle: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)),
+            keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(
+            withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: ""
+        ).target = self
+        window.addItem(
+            withTitle: "Jump to Next Needs Input",
+            action: #selector(jumpToNextNeedsInput(_:)),
+            keyEquivalent: "U"
+        ).target = self
+        return window
+    }
+
+    @objc private func focusOtherPane(_ sender: Any?) {
+        activeController?.focusOtherPane()
+    }
+}

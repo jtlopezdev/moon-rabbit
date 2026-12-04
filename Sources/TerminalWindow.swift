@@ -8,19 +8,15 @@ final class TerminalWindow: NSWindow {
     private let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
     var onResponderFocused: ((NSView) -> Void)?
-    var onOrderChange: (() -> Void)?
-
-    override func orderOut(_ sender: Any?) {
-        super.orderOut(sender)
-        onOrderChange?()
-    }
+    var onReveal: (() -> Void)?
 
     override func makeKeyAndOrderFront(_ sender: Any?) {
+        let wasVisible = isVisible
         super.makeKeyAndOrderFront(sender)
-        onOrderChange?()
+        if !wasVisible && isVisible && !isKeyWindow { onReveal?() }
     }
 
-    func canPollDirectoryTitle(isUnoccluded: @MainActor (NSWindow) -> Bool) -> Bool {
+    func canRefreshDirectoryTitle(isUnoccluded: @MainActor (NSWindow) -> Bool) -> Bool {
         // The selected window displays the directory titles of the whole tab group.
         let titleWindow =
             tabGroup?.isTabBarVisible == true ? tabGroup?.selectedWindow ?? self : self

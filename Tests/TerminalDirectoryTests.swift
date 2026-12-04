@@ -6,212 +6,136 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
-    func anExplicitTitleOverridesTheDirectoryUntilCleared() async throws {
+    func oneDirectoryTickRefreshesBothVisibleNativeTabTitles() async throws {
         let poll = DirectoryPoll()
-        let controller = directoryController(poll: poll)
-        let window = try #require(controller.window)
-        defer { window.close() }
-        controller.open(explicitTitleFixture)
-        try await waitFor("first directory poll") { poll.waits == 1 }
-        controller.terminal.send(txt: "title\n")
-        try await waitFor("explicit title") { window.tab.title == "Logs" }
-        try expectCenteredWindowTitle("Logs", in: window)
-        controller.open(directoryTitleFixture)
-        try await changeDirectory(in: controller)
-        poll.release()
-        try await waitFor("poll cancellation or completion") { poll.cancelled || poll.waits == 2 }
-        #expect(window.tab.title == "Logs")
-        #expect(window.tab.toolTip == "Logs")
-        #expect(poll.cancelled)
-
-        controller.terminal.send(txt: "clear\n")
-        try await waitFor("directory title and resumed polling") {
-            window.tab.title == "var" && poll.waits == 2
+        let visibility = DirectoryTitleVisibility()
+        let app = directoryApp(poll: poll) { $0 === visibility.eligibleWindow }
+        defer { app.close() }
+        let first = try #require(app.delegate.controllers.first)
+        let firstWindow = try #require(first.window)
+        try await waitFor("the initial directory wait") { poll.waits == 1 }
+        try app.press("t", keyCode: 17, in: firstWindow)
+        let second = try #require(app.delegate.controllers.last)
+        let secondWindow = try #require(second.window)
+        let group = try #require(firstWindow.tabGroup)
+        try await waitFor("the two native tab titles to be visible") {
+            group.isTabBarVisible && group.selectedWindow === secondWindow
         }
-        try expectCenteredWindowTitle("var", in: window)
-        #expect(window.tab.toolTip == "/private/var")
+
+        try await changeDirectory(to: "var", in: first.terminal)
+        try await changeDirectory(to: "etc", in: second.terminal)
+        #expect(firstWindow.tab.title == "tmp" && secondWindow.tab.title == "tmp")
+        #expect(poll.waits == 1 && poll.pending == 1)
+        visibility.eligibleWindow = secondWindow
+        try await poll.advance()
+        #expect(firstWindow.tab.title == "var" && firstWindow.tab.toolTip == "/private/var")
+        #expect(secondWindow.tab.title == "etc" && secondWindow.tab.toolTip == "/private/etc")
+        #expect(group.selectedWindow === secondWindow)
+        try expectCenteredWindowTitle("etc", in: secondWindow)
     }
 
     @Test
-    func directoryTitlesPauseWhileTheWindowIsHidden() async throws {
-        let plan = directoryTitleFixture
+    func directoryTickFollowsTheFocusedSplitAndRespectsExplicitTitles() async throws {
         let poll = DirectoryPoll()
-        let controller = directoryController(poll: poll)
+        let app = directoryApp(poll: poll)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        defer { window.close() }
-        controller.open(plan)
-        try await waitFor("the first directory poll") { poll.waits == 1 }
-        window.orderOut(nil)
-        try #require(!window.isVisible)
-        try await waitFor("the hidden poll to cancel") { poll.cancelled }
-
-        try await changeDirectory(in: controller)
-        #expect(controller.inheritedLaunchPlan(from: plan).directory == "/private/var")
-        #expect(poll.waits == 1)
-        #expect(window.title == "tmp")
-
-        window.makeKeyAndOrderFront(nil)
-        try await waitFor("a refreshed title and resumed poll after reveal") {
-            window.title == "var" && poll.waits == 2
-        }
-    }
-
-    @Test
-    func directoryTitlePollingFollowsTheFocusedSplitPane() async throws {
-        let poll = DirectoryPoll()
-        let controller = directoryController(poll: poll)
-        let window = try #require(controller.window)
-        defer { window.close() }
-        let plan = directoryTitleFixture
-        controller.open(plan)
         let left = controller.terminal
-        try await waitFor("the left shell to enter its launch directory") {
-            String(decoding: left.getBufferAsData(), as: UTF8.self).contains("directory-ready")
-        }
-        controller.splitRight(from: plan) { SwiftTermSession(frame: $0) }
-        try #require(controller.terminal !== left)
-        try await waitFor("a directory poll while the right pane is focused") { poll.waits > 0 }
-
-        try await changeDirectory(in: controller)
-        #expect(window.title == "tmp")
-        poll.release()
-        try await waitFor("the right pane's new directory title") { window.title == "var" }
-        #expect(window.tab.title == "var")
-        #expect(window.tab.toolTip == "/private/var")
+        try await waitFor("the initial directory wait") { poll.waits == 1 }
+        let right = try app.splitRight(in: controller)
+        try await changeDirectory(to: "var", in: right)
+        #expect(window.tab.title == "tmp")
+        try await poll.advance()
+        #expect(window.tab.title == "var" && window.tab.toolTip == "/private/var")
 
         controller.focusOtherPane()
         #expect(controller.terminal === left)
-        #expect(window.title == "tmp")
-        #expect(window.tab.toolTip == "/private/tmp")
+        #expect(window.tab.title == "tmp" && window.tab.toolTip == "/private/tmp")
+        controller.focusOtherPane()
+        #expect(controller.terminal === right)
+        try await verifyExplicitTitle(in: window, terminal: right, poll: poll)
     }
 
-    @Test
-    func directoryTitlesTrackBackgroundTabsInAVisibleGroup() async throws {
-        let second = TerminalWindowController()
-        let selected = try #require(second.window)
-        let poll = DirectoryPoll()
-        let controller = directoryController(poll: poll) { $0 === selected }
-        let window = try #require(controller.window)
-        defer {
-            selected.close()
-            window.close()
-        }
-        controller.open(directoryTitleFixture)
-        window.addTabbedWindow(selected, ordered: .above)
-        second.open(directoryTitleFixture)
-        let group = try #require(window.tabGroup)
-        try await waitFor("the second tab to appear") {
-            group.isTabBarVisible && group.selectedWindow === selected && poll.waits == 1
-        }
+    private func verifyExplicitTitle(
+        in window: NSWindow, terminal: LocalProcessTerminalView, poll: DirectoryPoll
+    ) async throws {
+        terminal.send(txt: "title\n")
+        try await waitFor("explicit title") { window.tab.title == "Logs" }
+        try expectCenteredWindowTitle("Logs", in: window)
+        try await changeDirectory(to: "etc", in: terminal)
+        try await poll.advance()
+        #expect(window.tab.title == "Logs" && window.tab.toolTip == "Logs")
 
-        try await changeDirectory(in: controller)
-        poll.release()
-        try await waitFor("background tab directory title") { window.tab.title == "var" }
-        #expect(window.tab.toolTip == "/private/var")
-        #expect(group.selectedWindow === selected)
+        terminal.send(txt: "clear\n")
+        try await waitFor("the current directory to replace the explicit title") {
+            window.tab.title == "etc"
+        }
+        try expectCenteredWindowTitle("etc", in: window)
+        #expect(window.tab.toolTip == "/private/etc")
     }
 
-    @Test
-    func directoryPollingTracksOcclusionOfTheSelectedTab() async throws {
-        let poll = DirectoryPoll()
-        let occlusion = TestOcclusion()
-        let selectedController = TerminalWindowController()
-        let selected = try #require(selectedController.window)
-        let controller = directoryController(poll: poll) {
-            $0 === selected && occlusion.isUnoccluded
-        }
-        let window = try #require(controller.window)
-        defer {
-            window.close()
-            selected.close()
-        }
-        controller.open(directoryTitleFixture)
-        window.addTabbedWindow(selected, ordered: .above)
-        selectedController.open(directoryTitleFixture)
-        try await waitFor("the background tab’s first poll") { poll.waits == 1 }
-
-        occlusion.setUnoccluded(false, in: selectedController, window: selected)
-        try await waitFor("the occluded group’s poll to cancel") { poll.cancelled }
-        try await changeDirectory(in: controller)
-        #expect(window.tab.title == "tmp")
-        #expect(poll.waits == 1)
-
-        occlusion.setUnoccluded(true, in: selectedController, window: selected)
-        try await waitFor("a refreshed background title after reveal") {
-            window.tab.title == "var" && poll.waits == 2
-        }
-    }
-
-    private func directoryController(
+    private func directoryApp(
         poll: DirectoryPoll, isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = { _ in true }
-    ) -> TerminalWindowController {
-        TerminalWindowController(
-            session: SwiftTermSession(frame: TerminalWindow.defaultContentRect),
-            isUnoccluded: isUnoccluded, waitForDirectoryPoll: poll.wait)
+    ) -> AppFixture {
+        AppFixture(
+            directoryTitleFixture,
+            directoryTitlePolling: TerminalDirectoryTitlePolling(
+                wait: poll.wait, isUnoccluded: isUnoccluded))
     }
 
     private var directoryTitleFixture: ShellLaunchPlan {
-        let script = #"""
-            printf 'directory-ready\n'
-            IFS= read -r line && cd /private/var || exit
-            printf 'directory-changed\n'
-            IFS= read -r line
-            """#
-        return shellFixture(script)
+        shellFixture(
+            #"""
+            while IFS= read -r action; do
+                case "$action" in
+                    var|etc) cd "/private/$action" || exit 1; printf 'changed:%s\n' "$PWD" ;;
+                    title) printf '\033]0;Logs\007' ;;
+                    clear) printf '\033]0; \007' ;;
+                esac
+            done
+            """#)
     }
 
-    private var explicitTitleFixture: ShellLaunchPlan {
-        let script = #"""
-            IFS= read -r line || exit
-            printf '\033]0;Logs\007'
-            IFS= read -r line && cd /private/var || exit
-            printf 'directory-changed\n'
-            IFS= read -r line || exit
-            printf '\033]0; \007'
-            IFS= read -r line
-            """#
-        return shellFixture(script)
-    }
-
-    private func changeDirectory(in controller: TerminalWindowController) async throws {
-        controller.terminal.send(txt: "change\n")
-        try await waitFor("the shell to change directory") {
-            String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
-                .contains("directory-changed")
+    private func changeDirectory(to folder: String, in terminal: LocalProcessTerminalView)
+        async throws
+    {
+        terminal.send(txt: "\(folder)\n")
+        try await waitFor("the shell to change to \(folder)") {
+            String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+                .contains("changed:/private/\(folder)")
         }
     }
+}
+
+@MainActor
+private final class DirectoryTitleVisibility {
+    weak var eligibleWindow: NSWindow?
 }
 
 @MainActor
 final class DirectoryPoll {
     private var tick: AsyncStream<Void>.Continuation?
     private(set) var waits = 0
-    private(set) var cancelled = false
+    private(set) var pending = 0
+    private(set) var cancellations = 0
 
     func wait() async throws {
         let (stream, continuation) = AsyncStream<Void>.makeStream()
         tick = continuation
         waits += 1
+        pending += 1
+        defer { pending -= 1 }
         var iterator = stream.makeAsyncIterator()
         _ = await iterator.next()
-        cancelled = Task.isCancelled
+        if Task.isCancelled { cancellations += 1 }
         try Task.checkCancellation()
     }
 
-    func release() {
+    func advance() async throws {
+        let previousWaits = waits
         tick?.finish()
-    }
-}
-
-@MainActor
-private final class TestOcclusion {
-    private(set) var isUnoccluded = true
-
-    func setUnoccluded(
-        _ isUnoccluded: Bool, in controller: TerminalWindowController, window: NSWindow
-    ) {
-        self.isUnoccluded = isUnoccluded
-        controller.windowDidChangeOcclusionState(
-            Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window))
+        try await waitFor("the shared poll to wait for its next tick") { waits > previousWaits }
+        #expect(waits == previousWaits + 1 && pending == 1)
     }
 }
