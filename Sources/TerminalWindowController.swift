@@ -132,12 +132,16 @@ extension TerminalWindowController {
             guard let self, let pane else { return }
             pane.receive(event)
             switch event {
-            case .programStatusesChanged, .exited, .launchFailed:
-                self.terminalWindow?.setTabIndicator(self.tabIndicator)
-            case .titleChanged, .backgroundChanged:
-                break
+            case .programStatusesChanged:
+                self.updateTabIndicator()
+            case .exited, .launchFailed:
+                self.updateTabIndicator()
+                self.updateTitle(for: pane)
+            case .titleChanged:
+                self.updateTitle(for: pane)
+            case .backgroundChanged:
+                self.updateBackground(for: pane)
             }
-            if pane === self.activePane { self.applyActivePanePresentation() }
         }
         pane.session.installAppearance(theme: theme)
     }
@@ -148,6 +152,8 @@ extension TerminalWindowController {
             needsInput: indicators.contains(.needsInput),
             hasReadyResult: indicators.contains(.resultReady))
     }
+
+    private func updateTabIndicator() { terminalWindow?.setTabIndicator(tabIndicator) }
 }
 
 extension TerminalWindowController {
@@ -177,7 +183,7 @@ extension TerminalWindowController {
         window.removeSplitPane(target.view)
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(survivor.view)
-        window.setTabIndicator(tabIndicator)
+        updateTabIndicator()
         applyActivePanePresentation()
     }
 
@@ -215,19 +221,25 @@ extension TerminalWindowController {
             terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
         else { return }
         activePane.refreshDirectory()
-        updateTitle()
+        updateTitle(for: activePane)
     }
 
-    private func updateTitle() {
-        let title = activePane.tabTitle(homeDirectory: homeDirectory)
+    private func updateTitle(for pane: TerminalPane) {
+        guard pane === activePane else { return }
+        let title = pane.tabTitle(homeDirectory: homeDirectory)
         terminalWindow?.setTerminalTitle(title.label, toolTip: title.toolTip)
+    }
+
+    private func updateBackground(for pane: TerminalPane) {
+        guard pane === activePane, let window, let color = pane.background,
+            window.backgroundColor != color
+        else { return }
+        window.backgroundColor = color
     }
 
     private func applyActivePanePresentation() {
         terminalWindow?.setFocusedPane(activePane.view)
-        updateTitle()
-        if let window, let color = activePane.background, window.backgroundColor != color {
-            window.backgroundColor = color
-        }
+        updateTitle(for: activePane)
+        updateBackground(for: activePane)
     }
 }
