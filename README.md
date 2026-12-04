@@ -101,7 +101,7 @@ The probe runs optimized Release builds in base, head, head, base order, with ei
 
 The report records the grid size, both commits, median and p95 latency, CPU (including the probe), throughput, and individual samples. Repeat comparisons to measure variability before setting a merge threshold.
 
-To compare two local ad hoc Release builds, run this from a logged-in Mac desktop.
+To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Xcode set to a toolchain that includes Swift 6.3 or later.
 
 ```sh
 python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/head/Moon Rabbit.app" results
