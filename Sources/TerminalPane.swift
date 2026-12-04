@@ -34,11 +34,6 @@ final class TerminalPane {
                 foreground: session.foregroundActivity(), needsInput: needsInput)
     }
 
-    var usesDirectoryTitle: Bool {
-        if case .directory = title { return !session.isClosed }
-        return false
-    }
-
     init(session: any TerminalSession) {
         self.session = session
     }
@@ -81,8 +76,10 @@ final class TerminalPane {
         return path
     }
 
-    func refreshDirectory() {
-        guard let directory = session.shellDirectory() else { return }
+    func refreshDirectoryTitle() {
+        guard case .directory = title, session.isRunning, !session.isClosed,
+            let directory = session.shellDirectory()
+        else { return }
         title = .directory(directory)
     }
 
