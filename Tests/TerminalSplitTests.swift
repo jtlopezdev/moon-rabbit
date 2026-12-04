@@ -39,6 +39,7 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         let left = controller.terminal
+        let attachment = WindowAttachmentProbe(in: left)
         try await expectSplitGrid(left, marker: "full")
         let fullGrid = left.terminalDimensions
         let frame = window.frame
@@ -56,6 +57,7 @@ extension TerminalWindowTests {
             !right.process.running && left.terminalDimensions == fullGrid
         }
         try expectSurvivingPane(controller, left: left, in: window)
+        #expect(attachment.window === window && !attachment.wasDetached)
         #expect(window.frame == frame)
         #expect(left.process.shellPid == pid)
         try await expectSplitGrid(left, marker: "restored")
@@ -134,6 +136,7 @@ extension TerminalWindowTests {
         try #require(controller.paneViews.count == 2)
         #expect(controller.paneViews.first === left)
         #expect(controller.paneViews.last === right)
+        #expect(abs(left.frame.width - right.frame.width) <= 1)
         #expect(
             left.convert(left.bounds, to: nil).maxX <= right.convert(right.bounds, to: nil).minX)
         return right
@@ -208,5 +211,21 @@ extension TerminalWindowTests {
 
     private func splitTranscript(_ terminal: LocalProcessTerminalView) -> String {
         String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+    }
+}
+
+private final class WindowAttachmentProbe: NSView {
+    private(set) var wasDetached = false
+
+    init(in view: NSView) {
+        super.init(frame: .zero)
+        view.addSubview(self)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { wasDetached = true }
     }
 }
