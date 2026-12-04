@@ -33,20 +33,19 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func startsWithThePlannedTitleUntilTheFirstDirectoryPoll() async throws {
+    func startsWithThePlannedTitleAndKeepsItOnStatusChanges() throws {
         let session = CompositionSession(frame: .zero)
         session.directory = "/private/var"
-        let poll = DirectoryPoll()
-        let controller = TerminalWindowController(
-            session: session, isUnoccluded: { _ in true }, waitForDirectoryPoll: poll.wait)
+        let controller = TerminalWindowController(session: session)
         let window = try #require(controller.window)
         defer { window.close() }
         controller.open(compositionLaunchPlan)
-        try await waitFor("the first directory poll") { poll.waits == 1 }
         #expect(window.title == "tmp")
+        #expect(session.directoryReads == 0)
 
-        poll.release()
-        try await waitFor("the title to reflect the shell directory") { window.title == "var" }
+        session.onEvent?(.programStatusesChanged)
+        #expect(window.title == "tmp")
+        #expect(session.directoryReads == 0)
     }
 
     @Test
@@ -85,6 +84,7 @@ private final class CompositionSession: TerminalSession {
     private(set) var programStatusReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var directory: String?
+    private(set) var directoryReads = 0
 
     var programStatuses: [ProgramStatus] {
         programStatusReads += 1
@@ -113,7 +113,8 @@ private final class CompositionSession: TerminalSession {
     }
 
     func shellDirectory() -> String? {
-        directory
+        directoryReads += 1
+        return directory
     }
 
     func foregroundActivity() -> TerminalForeground {
