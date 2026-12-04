@@ -9,7 +9,7 @@ extension TerminalWindowTests {
     func clipboardWritesFollowTheFocusedSplitPane() async throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let app = AppFixture(clipboardWriteFixture) { frame in
+        let app = AppFixture(clipboardWriteFixture()) { frame in
             SwiftTermSession(
                 frame: frame, clipboardPasteboard: pasteboard, isClipboardTarget: { _ in true })
         }
@@ -36,7 +36,7 @@ extension TerminalWindowTests {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         try #require(pasteboard.setString("original", forType: .string))
-        let app = AppFixture(clipboardWriteFixture) { frame in
+        let app = AppFixture(clipboardWriteFixture()) { frame in
             SwiftTermSession(
                 frame: frame, clipboardPasteboard: pasteboard, isClipboardTarget: { _ in false })
         }
@@ -58,30 +58,34 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func clipboardWriteFromExitedShellIsDroppedAfterOpeningAnotherPane() async throws {
+    func closingSessionRevokesQueuedClipboardWritesWhileChildIsStillRunning() async throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let app = AppFixture(clipboardWriteFixture) { frame in
+        let app = AppFixture(clipboardWriteFixture(ignoresTermination: true)) { frame in
             SwiftTermSession(
                 frame: frame, clipboardPasteboard: pasteboard, isClipboardTarget: { _ in true })
         }
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
         let terminal = controller.terminal
+        defer {
+            if terminal.process.running { terminal.send(txt: "exit\n") }
+        }
         try await requestClipboardWrite("original", from: terminal)
+        try #require(pasteboard.string(forType: .string) == "original")
+        // SwiftTerm captures the write handler before dispatching it to the main actor.
+        let queuedWrite = try #require(terminal.clipboardWriteHandler)
+        let shell = terminal.process.shellPid
+
+        controller.closeSession()
+        try #require(terminal.process.running && shell > 0 && terminal.process.shellPid == shell)
+        try #require(window.firstResponder === terminal && controller.terminal === terminal)
+        queuedWrite(Data("stale".utf8))
         #expect(pasteboard.string(forType: .string) == "original")
-        let previousWrite = try #require(terminal.clipboardWriteHandler)
 
         terminal.send(txt: "exit\n")
-        try await waitFor("original shell to exit") {
-            controller.window?.title == "Moon Rabbit — Shell exited"
-        }
-
-        let replacement = try app.splitRight(in: controller)
-        #expect(controller.window?.firstResponder === replacement)
-        try await requestClipboardWrite("replacement", from: replacement)
-        previousWrite(Data("stale".utf8))
-        #expect(pasteboard.string(forType: .string) == "replacement")
+        try await waitFor("the clipboard fixture to exit") { !terminal.process.running }
     }
 
     private func copyThroughMenu(in window: NSWindow, app: AppFixture) throws {
@@ -94,8 +98,8 @@ extension TerminalWindowTests {
         try #require(app.application.sendAction(action, to: responder, from: copy))
     }
 
-    private var clipboardWriteFixture: ShellLaunchPlan {
-        shellFixture(
+    private func clipboardWriteFixture(ignoresTermination: Bool = false) -> ShellLaunchPlan {
+        let script =
             #"""
             /bin/stty -echo || exit 1
             printf 'write-ready\n'
@@ -103,7 +107,8 @@ extension TerminalWindowTests {
                 [ "$payload" != exit ] || exit 0
                 printf '\033]52;c;%s\033\\write-sent:%s\n' "$payload" "$payload"
             done
-            """#)
+            """#
+        return shellFixture(ignoresTermination ? "trap '' TERM\n\(script)" : script)
     }
 
     private func requestClipboardWrite(_ text: String, from terminal: LocalProcessTerminalView)
