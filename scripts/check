@@ -128,7 +128,8 @@ while IFS= read -r -d '' path; do
     case "$path" in
         Sources/*) has_source=true ;;
         Tests/*) has_tests=true ;;
-        *) fail "Place first-party Swift files under Sources/ or Tests/: $path" ;;
+        scripts/latency/*) ;;
+        *) fail "Place first-party Swift files under Sources/, Tests/, or scripts/latency/: $path" ;;
     esac
     files+=("$root/$path")
 done < "$results/swift-files"

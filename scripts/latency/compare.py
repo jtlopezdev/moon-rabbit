@@ -13,6 +13,7 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
+RELEASE_ARCHITECTURE = "arm64"
 
 
 def measure(app, probe, directory):
@@ -60,11 +61,15 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as temporary:
-        probe = Path(temporary) / "WindowProbe.dylib"
-        subprocess.run(["xcrun", "clang", "-fobjc-arc", "-dynamiclib", "-Wall", "-Werror",
-                        "-framework", "AppKit", "-framework", "ScreenCaptureKit", "-framework",
-                        "CoreMedia", "-framework", "CoreVideo", "-o", probe, HERE / "WindowProbe.m"],
-                       check=True)
+        directory = Path(temporary)
+        startup = directory / "StartProbe.o"
+        probe = directory / "WindowProbe.dylib"
+        target = f"{RELEASE_ARCHITECTURE}-apple-macos26.0"
+        subprocess.run(["xcrun", "clang", "-target", target, "-Wall", "-Werror", "-c",
+                        HERE / "StartProbe.c", "-o", startup], check=True)
+        subprocess.run(["xcrun", "swiftc", "-target", target, "-swift-version", "6", "-O",
+                        "-warnings-as-errors", "-module-cache-path", directory / "ModuleCache",
+                        "-emit-library", HERE / "WindowProbe.swift", startup, "-o", probe], check=True)
         runs = {"base": [], "head": []}
         for n, label in enumerate(("base", "head", "head", "base"), 1):
             runs[label].append(measure(getattr(args, label).resolve(), probe, output / f"{n}-{label}"))
@@ -73,7 +78,7 @@ def main():
         raise RuntimeError("The two builds must sustain output at the same terminal dimensions.")
     cols, rows = grids.pop()
     report = ["## Typing under sustained output", "", f"macOS {platform.mac_ver()[0]}, "
-              f"{platform.machine()}, {cols} columns × {rows} rows. Two runs per build.", "",
+              f"{RELEASE_ARCHITECTURE}, {cols} columns × {rows} rows. Two runs per build.", "",
               "| Build | Samples | Median ms | p95 ms | App CPU % | PTY MiB/s |",
               "|---|---:|---:|---:|---:|---:|", *(summarize(k, v) for k, v in runs.items())]
     print("\n".join(report))
