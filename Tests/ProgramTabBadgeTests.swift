@@ -58,6 +58,7 @@ extension TerminalWindowTests {
         let selected = try #require(second.window)
         first.terminal.send(txt: "done-and-prompt\n")
         let badge = try await awaitVisibleBadge("Result Ready", on: window, shownIn: selected)
+        #expect(second.terminal.programStatusRecords.isEmpty && selected.tab.accessoryView == nil)
         try await waitFor("the next shell prompt") { window.title == "Fixture shell prompt" }
         #expect(window.tab.accessoryView === badge)
 
