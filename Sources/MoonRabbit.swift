@@ -12,6 +12,7 @@ enum MoonRabbit {
             application.run()
             return
         }
+        TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
         let delegate = TerminalApplicationDelegate(launchPlan: LoginAccount.launchPlan()) {
             SwiftTermSession(frame: $0)
         }

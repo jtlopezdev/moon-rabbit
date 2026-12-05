@@ -10,6 +10,15 @@ struct TerminalThemeTests {
     }
 
     @Test
+    func onlyAValidLegacyThemeFillsAnUnsetSelection() {
+        let migrated = TerminalTheme.legacySelection(hasSelection: false, rawValue: "mercuryMist")
+        #expect(migrated == .mercuryMist)
+        #expect(TerminalTheme.legacySelection(hasSelection: true, rawValue: "mercuryMist") == nil)
+        #expect(TerminalTheme.legacySelection(hasSelection: false, rawValue: "retired") == nil)
+        #expect(TerminalTheme.legacySelection(hasSelection: false, rawValue: nil) == nil)
+    }
+
+    @Test
     func preferencesKeepTheirOriginalIdentifiers() {
         #expect(
             TerminalTheme.allCases.map(\.rawValue) == [
