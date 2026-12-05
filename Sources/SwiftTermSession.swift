@@ -53,7 +53,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
-    var programStatuses: [ProgramStatus] { programAttention.programStatuses }
+    var programStatuses: [ProgramStatus] { isClosed ? [] : programAttention.programStatuses }
 
     init(
         frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,

@@ -4,17 +4,18 @@
 import SwiftTerm
 import Synchronization
 
-extension ProgramStatus {
+extension ProgramStatusReport {
     fileprivate init(_ record: TerminalProgramStatus) {
-        let state: State =
+        let state: ProgramStatus.State =
             switch record.state {
             case .blocked: .blocked
             case .done: .done
             case .working: .working
             case .idle, .error: .other
             }
-        self.init(
+        let status = ProgramStatus(
             id: record.id, state: state, isAcknowledged: record.isAcknowledged, app: record.app)
+        self.init(status: status, revision: record.reportRevision)
     }
 }
 
@@ -24,36 +25,34 @@ final class TerminalProgramAttention {
     private let reports = TerminalAttentionReports()
     private var task: Task<Void, Never>?
 
-    var programStatuses: [ProgramStatus] {
-        let records = terminal?.programStatusRecords ?? []
-        let titleRevision = reports.titleAttentionRevision
-        return records.map { record in
-            ProgramStatus(record).consideringCodexTitle(
-                requiresAction: record.reportRevision == titleRevision)
-        }
-    }
+    var programStatuses: [ProgramStatus] { reports.programStatuses }
 
     init(terminal: LocalProcessTerminalView) {
         self.terminal = terminal
         let readForeground = terminal.process.makeForegroundProcessReader()
-        terminal.setTerminalTitleReceiptHandler { [reports] title in
-            reports.observeTitle(title)
-        }
-        terminal.setProgramStatusReceiptHandler { [reports] records in
-            reports.observe(records) {
-                guard let process = readForeground(), process.foregroundGroup != process.shellGroup
-                else { return nil }
-                return TerminalForegroundJob(
+        let foregroundJob: @Sendable () -> TerminalForegroundJob? = {
+            readForeground().map { process in
+                TerminalForegroundJob(
                     shellPID: process.shellPID, shellGroup: process.shellGroup,
                     group: process.foregroundGroup)
             }
+        }
+        terminal.setTerminalTitleReceiptHandler { [reports] title in
+            let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
+            reports.observeTitle(
+                requiresAction: requiresAction,
+                foregroundJob: requiresAction ? foregroundJob() : nil)
+        }
+        terminal.setProgramStatusReceiptHandler { [reports] records, reset in
+            reports.observe(
+                records, reset: reset, foregroundJob: records.isEmpty ? nil : foregroundJob())
         }
     }
 
     func takeTitleAttentionChange() -> Bool { reports.takeTitleAttentionChange() }
 
     func watch() {
-        guard reports.hasOwnedReports, ProgramAttention.needsInput(for: programStatuses) else {
+        guard reports.shouldWatch else {
             stop()
             return
         }
@@ -80,7 +79,7 @@ final class TerminalProgramAttention {
                 job.shellHasForeground(terminal.process)
             }
         }
-        if reports.hasOwnedReports { return true }
+        if !reports.jobs.isEmpty { return true }
         stop()
         return false
     }
@@ -88,26 +87,27 @@ final class TerminalProgramAttention {
 
 private final class TerminalAttentionReports: Sendable {
     private struct State: Sendable {
-        var observed: Set<UInt64> = []
-        var jobs: [TerminalForegroundJob: Set<UInt64>] = [:]
-        var codexRootRevision: UInt64?
-        var titleRequiresAction = false
+        var attention = ProgramAttentionState()
         var titleAttentionChanged = false
     }
 
     private let state = Mutex(State())
 
-    var hasOwnedReports: Bool { state.withLock { !$0.jobs.isEmpty } }
-    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.jobs } }
-    var titleAttentionRevision: UInt64? {
-        state.withLock { $0.titleRequiresAction ? $0.codexRootRevision : nil }
+    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.attention }.jobs }
+    var programStatuses: [ProgramStatus] { state.withLock { $0.attention }.statuses }
+
+    var shouldWatch: Bool {
+        let snapshot = state.withLock { $0.attention }
+        return !snapshot.jobs.isEmpty
+            && ProgramAttention.needsInput(for: snapshot.statuses)
     }
 
-    func observeTitle(_ title: String) {
-        let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
+    func observeTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob?) {
         state.withLock { state in
-            guard state.titleRequiresAction != requiresAction else { return }
-            state.titleRequiresAction = requiresAction
+            let updated = state.attention.receivingTitle(
+                requiresAction: requiresAction, foregroundJob: foregroundJob)
+            guard updated.actionTitle != state.attention.actionTitle else { return }
+            state.attention = updated
             state.titleAttentionChanged = true
         }
     }
@@ -120,29 +120,13 @@ private final class TerminalAttentionReports: Sendable {
         }
     }
 
-    func observe(_ records: [TerminalProgramStatus], foregroundJob: () -> TerminalForegroundJob?) {
-        let revisions = Set(
-            records.lazy.filter {
-                let status = ProgramStatus($0)
-                return status.needsInput || status.canUseCodexTitle
-            }.map(\.reportRevision))
-        let codexRootRevision = records.first { ProgramStatus($0).isActiveCodexRoot }?
-            .reportRevision
+    func observe(
+        _ records: [TerminalProgramStatus], reset: Bool, foregroundJob: TerminalForegroundJob?
+    ) {
+        let reports = records.map(ProgramStatusReport.init)
         state.withLock { state in
-            if state.codexRootRevision != nil, codexRootRevision == nil {
-                state.titleRequiresAction = false
-            }
-            state.codexRootRevision = codexRootRevision
-            let newReports = revisions.subtracting(state.observed)
-            state.observed = revisions
-            state.jobs = state.jobs.compactMapValues { reports in
-                let remaining = reports.intersection(revisions)
-                return remaining.isEmpty ? nil : remaining
-            }
-            // Sample the PTY at parse time. A later foreground change cannot
-            // establish or transfer ownership of an existing report.
-            guard !newReports.isEmpty, let job = foregroundJob() else { return }
-            state.jobs[job, default: []].formUnion(newReports)
+            state.attention = state.attention.receivingReports(
+                reports, reset: reset, foregroundJob: foregroundJob)
         }
     }
 }

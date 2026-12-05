@@ -1,32 +1,45 @@
 diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
-index 9ee7671..d335bd8 100644
 --- a/Sources/SwiftTerm/Apple/AppleTerminalView.swift
 +++ b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
-@@ -1321 +1321 @@ public final class TerminalInputSender: Sendable {
+@@ -1321 +1321 @@
 -        var registerInput: (@Sendable ([UInt8]) -> Void)?
 +        var registerInput: (@Sendable ([UInt8], Bool) -> Void)?
-@@ -1331 +1331 @@ public final class TerminalInputSender: Sendable {
+@@ -1331 +1331 @@
 -        registerInput: @escaping @Sendable ([UInt8]) -> Void,
 +        registerInput: @escaping @Sendable ([UInt8], Bool) -> Void,
-@@ -1357,0 +1358,4 @@ public final class TerminalInputSender: Sendable {
+@@ -1357,0 +1358,4 @@
 +        send(data: data, acknowledgesProgramResult: true)
 +    }
 +
 +    func send(data: ArraySlice<UInt8>, acknowledgesProgramResult: Bool) {
-@@ -1363 +1367 @@ public final class TerminalInputSender: Sendable {
+@@ -1363 +1367 @@
 -        handlers.register?(bytes)
 +        handlers.register?(bytes, acknowledgesProgramResult)
-@@ -1618 +1622,3 @@ extension TerminalView {
+@@ -1618 +1622,3 @@
 -            registerInput: { bytes in owner.registerUserInput(bytes) },
 +            registerInput: { bytes, acknowledgesProgramResult in
 +                owner.registerUserInput(bytes, acknowledgesProgramResult: acknowledgesProgramResult)
 +            },
-@@ -4969,0 +4976,4 @@ extension TerminalView {
+@@ -4970 +4976,16 @@
+-        programStatusState.withLock { $0 = records }
++        publishProgramStatus(records, reset: false)
++    }
++
++#if os(macOS)
++    public nonisolated func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?) {
++        publishProgramStatus(records, reset: true)
++    }
++#endif
++
++    private nonisolated func publishProgramStatus(_ records: [TerminalProgramStatus]?, reset: Bool) {
 +#if os(macOS)
 +        let receiptHandler = programStatusReceiptHandler.withLock { $0 }
-+        receiptHandler?(records)
++        guard records != nil || receiptHandler != nil else { return }
++        receiptHandler?(records ?? programStatusRecords, reset)
 +#endif
-@@ -4982,0 +4993,12 @@ extension TerminalView {
++        if let records { programStatusState.withLock { $0 = records } }
+@@ -4981,0 +5003,12 @@
++    }
 +
 +    /// Removes the exact reports observed by the host if its foreground
 +    /// check succeeds while parsing is excluded by the terminal lock.
@@ -38,7 +51,6 @@ index 9ee7671..d335bd8 100644
 +            terminal.clearProgramStatusReports(revisions: revisions)
 +            return true
 +        }
-+    }
 diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 index 97ff326..620ab96 100644
 --- a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
@@ -50,21 +62,22 @@ index 97ff326..620ab96 100644
 -            terminal.registerUserInput(bytes[...])
 +            terminal.registerUserInput(bytes[...], acknowledgesProgramResult: acknowledgesProgramResult)
 diff --git a/Sources/SwiftTerm/ProgramStatus.swift b/Sources/SwiftTerm/ProgramStatus.swift
-index 59712d0..67cf287 100644
 --- a/Sources/SwiftTerm/ProgramStatus.swift
 +++ b/Sources/SwiftTerm/ProgramStatus.swift
-@@ -27,0 +28,4 @@ public struct TerminalProgramStatus: Equatable, Sendable {
+@@ -27,0 +28,4 @@
 +    /// Changes on every report, including a replacement with identical contents.
 +    public internal(set) var reportRevision: UInt64 = 0
 +    /// Whether the host has acknowledged this result through input.
 +    public internal(set) var isAcknowledged = false
-@@ -34,0 +39 @@ struct TerminalProgramStatusStore {
+@@ -34,0 +39 @@
 +    private var revision: UInt64 = 0
-@@ -58,0 +64,3 @@ struct TerminalProgramStatusStore {
+@@ -58,0 +64,3 @@
 +        revision &+= 1
 +        var record = record
 +        record.reportRevision = revision
-@@ -76,0 +85,11 @@ struct TerminalProgramStatusStore {
+@@ -74,0 +83,11 @@
++    }
++
 +    mutating func clear(revisions: Set<UInt64>) -> Bool {
 +        remove { revisions.contains($0.reportRevision) }
 +    }
@@ -74,9 +87,20 @@ index 59712d0..67cf287 100644
 +        root.isAcknowledged = true
 +        records[root.id] = root
 +        return true
+@@ -100 +119,6 @@
+-        if programStatusStore.clear(id: id) { programStatusDidChange() }
++        let changed = programStatusStore.clear(id: id)
++        if id.isEmpty {
++            programStatusDidReset(recordsChanged: changed)
++        } else if changed {
++            programStatusDidChange()
++        }
+@@ -107 +131,14 @@
+-        if programStatusStore.removeActiveRecords() { programStatusDidChange() }
++        let changed = programStatusStore.removeActiveRecords()
++        programStatusDidReset(recordsChanged: changed)
 +    }
 +
-@@ -109,0 +129,8 @@ extension Terminal {
 +    func clearProgramStatusReports(revisions: Set<UInt64>) {
 +        if programStatusStore.clear(revisions: revisions) { programStatusDidChange() }
 +    }
@@ -85,35 +109,47 @@ index 59712d0..67cf287 100644
 +        if programStatusStore.acknowledgeResult() { programStatusDidChange() }
 +    }
 +
++    private func programStatusDidReset(recordsChanged: Bool) {
++        tdel?.programStatusReset(source: self, records: recordsChanged ? programStatusRecords : nil)
 diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
-index a60121d..c544a35 100644
 --- a/Sources/SwiftTerm/Terminal.swift
 +++ b/Sources/SwiftTerm/Terminal.swift
-@@ -3137 +3137,2 @@ open class Terminal {
+@@ -319,0 +320,4 @@
++
++    /// Receives a root clear or the end of an active program in parser order.
++    /// A nil snapshot means the status records did not change.
++    func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?)
+@@ -3137 +3141,2 @@
 -    func registerUserInput(_ data: ArraySlice<UInt8>) {
 +    func registerUserInput(_ data: ArraySlice<UInt8>, acknowledgesProgramResult: Bool = true) {
 +        if acknowledgesProgramResult && !data.isEmpty { acknowledgeProgramResult() }
-@@ -3552,0 +3554 @@ open class Terminal {
+@@ -3552,0 +3558 @@
 +            acknowledgeProgramResult()
-@@ -3567,0 +3570 @@ open class Terminal {
+@@ -3567,0 +3574 @@
 +            acknowledgeProgramResult()
-@@ -9426,0 +9430,4 @@ open class Terminal {
+@@ -9426,0 +9434,4 @@
 +        // A forwarded button or wheel event is input. Motion and releases are not acknowledgments.
 +        let isMotion = buttonFlags & 32 != 0
 +        let isRelease = buttonFlags & (64 | 3) == 3
 +        if !isMotion && !isRelease { acknowledgeProgramResult() }
+@@ -10763,0 +10775,4 @@
++
++    func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?) {
++        if let records { programStatusChanged(source: source, records: records) }
++    }
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -4368 +4368,19 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4368 +4368,20 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
-+    nonisolated let programStatusReceiptHandler = Locked<(@Sendable ([TerminalProgramStatus]) -> Void)?>(nil)
++    nonisolated let programStatusReceiptHandler = Locked<(@Sendable ([TerminalProgramStatus], Bool) -> Void)?>(nil)
 +    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Void)?>(nil)
 +
-+    /// Observes changes before publication to the UI. The handler runs with the
-+    /// terminal lock held and must return quickly without calling the terminal.
++    /// Observes snapshots before publication to the UI. The second argument
++    /// identifies a reset, including when the snapshot is unchanged. The
++    /// handler runs under the terminal lock and must not call the terminal.
 +    public nonisolated func setProgramStatusReceiptHandler(
-+        _ handler: (@Sendable ([TerminalProgramStatus]) -> Void)?
++        _ handler: (@Sendable ([TerminalProgramStatus], Bool) -> Void)?
 +    ) {
 +        programStatusReceiptHandler.withLock { $0 = handler }
 +    }
@@ -125,10 +161,10 @@ diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac
 +    ) {
 +        terminalTitleReceiptHandler.withLock { $0 = handler }
 +    }
-@@ -4483,0 +4502,2 @@ public nonisolated func setTerminalTitle(source: Terminal, title: String) {
+@@ -4483,0 +4503,2 @@ public nonisolated func setTerminalTitle(source: Terminal, title: String) {
 +        let receiptHandler = terminalTitleReceiptHandler.withLock { $0 }
 +        receiptHandler?(title)
-@@ -4766,3 +4786,3 @@ extension TerminalView: TerminalKeyboardHost {
+@@ -4766,3 +4787,3 @@ extension TerminalView: TerminalKeyboardHost {
      public func keyboardRouter(send event: TerminalKeyEvent, bytes: [UInt8]) {
 -        send(bytes)
 +        inputSender.send(data: bytes[...], acknowledgesProgramResult: event.event.eventType != .release)
