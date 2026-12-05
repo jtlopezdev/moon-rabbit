@@ -77,6 +77,8 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     }
 
     func installAppearance(theme: TerminalTheme) {
+        // SwiftTerm keeps Core Graphics active if Metal initialization fails.
+        try? terminal.setUseMetal(true)
         applyTheme(theme)
         backgroundObservation = terminal.layer?.observe(\.backgroundColor) { [weak self] _, _ in
             Task { @MainActor in self?.reportBackground() }
@@ -134,7 +136,17 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal.setTerminalTitleReceiptHandler(nil)
         terminal.terminate()
         terminal.discardPromisedFiles()
-        terminal.updateUiClosed()
+        closeTerminalUI()
+    }
+
+    private func closeTerminalUI() {
+        guard !terminal.updateUiClosed() else { return }
+        // Keep the view alive until SwiftTerm can release any in-flight GPU work.
+        Task { [terminal] in
+            while (try? await Task.sleep(for: .milliseconds(100))) != nil {
+                if terminal.updateUiClosed() { return }
+            }
+        }
     }
 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
