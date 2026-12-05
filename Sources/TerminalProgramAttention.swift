@@ -14,7 +14,7 @@ extension ProgramStatusReport {
             case .idle, .error: .other
             }
         let status = ProgramStatus(
-            id: record.id, state: state, isAcknowledged: record.isAcknowledged, app: record.app)
+            id: record.id, state: state, isAcknowledged: false, app: record.app)
         self.init(status: status, revision: record.reportRevision)
     }
 }
@@ -46,6 +46,9 @@ final class TerminalProgramAttention {
         terminal.setProgramStatusReceiptHandler { [reports] records, reset in
             reports.observe(
                 records, reset: reset, foregroundJob: records.isEmpty ? nil : foregroundJob())
+        }
+        terminal.setUserInputReceiptHandler { [reports] in
+            reports.acknowledgeResult()
         }
     }
 
@@ -117,6 +120,14 @@ private final class TerminalAttentionReports: Sendable {
             let changed = state.titleAttentionChanged
             state.titleAttentionChanged = false
             return changed
+        }
+    }
+
+    func acknowledgeResult() -> Bool {
+        state.withLock { state in
+            guard let updated = state.attention.acknowledgingResult() else { return false }
+            state.attention = updated
+            return true
         }
     }
 

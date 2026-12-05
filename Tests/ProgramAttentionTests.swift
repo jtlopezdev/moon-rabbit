@@ -75,6 +75,25 @@ struct ProgramAttentionTests {
 }
 
 struct ProgramAttentionStateTests {
+    @Test
+    func inputAcknowledgesOnlyTheCurrentRootResult() throws {
+        let child = ProgramStatusReport(
+            status: ProgramStatus(id: "worker", state: .done, isAcknowledged: false), revision: 1)
+        let first = codexReport(.done, revision: 2)
+        let beforeResult = ProgramAttentionState().receivingReports([child])
+        #expect(beforeResult.acknowledgingResult() == nil)
+
+        let ready = beforeResult.receivingReports([child, first])
+        let acknowledged = try #require(ready.acknowledgingResult())
+        #expect(acknowledged.acknowledgingResult() == nil)
+        let settled = acknowledged.receivingTitle(requiresAction: false)
+            .receivingReports([first], reset: true)
+        #expect(settled.statuses.first?.hasReadyResult == false)
+
+        let replacement = settled.receivingReports([codexReport(.done, revision: 3)])
+        #expect(replacement.statuses.first?.hasReadyResult == true)
+    }
+
     @Test(arguments: [true, false])
     func appliesActionTitleInEitherReceiptOrder(titleFirst: Bool) {
         let initial = ProgramAttentionState()
