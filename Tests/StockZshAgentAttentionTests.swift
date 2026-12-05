@@ -105,7 +105,7 @@ extension TerminalWindowTests {
         try await waitForStockZshAttentionToClear(in: controller)
     }
 
-    private func stockZshApp() -> AppFixture {
+    func stockZshApp() -> AppFixture {
         let plan = ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
             directory: "/private/tmp")
@@ -114,7 +114,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func waitForStockZsh(_ terminal: LocalProcessTerminalView) async throws -> pid_t {
+    func waitForStockZsh(_ terminal: LocalProcessTerminalView) async throws -> pid_t {
         terminal.send(txt: #"printf '%s-%s\n' stock-zsh ready"# + "\n")
         try await waitFor("stock zsh to print its ready marker") {
             stockZshTranscript(terminal).contains("stock-zsh-ready\n")
@@ -179,7 +179,7 @@ extension TerminalWindowTests {
         window.sendEvent(event)
     }
 
-    private func waitForStockZshAttentionToClear(in controller: TerminalWindowController)
+    func waitForStockZshAttentionToClear(in controller: TerminalWindowController)
         async throws
     {
         try await waitFor("Needs Input to clear while zsh remains alive") {
