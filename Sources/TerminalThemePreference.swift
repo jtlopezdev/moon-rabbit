@@ -11,6 +11,15 @@ struct TerminalThemePreference {
         selected = TerminalTheme.saved(defaults.string(forKey: Self.key))
     }
 
+    static func migrateLegacySelection(in defaults: UserDefaults, from domain: String) {
+        let hasSelection = defaults.object(forKey: key) != nil
+        let legacyValue = defaults.persistentDomain(forName: domain)?[key] as? String
+        let theme = TerminalTheme.legacySelection(hasSelection: hasSelection, rawValue: legacyValue)
+        if let theme {
+            defaults.set(theme.rawValue, forKey: key)
+        }
+    }
+
     mutating func select(_ theme: TerminalTheme) {
         selected = theme
         defaults.set(theme.rawValue, forKey: Self.key)

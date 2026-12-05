@@ -142,10 +142,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = MoonRabbit;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
-				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.app;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jtlopezdev.moonrabbit;
 				PRODUCT_MODULE_NAME = MoonRabbit;
 				PRODUCT_NAME = "Moon Rabbit";
 			};
@@ -155,11 +157,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = MoonRabbit;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
-				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.app;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jtlopezdev.moonrabbit;
 				PRODUCT_MODULE_NAME = MoonRabbit;
 				PRODUCT_NAME = "Moon Rabbit";
 			};
