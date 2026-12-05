@@ -186,6 +186,14 @@ release_executable="$release_app/Contents/MacOS/Moon Rabbit"
 release_info="$release_app/Contents/Info.plist"
 [[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
     fail "Release must display the name Moon Rabbit."
+[[ "$(plutil -extract CFBundleIdentifier raw -o - "$release_info")" == io.github.jtlopezdev.moonrabbit ]] ||
+    fail "Release must use the Moon Rabbit bundle identifier."
+release_version="$(plutil -extract CFBundleShortVersionString raw -expect string -o - "$release_info")" ||
+    fail "Release must have a version string."
+release_build="$(plutil -extract CFBundleVersion raw -expect string -o - "$release_info")" ||
+    fail "Release must have a build number string."
+[[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Release must use a three-part version."
+[[ "$release_build" =~ ^[1-9][0-9]*$ ]] || fail "Release must use a positive integer build number."
 [[ "$(plutil -extract LSApplicationCategoryType raw -o - "$release_info")" == public.app-category.utilities ]] ||
     fail "Release must use the Utilities app category."
 check_microphone_usage "$release_info"

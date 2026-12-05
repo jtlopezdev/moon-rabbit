@@ -71,6 +71,11 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
     static func saved(_ rawValue: String?) -> Self {
         rawValue.flatMap(Self.init(rawValue:)) ?? .moonRabbit
     }
+
+    static func legacySelection(hasSelection: Bool, rawValue: String?) -> Self? {
+        guard !hasSelection else { return nil }
+        return rawValue.flatMap(Self.init(rawValue:))
+    }
 }
 
 struct TerminalThemePalette {
