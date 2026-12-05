@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 import SwiftTerm
 import Testing
 
@@ -75,6 +76,7 @@ struct TerminalWindowTests {
             reportedSize("initial-size:", in: tab) != nil
         }
         let size = tab.terminal.terminalDimensions
+        #expect(tab.terminal.isUsingMetalRenderer == (MTLCreateSystemDefaultDevice() != nil))
         #expect(size.rows > 0 && size.cols > 0)
         #expect(reportedSize("initial-size:", in: tab) == "\(size.rows) \(size.cols)")
     }
@@ -86,8 +88,11 @@ struct TerminalWindowTests {
         defer { controller.closeSession() }
         try await waitFor("running child") { transcript(controller).contains("waiting") }
         #expect(controller.terminal.process.running)
+        #expect(controller.terminal.isUsingMetalRenderer == (MTLCreateSystemDefaultDevice() != nil))
         controller.window?.close()
-        try await waitFor("child cleanup") { !controller.terminal.process.running }
+        try await waitFor("child and renderer cleanup") {
+            !controller.terminal.process.running && !controller.terminal.isUsingMetalRenderer
+        }
         controller.closeSession()
         controller.open(shellFixture("printf 'reopened\\n'"))
         #expect(!controller.terminal.process.running)

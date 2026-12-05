@@ -1,0 +1,23 @@
+diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
+--- a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
++++ b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
+@@ -1025,5 +1025,5 @@
+-    func removeMetalRenderer () -> Bool {
++    func removeMetalRenderer (timeout: TimeInterval = 5) -> Bool {
+         precondition(currentSession()?.terminal.terminalLock.isLockedByCurrentThread != true,
+                      "Metal teardown cannot wait while the terminal lock is held")
+         return withRenderState { state in
+-            guard state.renderer?.waitForIdle() != false else { return false }
++            guard state.renderer?.waitForIdle(timeout: timeout) != false else { return false }
+diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+--- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
++++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+@@ -1293,2 +1293,3 @@
+-    /// Returns `false` when committed GPU work is still active. In that case,
+-    /// the complete Metal graph stays attached and the owner must retry.
++    /// Checks committed GPU work without waiting for it on the main actor.
++    /// If it is still active, returns `false` and keeps the Metal graph attached
++    /// until the owner retries.
+@@ -1304,1 +1305,1 @@
+-            guard renderOwner.removeMetalRenderer() else { return false }
++            guard renderOwner.removeMetalRenderer(timeout: 0) else { return false }
