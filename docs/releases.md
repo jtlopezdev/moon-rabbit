@@ -42,7 +42,7 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.xcarchive/dSYMs/Moon Rabbit.app.dSY
 - Open the shell, type a command, switch tabs, and open a split. Confirm that quitting with a running command shows the expected prompt.
 - Check actual microphone permission and voice input from a supported CLI on the first release and whenever the app’s signing or microphone permissions change.
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
-- For changes to Codex integration, run `make test-codex` on the selected commit. For rendering changes, compare visible typing latency, CPU, and throughput using the [existing latency benchmark](../README.md#comparing-typing-latency).
+- For changes to Codex integration, run `make test-codex` on the selected commit.
 
 Before publishing, query the remote where you’ll publish, shown here as `origin`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
 
