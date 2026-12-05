@@ -25,6 +25,7 @@ extension TerminalWindowTests {
     ) async throws {
         left.send(txt: "done\n")
         try await awaitIndicator("Result Ready", in: window)
+        let finishedReport = try #require(left.programStatusRecords.first)
         try await ProgramBadgeFixture.writeLine("other-pane-input", in: right)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
         try #require(window.makeFirstResponder(left))
@@ -34,7 +35,7 @@ extension TerminalWindowTests {
         try await waitFor("the reporting pane's input to acknowledge completion") {
             window.tab.accessoryView == nil
         }
-        #expect(left.programStatusRecords.first?.isAcknowledged == true)
+        #expect(left.programStatusRecords.first == finishedReport)
         left.send(txt: "\n")
         try await ProgramBadgeFixture.awaitLine("a", in: left)
         left.send(txt: "done\n")
@@ -141,6 +142,8 @@ extension TerminalWindowTests {
         try await awaitIndicator("Result Ready", in: window)
         #expect(!controller.needsInput)
         #expect(window.subtitle == "Result Ready")
+        left.send(txt: "\n")
+        try await waitFor("the left result to clear") { window.tab.accessoryView == nil }
         right.send(txt: "done-with-blocked-child\n")
         try await verifyAcknowledgedRootPreservesBlockedChild(in: right, window: window)
     }
@@ -150,15 +153,12 @@ extension TerminalWindowTests {
     ) async throws {
         try await awaitIndicator("Needs Input", in: window)
         terminal.pasteText("answer")
-        try await waitFor("the root result to be acknowledged") {
-            terminal.programStatusRecords.first(where: { $0.id.isEmpty })?.isAcknowledged == true
-        }
         let child = try #require(terminal.programStatusRecords.first(where: { $0.id == "prompt" }))
         #expect(child.effectiveApp == "fixture-backup")
         #expect(child.state == .blocked)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
-        terminal.send(txt: "\nclear-child\n")
-        try await awaitIndicator("Result Ready", in: window)
+        terminal.feed(text: "\u{1B}]7501;id=prompt:state=clear\u{7}")
+        try await waitFor("the cleared child to leave no badge") { window.tab.accessoryView == nil }
     }
 
     private func verifyMouseAcknowledgment(in terminal: LocalProcessTerminalView, window: NSWindow)
@@ -170,9 +170,11 @@ extension TerminalWindowTests {
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
         terminal.mouseMoved(with: try mouseEvent(.mouseMoved, in: terminal, window: window))
-        #expect(terminal.programStatusRecords.first?.isAcknowledged == false)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        #expect(window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
         terminal.mouseDown(with: try mouseEvent(.leftMouseDown, in: terminal, window: window))
-        #expect(terminal.programStatusRecords.first?.isAcknowledged == true)
         let rows = 0..<terminal.terminalDimensions.rows
         try await waitFor("the child to report its mouse bytes") {
             terminal.visibleRowsText(rows).contains { $0.hasPrefix("mouse=<") && $0.hasSuffix(">") }
@@ -223,8 +225,8 @@ extension TerminalWindowTests {
         }
     }
 
-    private func awaitIndicator(_ label: String, in window: NSWindow) async throws {
-        try await waitFor("the tab to indicate \(label)") {
+    func awaitIndicator(_ label: String?, in window: NSWindow) async throws {
+        try await waitFor("the tab indicator to show \(label ?? "no badge")") {
             window.tab.accessoryView?.accessibilityLabel() == label
         }
     }

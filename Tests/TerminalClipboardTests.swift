@@ -18,10 +18,9 @@ extension TerminalWindowTests {
         controller.terminal.feed(text: "\u{1B}]7501;state=done\u{7}")
 
         try await cancelUnsafePastes(in: controller, window: window)
-        #expect(controller.terminal.programStatusRecords.first?.isAcknowledged == false)
+        try await awaitIndicator("Result Ready", in: window)
         controller.terminal.pasteText("safe")
-        try await waitForOutput("safe", in: controller)
-        #expect(controller.terminal.programStatusRecords.first?.isAcknowledged == true)
+        try await waitFor("the sent paste to clear the result") { window.tab.accessoryView == nil }
         controller.terminal.send(txt: "\r")
         try await waitForOutput("[received:safe]", in: controller)
         #expect(!clipboardOutput(controller.terminal).contains("[received:discarded]"))
@@ -99,6 +98,7 @@ extension TerminalWindowTests {
         try await waitForOutput("read-ready", in: controller)
         controller.terminal.send(txt: "query\n")
         try await waitFor("clipboard read dialog") { window.attachedSheet != nil }
+        try await awaitIndicator("Result Ready", in: window)
         let sheet = try #require(window.attachedSheet)
         if !unchanged {
             pasteboard.clearContents()
@@ -107,7 +107,7 @@ extension TerminalWindowTests {
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         if !unchanged { controller.terminal.send(txt: String(repeating: "x", count: 17)) }
         try await waitForOutput(unchanged ? "read-approved" : "read-blocked", in: controller)
-        #expect(controller.terminal.programStatusRecords.first?.isAcknowledged == !unchanged)
+        try await awaitIndicator(unchanged ? "Result Ready" : nil, in: window)
     }
 
     @Test
