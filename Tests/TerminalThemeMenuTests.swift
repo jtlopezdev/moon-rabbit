@@ -10,13 +10,13 @@ extension TerminalWindowTests {
         let suite = UUID().uuidString
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set("pocketRadio", forKey: "terminalTheme")
+        migrateLegacyTheme(into: defaults)
         do {
             let app = AppFixture(shellFixture("IFS= read -r line"), defaults: defaults)
             defer { app.close() }
             let menu = try themeMenu(in: app)
             #expect(menu.items.map(\.title) == TerminalTheme.allCases.map(\.title))
-            try expectSelectedTheme(.moonRabbit, in: app)
+            try expectSelectedTheme(.mercuryMist, in: app)
             for theme in TerminalTheme.allCases {
                 try selectTheme(theme, in: menu)
                 try expectSelectedTheme(theme, in: app)
@@ -29,6 +29,17 @@ extension TerminalWindowTests {
             defaults: AppFixture.isolatedDefaults(suiteName: suite))
         defer { reopened.close() }
         try expectSelectedTheme(.jupiterClover, in: reopened)
+    }
+
+    private func migrateLegacyTheme(into defaults: UserDefaults) {
+        let suite = UUID().uuidString
+        let legacy = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { legacy.removePersistentDomain(forName: suite) }
+        legacy.set("mercuryMist", forKey: "terminalTheme")
+        TerminalThemePreference.migrateLegacySelection(in: defaults, from: suite)
+        legacy.set("venusRibbon", forKey: "terminalTheme")
+        TerminalThemePreference.migrateLegacySelection(in: defaults, from: suite)
+        #expect(defaults.string(forKey: "terminalTheme") == "mercuryMist")
     }
 
     @Test

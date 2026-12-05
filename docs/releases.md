@@ -8,9 +8,13 @@ Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a 
 
 The preview has an ad hoc development signature. With default settings, Gatekeeper blocks the first Finder launch when the browser quarantines the download. To try the same source locally, check out the commit in the filename in a clean worktree, run `make tools` and `make check`, and open the Release app at the path printed by the check. Use the signed rehearsal below to test installing a browser download. Send users the notarized download from GitHub Releases. [Apple’s Gatekeeper testing guide](https://help.apple.com/xcode/mac/current/en.lproj/dev1cc22a95c.html)
 
+## Release identity
+
+The first public release is planned as `0.1.0` (build `1`) with the bundle identifier `io.github.jtlopezdev.moonrabbit`. Keep that identifier across releases and increment the build number for each build you distribute as a public release. Actions previews are identified by commit and run attempt. If the app launches without a saved theme of its own, it copies a valid saved theme from the earlier `local.moonrabbit.app` preview.
+
 ## Rehearse a signed release locally
 
-1. Choose a public version such as `0.1.0` and a build number that increases with each distributed build. Run `make tools`, then open `MoonRabbit.xcodeproj`. Select the MoonRabbit app target, set the version and build number, select your Apple Developer team, and enable Hardened Runtime for Release. Decide on the long-term bundle identifier before the first public release. Review and merge any project changes needed for the release.
+1. Run `make tools` before opening `MoonRabbit.xcodeproj`. In the MoonRabbit app target, check the version and build number, select your Apple Developer team, and enable Hardened Runtime for Release. Review and merge any project changes needed for the release.
 2. Choose a reviewed commit on `main` with a passing Quality run for that exact SHA. Check out the full SHA in a clean worktree and run `make tools` there. Use `git rev-parse HEAD` and `git status --short` to verify the commit and confirm the worktree is clean. Record the SHA and the Quality run URL.
 3. Open the project from that checkout. Select the **MoonRabbit** scheme and choose **Product > Archive**. In Organizer, choose **Distribute App > Direct Distribution**, wait for notarization, and export the app. Use an Apple Developer ID Application signing identity. Follow Apple’s instructions if the export needs its notarization ticket stapled. Confirm the worktree is still clean and at the recorded SHA before packaging. [Apple’s direct distribution guide](https://help.apple.com/xcode/mac/current/en.lproj/dev033e997ca.html) · [Apple’s stapling instructions](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow#Staple-the-ticket-to-your-distribution)
 4. Package the exported `Moon Rabbit.app` with the SwiftTerm notice. Create a GitHub release draft for the version tag, such as `v0.1.0`. With the GitHub CLI, use `gh release create --draft` and pass the full SHA via `--target` for a new tag. If the tag already exists, GitHub uses its current commit, so verify it against the recorded SHA. Attach the ZIP and record the SHA, Quality run URL, supported system, user-facing changes, and any known issues in the draft. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
@@ -26,6 +30,13 @@ Download the final ZIP from the draft in a browser on a clean Apple silicon Mac 
 ```sh
 codesign --verify --deep --strict --verbose=2 "/path/to/Moon Rabbit.app"
 xcrun stapler validate "/path/to/Moon Rabbit.app"
+```
+
+Keep the Xcode archive for each published build so you can read its crash reports. Before publishing, compare the arm64 UUID from the downloaded app with the UUID in the archive’s `Moon Rabbit.app.dSYM`. They should match. [Apple’s debug symbol guide](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information)
+
+```sh
+xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app/Contents/MacOS/Moon Rabbit"
+xcrun dwarfdump --uuid "/path/to/Moon Rabbit.xcarchive/dSYMs/Moon Rabbit.app.dSYM"
 ```
 
 - Open the shell, type a command, switch tabs, and open a split. Confirm that quitting with a running command shows the expected prompt.
