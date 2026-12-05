@@ -105,9 +105,10 @@ index a60121d..c544a35 100644
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -4368 +4368,10 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4368 +4368,19 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
 +    nonisolated let programStatusReceiptHandler = Locked<(@Sendable ([TerminalProgramStatus]) -> Void)?>(nil)
++    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Void)?>(nil)
 +
 +    /// Observes changes before publication to the UI. The handler runs with the
 +    /// terminal lock held and must return quickly without calling the terminal.
@@ -116,7 +117,18 @@ diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac
 +    ) {
 +        programStatusReceiptHandler.withLock { $0 = handler }
 +    }
-@@ -4766,3 +4775,3 @@ extension TerminalView: TerminalKeyboardHost {
++
++    /// Observes a title in parser order, before its main-actor delivery.
++    /// The handler runs with the terminal lock held and must not call the terminal.
++    public nonisolated func setTerminalTitleReceiptHandler(
++        _ handler: (@Sendable (String) -> Void)?
++    ) {
++        terminalTitleReceiptHandler.withLock { $0 = handler }
++    }
+@@ -4483,0 +4502,2 @@ public nonisolated func setTerminalTitle(source: Terminal, title: String) {
++        let receiptHandler = terminalTitleReceiptHandler.withLock { $0 }
++        receiptHandler?(title)
+@@ -4766,3 +4786,3 @@ extension TerminalView: TerminalKeyboardHost {
      public func keyboardRouter(send event: TerminalKeyEvent, bytes: [UInt8]) {
 -        send(bytes)
 +        inputSender.send(data: bytes[...], acknowledgesProgramResult: event.event.eventType != .release)

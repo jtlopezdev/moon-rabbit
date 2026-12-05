@@ -11,6 +11,11 @@ enum ProgramBadgeFixture {
             while IFS= read -r command; do
                 case "$command" in
                     blocked|working) printf '\033]7501;state=%s\007' "$command" ;;
+                    codex-working) printf '\033]7501;state=working:app=codex\033\\' ;;
+                    codex-question) printf '\033]0;[ ! ] Action Required | Fixture question\007' ;;
+                    codex-question-blink) printf '\033]0;[ . ] Action Required | Fixture question\007' ;;
+                    codex-answer) printf '\033]0;Fixture answered\007' ;;
+                    codex-clear) printf '\033]7501;state=clear\007' ;;
                     done) printf '\033]7501;app=fixture-backup:state=done\007' ;;
                     done-with-blocked-child) printf '\033]7501;app=fixture-backup:state=done\007\033]7501;id=prompt:state=blocked\007' ;;
                     mouse-done)
