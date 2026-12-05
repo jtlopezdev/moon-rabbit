@@ -4,7 +4,6 @@
 
 - Build Moon Rabbit as a fast terminal for macOS that works well with minimal configuration. Prefer a macOS convention or a well-chosen default. Before adding a preference, identify the user need that a single default leaves unmet.
 - Keep the Swift wrapper small. AppKit owns windows, tabs, menus, and focus. SwiftTerm owns emulation, rendering, scrollback, and local terminal I/O.
-- Prioritize typing responsiveness under sustained output when latency, throughput, and CPU use compete. Compare correct Release builds on the same workload. For renderer decisions, measure the delay from a keystroke to its visible echo and report the CPU and throughput tradeoffs.
 
 ## Architecture decisions
 
@@ -21,5 +20,6 @@
 - Test each meaningful policy outcome deterministically, including failures and boundary inputs. When changing session behavior, use a controlled child process to verify the affected launch, input, resize, exit, or cleanup behavior.
 - For changes to native controls, exercise the user action through the native control and verify the resulting visible or accessible UI in an integration test.
 - For UI state driven by asynchronous events, define when each event takes effect and which owner applies it. Use controlled fixtures to verify relevant event orders, including late delivery and the state after pending work has completed.
+- When investigating performance, reproduce the problem in a real workflow and compare optimized Release builds on the same workload.
 
 The [README](README.md#development-checks) gives the required checks and coverage thresholds.
