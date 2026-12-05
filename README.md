@@ -55,6 +55,10 @@ When a tool supports status updates, look for them in the window title or on a t
 
 If something goes wrong or you have an idea for Moon Rabbit, [open a GitHub issue](https://github.com/jtlopezdev/moon-rabbit/issues).
 
+## Preview builds and releases
+
+Maintainers can request a preview ZIP from **Actions > Quality**. The [release guide](docs/releases.md) covers preview downloads, signing, testing the final download, and publishing a stable version.
+
 ## Development checks
 
 ```sh
@@ -71,7 +75,7 @@ Run `make check` before submitting a change. GitHub requires the same check befo
 
 Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm for the terminal itself. [AGENTS.md](AGENTS.md) describes the project’s design and review rules.
 
-`make check` verifies that formatting and lint detect known violations, then checks all first-party Swift. The Debug tests run in an AppKit test host and launch their own child processes. Both app bundles must include a microphone usage description. The Release bundle must also have the correct name, icon, executable architecture, and minimum macOS version.
+`make check` verifies that formatting and lint detect known violations, then checks all first-party Swift. The Debug tests run in an AppKit test host and launch their own child processes. Both app bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
 Debug and Release share [Quality.xcconfig](Config/Quality.xcconfig). Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed false positive, scope the lint exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
