@@ -1,3 +1,6 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 struct ResultReadyPixels {
     let rows: [Substring]
 

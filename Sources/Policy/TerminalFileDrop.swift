@@ -1,3 +1,6 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 enum TerminalFileDrop {
     static func pasteText(for paths: [String]) -> String? {
         guard !paths.isEmpty else { return nil }
