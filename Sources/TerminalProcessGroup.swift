@@ -4,11 +4,7 @@
 import Darwin
 import SwiftTerm
 
-struct TerminalForegroundJob: Hashable, Sendable {
-    let shellPID: pid_t
-    let shellGroup: pid_t
-    let group: pid_t
-
+extension TerminalForegroundJob {
     var hasExited: Bool {
         // Signal zero tests group existence without delivering a signal.
         Darwin.kill(-group, 0) == -1 && errno == ESRCH
