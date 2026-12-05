@@ -1,3 +1,6 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 enum TerminalTextZoom: Sendable {
     static let defaultSize = 13
     private static let sizeRange = 9...32

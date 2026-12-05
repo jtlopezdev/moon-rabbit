@@ -1,3 +1,6 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Compare two optimized Moon Rabbit.app bundles on the same Mac and retain every sample."""
 import argparse
 import json

@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,15 +28,22 @@ if [[ -f "$destination/.moon-rabbit-pin" ]] &&
 fi
 
 scratch=$(mktemp -d "$(dirname "$destination")/swiftterm.XXXXXXXX")
+bundled="$PWD/Vendor/SwiftTerm"
+bundled_revision="$PWD/Vendor/SwiftTermRevision"
 cached="$PWD/.build/SourcePackages/checkouts/SwiftTerm"
-if git -C "$cached" cat-file -e "$revision^{commit}" 2>/dev/null; then
-    git clone --quiet --no-checkout "$cached" "$scratch/SwiftTerm"
-else
+if [[ -d "$bundled" && -f "$bundled_revision" && $(cat "$bundled_revision") == "$revision" ]]; then
+    cp -R "$bundled" "$scratch/SwiftTerm"
     git init --quiet "$scratch/SwiftTerm"
-    git -C "$scratch/SwiftTerm" fetch --quiet --no-tags --depth=1 \
-        https://github.com/migueldeicaza/SwiftTerm "$revision"
+else
+    if git -C "$cached" cat-file -e "$revision^{commit}" 2>/dev/null; then
+        git clone --quiet --no-checkout "$cached" "$scratch/SwiftTerm"
+    else
+        git init --quiet "$scratch/SwiftTerm"
+        git -C "$scratch/SwiftTerm" fetch --quiet --no-tags --depth=1 \
+            https://github.com/migueldeicaza/SwiftTerm "$revision"
+    fi
+    git -C "$scratch/SwiftTerm" checkout --quiet --detach "$revision"
 fi
-git -C "$scratch/SwiftTerm" checkout --quiet --detach "$revision"
 git -C "$scratch/SwiftTerm" apply --unidiff-zero --check "${patches[@]}"
 git -C "$scratch/SwiftTerm" apply --unidiff-zero "${patches[@]}"
 printf '%s\n' "$stamp" > "$scratch/SwiftTerm/.moon-rabbit-pin"

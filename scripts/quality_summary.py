@@ -1,3 +1,6 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Summarize the existing quality gate output without rerunning any checks."""
 from html import escape
 import json

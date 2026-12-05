@@ -1,3 +1,6 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Check exception scope and reasons using SwiftLint's own directive parser."""
 
 import json
