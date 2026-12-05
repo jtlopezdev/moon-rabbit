@@ -32,6 +32,83 @@ struct ProgramStatus: Sendable {
     }
 }
 
+struct ProgramStatusReport: Sendable {
+    let status: ProgramStatus
+    let revision: UInt64
+    let foregroundJob: TerminalForegroundJob?
+
+    init(status: ProgramStatus, revision: UInt64, foregroundJob: TerminalForegroundJob? = nil) {
+        self.status = status
+        self.revision = revision
+        self.foregroundJob = foregroundJob
+    }
+}
+
+struct TerminalForegroundJob: Hashable, Sendable {
+    let shellPID: Int32
+    let shellGroup: Int32
+    let group: Int32
+
+    var isShell: Bool { group == shellGroup }
+}
+
+struct ProgramAttentionState: Sendable {
+    struct ActionTitle: Equatable, Sendable {
+        let foregroundJob: TerminalForegroundJob?
+    }
+
+    private let reports: [ProgramStatusReport]
+    let actionTitle: ActionTitle?
+
+    init(reports: [ProgramStatusReport] = [], actionTitle: ActionTitle? = nil) {
+        self.reports = reports
+        self.actionTitle = actionTitle
+    }
+
+    var statuses: [ProgramStatus] {
+        reports.map { report in
+            let requiresAction = actionTitle.map { $0.foregroundJob == report.foregroundJob }
+            return report.status.consideringCodexTitle(requiresAction: requiresAction == true)
+        }
+    }
+
+    var jobs: [TerminalForegroundJob: Set<UInt64>] {
+        var jobs: [TerminalForegroundJob: Set<UInt64>] = [:]
+        for report in reports where report.status.needsInput || report.status.canUseCodexTitle {
+            guard let job = report.foregroundJob, !job.isShell else { continue }
+            jobs[job, default: []].insert(report.revision)
+        }
+        return jobs
+    }
+
+    func receivingTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob? = nil) -> Self {
+        let title = requiresAction ? ActionTitle(foregroundJob: foregroundJob) : nil
+        return Self(reports: reports, actionTitle: title)
+    }
+
+    func receivingReports(
+        _ next: [ProgramStatusReport], reset: Bool = false,
+        foregroundJob: TerminalForegroundJob? = nil
+    ) -> Self {
+        let previous = Dictionary(uniqueKeysWithValues: reports.map { ($0.revision, $0) })
+        let received = next.map { report in
+            // A repeated revision keeps its receipt-time owner, including an unknown owner.
+            let existing = previous[report.revision]
+            let job = existing == nil ? foregroundJob : existing?.foregroundJob
+            return ProgramStatusReport(
+                status: report.status, revision: report.revision, foregroundJob: job)
+        }
+        let previousRoot = reports.first { $0.status.id.isEmpty }
+        let nextRoot = received.first { $0.status.id.isEmpty }
+        let rootChanged = nextRoot?.revision != previousRoot?.revision
+        let matchesTitle =
+            nextRoot?.status.isActiveCodexRoot == true
+            && nextRoot?.foregroundJob == actionTitle?.foregroundJob
+        let keepsTitle = !reset && (!rootChanged || matchesTitle)
+        return Self(reports: received, actionTitle: keepsTitle ? actionTitle : nil)
+    }
+}
+
 enum ProgramAttention {
     static func codexTitleRequiresAction(_ title: String) -> Bool {
         let activityTitle = title.dropFirst(title.hasPrefix("● ") ? 2 : 0)
