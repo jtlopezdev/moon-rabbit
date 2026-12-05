@@ -1,0 +1,54 @@
+# Releasing Moon Rabbit
+
+Release a small set of user-facing changes when it is ready and you can watch for reports. A weekly reminder can help during active development. Ship urgent fixes as soon as the candidate passes the relevant checks. Keep running Quality on every merge.
+
+## Download a preview from GitHub Actions
+
+Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and the Codex smoke test pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
+
+The preview has an ad hoc development signature. With default settings, Gatekeeper blocks the first Finder launch when the browser quarantines the download. To try the same source locally, check out the commit in the filename in a clean worktree, run `make tools` and `make check`, and open the Release app at the path printed by the check. Use the signed rehearsal below to test installing a browser download. Send users the notarized download from GitHub Releases. [Apple’s Gatekeeper testing guide](https://help.apple.com/xcode/mac/current/en.lproj/dev1cc22a95c.html)
+
+## Rehearse a signed release locally
+
+1. Choose a public version such as `0.1.0` and a build number that increases with each distributed build. Run `make tools`, then open `MoonRabbit.xcodeproj`. Select the MoonRabbit app target, set the version and build number, select your Apple Developer team, and enable Hardened Runtime for Release. Decide on the long-term bundle identifier before the first public release. Review and merge any project changes needed for the release.
+2. Choose a reviewed commit on `main` with a passing Quality run for that exact SHA. Check out the full SHA in a clean worktree and run `make tools` there. Use `git rev-parse HEAD` and `git status --short` to verify the commit and confirm the worktree is clean. Record the SHA and the Quality run URL.
+3. Open the project from that checkout. Select the **MoonRabbit** scheme and choose **Product > Archive**. In Organizer, choose **Distribute App > Direct Distribution**, wait for notarization, and export the app. Use an Apple Developer ID Application signing identity. Follow Apple’s instructions if the export needs its notarization ticket stapled. Confirm the worktree is still clean and at the recorded SHA before packaging. [Apple’s direct distribution guide](https://help.apple.com/xcode/mac/current/en.lproj/dev033e997ca.html) · [Apple’s stapling instructions](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow#Staple-the-ticket-to-your-distribution)
+4. Package the exported `Moon Rabbit.app` with the SwiftTerm notice. Create a GitHub release draft for the version tag, such as `v0.1.0`. With the GitHub CLI, use `gh release create --draft` and pass the full SHA via `--target` for a new tag. If the tag already exists, GitHub uses its current commit, so verify it against the recorded SHA. Attach the ZIP and record the SHA, Quality run URL, supported system, user-facing changes, and any known issues in the draft. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+
+```sh
+bash scripts/package-app "/path/to/export/Moon Rabbit.app" ".build/moon-rabbit-0.1.0-arm64.zip"
+```
+
+## Verify and publish the draft
+
+Download the final ZIP from the draft in a browser on a clean Apple silicon Mac or VM with Gatekeeper enabled. Use macOS 26, the minimum supported major version, when available. Extract the ZIP, verify the app’s signature and stapled ticket, and open it from Finder. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Test-your-distributed-product)
+
+```sh
+codesign --verify --deep --strict --verbose=2 "/path/to/Moon Rabbit.app"
+xcrun stapler validate "/path/to/Moon Rabbit.app"
+```
+
+- Open the shell, type a command, switch tabs, and open a split. Confirm that quitting with a running command shows the expected prompt.
+- Check actual microphone permission and voice input from a supported CLI on the first release and whenever the app’s signing or microphone permissions change.
+- From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
+- For changes to Codex integration, run `make test-codex` on the selected commit. For rendering changes, compare visible typing latency, CPU, and throughput using the [existing latency benchmark](../README.md#comparing-typing-latency).
+
+Before publishing, query the remote where you’ll publish, shown here as `origin`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
+
+```sh
+git ls-remote origin 'refs/tags/v0.1.0' 'refs/tags/v0.1.0^{}'
+```
+
+If the query succeeds and shows no tag, verify that the draft’s target is the full recorded SHA.
+
+```sh
+gh release view v0.1.0 --json targetCommitish --jq '.targetCommitish'
+```
+
+If you rebuild from the same commit, replace the draft ZIP and test the new download. If the source commit changes, start with a passing Quality run for the new SHA and retarget or recreate the draft before attaching and testing the replacement ZIP. If the existing tag points to an older commit, use a new version and an unused tag.
+
+Enable immutable releases before the first public release. Publish the draft as Latest after the tag and ZIP checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
+
+## Recover from a bad release
+
+Retain the last known-good download. If a stable release breaks, flag it in the release notes and mark the previous version as Latest when it is safe to use. Publish a fix with a higher version and build number for people who already installed the affected release. [GitHub’s release editing guidance](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository#editing-a-release)

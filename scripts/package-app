@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+    printf 'usage: bash scripts/package-app <Moon Rabbit.app> <output.zip>\n' >&2
+    exit 2
+fi
+
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+app="$1"
+output="$2"
+license="$root/.build/Dependencies/SwiftTerm/LICENSE"
+executable="$app/Contents/MacOS/Moon Rabbit"
+
+if [[ ! -f "$app/Contents/Info.plist" || ! -f "$executable" || ! -x "$executable" ]]; then
+    printf 'error: Expected a built Moon Rabbit.app at %s\n' "$app" >&2
+    exit 1
+fi
+if [[ ! -s "$license" ]]; then
+    printf 'error: SwiftTerm license is missing. Run make tools before packaging.\n' >&2
+    exit 1
+fi
+if [[ "$output" != *.zip || -d "$output" ]]; then
+    printf 'error: Expected a ZIP file path at %s\n' "$output" >&2
+    exit 1
+fi
+
+staging="$(mktemp -d "$(dirname "$output")/.moon-rabbit-package.XXXXXXXX")"
+trap 'rm -rf -- "$staging"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$staging/contents"
+ditto "$app" "$staging/contents/Moon Rabbit.app"
+cp "$license" "$staging/contents/SwiftTerm-LICENSE.txt"
+ditto -c -k --sequesterRsrc "$staging/contents" "$staging/package.zip"
+mv -f -- "$staging/package.zip" "$output"
+printf 'Packaged %s\n' "$output"
