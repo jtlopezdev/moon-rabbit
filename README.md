@@ -2,7 +2,7 @@
 
 Moon Rabbit is a terminal for Mac with familiar windows and tabs. It opens your usual shell and is built to keep up with your typing, even while a command fills the screen with output.
 
-![Moon Rabbit in dark mode, with two tabs and side-by-side build and Git panes.](docs/images/moon-rabbit-terminal.png)
+![Moon Rabbit in dark mode, with a gold Result Ready star on Build, a pink Needs Input rabbit on Review, and side-by-side build and Git panes in Trail Notes.](docs/images/moon-rabbit-terminal.png)
 
 ## Run locally
 
