@@ -111,22 +111,20 @@ private final class WindowProbe: NSObject, @preconcurrency SCStreamOutput, SCStr
     private func startCapture() async throws -> SCStream {
         log("Locating Moon Rabbit window \(window.windowNumber)")
         let content = try await SCShareableContent.currentProcess
-        guard let target = content.windows.first(where: { $0.windowID == window.windowNumber }),
-            let screen = window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-                as? NSNumber,
-            let display = content.displays.first(where: { $0.displayID == screen.uint32Value })
-        else { fail("Could not locate window and display") }
+        guard let target = content.windows.first(where: { $0.windowID == window.windowNumber })
+        else {
+            fail("Moon Rabbit window is unavailable for capture")
+        }
 
         log("Starting own-window capture")
-        let filter = SCContentFilter(display: display, including: [target])
+        let filter = SCContentFilter(desktopIndependentWindow: target)
         let config = SCStreamConfiguration()
-        config.sourceRect = target.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         config.width = 360
         config.height = 225
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
-        config.ignoreShadowsDisplay = true
+        config.ignoreShadowsSingleWindow = true
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
         try await stream.startCapture()
