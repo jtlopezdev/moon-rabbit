@@ -5,6 +5,7 @@ import AppKit
 import CoreMedia
 import CoreVideo
 import Darwin
+import QuartzCore
 import ScreenCaptureKit
 
 @c(moonRabbitStartWindowProbe)
@@ -60,6 +61,7 @@ private func rowShowsBand(_ row: UnsafeRawPointer, width: Int, channel: Int) -> 
 }
 
 private struct Report: Encodable {
+    let renderer: String
     let samplesMs: [Double]
     let cpuPercent: Double
 }
@@ -68,6 +70,7 @@ private struct Report: Encodable {
 private final class WindowProbe: NSObject, @preconcurrency SCStreamOutput, SCStreamDelegate {
     private let environment = ProcessInfo.processInfo.environment
     private let window: NSWindow
+    private let renderer: String
     private var expected: Band?
     private var warmups = 8
     private var samples: [Double] = []
@@ -80,9 +83,11 @@ private final class WindowProbe: NSObject, @preconcurrency SCStreamOutput, SCStr
         guard
             let window = NSApp.windows.first(where: {
                 $0.isVisible && $0.firstResponder is NSTextInputClient
-            })
+            }),
+            let view = window.firstResponder as? NSView
         else { fail("Moon Rabbit has no visible terminal window") }
         self.window = window
+        renderer = view.subviews.contains { $0.layer is CAMetalLayer } ? "Metal" : "Core Graphics"
         super.init()
     }
 
@@ -209,6 +214,8 @@ private final class WindowProbe: NSObject, @preconcurrency SCStreamOutput, SCStr
         let continuation = completion
         completion = nil
         continuation?.resume(
-            returning: Report(samplesMs: samples, cpuPercent: 100 * cpu / (observed - started)))
+            returning: Report(
+                renderer: renderer, samplesMs: samples, cpuPercent: 100 * cpu / (observed - started)
+            ))
     }
 }

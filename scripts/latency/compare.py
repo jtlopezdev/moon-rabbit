@@ -51,12 +51,16 @@ def measure(app, probe, directory):
 
 
 def summarize(label, runs):
+    renderers = {run["renderer"] for run in runs}
+    if len(renderers) != 1:
+        raise RuntimeError(f"The {label} build changed renderers between runs.")
+    renderer = renderers.pop()
     samples = sorted(t for run in runs for t in run["samples_ms"])
     elapsed = sum(run["seconds"] for run in runs)
     mib_s = sum(run["bytes"] for run in runs) / (1024 ** 2 * elapsed)
     cpu = statistics.mean(run["cpu_percent"] for run in runs)
-    return (f"| {label} | {len(samples)} | {statistics.median(samples):.1f} | "
-            f"{samples[math.ceil(0.95 * len(samples)) - 1]:.1f} | {cpu:.1f} | {mib_s:.2f} |")
+    return (f"| {label} | {renderer} | {len(samples)} | {statistics.median(samples):.1f} | "
+            f"{samples[math.ceil(0.95 * len(samples)) - 1]:.1f} | {cpu:.1f} | {mib_s:.3f} |")
 
 
 def main():
@@ -86,8 +90,8 @@ def main():
     cols, rows = grids.pop()
     report = ["## Typing under sustained output", "", f"macOS {platform.mac_ver()[0]}, "
               f"{RELEASE_ARCHITECTURE}, {cols} columns × {rows} rows. Two runs per build.", "",
-              "| Build | Samples | Median ms | p95 ms | App CPU % | PTY MiB/s |",
-              "|---|---:|---:|---:|---:|---:|", *(summarize(k, v) for k, v in runs.items())]
+              "| Build | Renderer | Samples | Median ms | p95 ms | App CPU % | PTY MiB/s |",
+              "|---|---|---:|---:|---:|---:|---:|", *(summarize(k, v) for k, v in runs.items())]
     print("\n".join(report))
 
 

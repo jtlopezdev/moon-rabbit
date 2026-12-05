@@ -71,7 +71,7 @@ Run `make check` before submitting a change. GitHub requires the same check befo
 <details>
 <summary>Build tools, quality gates, and the Codex smoke test</summary>
 
-`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout with the clipboard, program-status, and host-color patches in [Config](Config/). GitHub Actions uses Xcode 26.6.
+`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout with the patches in [Config](Config/). GitHub Actions uses Xcode 26.6.
 
 Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm for the terminal itself. [AGENTS.md](AGENTS.md) describes the project’s design and review rules.
 
@@ -103,7 +103,7 @@ Choose **Actions > Typing latency > Run workflow** to compare a branch with a ba
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 
-The report records the grid size, both commits, median and p95 latency, CPU (including the probe), throughput, and individual samples. Repeat comparisons to measure variability before setting a merge threshold.
+The report records the active renderer, grid size, both commits, median and p95 latency, CPU (including the probe), throughput, and individual samples. Repeat comparisons to measure variability before setting a merge threshold.
 
 To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Xcode set to a toolchain that includes Swift 6.3 or later.
 
