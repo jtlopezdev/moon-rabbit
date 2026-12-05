@@ -1,6 +1,6 @@
 # <img src="docs/images/moon-rabbit-icon.png" alt="" width="48" height="48"> Moon Rabbit
 
-Moon Rabbit is a terminal for Mac with familiar windows and tabs. It opens your usual shell and is built to keep up with your typing, even while a command fills the screen with output.
+Moon Rabbit is a terminal for Mac with familiar windows and tabs. It opens your usual shell.
 
 ![Moon Rabbit in dark mode, with a gold Result Ready star on Build, a pink Needs Input rabbit on Review, and side-by-side build and Git panes in Trail Notes.](docs/images/moon-rabbit-terminal.png)
 
@@ -94,16 +94,16 @@ In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex
 
 </details>
 
-### Comparing typing latency
+### Performance diagnostics
 
-Choose **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. The report shows how long a key takes to appear on screen, how much CPU the app uses, and how much output the terminal accepts per second. Changes to the benchmark, the SwiftTerm revision or patches, or the session adapter also trigger a comparison.
+When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm revision or patches, or the session adapter also trigger a comparison.
 
 <details>
 <summary>How the benchmark works and how to run it locally</summary>
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 
-The report records the active renderer, grid size, both commits, median and p95 latency, CPU (including the probe), throughput, and individual samples. Repeat comparisons to measure variability before setting a merge threshold.
+The report includes the active renderer, grid size, median and p95 visible echo latency, app CPU use (including the probe), and PTY throughput. GitHub Actions records both commits and saves the individual samples. Repeat comparisons to measure variability.
 
 To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Xcode set to a toolchain that includes Swift 6.3 or later.
 
