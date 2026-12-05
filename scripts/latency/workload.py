@@ -1,3 +1,6 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Controlled PTY child: scroll below row one and echo keys in a reserved color band."""
 import json
 import os

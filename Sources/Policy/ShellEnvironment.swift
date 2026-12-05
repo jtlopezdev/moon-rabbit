@@ -1,3 +1,6 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 enum ShellEnvironment {
     static func entries(inheriting parent: [String: String], terminalName: String) -> [String] {
         let inheritedKeys = ["DISPLAY", "HOME", "LANG", "LOGNAME", "SSH_AUTH_SOCK", "USER"]

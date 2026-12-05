@@ -1,3 +1,6 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import os
 from pathlib import Path
 import plistlib
@@ -14,16 +17,32 @@ class PackageAppTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name) / "checkout"
         self.script = self.root / "scripts" / PACKAGER.name
-        self.script.parent.mkdir()
+        self.script.parent.mkdir(parents=True)
         shutil.copyfile(PACKAGER, self.script)
 
-        self.license = self.root / ".build/Dependencies/SwiftTerm/LICENSE"
-        self.license.parent.mkdir(parents=True)
-        self.license.write_text("SwiftTerm license fixture\n", encoding="utf-8")
+        swiftterm = self.root / ".build/Dependencies/SwiftTerm"
+        self.swiftterm_license = self.write_file(swiftterm / "LICENSE")
+        for path in (
+            "Package.swift",
+            "Plugins/Plugin.swift",
+            "Sources/SwiftTerm.swift",
+            "scripts/regen_unicode_width_data.py",
+            "swifterm-terminfo",
+        ):
+            self.write_file(swiftterm / path)
+        revision = self.commit_fixture(swiftterm)
 
-        self.app = self.root / "Build Products/Moon Rabbit.app"
+        self.license = self.write_file(self.root / "LICENSE")
+        self.notice = self.write_file(self.root / "LICENSES/Ghostty-MIT.txt")
+        self.patch = self.write_file(self.root / "Config/SwiftTermClipboard.patch")
+        self.revision = self.root / "Config/SwiftTermRevision"
+        self.revision.write_text(revision, encoding="utf-8")
+        (self.root / ".gitignore").write_text("/.build/\n", encoding="utf-8")
+        self.commit_fixture(self.root)
+
+        self.app = Path(directory.name) / "Build Products/Moon Rabbit.app"
         self.executable = self.app / "Contents/MacOS/Moon Rabbit"
         self.executable.parent.mkdir(parents=True)
         self.executable.write_bytes(b"#!/bin/sh\nexit 0\n")
@@ -31,7 +50,24 @@ class PackageAppTests(unittest.TestCase):
         (self.app / "Contents/Info.plist").write_bytes(
             plistlib.dumps({"CFBundleExecutable": "Moon Rabbit"})
         )
-        self.archive = self.root / "Moon Rabbit preview.zip"
+        self.archive = Path(directory.name) / "Moon Rabbit preview.zip"
+
+    def write_file(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{path.name} fixture\n", encoding="utf-8")
+        return path
+
+    def commit_fixture(self, directory):
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-C", directory, *args], text=True, timeout=10,
+            )
+
+        git("init", "--quiet")
+        git("add", ".")
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+            "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
+        return git("rev-parse", "HEAD")
 
     def package(self):
         return subprocess.run(
@@ -39,23 +75,41 @@ class PackageAppTests(unittest.TestCase):
             capture_output=True, text=True, timeout=10,
         )
 
-    def test_zip_preserves_the_app_executable_and_includes_the_notice(self):
+    def test_zip_preserves_the_app_and_includes_notices_and_source(self):
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-        extracted = self.root / "Unzipped"
+        extracted = self.archive.with_name("Unzipped")
         subprocess.run(["ditto", "-x", "-k", self.archive, extracted], check=True, timeout=10)
         executable = extracted / self.app.name / "Contents/MacOS/Moon Rabbit"
         self.assertTrue(os.access(executable, os.X_OK))
         self.assertEqual(executable.read_bytes(), self.executable.read_bytes())
-        self.assertEqual((extracted / "SwiftTerm-LICENSE.txt").read_bytes(), self.license.read_bytes())
+        for path, original in (
+            ("LICENSE", self.license),
+            ("LICENSES/Ghostty-MIT.txt", self.notice),
+            ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
+            ("Source/Config/SwiftTermClipboard.patch", self.patch),
+            ("Source/Vendor/SwiftTerm/LICENSE", self.swiftterm_license),
+            ("Source/Vendor/SwiftTermRevision", self.revision),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual((extracted / path).read_bytes(), original.read_bytes())
+        self.assertTrue((extracted / "Source/Vendor/SwiftTerm/Sources/SwiftTerm.swift").is_file())
 
     def test_missing_notice_leaves_an_existing_archive_intact(self):
-        self.license.unlink()
+        self.swiftterm_license.unlink()
         self.archive.write_bytes(b"existing archive")
         result = self.package()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("SwiftTerm license is missing", result.stderr)
+        self.assertEqual(self.archive.read_bytes(), b"existing archive")
+
+    def test_dirty_checkout_leaves_an_existing_archive_intact(self):
+        self.patch.write_text("Uncommitted change\n", encoding="utf-8")
+        self.archive.write_bytes(b"existing archive")
+        result = self.package()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Package from the clean checkout", result.stderr)
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
     def test_rejects_a_bundle_without_an_executable(self):
