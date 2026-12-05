@@ -126,6 +126,32 @@ extension TerminalWindowTests {
         }
     }
 
+    @Test
+    func lateCodexTitleDoesNotMarkAReplacementTurn() async throws {
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+        defer { session.close() }
+        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        var deliveredTitle: String?
+        session.onEvent = { event in
+            if case .titleChanged(let title) = event { deliveredTitle = title }
+        }
+        let script = #"""
+            IFS= read -r command || exit 1
+            printf '\033]7501;state=working:app=codex\007\033]0;[ ! ] Action Required\007'
+            printf '\033]7501;state=clear\007\033]7501;state=working:app=codex:progress=2\007'
+            IFS= read -r command
+            """#
+        session.launch(shellFixture(script))
+        terminal.send(txt: "start\n")
+        try whileHoldingMainActor("the replacement Codex status to arrive") {
+            terminal.programStatusRecords.first?.progress == 2
+        }
+        try await waitFor("the earlier turn's title to reach the UI") {
+            deliveredTitle == "[ ! ] Action Required"
+        }
+        #expect(session.programStatuses.first?.state == .working)
+    }
+
     // PTY parsing runs independently while main-actor status callbacks wait.
     private func whileHoldingMainActor(_ description: String, until condition: () -> Bool) throws {
         let deadline = ContinuousClock.now + .seconds(2)

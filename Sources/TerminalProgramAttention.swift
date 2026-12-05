@@ -5,28 +5,42 @@ import SwiftTerm
 import Synchronization
 
 extension ProgramStatus {
-    init(_ record: TerminalProgramStatus) {
+    fileprivate init(_ record: TerminalProgramStatus) {
         let state: State =
             switch record.state {
             case .blocked: .blocked
             case .done: .done
-            case .idle, .working, .error: .other
+            case .working: .working
+            case .idle, .error: .other
             }
-        self.init(id: record.id, state: state, isAcknowledged: record.isAcknowledged)
+        self.init(
+            id: record.id, state: state, isAcknowledged: record.isAcknowledged, app: record.app)
     }
 }
 
 @MainActor
 final class TerminalProgramAttention {
     private weak var terminal: LocalProcessTerminalView?
-    private let blockedReports = TerminalBlockedReports()
+    private let reports = TerminalAttentionReports()
     private var task: Task<Void, Never>?
+
+    var programStatuses: [ProgramStatus] {
+        let records = terminal?.programStatusRecords ?? []
+        let titleRevision = reports.titleAttentionRevision
+        return records.map { record in
+            ProgramStatus(record).consideringCodexTitle(
+                requiresAction: record.reportRevision == titleRevision)
+        }
+    }
 
     init(terminal: LocalProcessTerminalView) {
         self.terminal = terminal
         let readForeground = terminal.process.makeForegroundProcessReader()
-        terminal.setProgramStatusReceiptHandler { [blockedReports] records in
-            blockedReports.observe(records) {
+        terminal.setTerminalTitleReceiptHandler { [reports] title in
+            reports.observeTitle(title)
+        }
+        terminal.setProgramStatusReceiptHandler { [reports] records in
+            reports.observe(records) {
                 guard let process = readForeground(), process.foregroundGroup != process.shellGroup
                 else { return nil }
                 return TerminalForegroundJob(
@@ -36,8 +50,10 @@ final class TerminalProgramAttention {
         }
     }
 
+    func takeTitleAttentionChange() -> Bool { reports.takeTitleAttentionChange() }
+
     func watch() {
-        guard blockedReports.hasOwnedReports else {
+        guard reports.hasOwnedReports, ProgramAttention.needsInput(for: programStatuses) else {
             stop()
             return
         }
@@ -59,32 +75,64 @@ final class TerminalProgramAttention {
     private func poll() -> Bool {
         guard let terminal else { return false }
         // A suspended job also returns the foreground to zsh. Its group still exists.
-        for (job, revisions) in blockedReports.jobs where job.hasExited {
+        for (job, revisions) in reports.jobs where job.hasExited {
             _ = terminal.clearProgramStatusReports(revisions: revisions) {
                 job.shellHasForeground(terminal.process)
             }
         }
-        if blockedReports.hasOwnedReports { return true }
+        if reports.hasOwnedReports { return true }
         stop()
         return false
     }
 }
 
-private final class TerminalBlockedReports: Sendable {
+private final class TerminalAttentionReports: Sendable {
     private struct State: Sendable {
         var observed: Set<UInt64> = []
         var jobs: [TerminalForegroundJob: Set<UInt64>] = [:]
+        var codexRootRevision: UInt64?
+        var titleRequiresAction = false
+        var titleAttentionChanged = false
     }
 
     private let state = Mutex(State())
 
     var hasOwnedReports: Bool { state.withLock { !$0.jobs.isEmpty } }
     var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.jobs } }
+    var titleAttentionRevision: UInt64? {
+        state.withLock { $0.titleRequiresAction ? $0.codexRootRevision : nil }
+    }
+
+    func observeTitle(_ title: String) {
+        let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
+        state.withLock { state in
+            guard state.titleRequiresAction != requiresAction else { return }
+            state.titleRequiresAction = requiresAction
+            state.titleAttentionChanged = true
+        }
+    }
+
+    func takeTitleAttentionChange() -> Bool {
+        state.withLock { state in
+            let changed = state.titleAttentionChanged
+            state.titleAttentionChanged = false
+            return changed
+        }
+    }
 
     func observe(_ records: [TerminalProgramStatus], foregroundJob: () -> TerminalForegroundJob?) {
         let revisions = Set(
-            records.lazy.filter { $0.state == .blocked }.map(\.reportRevision))
+            records.lazy.filter {
+                let status = ProgramStatus($0)
+                return status.needsInput || status.canUseCodexTitle
+            }.map(\.reportRevision))
+        let codexRootRevision = records.first { ProgramStatus($0).isActiveCodexRoot }?
+            .reportRevision
         state.withLock { state in
+            if state.codexRootRevision != nil, codexRootRevision == nil {
+                state.titleRequiresAction = false
+            }
+            state.codexRootRevision = codexRootRevision
             let newReports = revisions.subtracting(state.observed)
             state.observed = revisions
             state.jobs = state.jobs.compactMapValues { reports in

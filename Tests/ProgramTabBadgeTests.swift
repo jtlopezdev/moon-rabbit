@@ -195,7 +195,7 @@ extension TerminalWindowTests {
                 eventNumber: 0, clickCount: 1, pressure: 0))
     }
 
-    private func openProgramBadgeTestTab(from window: NSWindow, in app: AppFixture) async throws
+    func openProgramBadgeTestTab(from window: NSWindow, in app: AppFixture) async throws
         -> TerminalWindowController
     {
         try app.press("t", keyCode: 17, in: window)
@@ -206,7 +206,7 @@ extension TerminalWindowTests {
         return tab
     }
 
-    private func awaitVisibleBadge(_ label: String, on tab: NSWindow, shownIn window: NSWindow)
+    func awaitVisibleBadge(_ label: String, on tab: NSWindow, shownIn window: NSWindow)
         async throws -> NSView
     {
         try await waitFor("the visible tab bar to show \(label)") {
@@ -217,7 +217,7 @@ extension TerminalWindowTests {
         return try #require(tab.tab.accessoryView)
     }
 
-    private func awaitBadgeRemoval(_ badge: NSView, from tab: NSWindow) async throws {
+    func awaitBadgeRemoval(_ badge: NSView, from tab: NSWindow) async throws {
         try await waitFor("the badge to leave the native tab bar") {
             tab.tab.accessoryView == nil && badge.window == nil
         }

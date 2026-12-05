@@ -15,6 +15,33 @@ struct ProgramAttentionTests {
         #expect(ProgramAttention.needsInput(for: [blocked, working]))
     }
 
+    @Test(arguments: [
+        ("[ ! ] Action Required", true),
+        ("[ . ] Action Required | Moon Rabbit", true),
+        ("● [ ! ] Action Required | Moon Rabbit", true),
+        ("[ ! ] Action Required work notes", false),
+        ("Notes | [ ! ] Action Required", false),
+        ("", false),
+    ])
+    func matchesCodexActionTitle(title: String, requiresAction: Bool) {
+        #expect(ProgramAttention.codexTitleRequiresAction(title) == requiresAction)
+    }
+
+    @Test(arguments: [
+        ("", "codex", ProgramStatus.State.working, true),
+        ("", "codex", .other, false),
+        ("", "codex", .done, false),
+        ("prompt", "codex", .working, false),
+        ("", "another-program", .working, false),
+    ])
+    func onlyAWorkingCodexRootCanInheritAttention(
+        id: String, app: String, state: ProgramStatus.State, canUseTitle: Bool
+    ) {
+        let report = ProgramStatus(id: id, state: state, isAcknowledged: false, app: app)
+        #expect(report.consideringCodexTitle(requiresAction: true).needsInput == canUseTitle)
+        #expect(!report.consideringCodexTitle(requiresAction: false).needsInput)
+    }
+
     @Test
     func showsOnlyAnUnacknowledgedRootResult() {
         #expect(ProgramStatus(id: "", state: .done, isAcknowledged: false).hasReadyResult)
