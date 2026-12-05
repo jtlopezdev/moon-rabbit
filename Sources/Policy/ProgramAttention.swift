@@ -25,6 +25,8 @@ struct ProgramStatus: Sendable {
     }
     var canUseCodexTitle: Bool { isActiveCodexRoot && state == .working }
 
+    var acknowledged: Self { Self(id: id, state: state, isAcknowledged: true, app: app) }
+
     func consideringCodexTitle(requiresAction: Bool) -> Self {
         // Codex can ask an asynchronous question and continue reporting working.
         guard requiresAction, canUseCodexTitle else { return self }
@@ -58,15 +60,21 @@ struct ProgramAttentionState: Sendable {
     }
 
     private let reports: [ProgramStatusReport]
+    private let acknowledgedResult: UInt64?
     let actionTitle: ActionTitle?
 
-    init(reports: [ProgramStatusReport] = [], actionTitle: ActionTitle? = nil) {
+    init(
+        reports: [ProgramStatusReport] = [], actionTitle: ActionTitle? = nil,
+        acknowledgedResult: UInt64? = nil
+    ) {
         self.reports = reports
         self.actionTitle = actionTitle
+        self.acknowledgedResult = acknowledgedResult
     }
 
     var statuses: [ProgramStatus] {
         reports.map { report in
+            if report.revision == acknowledgedResult { return report.status.acknowledged }
             let requiresAction = actionTitle.map { $0.foregroundJob == report.foregroundJob }
             return report.status.consideringCodexTitle(requiresAction: requiresAction == true)
         }
@@ -83,7 +91,13 @@ struct ProgramAttentionState: Sendable {
 
     func receivingTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob? = nil) -> Self {
         let title = requiresAction ? ActionTitle(foregroundJob: foregroundJob) : nil
-        return Self(reports: reports, actionTitle: title)
+        return Self(reports: reports, actionTitle: title, acknowledgedResult: acknowledgedResult)
+    }
+
+    func acknowledgingResult() -> Self? {
+        guard acknowledgedResult == nil, let result = reports.first(where: \.status.hasReadyResult)
+        else { return nil }
+        return Self(reports: reports, actionTitle: actionTitle, acknowledgedResult: result.revision)
     }
 
     func receivingReports(
@@ -105,7 +119,9 @@ struct ProgramAttentionState: Sendable {
             nextRoot?.status.isActiveCodexRoot == true
             && nextRoot?.foregroundJob == actionTitle?.foregroundJob
         let keepsTitle = !reset && (!rootChanged || matchesTitle)
-        return Self(reports: received, actionTitle: keepsTitle ? actionTitle : nil)
+        return Self(
+            reports: received, actionTitle: keepsTitle ? actionTitle : nil,
+            acknowledgedResult: rootChanged ? nil : acknowledgedResult)
     }
 }
 
