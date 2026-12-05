@@ -23,6 +23,17 @@ def echo(key, columns):
     os.write(1, b"\x1b7\x1b[H\x1b[48;2;" + color + b"m" + key + b" " * (columns - 2) + b"\x1b[0m\x1b8")
 
 
+def wait_for_start():
+    pulse = True
+    # Keep the window producing frames until capture sees the ready band.
+    while not select.select([0], [], [], 0.10)[0]:
+        os.write(1, b"\x1b7\x1b[2;1H" + (b"." if pulse else b" ") + b"\x1b8")
+        pulse = not pulse
+    if os.read(0, 1) != b"p":
+        raise RuntimeError("unexpected start key")
+    os.write(1, b"\x1b7\x1b[2;1H \x1b8")
+
+
 def main(result):
     startup = result.with_name("workload-startup.log")
     startup.write_text("PTY workload started\n", encoding="ascii")
@@ -34,8 +45,7 @@ def main(result):
         echo(b"b", columns)
         with startup.open("a", encoding="ascii") as log:
             log.write(f"Wrote ready band to the {columns} x {rows} PTY\n")
-        if os.read(0, 1) != b"p":
-            raise RuntimeError("unexpected start key")
+        wait_for_start()
         count = 0
         started = None
         batch = 0

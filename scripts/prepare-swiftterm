@@ -10,6 +10,7 @@ patches=(
     "$PWD/Config/SwiftTermClipboard.patch"
     "$PWD/Config/SwiftTermProgramStatus.patch"
     "$PWD/Config/SwiftTermHostColors.patch"
+    "$PWD/Config/SwiftTermMetalShutdown.patch"
 )
 stamp="$revision $(cat "${patches[@]}" | shasum -a 256 | awk '{print $1}')"
 destination="$PWD/.build/Dependencies/SwiftTerm"
