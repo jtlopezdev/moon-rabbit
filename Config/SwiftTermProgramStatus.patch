@@ -8,17 +8,17 @@ diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm
 -        registerInput: @escaping @Sendable ([UInt8]) -> Void,
 +        registerInput: @escaping @Sendable ([UInt8], Bool) -> Void,
 @@ -1357,0 +1358,4 @@
-+        send(data: data, acknowledgesProgramResult: true)
++        send(data: data, reportsUserInput: true)
 +    }
 +
-+    func send(data: ArraySlice<UInt8>, acknowledgesProgramResult: Bool) {
++    func send(data: ArraySlice<UInt8>, reportsUserInput: Bool) {
 @@ -1363 +1367 @@
 -        handlers.register?(bytes)
-+        handlers.register?(bytes, acknowledgesProgramResult)
++        handlers.register?(bytes, reportsUserInput)
 @@ -1618 +1622,3 @@
 -            registerInput: { bytes in owner.registerUserInput(bytes) },
-+            registerInput: { bytes, acknowledgesProgramResult in
-+                owner.registerUserInput(bytes, acknowledgesProgramResult: acknowledgesProgramResult)
++            registerInput: { bytes, reportsUserInput in
++                owner.registerUserInput(bytes, reportsUserInput: reportsUserInput)
 +            },
 @@ -4970 +4976,16 @@
 -        programStatusState.withLock { $0 = records }
@@ -52,42 +52,32 @@ diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm
 +            return true
 +        }
 diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
-index 97ff326..620ab96 100644
 --- a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 +++ b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 @@ -314 +314 @@ final class TerminalRenderOwner: Sendable {
 -    func registerUserInput(_ bytes: [UInt8]) {
-+    func registerUserInput(_ bytes: [UInt8], acknowledgesProgramResult: Bool) {
++    func registerUserInput(_ bytes: [UInt8], reportsUserInput: Bool) {
 @@ -319 +319 @@ final class TerminalRenderOwner: Sendable {
 -            terminal.registerUserInput(bytes[...])
-+            terminal.registerUserInput(bytes[...], acknowledgesProgramResult: acknowledgesProgramResult)
++            terminal.registerUserInput(bytes[...], reportsUserInput: reportsUserInput)
 diff --git a/Sources/SwiftTerm/ProgramStatus.swift b/Sources/SwiftTerm/ProgramStatus.swift
 --- a/Sources/SwiftTerm/ProgramStatus.swift
 +++ b/Sources/SwiftTerm/ProgramStatus.swift
-@@ -27,0 +28,4 @@
+@@ -27,0 +28,2 @@
 +    /// Changes on every report, including a replacement with identical contents.
 +    public internal(set) var reportRevision: UInt64 = 0
-+    /// Whether the host has acknowledged this result through input.
-+    public internal(set) var isAcknowledged = false
-@@ -34,0 +39 @@
+@@ -34,0 +37 @@
 +    private var revision: UInt64 = 0
-@@ -58,0 +64,3 @@
+@@ -58,0 +62,3 @@
 +        revision &+= 1
 +        var record = record
 +        record.reportRevision = revision
-@@ -74,0 +83,11 @@
+@@ -74,0 +81,4 @@
 +    }
 +
 +    mutating func clear(revisions: Set<UInt64>) -> Bool {
 +        remove { revisions.contains($0.reportRevision) }
-+    }
-+
-+    mutating func acknowledgeResult() -> Bool {
-+        guard var root = records[""], root.state == .done, !root.isAcknowledged else { return false }
-+        root.isAcknowledged = true
-+        records[root.id] = root
-+        return true
-@@ -100 +119,6 @@
+@@ -100 +110,6 @@
 -        if programStatusStore.clear(id: id) { programStatusDidChange() }
 +        let changed = programStatusStore.clear(id: id)
 +        if id.isEmpty {
@@ -95,7 +85,7 @@ diff --git a/Sources/SwiftTerm/ProgramStatus.swift b/Sources/SwiftTerm/ProgramSt
 +        } else if changed {
 +            programStatusDidChange()
 +        }
-@@ -107 +131,14 @@
+@@ -107 +122,10 @@
 -        if programStatusStore.removeActiveRecords() { programStatusDidChange() }
 +        let changed = programStatusStore.removeActiveRecords()
 +        programStatusDidReset(recordsChanged: changed)
@@ -105,45 +95,47 @@ diff --git a/Sources/SwiftTerm/ProgramStatus.swift b/Sources/SwiftTerm/ProgramSt
 +        if programStatusStore.clear(revisions: revisions) { programStatusDidChange() }
 +    }
 +
-+    func acknowledgeProgramResult() {
-+        if programStatusStore.acknowledgeResult() { programStatusDidChange() }
-+    }
-+
 +    private func programStatusDidReset(recordsChanged: Bool) {
 +        tdel?.programStatusReset(source: self, records: recordsChanged ? programStatusRecords : nil)
 diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
 --- a/Sources/SwiftTerm/Terminal.swift
 +++ b/Sources/SwiftTerm/Terminal.swift
-@@ -319,0 +320,4 @@
+@@ -319,0 +320,7 @@
 +
 +    /// Receives a root clear or the end of an active program in parser order.
 +    /// A nil snapshot means the status records did not change.
 +    func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?)
-@@ -3137 +3141,2 @@
++
++    /// Receives user interaction in order with parser events under the terminal lock.
++    func terminalDidReceiveUserInput(source: Terminal)
+@@ -3137 +3144,2 @@
 -    func registerUserInput(_ data: ArraySlice<UInt8>) {
-+    func registerUserInput(_ data: ArraySlice<UInt8>, acknowledgesProgramResult: Bool = true) {
-+        if acknowledgesProgramResult && !data.isEmpty { acknowledgeProgramResult() }
-@@ -3552,0 +3558 @@
-+            acknowledgeProgramResult()
-@@ -3567,0 +3574 @@
-+            acknowledgeProgramResult()
-@@ -9426,0 +9434,4 @@
-+        // A forwarded button or wheel event is input. Motion and releases are not acknowledgments.
++    func registerUserInput(_ data: ArraySlice<UInt8>, reportsUserInput: Bool = true) {
++        if reportsUserInput && !data.isEmpty { tdel?.terminalDidReceiveUserInput(source: self) }
+@@ -3552,0 +3561 @@
++            tdel?.terminalDidReceiveUserInput(source: self)
+@@ -3567,0 +3577 @@
++            tdel?.terminalDidReceiveUserInput(source: self)
+@@ -9426,0 +9437,4 @@
++        // Report button and wheel input. Motion and releases do not count.
 +        let isMotion = buttonFlags & 32 != 0
 +        let isRelease = buttonFlags & (64 | 3) == 3
-+        if !isMotion && !isRelease { acknowledgeProgramResult() }
-@@ -10763,0 +10775,4 @@
++        if !isMotion && !isRelease { tdel?.terminalDidReceiveUserInput(source: self) }
+@@ -10763,0 +10778,6 @@
 +
 +    func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?) {
 +        if let records { programStatusChanged(source: source, records: records) }
 +    }
++
++    func terminalDidReceiveUserInput(source: Terminal) {}
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -4368 +4368,20 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4368 +4368,32 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
 +    nonisolated let programStatusReceiptHandler = Locked<(@Sendable ([TerminalProgramStatus], Bool) -> Void)?>(nil)
 +    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Void)?>(nil)
++    nonisolated private let userInputReceiptHandler = Locked<(@Sendable () -> Bool)?>(nil)
 +
 +    /// Observes snapshots before publication to the UI. The second argument
 +    /// identifies a reset, including when the snapshot is unchanged. The
@@ -161,13 +153,24 @@ diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac
 +    ) {
 +        terminalTitleReceiptHandler.withLock { $0 = handler }
 +    }
-@@ -4483,0 +4503,2 @@ public nonisolated func setTerminalTitle(source: Terminal, title: String) {
++
++    /// Observes user interaction under the terminal lock. Return true to
++    /// refresh the host's program status presentation on the main thread.
++    public nonisolated func setUserInputReceiptHandler(_ handler: (@Sendable () -> Bool)?) {
++        userInputReceiptHandler.withLock { $0 = handler }
++    }
++
++    public nonisolated func terminalDidReceiveUserInput(source: Terminal) {
++        let receiveInput = userInputReceiptHandler.withLock { $0 }
++        if receiveInput?() == true { eventQueue.post(.programStatusChanged) }
++    }
+@@ -4483,0 +4515,2 @@ public nonisolated func setTerminalTitle(source: Terminal, title: String) {
 +        let receiptHandler = terminalTitleReceiptHandler.withLock { $0 }
 +        receiptHandler?(title)
-@@ -4766,3 +4787,3 @@ extension TerminalView: TerminalKeyboardHost {
+@@ -4766,3 +4799,3 @@ extension TerminalView: TerminalKeyboardHost {
      public func keyboardRouter(send event: TerminalKeyEvent, bytes: [UInt8]) {
 -        send(bytes)
-+        inputSender.send(data: bytes[...], acknowledgesProgramResult: event.event.eventType != .release)
++        inputSender.send(data: bytes[...], reportsUserInput: event.event.eventType != .release)
      }
 diff --git a/Sources/SwiftTerm/LocalProcess.swift b/Sources/SwiftTerm/LocalProcess.swift
 index 4f31e36..bb4ea2f 100644

@@ -134,6 +134,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         programAttention.stop()
         terminal.setProgramStatusReceiptHandler(nil)
         terminal.setTerminalTitleReceiptHandler(nil)
+        terminal.setUserInputReceiptHandler(nil)
         terminal.terminate()
         terminal.discardPromisedFiles()
         closeTerminalUI()
