@@ -24,12 +24,16 @@ def echo(key, columns):
 
 
 def main(result):
+    startup = result.with_name("workload-startup.log")
+    startup.write_text("PTY workload started\n", encoding="ascii")
     columns, rows = os.get_terminal_size(1)
     settings = termios.tcgetattr(0)
     tty.setraw(0)
     try:
         os.write(1, f"\033[2J\033[?25l\033[3;{rows}r\033[{rows};1H".encode())
         echo(b"b", columns)
+        with startup.open("a", encoding="ascii") as log:
+            log.write(f"Wrote ready band to the {columns} x {rows} PTY\n")
         if os.read(0, 1) != b"p":
             raise RuntimeError("unexpected start key")
         count = 0

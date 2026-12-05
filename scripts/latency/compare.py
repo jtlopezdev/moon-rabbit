@@ -23,6 +23,7 @@ def measure(app, probe, directory):
     directory.mkdir()
     samples = directory / "samples.json"
     traffic = directory / "traffic.json"
+    startup = directory / "workload-startup.log"
     command = shlex.join(["exec", "/usr/bin/python3", str(HERE / "workload.py"), str(traffic)])
     env = {**os.environ, "DYLD_INSERT_LIBRARIES": str(probe), "MOON_RABBIT_BENCH_COMMAND": command,
            "MOON_RABBIT_BENCH_RESULT": str(samples)}
@@ -32,8 +33,11 @@ def measure(app, probe, directory):
         try:
             deadline = time.monotonic() + 45
             while not (samples.exists() and traffic.exists()):
-                if app_process.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError(f"Window probe did not finish. See {directory / 'app.log'}")
+                status = app_process.poll()
+                if status is not None or time.monotonic() > deadline:
+                    reason = f"exited with status {status}" if status is not None else "timed out"
+                    progress = startup.read_text().strip() if startup.exists() else "No PTY startup log."
+                    raise RuntimeError(f"Window probe {reason}.\n{progress}\nSee {directory / 'app.log'}")
                 time.sleep(0.05)
         finally:
             if app_process.poll() is None:

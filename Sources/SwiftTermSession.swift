@@ -53,9 +53,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
-    var programStatuses: [ProgramStatus] {
-        terminal.programStatusRecords.map(ProgramStatus.init)
-    }
+    var programStatuses: [ProgramStatus] { programAttention.programStatuses }
 
     init(
         frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
@@ -133,6 +131,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         clipboard.deactivate()
         programAttention.stop()
         terminal.setProgramStatusReceiptHandler(nil)
+        terminal.setTerminalTitleReceiptHandler(nil)
         terminal.terminate()
         terminal.discardPromisedFiles()
         terminal.updateUiClosed()
@@ -152,9 +151,14 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         onEvent?(.titleChanged(title))
+        if programAttention.takeTitleAttentionChange() { reportProgramStatuses() }
     }
 
     func programStatusChanged(source: TerminalView, records: [TerminalProgramStatus]) {
+        reportProgramStatuses()
+    }
+
+    private func reportProgramStatuses() {
         if isRunning && !isClosed { programAttention.watch() }
         onEvent?(.programStatusesChanged)
     }

@@ -5,6 +5,57 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test(arguments: [true, false])
+    func codexQuestionShowsOnTheBackgroundTab(titleFirst: Bool) async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let first = try #require(app.delegate.controllers.first)
+        let window = try #require(first.window)
+        try await ProgramBadgeFixture.writeLine("ready", in: first.terminal)
+        let second = try await openProgramBadgeTestTab(from: window, in: app)
+        let selected = try #require(second.window)
+        first.terminal.send(txt: titleFirst ? "codex-question\n" : "codex-working\n")
+        try await ProgramBadgeFixture.writeLine("reported", in: first.terminal)
+        #expect(window.tab.accessoryView == nil)
+        first.terminal.send(txt: titleFirst ? "codex-working\n" : "codex-question\n")
+        let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: selected)
+        #expect(first.terminal.programStatusRecords.first?.state == .working)
+        #expect(selected.tab.accessoryView == nil)
+
+        first.terminal.send(txt: "codex-question-blink\n")
+        try await waitFor("Codex's title to blink") { window.title.hasPrefix("[ . ]") }
+        #expect(window.tab.accessoryView === badge)
+        try await app.selectOtherNativeTab(window)
+        _ = try await awaitVisibleBadge("Needs Input", on: window, shownIn: window)
+        first.terminal.send(txt: titleFirst ? "codex-answer\n" : "codex-clear\n")
+        try await awaitBadgeRemoval(badge, from: window)
+        #expect(!first.needsInput)
+    }
+
+    @Test
+    func codexTitleStopsDemandingInputWhenTheForegroundJobExits() async throws {
+        let app = stockZshApp()
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let terminal = controller.terminal
+        let shell = try await waitForStockZsh(terminal)
+        let command = #"""
+            /bin/sh -c 'printf "\033]7501;state=working:app=codex\007";
+            printf "\033]0;[ ! ] Action Required | Fixture question\007"; IFS= read -r answer'
+            """#.replacingOccurrences(of: "\n", with: " ")
+        terminal.send(txt: command + "\n")
+        try await waitFor("the foreground job to request input in its title") {
+            controller.window?.tab.accessoryView?.accessibilityLabel() == "Needs Input"
+        }
+        #expect(terminal.process.foregroundProcessGroup() != shell)
+        terminal.send(txt: "finish\n")
+        try await waitForStockZshAttentionToClear(in: controller)
+        #expect(terminal.process.foregroundProcessGroup() == shell)
+        #expect(terminal.process.running)
+    }
+}
+
+extension TerminalWindowTests {
     @Test
     func parentPromptMarkerClearsTheExitedChildsLastReport() async throws {
         let app = AppFixture(nestedAgentFixture)
