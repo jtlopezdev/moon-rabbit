@@ -1,3 +1,6 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 struct ProgramStatus: Sendable {
     enum State: Sendable {
         case blocked, done, other

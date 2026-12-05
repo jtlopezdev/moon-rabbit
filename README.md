@@ -114,3 +114,9 @@ python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/hea
 Use a new results directory and leave the benchmark windows visible and undisturbed for all four runs.
 
 </details>
+
+## License
+
+Copyright (c) 2026 James Lopez. Moon Rabbit is licensed under the GNU General Public License, version 3 or any later version (`GPL-3.0-or-later`). See [LICENSE](LICENSE). This applies to the original Moon Rabbit code, tests, build scripts, SwiftTerm patch contributions, and project assets.
+
+Moon Rabbit includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) under the MIT license. The download ZIP includes the SwiftTerm license and [third-party notices](LICENSES/) for Ghostty, libsixel, and Unicode data used by SwiftTerm. The `Source` folder in the ZIP contains the source for that build. To build from it, open a terminal in `Source` and start with `make tools` in [Run locally](#run-locally).
