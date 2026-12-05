@@ -186,6 +186,8 @@ release_executable="$release_app/Contents/MacOS/Moon Rabbit"
 release_info="$release_app/Contents/Info.plist"
 [[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
     fail "Release must display the name Moon Rabbit."
+[[ "$(plutil -extract LSApplicationCategoryType raw -o - "$release_info")" == public.app-category.utilities ]] ||
+    fail "Release must use the Utilities app category."
 check_microphone_usage "$release_info"
 [[ "$(plutil -extract CFBundleIconName raw -o - "$release_info")" == MoonRabbit &&
     -s "$release_app/Contents/Resources/Assets.car" ]] ||
@@ -194,4 +196,9 @@ release_archs="$(xcrun lipo -archs "$release_executable")"
 [[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
 release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
 [[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
-mv "$release_app" "$results/Moon Rabbit.app"
+checked_app="$results/Moon Rabbit.app"
+mv "$release_app" "$checked_app"
+printf 'Checked Release app: %s\n' "$checked_app"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'release_app=%s\n' "$checked_app" >> "$GITHUB_OUTPUT"
+fi
