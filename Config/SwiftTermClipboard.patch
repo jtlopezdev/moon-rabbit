@@ -65,7 +65,7 @@ diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac
 index 00e1105..dab0cb4 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -256,0 +257,26 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -256,0 +257,33 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 +    public typealias TextPasteApproval = (
 +        requirements: @MainActor @Sendable (String) -> (bracketed: Bool, unbracketed: Bool),
 +        confirm: @MainActor @Sendable (String, @escaping @MainActor (Bool) -> Void) -> Void
@@ -80,43 +80,50 @@ index 00e1105..dab0cb4 100644
 +    public typealias ClipboardReadRequestHandler =
 +        @MainActor @Sendable (String, @escaping @MainActor (Data?) -> Void) -> Void
 +
++    /// Keeps the calling convention stable when a retrieved handler is installed again.
++    private struct ClipboardReadHandlerState: Sendable {
++        let handler: ClipboardReadRequestHandler?
++    }
++
 +    private nonisolated let clipboardReadRequestHandlerStorage =
-+        Locked<ClipboardReadRequestHandler?>(nil)
++        Locked(ClipboardReadHandlerState(handler: nil))
 +
 +    /// Handles OSC 52 read requests on the main actor. Return the approved
 +    /// clipboard bytes once, or nil to deny. Hosts must discard requests
 +    /// invalidated by session or clipboard changes. A nil handler keeps the
 +    /// existing terminal delegate behavior.
 +    public final var clipboardReadRequestHandler: ClipboardReadRequestHandler? {
-+        get { clipboardReadRequestHandlerStorage.withLock { $0 } }
-+        set { clipboardReadRequestHandlerStorage.withLock { $0 = newValue } }
++        get { clipboardReadRequestHandlerStorage.snapshot().handler }
++        set {
++            clipboardReadRequestHandlerStorage.withLock { $0 = ClipboardReadHandlerState(handler: newValue) }
++        }
 +    }
 +
-@@ -1382 +1408 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -1382 +1415 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 -        if let terminal, withTerminal({ $0.foregroundColor }) != newValue.getTerminalColor() { return }
 +        if terminal != nil, withTerminal({ $0.foregroundColor }) != newValue.getTerminalColor() { return }
-@@ -1394 +1420 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -1394 +1427 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 -        if let terminal, withTerminal({ $0.backgroundColor }) != newValue.getTerminalColor() { return }
 +        if terminal != nil, withTerminal({ $0.backgroundColor }) != newValue.getTerminalColor() { return }
-@@ -1850,3 +1876,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -1850,3 +1883,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 -    /// The system clipboard that the Copy and Paste commands use. Tests
 -    /// replace it.
 -    var selectionPasteboard: NSPasteboard = .general
 +    /// The pasteboard that the Copy and Paste commands use. Hosts can supply
 +    /// a different pasteboard, for example for an isolated terminal session.
 +    public final var selectionPasteboard: NSPasteboard = .general
-@@ -4568 +4594 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4568 +4601 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 -        let capturedContent = content
 +        let sourceID = ObjectIdentifier(source)
-@@ -4570,2 +4596,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4570,2 +4603,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 -            guard let self else { return }
 -            self.terminalDelegate?.clipboardCopy(source: self, content: capturedContent)
 +            guard let self, let terminal = self.terminal,
 +                  ObjectIdentifier(terminal) == sourceID else { return }
 +            self.terminalDelegate?.clipboardCopy(source: self, content: content)
-@@ -4574,0 +4602,27 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4574,0 +4609,27 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 +    public nonisolated func clipboardReadRequest(source: Terminal, selection: String) -> Bool {
-+        guard let handler = clipboardReadRequestHandlerStorage.withLock({ $0 }) else {
++        guard let handler = clipboardReadRequestHandlerStorage.snapshot().handler else {
 +            return false
 +        }
 +        // Some applications provide several selection identifiers in priority
@@ -142,10 +149,10 @@ index 00e1105..dab0cb4 100644
 +        return true
 +    }
 +
-@@ -4591 +4645 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4591 +4652 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 -            self.send(data: reply[...])
 +            self.terminalDelegate?.send(source: self, data: reply[...])
-@@ -4829 +4883,2 @@ extension TerminalView {
+@@ -4829 +4890,2 @@ extension TerminalView {
 -        return shortName(host) == shortName(String(cString: buffer))
 +        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
 +        return shortName(host) == shortName(String(decoding: bytes, as: UTF8.self))
