@@ -2,16 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import Darwin
 import SwiftTerm
 
 @MainActor
 final class TerminalClipboard {
-    private struct Target: Equatable {
-        let shell: pid_t
-        let foreground: pid_t
-    }
-
     private weak var terminal: LocalProcessTerminalView?
     private let pasteboard: NSPasteboard
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
@@ -88,15 +82,12 @@ final class TerminalClipboard {
         }
     }
 
-    private func currentTarget() -> Target? {
+    private func currentTarget() -> TerminalForegroundJob? {
         guard let terminal, let process = terminal.process,
             process.running, let window = terminal.window,
-            isActive(terminal, in: window),
-            let foreground = process.foregroundProcessGroup()
+            isActive(terminal, in: window)
         else { return nil }
-        let shell = process.shellPid
-        guard shell > 0 else { return nil }
-        return Target(shell: shell, foreground: foreground)
+        return process.foregroundJob()
     }
 
     private func isActive(_ terminal: NSView, in window: NSWindow) -> Bool {

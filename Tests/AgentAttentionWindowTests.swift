@@ -47,10 +47,10 @@ extension TerminalWindowTests {
         try await waitFor("the foreground job to request input in its title") {
             controller.window?.tab.accessoryView?.accessibilityLabel() == "Needs Input"
         }
-        #expect(terminal.process.foregroundProcessGroup() != shell)
+        #expect(terminal.process.foregroundJob()?.group != shell)
         terminal.send(txt: "finish\n")
         try await waitForStockZshAttentionToClear(in: controller)
-        #expect(terminal.process.foregroundProcessGroup() == shell)
+        #expect(terminal.process.foregroundJob()?.group == shell)
         #expect(terminal.process.running)
     }
 }

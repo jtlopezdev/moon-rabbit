@@ -11,17 +11,22 @@ extension TerminalForegroundJob {
     }
 
     func shellHasForeground(_ process: LocalProcess) -> Bool {
-        let readForeground = process.makeForegroundProcessReader()
-        let sample = readForeground()
-        return sample?.foregroundGroup == shellGroup && sample?.shellPID == shellPID
+        let sample = process.foregroundJob()
+        return sample?.group == shellGroup && sample?.shellPID == shellPID
     }
 }
 
 extension LocalProcess {
-    func foregroundProcessGroup() -> pid_t? {
-        guard case .success(let descriptor?) = duplicatePrimaryDescriptor() else { return nil }
-        defer { _ = Darwin.close(descriptor) }
-        let group = tcgetpgrp(descriptor)
-        return group > 0 ? group : nil
+    func makeForegroundJobReader() -> @Sendable () -> TerminalForegroundJob? {
+        let readForeground = makeForegroundProcessReader()
+        return {
+            readForeground().map { sample in
+                TerminalForegroundJob(
+                    shellPID: sample.shellPID, shellGroup: sample.shellGroup,
+                    group: sample.foregroundGroup)
+            }
+        }
     }
+
+    func foregroundJob() -> TerminalForegroundJob? { makeForegroundJobReader()() }
 }
