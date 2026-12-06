@@ -6,6 +6,41 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func themeMenuRepaintsReversedBackgroundWithAShellOverride() async throws {
+        let app = AppFixture(reversedBackgroundFixture)
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let window = try #require(terminal.window)
+        try await waitFor("the reversed default foreground in the window chrome") {
+            window.backgroundColor.usingColorSpace(.sRGB)
+                == TerminalTheme.moonRabbit.foregroundColor.usingColorSpace(.sRGB)
+        }
+
+        let theme = TerminalTheme.mercuryMist
+        try selectTheme(theme, in: themeMenu(in: app))
+        let foreground = theme.foregroundColor.usingColorSpace(.sRGB)
+        #expect(window.backgroundColor.usingColorSpace(.sRGB) == foreground)
+        let layerColor = try #require(terminal.layer?.backgroundColor)
+        #expect(NSColor(cgColor: layerColor)?.usingColorSpace(.sRGB) == foreground)
+
+        terminal.send(txt: "restore\n")
+        let restored = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
+        try await waitFor("the shell background after turning off reverse video") {
+            window.backgroundColor.usingColorSpace(.sRGB) == restored
+        }
+    }
+
+    private var reversedBackgroundFixture: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            printf '\033]11;#2468AC\007\033[?5h'
+            IFS= read -r line || exit
+            printf '\033[?5l'
+            IFS= read -r line
+            """#)
+    }
+
+    @Test
     func themeMenuRestoresItsSelectionAndPaletteAcrossLaunches() throws {
         let suite = UUID().uuidString
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
