@@ -37,11 +37,6 @@ final class TerminalPane {
                 foreground: session.foregroundActivity(), needsInput: needsInput)
     }
 
-    var usesDirectoryTitle: Bool {
-        if case .directory = title { return !session.isClosed }
-        return false
-    }
-
     init(session: any TerminalSession) {
         self.session = session
     }
@@ -59,7 +54,7 @@ final class TerminalPane {
             title = .fixed("Moon Rabbit — Shell launch failed")
         case .titleChanged(let title):
             changeTitle(to: title)
-        case .programStatusesChanged:
+        case .programStatusesChanged, .directoryReported:
             break
         case .backgroundChanged(let color):
             background = color
@@ -84,9 +79,12 @@ final class TerminalPane {
         return path
     }
 
-    func refreshDirectory() {
-        guard let directory = session.shellDirectory() else { return }
+    func refreshDirectory() -> Bool {
+        guard case .directory(let previous) = title, session.isRunning, !session.isClosed,
+            let directory = session.shellDirectory(), directory != previous
+        else { return false }
         title = .directory(directory)
+        return true
     }
 
     func tabTitle(homeDirectory: String) -> (label: String, toolTip: String) {

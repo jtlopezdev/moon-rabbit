@@ -60,7 +60,7 @@ struct TerminalForegroundJob: Hashable, Sendable {
 }
 
 struct ProgramAttentionState: Equatable, Sendable {
-    struct ActionTitle: Equatable, Sendable {
+    private struct ActionTitle: Equatable, Sendable {
         let foregroundJob: TerminalForegroundJob?
     }
 
@@ -68,7 +68,7 @@ struct ProgramAttentionState: Equatable, Sendable {
     private static let maximumReports = 256
     private var reports: [ProgramStatusReport] = []
     private var revision: UInt64 = 0
-    private(set) var actionTitle: ActionTitle?
+    private var actionTitle: ActionTitle?
 
     var statuses: [ProgramStatus] {
         reports.map { report in

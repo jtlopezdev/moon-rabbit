@@ -53,9 +53,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         window.center()
     }
 
-    required init?(coder: NSCoder) {
-        return nil
-    }
+    required init?(coder: NSCoder) { nil }
 
     func open(_ plan: ShellLaunchPlan) {
         let pane = activePane
@@ -132,21 +130,26 @@ extension TerminalWindowController {
 
     private func installAppearance(for pane: TerminalPane, theme: TerminalTheme) {
         pane.session.onEvent = { [weak self, weak pane] event in
-            guard let self, let pane else { return }
-            pane.receive(event)
-            switch event {
-            case .programStatusesChanged:
-                self.updateTabIndicator()
-            case .exited, .launchFailed:
-                self.updateTabIndicator()
-                self.updateTitle(for: pane)
-            case .titleChanged:
-                self.updateTitle(for: pane)
-            case .backgroundChanged:
-                self.updateBackground(for: pane)
-            }
+            if let pane { self?.receive(event, from: pane) }
         }
         pane.session.installAppearance(theme: theme)
+    }
+
+    private func receive(_ event: TerminalSessionEvent, from pane: TerminalPane) {
+        pane.receive(event)
+        switch event {
+        case .programStatusesChanged:
+            updateTabIndicator()
+        case .exited, .launchFailed:
+            updateTabIndicator()
+            updateTitle(for: pane)
+        case .titleChanged:
+            updateTitle(for: pane)
+        case .directoryReported:
+            refreshVisibleDirectoryTitle(from: pane)
+        case .backgroundChanged:
+            updateBackground(for: pane)
+        }
     }
 
     private var tabIndicator: TerminalTabIndicator? {
@@ -219,12 +222,11 @@ extension TerminalWindowController {
         }
     }
 
-    func refreshVisibleDirectoryTitle() {
-        guard activePane.usesDirectoryTitle, activePane.session.isRunning,
+    func refreshVisibleDirectoryTitle(from source: TerminalPane? = nil) {
+        guard source == nil || source === activePane,
             terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
         else { return }
-        activePane.refreshDirectory()
-        updateTitle(for: activePane)
+        if activePane.refreshDirectory() { updateTitle(for: activePane) }
     }
 
     private func updateTitle(for pane: TerminalPane) {
