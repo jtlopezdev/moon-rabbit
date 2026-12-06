@@ -46,7 +46,7 @@ index 59712d0..de63b27 100644
 @@ -85,2 +85,9 @@ struct TerminalProgramStatusStore {
 
 +/// Decoded OSC 7501 changes and actual prompt/process boundaries.
-+public enum TerminalProgramStatusChange: Sendable {
++public enum TerminalProgramStatusChange: Equatable, Sendable {
 +    case report(TerminalProgramStatus)
 +    case clear(id: String)
 +    case clearActive
@@ -95,26 +95,49 @@ diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
 +
 +    func terminalDidReceiveUserInput(source: Terminal) {}
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-index 4e929d8..7a056b4 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -4368,1 +4368,45 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
-     nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
-+    nonisolated private let programStatusChangeHandler = Locked<(@Sendable (TerminalProgramStatusChange) -> Bool)?>(nil)
-+    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Bool)?>(nil)
-+    nonisolated private let userInputReceiptHandler = Locked<(@Sendable () -> Bool)?>(nil)
+@@ -79,2 +79,15 @@
++/// Events delivered to the terminal host in parser and input order.
++public enum TerminalHostEvent: Equatable, Sendable {
++    case title(String)
++    case programStatus(TerminalProgramStatusChange)
++    case userInput
++}
 +
-+    /// Installs a host-owned program status consumer before feeding output.
-+    /// The handler runs under the terminal lock and returns whether to refresh the UI.
-+    public nonisolated func setProgramStatusChangeHandler(
-+        _ handler: @escaping @Sendable (TerminalProgramStatusChange) -> Bool
-+    ) {
-+        programStatusChangeHandler.withLock { $0 = handler }
++public protocol TerminalHostEventReceiver: Sendable {
++    /// Runs under the terminal lock. Return true to refresh host status.
++    /// The receiver must not call APIs that acquire the terminal lock.
++    func receive(_ event: TerminalHostEvent) -> Bool
++}
++
+ /**
+  * TerminalView provides an AppKit front-end to the `Terminal` termininal emulator.
+@@ -4368,1 +4381,38 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+     nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
++    nonisolated private let hostEventReceiver = Locked<(any TerminalHostEventReceiver)?>(nil)
++
++    /// Install before feeding output to use the receiver in place of the built-in status store.
++    /// Replacement takes effect between receipts, under the terminal lock.
++    public func setHostEventReceiver(_ receiver: any TerminalHostEventReceiver) {
++        let retired = withTerminal { _ in
++            hostEventReceiver.withLock { current in
++                let retired = current
++                current = receiver
++                return retired
++            }
++        }
++        // A retired receiver may use the terminal during deinitialization.
++        withExtendedLifetime(retired) {}
++    }
++
++    private nonisolated func receiveHostEvent(_ event: TerminalHostEvent) -> Bool? {
++        hostEventReceiver.snapshot()?.receive(event)
 +    }
 +
 +    public nonisolated func handleProgramStatus(source: Terminal, change: TerminalProgramStatusChange) -> Bool {
-+        guard let consume = programStatusChangeHandler.snapshot() else { return false }
-+        if consume(change) { eventQueue.post(.programStatusChanged) }
++        guard let refresh = receiveHostEvent(.programStatus(change)) else { return false }
++        if refresh { eventQueue.post(.programStatusChanged) }
 +        return true
 +    }
 +
@@ -126,41 +149,25 @@ index 4e929d8..7a056b4 100644
 +        }
 +    }
 +
-+    /// Observes a title under the parser lock. Return true to publish a
-+    /// program status change after delivering the ordinary title update.
-+    public nonisolated func setTerminalTitleReceiptHandler(
-+        _ handler: (@Sendable (String) -> Bool)?
-+    ) {
-+        terminalTitleReceiptHandler.withLock { $0 = handler }
-+    }
-+
-+    /// Observes user interaction under the terminal lock. Return true to
-+    /// refresh the host's program status presentation on the main thread.
-+    public nonisolated func setUserInputReceiptHandler(_ handler: (@Sendable () -> Bool)?) {
-+        userInputReceiptHandler.withLock { $0 = handler }
-+    }
-+
 +    public nonisolated func terminalDidReceiveUserInput(source: Terminal) {
-+        let receiveInput = userInputReceiptHandler.snapshot()
-+        if receiveInput?() == true { eventQueue.post(.programStatusChanged) }
++        if receiveHostEvent(.userInput) == true { eventQueue.post(.programStatusChanged) }
 +    }
-@@ -4414,2 +4458,5 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4414,2 +4464,5 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
              terminalDelegate?.programStatusChanged(source: self, records: programStatusRecords)
 +        case .hostCurrentDirectoryChanged:
 +            let directory = withTerminal { $0.hostCurrentDirectory }
 +            terminalDelegate?.hostCurrentDirectoryUpdate(source: self, directory: directory)
          }
-@@ -4483,2 +4530,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4483,2 +4536,3 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      public nonisolated func setTerminalTitle(source: Terminal, title: String) {
-+        let receiptHandler = terminalTitleReceiptHandler.snapshot()
-+        let statusChanged = receiptHandler?(title) == true
++        let statusChanged = receiveHostEvent(.title(title)) == true
          let capturedTitle = title
-@@ -4487,3 +4536,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4487,3 +4541,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
              self.terminalDelegate?.setTerminalTitle(source: self, title: capturedTitle)
 +            if statusChanged { self.eventQueue.post(.programStatusChanged, allowInlineDelivery: false) }
          }
      }
-@@ -4766,3 +4816,3 @@ extension TerminalView: TerminalKeyboardHost {
+@@ -4766,3 +4821,3 @@ extension TerminalView: TerminalKeyboardHost {
      public func keyboardRouter(send event: TerminalKeyEvent, bytes: [UInt8]) {
 -        send(bytes)
 +        inputSender.send(data: bytes[...], reportsUserInput: event.event.eventType != .release)

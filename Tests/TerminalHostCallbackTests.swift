@@ -48,21 +48,8 @@ enum TerminalHostCallback: CaseIterable {
         on terminal: LocalProcessTerminalView, recording depths: CallbackStackDepths
     ) {
         switch self {
-        case .title:
-            terminal.setTerminalTitleReceiptHandler { _ in
-                depths.record()
-                return false
-            }
-        case .status:
-            terminal.setProgramStatusChangeHandler { _ in
-                depths.record()
-                return false
-            }
-        case .userInput:
-            terminal.setUserInputReceiptHandler {
-                depths.record()
-                return false
-            }
+        case .title, .status, .userInput:
+            terminal.setHostEventReceiver(StackDepthReceiver(depths: depths))
         case .clipboardRead:
             terminal.clipboardReadRequestHandler = { _, reply in
                 depths.record()
@@ -106,6 +93,15 @@ enum TerminalHostCallback: CaseIterable {
         printf 'fixture-input-received\n'
         IFS= read -r finish
         """#
+}
+
+private struct StackDepthReceiver: TerminalHostEventReceiver {
+    let depths: CallbackStackDepths
+
+    func receive(_: TerminalHostEvent) -> Bool {
+        depths.record()
+        return false
+    }
 }
 
 private final class CallbackStackDepths: Sendable {
