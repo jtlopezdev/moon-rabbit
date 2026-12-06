@@ -253,8 +253,13 @@ release_archs="$(xcrun lipo -archs "$release_executable")"
 [[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
 release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
 [[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
+release_symbols="$release_app.dSYM"
+[[ -s "$release_symbols/Contents/Resources/DWARF/Moon Rabbit" ]] ||
+    fail "The Release build must include a Moon Rabbit dSYM."
 checked_app="$results/Moon Rabbit.app"
+checked_symbols="$results/Moon Rabbit.app.dSYM"
 mv "$release_app" "$checked_app"
+mv "$release_symbols" "$checked_symbols"
 
 echo '==> Optimized terminal host event tests'
 release_test_selection="$results/release-test-selection"
@@ -287,7 +292,7 @@ check_log "$results/release-tests.log" xcodebuild "${release_test_options[@]}" "
     -resultBundlePath "$release_test_results" test-without-building
 python3 -B scripts/check_test_results.py "$release_test_selection" "$release_test_results"
 
-printf 'Checked Release app: %s\n' "$checked_app"
+printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    printf 'release_app=%s\n' "$checked_app" >> "$GITHUB_OUTPUT"
+    printf 'release_app=%s\nrelease_symbols=%s\n' "$checked_app" "$checked_symbols" >> "$GITHUB_OUTPUT"
 fi
