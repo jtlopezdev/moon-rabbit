@@ -19,15 +19,11 @@ struct TerminalThemeTests {
     }
 
     @Test
-    func preferencesKeepTheirOriginalIdentifiers() {
+    func themeCatalogKeepsItsNamesAndPreferenceIdentifiers() {
         #expect(
             TerminalTheme.allCases.map(\.rawValue) == [
                 "moonRabbit", "mercuryMist", "marsAfterglow", "jupiterClover", "venusRibbon",
             ])
-    }
-
-    @Test
-    func catalogListsTheGuardiansTogether() {
         #expect(
             TerminalTheme.allCases.map(\.title) == [
                 "Moon Rabbit", "Mercury Mist", "Mars Afterglow", "Jupiter Clover", "Venus Ribbon",

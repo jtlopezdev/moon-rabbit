@@ -7,11 +7,11 @@ import Foundation
 struct TerminalThemePreference {
     private static let key = "terminalTheme"
     private let defaults: UserDefaults
-    private(set) var selected: TerminalTheme
+
+    var selected: TerminalTheme { TerminalTheme.saved(defaults.string(forKey: Self.key)) }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
-        selected = TerminalTheme.saved(defaults.string(forKey: Self.key))
     }
 
     static func migrateLegacySelection(in defaults: UserDefaults, from domain: String) {
@@ -23,8 +23,8 @@ struct TerminalThemePreference {
         }
     }
 
-    mutating func select(_ theme: TerminalTheme) {
-        selected = theme
+    func select(_ theme: TerminalTheme) {
+        guard theme != selected else { return }
         defaults.set(theme.rawValue, forKey: Self.key)
     }
 }

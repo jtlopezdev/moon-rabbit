@@ -65,17 +65,20 @@ custom_rules:
     name: Platform import in policy
     included: '(^|/)Sources/Policy/.*\.swift$'
     execution_mode: swiftsyntax
+    # Classify the import keyword so trivia between tokens does not mask the match.
     regex: >-
-      (?x)\bimport\s+
-      (?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?
-      `?(?:AppKit|Cocoa|SwiftUI|SwiftTerm)\b`?
+      (?x)\b(import)\b(?=
+      (?:\s|//[^\r\n]*|(?>/\*[\s\S]*?\*/)|
+      \b(?:typealias|struct|class|enum|protocol|let|var|func)\b)+
+      `?(?:AppKit|Cocoa|SwiftUI|SwiftTerm)\b`?)
+    capture_group: 1
     match_kinds: [keyword, identifier]
     message: Pass data into policy from the platform boundary.
     severity: error
   unchecked_concurrency:
     name: Unchecked concurrency
     execution_mode: swiftsyntax
-    regex: '@unchecked\s+Sendable|\bnonisolated\s*\(\s*unsafe\s*\)'
+    regex: '@unchecked\b|\bnonisolated\s*\(\s*unsafe\s*\)'
     match_kinds: [attribute.builtin, identifier, keyword, typeidentifier]
     message: Use actor isolation or compiler-checked Sendable.
     severity: error

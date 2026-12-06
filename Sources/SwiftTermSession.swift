@@ -11,12 +11,13 @@ enum TerminalSessionEvent {
     case titleChanged(String)
     case directoryReported
     case programStatusesChanged
-    case backgroundChanged(NSColor)
+    case backgroundChanged
 }
 
 @MainActor
 protocol TerminalSession: AnyObject {
     var view: NSView { get }
+    var backgroundColor: NSColor { get }
     var isRunning: Bool { get }
     var canLaunch: Bool { get }
     var isClosed: Bool { get }
@@ -51,6 +52,10 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     var onEvent: ((TerminalSessionEvent) -> Void)?
 
     var view: NSView { terminal }
+    var backgroundColor: NSColor {
+        terminal.layer?.backgroundColor.flatMap(NSColor.init(cgColor:))
+            ?? terminal.nativeBackgroundColor
+    }
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
@@ -92,10 +97,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     }
 
     private func reportBackground() {
-        let color =
-            terminal.layer?.backgroundColor.flatMap(NSColor.init(cgColor:))
-            ?? terminal.nativeBackgroundColor
-        onEvent?(.backgroundChanged(color))
+        onEvent?(.backgroundChanged)
     }
 
     func find(_ sender: NSMenuItem) {

@@ -14,7 +14,6 @@ final class TerminalPane {
     let session: any TerminalSession
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
-    private(set) var background: NSColor?
 
     var view: NSView { session.view }
 
@@ -54,10 +53,8 @@ final class TerminalPane {
             title = .fixed("Moon Rabbit — Shell launch failed")
         case .titleChanged(let title):
             changeTitle(to: title)
-        case .programStatusesChanged, .directoryReported:
+        case .programStatusesChanged, .directoryReported, .backgroundChanged:
             break
-        case .backgroundChanged(let color):
-            background = color
         }
     }
 
