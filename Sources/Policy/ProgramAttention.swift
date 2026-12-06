@@ -1,27 +1,32 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-struct ProgramStatus: Sendable {
+struct ProgramStatus: Equatable, Sendable {
     enum State: Sendable {
-        case blocked, done, working, other
+        case blocked, done, working, idle, error
     }
 
     let id: String
     let state: State
     let isAcknowledged: Bool
     let app: String?
+    private let titleRequiresAction: Bool
 
-    init(id: String, state: State, isAcknowledged: Bool, app: String? = nil) {
+    init(
+        id: String, state: State, isAcknowledged: Bool, app: String? = nil,
+        titleRequiresAction: Bool = false
+    ) {
         self.id = id
         self.state = state
         self.isAcknowledged = isAcknowledged
         self.app = app
+        self.titleRequiresAction = titleRequiresAction
     }
 
-    var needsInput: Bool { state == .blocked }
+    var needsInput: Bool { state == .blocked || titleRequiresAction }
     var hasReadyResult: Bool { state == .done && id.isEmpty && !isAcknowledged }
     var isActiveCodexRoot: Bool {
-        id.isEmpty && app == "codex" && (state == .working || needsInput)
+        id.isEmpty && app == "codex" && (state == .working || state == .blocked)
     }
     var canUseCodexTitle: Bool { isActiveCodexRoot && state == .working }
 
@@ -30,19 +35,19 @@ struct ProgramStatus: Sendable {
     func consideringCodexTitle(requiresAction: Bool) -> Self {
         // Codex can ask an asynchronous question and continue reporting working.
         guard requiresAction, canUseCodexTitle else { return self }
-        return Self(id: id, state: .blocked, isAcknowledged: isAcknowledged, app: app)
+        return Self(
+            id: id, state: state, isAcknowledged: isAcknowledged, app: app,
+            titleRequiresAction: true)
     }
 }
 
-struct ProgramStatusReport: Sendable {
+private struct ProgramStatusReport: Equatable, Sendable {
     let status: ProgramStatus
     let revision: UInt64
     let foregroundJob: TerminalForegroundJob?
 
-    init(status: ProgramStatus, revision: UInt64, foregroundJob: TerminalForegroundJob? = nil) {
-        self.status = status
-        self.revision = revision
-        self.foregroundJob = foregroundJob
+    var acknowledged: Self {
+        Self(status: status.acknowledged, revision: revision, foregroundJob: foregroundJob)
     }
 }
 
@@ -54,27 +59,19 @@ struct TerminalForegroundJob: Hashable, Sendable {
     var isShell: Bool { group == shellGroup }
 }
 
-struct ProgramAttentionState: Sendable {
+struct ProgramAttentionState: Equatable, Sendable {
     struct ActionTitle: Equatable, Sendable {
         let foregroundJob: TerminalForegroundJob?
     }
 
-    private let reports: [ProgramStatusReport]
-    private let acknowledgedResult: UInt64?
-    let actionTitle: ActionTitle?
-
-    init(
-        reports: [ProgramStatusReport] = [], actionTitle: ActionTitle? = nil,
-        acknowledgedResult: UInt64? = nil
-    ) {
-        self.reports = reports
-        self.actionTitle = actionTitle
-        self.acknowledgedResult = acknowledgedResult
-    }
+    // Keep the OSC 7501 store bounded, in order of each record's last report.
+    private static let maximumReports = 256
+    private var reports: [ProgramStatusReport] = []
+    private var revision: UInt64 = 0
+    private(set) var actionTitle: ActionTitle?
 
     var statuses: [ProgramStatus] {
         reports.map { report in
-            if report.revision == acknowledgedResult { return report.status.acknowledged }
             let requiresAction = actionTitle.map { $0.foregroundJob == report.foregroundJob }
             return report.status.consideringCodexTitle(requiresAction: requiresAction == true)
         }
@@ -90,38 +87,62 @@ struct ProgramAttentionState: Sendable {
     }
 
     func receivingTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob? = nil) -> Self {
-        let title = requiresAction ? ActionTitle(foregroundJob: foregroundJob) : nil
-        return Self(reports: reports, actionTitle: title, acknowledgedResult: acknowledgedResult)
+        var updated = self
+        updated.actionTitle = requiresAction ? ActionTitle(foregroundJob: foregroundJob) : nil
+        return updated
     }
 
     func acknowledgingResult() -> Self? {
-        guard acknowledgedResult == nil, let result = reports.first(where: \.status.hasReadyResult)
-        else { return nil }
-        return Self(reports: reports, actionTitle: actionTitle, acknowledgedResult: result.revision)
+        guard let index = reports.firstIndex(where: \.status.hasReadyResult) else { return nil }
+        var updated = self
+        updated.reports[index] = reports[index].acknowledged
+        return updated
     }
 
-    func receivingReports(
-        _ next: [ProgramStatusReport], reset: Bool = false,
-        foregroundJob: TerminalForegroundJob? = nil
+    func receivingStatus(
+        _ status: ProgramStatus, foregroundJob: TerminalForegroundJob? = nil
     ) -> Self {
-        let previous = Dictionary(uniqueKeysWithValues: reports.map { ($0.revision, $0) })
-        let received = next.map { report in
-            // A repeated revision keeps its receipt-time owner, including an unknown owner.
-            let existing = previous[report.revision]
-            let job = existing == nil ? foregroundJob : existing?.foregroundJob
-            return ProgramStatusReport(
-                status: report.status, revision: report.revision, foregroundJob: job)
-        }
+        var updated = self
+        // An identical report can carry a new result or belong to a different job.
+        updated.revision &+= 1
+        updated.reports.removeAll { $0.status.id == status.id }
+        if updated.reports.count == Self.maximumReports { updated.reports.removeFirst() }
+        updated.reports.append(
+            ProgramStatusReport(
+                status: status, revision: updated.revision, foregroundJob: foregroundJob))
+        return preservingTitle(in: updated)
+    }
+
+    func clearingStatus(id: String) -> Self {
+        if id.isEmpty { return clearingReports { _ in true }.receivingTitle(requiresAction: false) }
+        let descendants = id + "/"
+        return clearingReports { $0.status.id == id || $0.status.id.hasPrefix(descendants) }
+    }
+
+    func clearingActiveStatuses() -> Self {
+        clearingReports { $0.status.state == .working || $0.status.state == .blocked }
+            .receivingTitle(requiresAction: false)
+    }
+
+    func clearingStatusReports(revisions: Set<UInt64>) -> Self {
+        clearingReports { revisions.contains($0.revision) }
+    }
+
+    private func clearingReports(where predicate: (ProgramStatusReport) -> Bool) -> Self {
+        var updated = self
+        updated.reports.removeAll(where: predicate)
+        return preservingTitle(in: updated)
+    }
+
+    private func preservingTitle(in updated: Self) -> Self {
+        guard let actionTitle else { return updated }
         let previousRoot = reports.first { $0.status.id.isEmpty }
-        let nextRoot = received.first { $0.status.id.isEmpty }
-        let rootChanged = nextRoot?.revision != previousRoot?.revision
+        let nextRoot = updated.reports.first { $0.status.id.isEmpty }
         let matchesTitle =
             nextRoot?.status.isActiveCodexRoot == true
-            && nextRoot?.foregroundJob == actionTitle?.foregroundJob
-        let keepsTitle = !reset && (!rootChanged || matchesTitle)
-        return Self(
-            reports: received, actionTitle: keepsTitle ? actionTitle : nil,
-            acknowledgedResult: rootChanged ? nil : acknowledgedResult)
+            && nextRoot?.foregroundJob == actionTitle.foregroundJob
+        if nextRoot?.revision == previousRoot?.revision || matchesTitle { return updated }
+        return updated.receivingTitle(requiresAction: false)
     }
 }
 

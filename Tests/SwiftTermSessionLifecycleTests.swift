@@ -115,7 +115,7 @@ extension TerminalWindowTests {
         terminal.send(
             txt: #"/bin/sh -c 'printf "\033]7501;state=blocked\007"; IFS= read -r line'"# + "\n")
         try whileHoldingMainActor("the foreground child to report blocked") {
-            terminal.programStatusRecords.first?.state == .blocked
+            session.programStatuses.first?.state == .blocked
         }
         terminal.send(txt: "finish\n")
         try whileHoldingMainActor("zsh to retake the foreground") {
@@ -138,37 +138,35 @@ extension TerminalWindowTests {
         let script = #"""
             IFS= read -r command || exit 1
             printf '\033]7501;state=working:app=codex\007\033]0;[ ! ] Action Required\007'
-            printf '\033]7501;state=clear\007\033]7501;state=working:app=codex:progress=2\007'
+            printf '\033]7501;state=clear\007\033]7501;state=working:app=codex\007replacement parsed\n'
             IFS= read -r command
             """#
         session.launch(shellFixture(script))
         terminal.send(txt: "start\n")
         try whileHoldingMainActor("the replacement Codex status to arrive") {
-            terminal.programStatusRecords.first?.progress == 2
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+                .contains { $0.contains("replacement parsed") }
         }
         try await waitFor("the earlier turn's title to reach the UI") {
             deliveredTitle == "[ ! ] Action Required"
         }
-        #expect(session.programStatuses.first?.state == .working)
+        #expect(session.programStatuses.first?.needsInput == false)
     }
 
     @Test(arguments: [
-        (#"\033]7501;state=done:app=codex\007"#, ProgramStatus.State.working),
-        (#"\033]7501;state=clear\007"#, .working),
-        (#"\033]7501;state=blocked:id=child\007\033]7501;state=clear\007"#, .working),
-        (#"\033]133;A\007"#, .working),
-        (#"\033]7501;state=blocked:id=child\007\033]7501;state=clear:id=child\007"#, .blocked),
+        (#"\033]7501;state=done:app=codex\007"#, false),
+        (#"\033]7501;state=clear\007"#, false),
+        (#"\033]7501;state=blocked:id=child\007\033]7501;state=clear\007"#, false),
+        (#"\033]133;A\007"#, false),
+        (#"\033]7501;state=blocked:id=child\007\033]7501;state=clear:id=child\007"#, true),
     ])
-    func pendingTitleRespectsProgramBoundaries(boundary: String, expected: ProgramStatus.State)
-        throws
-    {
+    func pendingTitleRespectsProgramBoundaries(boundary: String, needsInput: Bool) throws {
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
         let script = #"""
             printf '\033]0;[ ! ] Action Required\007'
             printf '%b' "$1"
-            printf '\033]7501;state=working:app=codex:progress=2\007'
+            printf '\033]7501;state=working:app=codex\007'
             IFS= read -r command
             """#
         session.launch(
@@ -176,9 +174,9 @@ extension TerminalWindowTests {
                 executable: "/bin/sh", arguments: ["-c", script, "sh", boundary],
                 argumentZero: "sh", directory: "/private/tmp"))
         try whileHoldingMainActor("the next turn's working report") {
-            terminal.programStatusRecords.first?.progress == 2
+            session.programStatuses.first?.state == .working
         }
-        #expect(session.programStatuses.first?.state == expected)
+        #expect(session.programStatuses.first?.needsInput == needsInput)
         session.close()
         #expect(session.programStatuses.isEmpty)
     }
@@ -195,7 +193,7 @@ extension TerminalWindowTests {
         let script = #"""
             set -m
             /bin/sh -c 'printf "\033]0;[ ! ] Action Required\007"; IFS= read -r command'
-            /bin/sh -c 'printf "\033]7501;state=working:app=codex:progress=2\007"; IFS= read -r command'
+            /bin/sh -c 'printf "\033]7501;state=working:app=codex\007"; IFS= read -r command'
             """#
         session.launch(
             ShellLaunchPlan(
@@ -205,15 +203,15 @@ extension TerminalWindowTests {
         let titleGroup = try #require(terminal.process.foregroundProcessGroup())
         terminal.send(txt: "finish\n")
         try await waitFor("the second job's working report") {
-            terminal.programStatusRecords.first?.progress == 2
+            session.programStatuses.first?.state == .working
         }
         let statusGroup = try #require(terminal.process.foregroundProcessGroup())
         #expect(titleGroup != statusGroup)
-        #expect(session.programStatuses.first?.state == .working)
+        #expect(session.programStatuses.first?.needsInput == false)
     }
 
     // PTY parsing runs independently while main-actor status callbacks wait.
-    private func whileHoldingMainActor(_ description: String, until condition: () -> Bool) throws {
+    func whileHoldingMainActor(_ description: String, until condition: () -> Bool) throws {
         let deadline = ContinuousClock.now + .seconds(2)
         while !condition() {
             try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")

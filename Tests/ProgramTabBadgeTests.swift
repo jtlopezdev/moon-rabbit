@@ -25,7 +25,7 @@ extension TerminalWindowTests {
     ) async throws {
         left.send(txt: "done\n")
         try await awaitIndicator("Result Ready", in: window)
-        let finishedReport = try #require(left.programStatusRecords.first)
+        #expect(left.sessionStatuses.first?.hasReadyResult == true)
         try await ProgramBadgeFixture.writeLine("other-pane-input", in: right)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
         try #require(window.makeFirstResponder(left))
@@ -35,7 +35,7 @@ extension TerminalWindowTests {
         try await waitFor("the reporting pane's input to acknowledge completion") {
             window.tab.accessoryView == nil
         }
-        #expect(left.programStatusRecords.first == finishedReport)
+        #expect(left.sessionStatuses.first?.isAcknowledged == true)
         left.send(txt: "\n")
         try await ProgramBadgeFixture.awaitLine("a", in: left)
         left.send(txt: "done\n")
@@ -59,7 +59,7 @@ extension TerminalWindowTests {
         let selected = try #require(second.window)
         first.terminal.send(txt: "done-and-prompt\n")
         let badge = try await awaitVisibleBadge("Result Ready", on: window, shownIn: selected)
-        #expect(second.terminal.programStatusRecords.isEmpty && selected.tab.accessoryView == nil)
+        #expect(second.terminal.sessionStatuses.isEmpty && selected.tab.accessoryView == nil)
         try await waitFor("the next shell prompt") { window.title == "Fixture shell prompt" }
         #expect(window.tab.accessoryView === badge)
 
@@ -73,18 +73,31 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func resultSurvivesChildExitWithItsScrollback() async throws {
-        let controller = TerminalWindowController()
-        defer { controller.window?.close() }
+    func identicalCompletionAfterInputSurvivesCoalescedDelivery() async throws {
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+        let controller = TerminalWindowController(session: session)
         let window = try #require(controller.window)
-        controller.open(shellFixture(#"printf 'completed\n\033]7501;state=done\007'"#))
-        try await waitFor("the completed child to exit with its result still marked") {
+        defer { window.close() }
+        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        controller.open(ProgramBadgeFixture.shell)
+        terminal.send(txt: "done\n")
+        try await awaitIndicator("Result Ready", in: window)
+
+        terminal.send(txt: "done-then-exit")
+        #expect(session.programStatuses.first?.hasReadyResult == false)
+        terminal.send(txt: "\n")
+        try whileHoldingMainActor("the identical completion to finish parsing") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+                .contains { $0.hasPrefix("second result") }
+        }
+        #expect(session.programStatuses.first?.hasReadyResult == true)
+        #expect(terminal.programStatusRecords.isEmpty)
+        try await waitFor("completion and child exit to reach the window") {
             window.title == TerminalTabTitle.exited(status: 0)
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
-        #expect(
-            String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self).contains(
-                "completed"))
+        let scrollback = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+        #expect(scrollback.contains("second result"))
     }
 
     @Test
@@ -153,8 +166,7 @@ extension TerminalWindowTests {
     ) async throws {
         try await awaitIndicator("Needs Input", in: window)
         terminal.pasteText("answer")
-        let child = try #require(terminal.programStatusRecords.first(where: { $0.id == "prompt" }))
-        #expect(child.effectiveApp == "fixture-backup")
+        let child = try #require(terminal.sessionStatuses.first(where: { $0.id == "prompt" }))
         #expect(child.state == .blocked)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
         terminal.feed(text: "\u{1B}]7501;id=prompt:state=clear\u{7}")
@@ -166,7 +178,7 @@ extension TerminalWindowTests {
     {
         terminal.send(txt: "mouse-done\n")
         try await waitFor("the program to enable mouse input and report its result") {
-            terminal.programStatusRecords.first?.app == "fixture-mouse"
+            terminal.sessionStatuses.first?.app == "fixture-mouse"
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
         terminal.mouseMoved(with: try mouseEvent(.mouseMoved, in: terminal, window: window))
