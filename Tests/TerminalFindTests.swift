@@ -69,6 +69,62 @@ extension TerminalWindowTests {
         #expect(window.firstResponder === controller.terminal)
     }
 
+    @Test(arguments: [false, true])
+    func compactFindShowsFailuresAndClearsThemOnEdit(split: Bool) async throws {
+        let app = AppFixture(shellFixture("printf 'q find-ready\\n'; IFS= read -r line"))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        let terminal = split ? try app.splitRight(in: controller) : controller.terminal
+        try await waitFor("Find fixture output") {
+            terminal.visibleRowsText(0..<1) == ["q find-ready"]
+        }
+        if split {
+            window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
+        }
+        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        let bar = try activeFindBar(in: terminal)
+        let field = try #require(findSearchField(in: bar))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        try chooseFindItem("Regular Expression", in: field)
+        #expect(!bar.showsMatchCount)
+        try verifyFindFeedback(in: bar, editor: editor, app: app)
+        #expect(terminal.getSelection() == "q")
+    }
+
+    private func verifyFindFeedback(in bar: NSView, editor: NSTextView, app: AppFixture) throws {
+        let edits = [
+            ("[", kVK_ANSI_LeftBracket, ["Invalid regular expression"]),
+            ("z", kVK_ANSI_Z, ["No matches"]),
+            ("q", kVK_ANSI_Q, []),
+        ]
+        for (key, code, expected) in edits {
+            editor.selectAll(nil)
+            try app.type(key, keyCode: UInt16(code), in: editor)
+            bar.window?.contentView?.layoutSubtreeIfNeeded()
+            let labels = visibleFindFeedback(in: bar)
+            #expect(labels.compactMap { $0.cell?.accessibilityValue() as? String } == expected)
+            for label in labels { try expectFindFeedbackFits(label, in: bar) }
+        }
+    }
+
+    private func expectFindFeedbackFits(_ label: NSTextField, in bar: NSView) throws {
+        let cell = try #require(label.cell)
+        let size = NSSize(width: label.bounds.width, height: .greatestFiniteMagnitude)
+        #expect(bar.bounds.contains(label.convert(label.bounds, to: bar)))
+        #expect(
+            label.bounds.height
+                >= cell.cellSize(forBounds: NSRect(origin: .zero, size: size)).height)
+    }
+
+    private func visibleFindFeedback(in view: NSView) -> [NSTextField] {
+        guard !view.isHidden else { return [] }
+        if let label = view as? NSTextField, label.cell?.accessibilityRole() == .staticText {
+            return [label]
+        }
+        return view.subviews.flatMap(visibleFindFeedback)
+    }
+
     @Test
     func findMenuAndReturnNavigateAndEscapeRestoresPaneFocus() async throws {
         let app = AppFixture(

@@ -28,8 +28,10 @@ def measure(app, probe, directory):
     env = {**os.environ, "DYLD_INSERT_LIBRARIES": str(probe), "MOON_RABBIT_BENCH_COMMAND": command,
            "MOON_RABBIT_BENCH_RESULT": str(samples)}
     executable = app / "Contents/MacOS/Moon Rabbit"
+    # A persistent scrollbar changes the grid. Use the same overlay style in both builds.
+    arguments = [executable, "-AppleShowScrollBars", "WhenScrolling"]
     with (directory / "app.log").open("w") as log:
-        app_process = subprocess.Popen([executable], env=env, stdout=log, stderr=subprocess.STDOUT)
+        app_process = subprocess.Popen(arguments, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 45
             while not (samples.exists() and traffic.exists()):
