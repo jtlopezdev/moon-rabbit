@@ -13,7 +13,15 @@ enum ProgramBadgeFixture {
                     blocked|working) printf '\033]7501;state=%s\007' "$command" ;;
                     codex-working) printf '\033]7501;state=working:app=codex\033\\' ;;
                     codex-question) printf '\033]0;[ ! ] Action Required | Fixture question\007' ;;
+                    codex-queued-question)
+                        printf '\033[?1003h\033]0;[ ! ] Action Required | Fixture question\007'
+                        printf '\rqueued-question-parsed\n' ;;
+                    codex-close-question)
+                        printf '\033]0;[ ! ] Action Required\007\rclosing-question-parsed\n' ;;
                     codex-question-blink) printf '\033]0;[ . ] Action Required | Fixture question\007' ;;
+                    codex-title-burst)
+                        printf '\033]0;Working\007\033]0;[ ! ] Action Required\007'
+                        printf '\033]0;Working again\007\rtitle-burst-parsed\n' ;;
                     codex-answer) printf '\033]0;Fixture answered\007' ;;
                     codex-clear) printf '\033]7501;state=clear\007' ;;
                     done) printf '\033]7501;app=fixture-backup:state=done\007' ;;

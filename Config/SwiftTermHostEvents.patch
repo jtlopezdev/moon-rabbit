@@ -20,6 +20,16 @@ diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm
 +            registerInput: { bytes, reportsUserInput in
 +                owner.registerUserInput(bytes, reportsUserInput: reportsUserInput)
 +            },
+@@ -2654,2 +2660,5 @@ extension TerminalView {
+     {
++#if os(macOS)
++        eventQueue.post(.hostCurrentDirectoryChanged)
++#else
+         let directory = source.hostCurrentDirectory
+@@ -2659,2 +2668,3 @@ extension TerminalView {
+         }
++#endif
+     }
 diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 --- a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 +++ b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
@@ -85,13 +95,13 @@ diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
 +
 +    func terminalDidReceiveUserInput(source: Terminal) {}
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-index 4e929d8..a861566 100644
+index 4e929d8..7a056b4 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -4368,2 +4369,46 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4368,1 +4368,45 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
 +    nonisolated private let programStatusChangeHandler = Locked<(@Sendable (TerminalProgramStatusChange) -> Bool)?>(nil)
-+    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Void)?>(nil)
++    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Bool)?>(nil)
 +    nonisolated private let userInputReceiptHandler = Locked<(@Sendable () -> Bool)?>(nil)
 +
 +    /// Installs a host-owned program status consumer before feeding output.
@@ -116,10 +126,10 @@ index 4e929d8..a861566 100644
 +        }
 +    }
 +
-+    /// Observes a title in parser order, before its main-actor delivery.
-+    /// The handler runs with the terminal lock held and must not call the terminal.
++    /// Observes a title under the parser lock. Return true to publish a
++    /// program status change after delivering the ordinary title update.
 +    public nonisolated func setTerminalTitleReceiptHandler(
-+        _ handler: (@Sendable (String) -> Void)?
++        _ handler: (@Sendable (String) -> Bool)?
 +    ) {
 +        terminalTitleReceiptHandler.withLock { $0 = handler }
 +    }
@@ -134,13 +144,23 @@ index 4e929d8..a861566 100644
 +        let receiveInput = userInputReceiptHandler.withLock { $0 }
 +        if receiveInput?() == true { eventQueue.post(.programStatusChanged) }
 +    }
-
-@@ -4483,2 +4528,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4414,2 +4458,5 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+             terminalDelegate?.programStatusChanged(source: self, records: programStatusRecords)
++        case .hostCurrentDirectoryChanged:
++            let directory = withTerminal { $0.hostCurrentDirectory }
++            terminalDelegate?.hostCurrentDirectoryUpdate(source: self, directory: directory)
+         }
+@@ -4483,2 +4530,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      public nonisolated func setTerminalTitle(source: Terminal, title: String) {
 +        let receiptHandler = terminalTitleReceiptHandler.withLock { $0 }
-+        receiptHandler?(title)
++        let statusChanged = receiptHandler?(title) == true
          let capturedTitle = title
-@@ -4766,3 +4813,3 @@ extension TerminalView: TerminalKeyboardHost {
+@@ -4487,3 +4536,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+             self.terminalDelegate?.setTerminalTitle(source: self, title: capturedTitle)
++            if statusChanged { self.eventQueue.post(.programStatusChanged, allowInlineDelivery: false) }
+         }
+     }
+@@ -4766,3 +4816,3 @@ extension TerminalView: TerminalKeyboardHost {
      public func keyboardRouter(send event: TerminalKeyEvent, bytes: [UInt8]) {
 -        send(bytes)
 +        inputSender.send(data: bytes[...], reportsUserInput: event.event.eventType != .release)
@@ -166,3 +186,32 @@ index 4f31e36..bb4ea2f 100644
 +        }
 +    }
 +
+diff --git a/Sources/SwiftTerm/Apple/TerminalEventQueue.swift b/Sources/SwiftTerm/Apple/TerminalEventQueue.swift
+index 3af92b2..c0dcc86 100644
+--- a/Sources/SwiftTerm/Apple/TerminalEventQueue.swift
++++ b/Sources/SwiftTerm/Apple/TerminalEventQueue.swift
+@@ -43,1 +43,5 @@ enum TerminalEvent: Int, CaseIterable, Sendable {
+     case programStatusChanged = 3
++#if os(macOS)
++    /// The view refreshes the current directory from the terminal on delivery.
++    case hostCurrentDirectoryChanged = 4
++#endif
+@@ -84,3 +88,3 @@ final class TerminalEventQueue: Sendable {
+     /// window.
+-    func post(_ event: TerminalEvent) {
++    func post(_ event: TerminalEvent, allowInlineDelivery: Bool = true) {
+         // Deliver inline when the caller is already on the main thread, nothing
+@@ -94,3 +98,3 @@ final class TerminalEventQueue: Sendable {
+         let inlineGate = state.withLock { $0.canDeliverInline }
+-        let canDeliverNow = Thread.isMainThread && MainActor.assumeIsolated {
++        let canDeliverNow = allowInlineDelivery && Thread.isMainThread && MainActor.assumeIsolated {
+             inlineGate?() == true
+diff --git a/Sources/SwiftTerm/Apple/TerminalViewDelegate.swift b/Sources/SwiftTerm/Apple/TerminalViewDelegate.swift
+index ae9c87e..70397f0 100644
+--- a/Sources/SwiftTerm/Apple/TerminalViewDelegate.swift
++++ b/Sources/SwiftTerm/Apple/TerminalViewDelegate.swift
+@@ -64,3 +64,3 @@ public protocol TerminalViewDelegate: AnyObject {
+     /**
+-     * Invoked when the OSC command 7 for "current directory has changed" command is sent
++     * Delivers the current directory from OSC 7. On macOS, pending updates can coalesce.
+      */

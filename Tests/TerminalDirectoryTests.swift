@@ -6,7 +6,7 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
-    func oneDirectoryTickRefreshesBothVisibleNativeTabTitles() async throws {
+    func visibleNativeTabTitlesRefreshFromTheTickOrADirectoryReport() async throws {
         let poll = DirectoryPoll()
         let visibility = DirectoryTitleVisibility()
         let app = directoryApp(poll: poll, visibility: visibility)
@@ -31,8 +31,30 @@ extension TerminalWindowTests {
         try await poll.advance()
         #expect(firstWindow.tab.title == "var" && firstWindow.tab.toolTip == "/private/var")
         #expect(secondWindow.tab.title == "etc" && secondWindow.tab.toolTip == "/private/etc")
-        #expect(group.selectedWindow === secondWindow)
         try expectCenteredWindowTitle("etc", in: secondWindow)
+        try await verifyReportedDirectory(in: first, window: firstWindow, visibility: visibility)
+    }
+
+    private func verifyReportedDirectory(
+        in controller: TerminalWindowController, window: NSWindow,
+        visibility: DirectoryTitleVisibility
+    ) async throws {
+        let terminal = controller.terminal
+        let session = try #require(terminal.processDelegate as? SwiftTermSession)
+        let recorder = TerminalEventRecorder(session)
+        terminal.processDelegate = recorder
+        defer { terminal.processDelegate = session }
+        try receiveDirectoryBurst("tmp", in: terminal)
+        await drainTerminalCallbacks()
+        #expect(window.tab.title == "tmp" && window.tab.toolTip == "/private/tmp")
+        #expect(window.tabGroup?.selectedWindow !== window)
+        #expect(recorder.events == [.directory])
+
+        visibility.eligibleWindow = nil
+        try receiveDirectoryBurst("var", in: terminal)
+        await drainTerminalCallbacks()
+        #expect(window.tab.title == "tmp")
+        #expect(recorder.events == [.directory, .directory])
     }
 
     @Test
@@ -58,7 +80,21 @@ extension TerminalWindowTests {
         #expect(window.tab.title == "tmp" && window.tab.toolTip == "/private/tmp")
         controller.focusOtherPane()
         #expect(controller.terminal === right)
+        try await changeDirectory(to: "tmp", in: right)
+        try receiveDirectoryBurst("etc", in: left)
+        await drainTerminalCallbacks()
+        #expect(window.tab.title == "var")
         try await verifyExplicitTitle(in: window, terminal: right, poll: poll)
+    }
+
+    private func receiveDirectoryBurst(_ folder: String, in terminal: LocalProcessTerminalView)
+        throws
+    {
+        terminal.send(txt: "report-\(folder)\n")
+        try whileHoldingMainActor("the directory report to parse before UI delivery") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+                .contains { $0.hasPrefix("reported:/private/\(folder)") }
+        }
     }
 
     private func verifyExplicitTitle(
@@ -67,7 +103,9 @@ extension TerminalWindowTests {
         terminal.send(txt: "title\n")
         try await waitFor("explicit title") { window.tab.title == "Logs" }
         try expectCenteredWindowTitle("Logs", in: window)
-        try await changeDirectory(to: "etc", in: terminal)
+        try receiveDirectoryBurst("etc", in: terminal)
+        await drainTerminalCallbacks()
+        #expect(window.tab.title == "Logs")
         try await poll.advance()
         #expect(window.tab.title == "Logs" && window.tab.toolTip == "Logs")
 
@@ -94,7 +132,15 @@ extension TerminalWindowTests {
             printf 'ready:%s\n' "$PWD"
             while IFS= read -r action; do
                 case "$action" in
-                    var|etc) cd "/private/$action" || exit 1; printf 'changed:%s\n' "$PWD" ;;
+                    tmp|var|etc) cd "/private/$action" || exit 1; printf 'changed:%s\n' "$PWD" ;;
+                    report-*)
+                        cd "/private/${action#report-}" || exit 1
+                        i=0
+                        while [ "$i" -lt 40 ]; do
+                            printf '\033]7;file://remote.invalid/wrong\007'
+                            i=$((i + 1))
+                        done
+                        printf '\rreported:%s\n' "$PWD" ;;
                     title) printf '\033]0;Logs\007' ;;
                     clear) printf '\033]0; \007' ;;
                 esac

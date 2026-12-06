@@ -38,7 +38,7 @@ final class TerminalProgramAttention {
         }
         terminal.setTerminalTitleReceiptHandler { [reports] title in
             let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
-            reports.observeTitle(
+            return reports.observeTitle(
                 requiresAction: requiresAction,
                 foregroundJob: requiresAction ? foregroundJob() : nil)
         }
@@ -49,8 +49,6 @@ final class TerminalProgramAttention {
             reports.acknowledgeResult()
         }
     }
-
-    func takeTitleAttentionChange() -> Bool { reports.takeTitleAttentionChange() }
 
     func watch() {
         guard reports.shouldWatch else {
@@ -87,44 +85,25 @@ final class TerminalProgramAttention {
 }
 
 private final class TerminalAttentionReports: Sendable {
-    private struct State: Sendable {
-        var attention = ProgramAttentionState()
-        var titleAttentionChanged = false
-    }
+    private let state = Mutex(ProgramAttentionState())
 
-    private let state = Mutex(State())
-
-    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.attention }.jobs }
-    var programStatuses: [ProgramStatus] { state.withLock { $0.attention }.statuses }
+    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0 }.jobs }
+    var programStatuses: [ProgramStatus] { state.withLock { $0 }.statuses }
 
     var shouldWatch: Bool {
-        let snapshot = state.withLock { $0.attention }
+        let snapshot = state.withLock { $0 }
         return !snapshot.jobs.isEmpty
             && ProgramAttention.needsInput(for: snapshot.statuses)
     }
 
-    func observeTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob?) {
-        state.withLock { state in
-            let updated = state.attention.receivingTitle(
-                requiresAction: requiresAction, foregroundJob: foregroundJob)
-            guard updated.actionTitle != state.attention.actionTitle else { return }
-            state.attention = updated
-            state.titleAttentionChanged = true
-        }
-    }
-
-    func takeTitleAttentionChange() -> Bool {
-        state.withLock { state in
-            let changed = state.titleAttentionChanged
-            state.titleAttentionChanged = false
-            return changed
-        }
+    func observeTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob?) -> Bool {
+        update { $0.receivingTitle(requiresAction: requiresAction, foregroundJob: foregroundJob) }
     }
 
     func acknowledgeResult() -> Bool {
         state.withLock { state in
-            guard let updated = state.attention.acknowledgingResult() else { return false }
-            state.attention = updated
+            guard let updated = state.acknowledgingResult() else { return false }
+            state = updated
             return true
         }
     }
@@ -149,9 +128,9 @@ private final class TerminalAttentionReports: Sendable {
 
     private func update(_ reduce: (ProgramAttentionState) -> ProgramAttentionState) -> Bool {
         state.withLock { state in
-            let updated = reduce(state.attention)
-            guard updated != state.attention else { return false }
-            state.attention = updated
+            let updated = reduce(state)
+            guard updated != state else { return false }
+            state = updated
             return true
         }
     }
