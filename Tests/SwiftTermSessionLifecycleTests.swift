@@ -1,10 +1,44 @@
 import Darwin
 import SwiftTerm
+import Synchronization
 import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test(arguments: [
+        ("state=blocked", ProgramStatus.State.blocked, 2),
+        ("state=blocked:id=worker", .blocked, 2),
+        ("state=working:app=codex", .working, 2),
+        ("state=working:app=codex:id=worker", .working, 0),
+        ("state=working:app=other", .working, 0),
+        ("state=done:app=codex", .done, 0),
+        ("state=idle:app=codex", .idle, 0),
+        ("state=error:app=codex", .error, 0),
+    ])
+    func samplesForegroundForEachReportThatCanUseIt(
+        report: String, state: ProgramStatus.State, expectedSamples: Int
+    ) async throws {
+        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
+        defer {
+            terminal.terminate()
+            _ = terminal.updateUiClosed()
+        }
+        let samples = Mutex(0)
+        let attention = TerminalProgramAttention(terminal: terminal) {
+            samples.withLock { $0 += 1 }
+            return TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        }
+        let script =
+            #"printf '\033]7501;%s\007\033]7501;%s\007sampled\n' "$1" "$1"; IFS= read -r finish"#
+        terminal.startProcess(executable: "/bin/sh", args: ["-c", script, "sh", report])
+        try await waitFor("the child to report twice") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("sampled")
+        }
+        #expect(attention.programStatuses.map(\.state) == [state])
+        #expect(samples.withLock { $0 } == expectedSamples)
+    }
+
     @Test
     func shellReceivesParentLocaleAndAgentSocketWithLocalTerminalCapabilities() async throws {
         let session = SwiftTermSession(
@@ -18,17 +52,26 @@ extension TerminalWindowTests {
         session.onEvent = { event in
             if case .exited(let code) = event { status = code }
         }
-        session.launch(
-            shellFixture(
-                #"""
-                [ "$SSH_AUTH_SOCK" = "/tmp/fixture=agent socket" ] || exit 1
-                [ "$LANG" = fr_FR.UTF-8 ] || exit 2
-                [ "$LC_NUMERIC" = C ] || exit 3
-                [ "$TERM" = xterm-256color ] || exit 4
-                [ "$COLORTERM" = truecolor ] || exit 5
-                """#))
+        session.launch(shellCapabilityFixture)
         try await waitFor("child environment check") { status != nil }
         #expect(status == 0)
+    }
+
+    private var shellCapabilityFixture: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            [ "$SSH_AUTH_SOCK" = "/tmp/fixture=agent socket" ] || exit 1
+            [ "$LANG" = fr_FR.UTF-8 ] || exit 2
+            [ "$LC_NUMERIC" = C ] || exit 3
+            [ "$TERM" = xterm-256color ] || exit 4
+            [ "$COLORTERM" = truecolor ] || exit 5
+            /bin/stty -echo -icanon min 0 time 20 || exit 6
+            # XTGETTCAP TN returns the terminal name as hexadecimal ASCII.
+            expected=$(printf '\033P1+r544E=787465726D2D323536636F6C6F72\033\\')
+            printf '\033P+q544E\033\\'
+            actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
+            [ "$actual" = "$expected" ] || exit 7
+            """#)
     }
 
     @Test

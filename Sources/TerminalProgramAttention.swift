@@ -26,9 +26,11 @@ final class TerminalProgramAttention {
 
     var programStatuses: [ProgramStatus] { reports.programStatuses }
 
-    init(terminal: LocalProcessTerminalView) {
+    init(
+        terminal: LocalProcessTerminalView,
+        foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?
+    ) {
         self.terminal = terminal
-        let foregroundJob = terminal.process.makeForegroundJobReader()
         terminal.setTerminalTitleReceiptHandler { [reports] title in
             let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
             return reports.observeTitle(
@@ -106,8 +108,9 @@ private final class TerminalAttentionReports: Sendable {
     ) -> Bool {
         switch change {
         case .report(let record):
-            let job = foregroundJob()
-            return update { $0.receivingStatus(ProgramStatus(record), foregroundJob: job) }
+            let status = ProgramStatus(record)
+            let job = status.tracksForegroundJob ? foregroundJob() : nil
+            return update { $0.receivingStatus(status, foregroundJob: job) }
         case .clear(let id):
             return update { $0.clearingStatus(id: id) }
         case .clearActive:
