@@ -22,11 +22,8 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
         }
     }
 
-    override func presentLinkAlert(
-        _ alert: NSAlert, in window: NSWindow?,
-        completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
-    ) {
-        links?.presentDefaultAlert(alert, in: window, reply: completion)
+    override func presentLinkAlert(_ presentation: TerminalLinkAlert) {
+        links?.presentDefaultAlert(presentation)
     }
 
     func registerFileDrops() {

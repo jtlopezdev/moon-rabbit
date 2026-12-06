@@ -28,16 +28,16 @@ final class TerminalLinks {
         self.open = open
     }
 
-    func presentDefaultAlert(
-        _ alert: NSAlert, in window: NSWindow?,
-        reply: @escaping @MainActor (NSApplication.ModalResponse) -> Void
-    ) {
-        guard let window, hasFocusedTerminal(in: window), window.attachedSheet == nil else {
+    func presentDefaultAlert(_ request: TerminalLinkAlert) {
+        guard let window = request.window, hasFocusedTerminal(in: window),
+            window.attachedSheet == nil
+        else {
             return
         }
-        present(alert, in: window, lifetime: .pane) { [weak self, weak window] response in
+        let complete = request.complete
+        present(request.alert, in: window, lifetime: .pane) { [weak self, weak window] response in
             guard let window, self?.hasFocusedTerminal(in: window) == true else { return }
-            reply(response)
+            complete(response)
         }
     }
 

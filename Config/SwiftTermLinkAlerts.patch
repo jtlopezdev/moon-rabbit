@@ -1,15 +1,13 @@
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -104,4 +104,12 @@
+@@ -104,4 +104,10 @@
   */
  open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
 +    /// Presents an alert for a checked link activated in this view. Hosts can
 +    /// bind the alert to the lifetime of the pane that received the click.
-+    open func presentLinkAlert(
-+        _ alert: NSAlert, in window: NSWindow?, completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
-+    ) {
-+        TerminalLinkOpening.present(alert, window: window, completion: completion)
++    open func presentLinkAlert(_ presentation: TerminalLinkAlert) {
++        TerminalLinkOpening.present(presentation.alert, window: presentation.window, completion: presentation.complete)
 +    }
 +
      let coreGraphicsRenderCache = CoreGraphicsRenderCache()
@@ -17,7 +15,19 @@ diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac
 diff --git a/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift b/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift
 --- a/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift
 +++ b/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift
-@@ -172,10 +172,13 @@
+@@ -27,4 +27,11 @@
+ #if os(macOS) && !SWIFTTERM_EMBEDDED
+ import AppKit
++
++/// An alert and its response handler for a checked terminal link.
++public struct TerminalLinkAlert {
++    public let alert: NSAlert
++    public let window: NSWindow?
++    public let complete: @MainActor (NSApplication.ModalResponse) -> Void
++}
+
+ /// Keeps terminal output out of Launch Services until the target is checked.
+@@ -172,10 +179,13 @@
          params: [String: String],
          isExplicit: Bool,
 -        presentAlert: @escaping TerminalLinkOpening.Presentation = TerminalLinkOpening.present,
@@ -26,7 +36,7 @@ diff --git a/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift b/Sources/SwiftTerm
      ) {
          guard allowsLink(isExplicit: isExplicit) else { return }
 +        let present = presentAlert ?? { [weak self] alert, window, completion in
-+            self?.presentLinkAlert(alert, in: window, completion: completion)
++            self?.presentLinkAlert(TerminalLinkAlert(alert: alert, window: window, complete: completion))
 +        }
          let policy = TerminalLinkPolicy(check: { [weak self] link, approved in
 -            self?.checkLink(link, isExplicit: isExplicit, presentAlert: presentAlert, approved: approved)
