@@ -1,3 +1,5 @@
+import Dispatch
+
 @MainActor
 func waitFor(
     _ description: String, timeout: Duration = .seconds(5), until condition: () -> Bool
@@ -11,4 +13,14 @@ func waitFor(
 
 private enum WaitFailure: Error {
     case timeout(String)
+}
+
+@MainActor
+func drainTerminalCallbacks() async {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.main.async {
+            // Queued title callbacks can schedule a status delivery.
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
 }
