@@ -8,6 +8,11 @@ import SwiftTerm
 final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     private var theme: TerminalTheme?
     private let filePromises = TerminalFilePromises()
+    var onClipboardWrite: (@MainActor (Data) -> Void)?
+
+    override func clipboardCopy(source: TerminalView, content: Data) {
+        onClipboardWrite?(content)
+    }
 
     func registerFileDrops() {
         registerForDraggedTypes([.fileURL] + TerminalFilePromises.draggedTypes)
