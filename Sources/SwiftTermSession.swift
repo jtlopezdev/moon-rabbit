@@ -184,13 +184,12 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func foregroundActivity() -> TerminalForeground {
         guard let process = terminal.process, process.running else { return .inactive }
-        let shell = process.shellPid
-        guard shell > 0 else { return .unknown }
-        let shellGroup = getpgid(shell)
-        let terminalGroup = process.foregroundProcessGroup()
+        let readForeground = process.makeForegroundProcessReader()
+        let sample = readForeground()
         guard process.running else { return .inactive }
-        guard process.shellPid == shell else { return .unknown }
-        return TerminalClosePolicy.foreground(shellGroup: shellGroup, terminalGroup: terminalGroup)
+        guard let sample, process.shellPid == sample.shellPID else { return .unknown }
+        return TerminalClosePolicy.foreground(
+            shellGroup: sample.shellGroup, terminalGroup: sample.foregroundGroup)
     }
 
     func shellDirectory() -> String? {
