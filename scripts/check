@@ -173,12 +173,40 @@ xcode_options=(
 # Xcode also instruments the SwiftTerm generator. Its plugin sandbox can write to TMPDIR.
 export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
 echo '==> Debug build and tests'
-check_log "$results/test.log" xcodebuild "${xcode_options[@]}" \
-    -destination "platform=macOS,arch=$(uname -m)" ONLY_ACTIVE_ARCH=YES \
-    -configuration Debug -parallel-testing-enabled NO \
-    -resultBundlePath "$results/Tests.xcresult" test
+debug_options=(
+    "${xcode_options[@]}"
+    -destination "platform=macOS,arch=$(uname -m)" ONLY_ACTIVE_ARCH=YES
+    -configuration Debug -parallel-testing-enabled NO
+)
+check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
+check_log "$results/test-list.log" xcodebuild "${debug_options[@]}" \
+    -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+    -test-enumeration-output-path "$results/test-list.json" test-without-building
+python3 -B scripts/partition_tests.py "$results/test-list.json" "$results/test-batches"
+
+coverage_inputs=()
+for batch_file in "$results"/test-batches/*; do
+    batch_name="${batch_file##*/}"
+    tests=()
+    while IFS= read -r identifier; do
+        tests+=("-only-testing:$identifier")
+    done < "$batch_file"
+    check_log "$results/$batch_name.log" xcodebuild "${debug_options[@]}" "${tests[@]}" \
+        -resultBundlePath "$results/$batch_name.xcresult" test-without-building
+    coverage_dir="$results/$batch_name-coverage"
+    xcrun xcresulttool export coverage --path "$results/$batch_name.xcresult" \
+        --output-path "$coverage_dir"
+    reports=("$coverage_dir"/*_CoverageReport)
+    archives=("$coverage_dir"/*_CoverageArchive)
+    [[ "${#reports[@]}" == 1 && -e "${reports[0]}" &&
+        "${#archives[@]}" == 1 && -e "${archives[0]}" ]] ||
+        fail "Expected one coverage report and archive for $batch_name."
+    coverage_inputs+=("${reports[0]}" "${archives[0]}")
+done
 echo '==> Coverage and Debug bundle'
-xcrun xccov view --report --json "$results/Tests.xcresult" > "$results/coverage.json"
+xcrun xccov merge --outReport "$results/merged.xccovreport" \
+    --outArchive "$results/merged.xccovarchive" "${coverage_inputs[@]}"
+xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/coverage.json"
 check_microphone_usage "$derived_data/Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
 python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files"
 echo '==> Release build and bundle'

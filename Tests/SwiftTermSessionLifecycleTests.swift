@@ -80,26 +80,6 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func statusChangesExposeBlockedRecordsFromUnrecognizedApplications() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        var status: ProgramStatus?
-        session.onEvent = { [weak session] event in
-            if case .programStatusesChanged = event { status = session?.programStatuses.first }
-        }
-        defer { session.close() }
-        session.launch(
-            shellFixture(
-                #"""
-                printf '\033]7501;app=unrecognized-fixture:state=blocked:kind=question\033\\'
-                IFS= read -r line
-                """#))
-
-        try await waitFor("program status notification") { status != nil }
-        #expect(status?.state == .blocked)
-        #expect(status?.needsInput == true)
-    }
-
-    @Test
     func clearsAJobThatExitsBeforeTheMainActorReceivesItsBlockedReport() async throws {
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }

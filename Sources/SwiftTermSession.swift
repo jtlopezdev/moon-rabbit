@@ -9,6 +9,7 @@ enum TerminalSessionEvent {
     case exited(Int32?)
     case launchFailed
     case titleChanged(String)
+    case directoryReported
     case programStatusesChanged
     case backgroundChanged(NSColor)
 }
@@ -165,15 +166,11 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         onEvent?(.titleChanged(title))
-        if programAttention.takeTitleAttentionChange() { reportProgramStatuses() }
     }
 
     func programStatusChanged(source: TerminalView, records: [TerminalProgramStatus]) {
-        reportProgramStatuses()
-    }
-
-    private func reportProgramStatuses() {
-        if isRunning && !isClosed { programAttention.watch() }
+        guard !isClosed else { return }
+        if isRunning { programAttention.watch() }
         onEvent?(.programStatusesChanged)
     }
 
@@ -181,7 +178,10 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         // SwiftTerm has already updated the PTY.
     }
 
-    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        // A report is a hint to sample the local shell.
+        onEvent?(.directoryReported)
+    }
 
     func foregroundActivity() -> TerminalForeground {
         guard let process = terminal.process, process.running else { return .inactive }
