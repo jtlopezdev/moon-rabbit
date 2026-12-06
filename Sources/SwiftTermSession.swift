@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import Darwin
 import SwiftTerm
 
 enum TerminalSessionEvent {
@@ -46,6 +45,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     private let terminal: SystemAppearanceTerminalView
     private let childEnvironment: [String]
     private let clipboard: TerminalClipboard
+    private let fileLinks: TerminalFileLinks
     private let programAttention: TerminalProgramAttention
     private var lifetime = Lifetime.unlaunched
     var onEvent: ((TerminalSessionEvent) -> Void)?
@@ -60,7 +60,10 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     init(
         frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
         clipboardPasteboard: NSPasteboard = .general,
-        isClipboardTarget: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow }
+        isClipboardTarget: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow },
+        openRelativeFile: @escaping @MainActor (TerminalLinkRequest, URL) -> Void = {
+            $0.openConfirmedFile($1)
+        }
     ) {
         let options = TerminalOptions(
             termName: ShellEnvironment.terminalName, scrollback: 20_000,
@@ -76,9 +79,21 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal.findBarProvider = { TerminalFindControls() }
         clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: clipboardPasteboard, isTargetWindow: isClipboardTarget)
+        fileLinks = TerminalFileLinks(terminal: terminal, open: openRelativeFile)
         programAttention = TerminalProgramAttention(
             terminal: terminal, foregroundJob: terminal.process.makeForegroundJobReader())
         terminal.processDelegate = self
+        terminal.requiresReportedDirectoryForRelativeFileLinks = true
+        terminal.onLinkRequest = { [weak self] request in
+            self?.handleFileLink(request) ?? true
+        }
+    }
+
+    private func handleFileLink(_ request: TerminalLinkRequest) -> Bool {
+        fileLinks.handle(request) { [weak self] in
+            guard let self, self.foregroundActivity() == .shell else { return nil }
+            return self.shellDirectory()
+        }
     }
 
     func installAppearance(theme: TerminalTheme) {
@@ -132,6 +147,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         lifetime = .closed
         terminal.setEffectiveBackgroundChangeHandler(nil)
         clipboard.deactivate()
+        fileLinks.deactivate()
         programAttention.stop()
         // Discard late reports without reactivating SwiftTerm's store.
         terminal.setProgramStatusChangeHandler { _ in false }
@@ -155,6 +171,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         terminal.discardPromisedFiles()
         clipboard.deactivate()
+        fileLinks.dismiss()
         programAttention.stop()
         onEvent?(.exited(exitCode))
     }
@@ -192,15 +209,5 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
             shellGroup: sample.shellGroup, terminalGroup: sample.group)
     }
 
-    func shellDirectory() -> String? {
-        // The local shell can change directory even when it doesn't report OSC 7.
-        let pid = terminal.process.shellPid
-        guard pid > 0 else { return nil }
-        var info = proc_vnodepathinfo()
-        let size = Int32(MemoryLayout.size(ofValue: info))
-        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
-        return withUnsafeBytes(of: info.pvi_cdir.vip_path) { bytes in
-            String(bytes: bytes.prefix { $0 != 0 }, encoding: .utf8)
-        }
-    }
+    func shellDirectory() -> String? { terminal.process.shellDirectory() }
 }
