@@ -10,7 +10,7 @@ revision=unknown
 if prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z "$prefix" ]] &&
     commit=$(git -C "$root" rev-parse --verify HEAD 2>/dev/null); then
     revision="$commit"
-    status=$(git --no-optional-locks -C "$root" status --porcelain)
+    status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
     if [[ -n "$status" ]]; then
         revision="$revision-dirty"
     fi

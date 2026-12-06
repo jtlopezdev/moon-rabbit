@@ -115,6 +115,17 @@ class PackageAppTests(unittest.TestCase):
         self.assertIn("Package from the clean checkout", result.stderr)
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
+    def test_rejects_untracked_source_even_when_git_status_hides_it(self):
+        subprocess.run(
+            ["git", "-C", self.root, "config", "status.showUntrackedFiles", "no"],
+            check=True, timeout=10,
+        )
+        self.write_file(self.root / "Sources/Untracked.swift")
+        result = self.package()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Package from the clean checkout", result.stderr)
+        self.assertFalse(self.archive.exists())
+
     def test_rejects_an_app_built_from_a_different_commit(self):
         self.expect_build_revision_rejected("a" * len(self.commit))
 

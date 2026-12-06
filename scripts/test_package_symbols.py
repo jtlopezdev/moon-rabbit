@@ -27,12 +27,12 @@ class PackageSymbolsTests(unittest.TestCase):
         self.archive = self.directory / "Preview Symbols.zip"
         self.build_fixture(self.executable, self.symbols, 0)
 
-    def build_fixture(self, executable, symbols, exit_status):
+    def build_fixture(self, executable, symbols, exit_status, *, debug_info=True):
         source = self.directory / "fixture.c"
         obj = source.with_suffix(".o")
         source.write_text(f"int main(void) {{ return {exit_status}; }}\n", encoding="utf-8")
         subprocess.run(
-            ["xcrun", "clang", "-arch", "arm64", "-g", "-c", source, "-o", obj],
+            ["xcrun", "clang", "-arch", "arm64", "-g" if debug_info else "-g0", "-c", source, "-o", obj],
             check=True, capture_output=True, timeout=30,
         )
         subprocess.run(
@@ -95,6 +95,22 @@ class PackageSymbolsTests(unittest.TestCase):
         result = self.package()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("Expected one arm64 UUID", result.stderr)
+        self.assertFalse(self.archive.exists())
+
+    def test_rejects_the_app_executable_in_place_of_its_dsym(self):
+        dwarf = self.symbols / "Contents/Resources/DWARF/Moon Rabbit"
+        dwarf.write_bytes(self.executable.read_bytes())
+        result = self.package()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Expected a dSYM with source and line information", result.stderr)
+        self.assertFalse(self.archive.exists())
+
+    def test_rejects_a_matching_dsym_without_source_debug_information(self):
+        empty_symbols = self.directory / "No Source Lines.dSYM"
+        self.build_fixture(self.executable, empty_symbols, 0, debug_info=False)
+        result = self.package(empty_symbols)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Expected a dSYM with source and line information", result.stderr)
         self.assertFalse(self.archive.exists())
 
     def test_rejects_a_build_without_a_clean_source_commit(self):

@@ -46,6 +46,7 @@ class StampBuildRevisionTests(unittest.TestCase):
         self.assertEqual(self.stamp(), first)
         self.assertEqual(self.output.stat().st_mtime, 0)
 
+        self.git("config", "status.showUntrackedFiles", "no")
         untracked = self.root / "Source.swift"
         untracked.touch()
         self.assertEqual(self.stamp(), first + "-dirty")
