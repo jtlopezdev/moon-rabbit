@@ -47,15 +47,11 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     private let childEnvironment: [String]
     private let clipboard: TerminalClipboard
     private let programAttention: TerminalProgramAttention
-    private var backgroundObservation: NSKeyValueObservation?
     private var lifetime = Lifetime.unlaunched
     var onEvent: ((TerminalSessionEvent) -> Void)?
 
     var view: NSView { terminal }
-    var backgroundColor: NSColor {
-        terminal.layer?.backgroundColor.flatMap(NSColor.init(cgColor:))
-            ?? terminal.nativeBackgroundColor
-    }
+    var backgroundColor: NSColor { terminal.effectiveBackgroundColor }
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
@@ -89,18 +85,13 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         // SwiftTerm keeps Core Graphics active if Metal initialization fails.
         try? terminal.setUseMetal(true)
         applyTheme(theme)
-        backgroundObservation = terminal.layer?.observe(\.backgroundColor) { [weak self] _, _ in
-            Task { @MainActor in self?.reportBackground() }
+        terminal.setEffectiveBackgroundChangeHandler { [weak self] in
+            self?.onEvent?(.backgroundChanged)
         }
     }
 
     func applyTheme(_ theme: TerminalTheme) {
         terminal.applyTheme(theme)
-        reportBackground()
-    }
-
-    private func reportBackground() {
-        onEvent?(.backgroundChanged)
     }
 
     func find(_ sender: NSMenuItem) {
@@ -139,6 +130,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func close() {
         guard !isClosed else { return }
         lifetime = .closed
+        terminal.setEffectiveBackgroundChangeHandler(nil)
         clipboard.deactivate()
         programAttention.stop()
         // Discard late reports without reactivating SwiftTerm's store.
