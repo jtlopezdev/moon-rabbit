@@ -69,6 +69,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         guard let window = terminalWindow, window.theme != theme else { return }
         window.applyTheme(theme)
         for pane in panes { pane.session.applyTheme(theme) }
+        updateBackground(for: activePane)
     }
 
     func zoomText(_ zoom: TerminalTextZoom) { activePane.session.zoomText(zoom) }
