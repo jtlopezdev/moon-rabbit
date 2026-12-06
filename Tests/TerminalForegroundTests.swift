@@ -28,7 +28,7 @@ extension TerminalWindowTests {
         let sample = try #require(readForeground())
         let job = TerminalForegroundJob(
             shellPID: sample.shellPID, shellGroup: sample.shellGroup, group: sample.foregroundGroup)
-        #expect(process.foregroundProcessGroup() == nil)
+        #expect(process.foregroundJob()?.group == sample.foregroundGroup)
         #expect(job.shellHasForeground(process))
     }
 

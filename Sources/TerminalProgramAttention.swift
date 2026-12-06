@@ -28,14 +28,7 @@ final class TerminalProgramAttention {
 
     init(terminal: LocalProcessTerminalView) {
         self.terminal = terminal
-        let readForeground = terminal.process.makeForegroundProcessReader()
-        let foregroundJob: @Sendable () -> TerminalForegroundJob? = {
-            readForeground().map { process in
-                TerminalForegroundJob(
-                    shellPID: process.shellPID, shellGroup: process.shellGroup,
-                    group: process.foregroundGroup)
-            }
-        }
+        let foregroundJob = terminal.process.makeForegroundJobReader()
         terminal.setTerminalTitleReceiptHandler { [reports] title in
             let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
             return reports.observeTitle(
