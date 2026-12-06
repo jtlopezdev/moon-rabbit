@@ -31,8 +31,18 @@ extension TerminalApplicationDelegate {
             withTitle: "Reset Text Size", action: #selector(resetTextSize(_:)), keyEquivalent: "0"
         ).target = self
         view.addItem(.separator())
+        addOptionMetaItem(to: view)
+        view.addItem(.separator())
         addHistoryItems(to: view)
         return view
+    }
+
+    private func addOptionMetaItem(to menu: NSMenu) {
+        let item = menu.addItem(
+            withTitle: "Option as Meta for Text", action: #selector(toggleOptionAsMeta(_:)),
+            keyEquivalent: "o")
+        item.target = self
+        item.keyEquivalentModifierMask = [.command, .option]
     }
 
     private func makeThemeMenu() -> NSMenu {
@@ -91,6 +101,24 @@ extension TerminalApplicationDelegate {
 
     @objc private func selectLastCommandOutput(_ sender: Any?) {
         activeController?.performHistoryAction(.selectLastCommandOutput)
+    }
+}
+
+extension TerminalApplicationDelegate: NSMenuItemValidation {
+    private var optionMetaTerminal: SystemAppearanceTerminalView? {
+        guard let window = activeController?.window, window.attachedSheet == nil else { return nil }
+        return window.firstResponder as? SystemAppearanceTerminalView
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(toggleOptionAsMeta(_:)) else { return true }
+        let terminal = optionMetaTerminal
+        item.state = terminal?.optionAsMetaKey == true ? .on : .off
+        return terminal != nil
+    }
+
+    @objc private func toggleOptionAsMeta(_ sender: NSMenuItem) {
+        optionMetaTerminal?.optionAsMetaKey.toggle()
     }
 }
 
