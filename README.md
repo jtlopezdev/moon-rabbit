@@ -75,7 +75,7 @@ Run `make check` before submitting a change. GitHub requires the same check befo
 
 Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm for the terminal itself. [AGENTS.md](AGENTS.md) describes the project’s design and review rules.
 
-`make check` verifies that formatting and lint detect known violations, then checks all first-party Swift. The Debug tests run in an AppKit test host and launch their own child processes. Both app bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
+`make check` verifies that formatting and lint detect known violations, then checks all first-party Swift. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. Both app bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
 Debug and Release share [Quality.xcconfig](Config/Quality.xcconfig). Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed false positive, scope the lint exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 

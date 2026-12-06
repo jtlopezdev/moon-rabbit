@@ -236,10 +236,9 @@ extension TerminalWindowController {
     }
 
     private func updateBackground(for pane: TerminalPane) {
-        guard pane === activePane, let window, let color = pane.background,
-            window.backgroundColor != color
-        else { return }
-        window.backgroundColor = color
+        guard pane === activePane, let window else { return }
+        let color = pane.session.backgroundColor
+        if window.backgroundColor != color { window.backgroundColor = color }
     }
 
     private func applyActivePanePresentation() {

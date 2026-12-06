@@ -1,0 +1,63 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Verify that an AppKit test host records every selected test."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+# The dedicated smoke command requires this test to pass with a local Codex fixture.
+CODEX_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()"
+
+
+def test_outcomes(nodes, bundle=None):
+    for node in nodes:
+        kind = node["nodeType"]
+        if kind == "Test Case":
+            yield f"{bundle}/{node['nodeIdentifier']}", node["result"]
+        else:
+            target = node["name"] if kind == "Unit test bundle" else bundle
+            yield from test_outcomes(node.get("children", []), target)
+
+
+def verify_batch(expected, report, *, allow_codex_skip=False):
+    pending = set(expected)
+    issues = []
+    for test, outcome in test_outcomes(report["testNodes"]):
+        if test not in pending:
+            issues.append(f"{test}: unexpected or duplicate test result")
+            continue
+        pending.remove(test)
+        if allow_codex_skip and (test, outcome) == (CODEX_SMOKE_TEST, "Skipped"):
+            continue
+        if outcome != "Passed":
+            issues.append(f"{test}: {outcome}")
+    return issues + [f"{test}: missing from the test result" for test in sorted(pending)]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("selection", type=Path)
+    parser.add_argument("result_bundle", type=Path)
+    parser.add_argument("--allow-codex-skip", action="store_true")
+    args = parser.parse_args()
+    try:
+        expected = args.selection.read_text(encoding="utf-8").splitlines()
+        result = subprocess.check_output(
+            ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", args.result_bundle],
+            text=True,
+        )
+        issues = verify_batch(expected, json.loads(result), allow_codex_skip=args.allow_codex_skip)
+    except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as error:
+        issues = [f"Invalid test results: {error}"]
+    for issue in issues:
+        print(f"error: {issue}", file=sys.stderr)
+    return int(bool(issues))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

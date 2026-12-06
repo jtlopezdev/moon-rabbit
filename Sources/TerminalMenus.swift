@@ -36,20 +36,19 @@ extension TerminalApplicationDelegate {
 
     private func makeThemeMenu() -> NSMenu {
         let menu = NSMenu(title: "Theme")
+        let selected = themePreference.selected
         for theme in TerminalTheme.allCases {
             let item = menu.addItem(
                 withTitle: theme.title, action: #selector(chooseTheme(_:)), keyEquivalent: "")
             item.representedObject = theme
             item.target = self
-            item.state = theme == themePreference.selected ? .on : .off
+            item.state = theme == selected ? .on : .off
         }
         return menu
     }
 
     @objc private func chooseTheme(_ sender: NSMenuItem) {
-        guard let theme = sender.representedObject as? TerminalTheme,
-            theme != themePreference.selected
-        else { return }
+        guard let theme = sender.representedObject as? TerminalTheme else { return }
         themePreference.select(theme)
         for controller in controllers { controller.applyTheme(theme) }
         for item in sender.menu?.items ?? [] { item.state = item === sender ? .on : .off }
