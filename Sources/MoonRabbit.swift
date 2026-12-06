@@ -32,6 +32,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let makeSession: TerminalSessionFactory
     private let closeConfirmation: TerminalCloseConfirmation
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
+    let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
     private(set) var controllers: [TerminalWindowController] = []
 
@@ -152,10 +153,7 @@ extension TerminalApplicationDelegate {
 extension TerminalApplicationDelegate {
     private func makeMenu(windowMenu: NSMenu) -> NSMenu {
         let menu = NSMenu()
-        let application = NSMenu()
-        application.addItem(
-            withTitle: "Quit Moon Rabbit", action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "q")
+        let application = makeApplicationMenu()
 
         for submenu in [application, makeFileMenu(), makeEditMenu(), makeViewMenu(), windowMenu] {
             let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")

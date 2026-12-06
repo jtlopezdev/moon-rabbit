@@ -1,0 +1,23 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+output="$1"
+revision=unknown
+if prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z "$prefix" ]] &&
+    commit=$(git -C "$root" rev-parse --verify HEAD 2>/dev/null); then
+    revision="$commit"
+    status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
+    if [[ -n "$status" ]]; then
+        revision="$revision-dirty"
+    fi
+fi
+
+if [[ -f "$output" && "$(cat "$output")" == "$revision" ]]; then
+    exit 0
+fi
+mkdir -p "$(dirname "$output")"
+printf '%s\n' "$revision" > "$output"
