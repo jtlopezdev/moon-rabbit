@@ -6,6 +6,8 @@ Release a small set of user-facing changes when it is ready and you can watch fo
 
 Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and the Codex smoke test pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
 
+The same run keeps a separate `moon-rabbit-preview-<commit>-<attempt>-symbols.zip` for seven days. It contains the Release dSYM and a `build-info.txt` record of the app’s source commit, executable UUID, and architecture. The packaging step checks that the executable and dSYM UUIDs match. When reading a macOS crash report, use the UUID for Moon Rabbit in **Binary Images** to select the symbols. Keep a copy of the symbols if you plan to support that preview beyond seven days.
+
 The preview has an ad hoc development signature. With default settings, Gatekeeper blocks the first Finder launch when the browser quarantines the download. To try the same source locally, check out the commit in the filename in a clean worktree, run `make tools` and `make check`, and open the Release app at the path printed by the check. Use the signed rehearsal below to test installing a browser download. Send users the notarized download from GitHub Releases. [Apple’s Gatekeeper testing guide](https://help.apple.com/xcode/mac/current/en.lproj/dev1cc22a95c.html)
 
 ## Release identity

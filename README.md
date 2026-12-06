@@ -67,7 +67,7 @@ make tools
 make check
 ```
 
-Run `make check` before submitting a change. GitHub requires the same check before merging into `main`. Find logs, test results, coverage, and the successful Release app under `.build/check.*/`.
+Run `make check` before submitting a change. GitHub requires the same check before merging into `main`. Find logs, test results, coverage, the successful Release app, and its dSYM under `.build/check.*/`.
 
 <details>
 <summary>Build tools, quality gates, and the Codex smoke test</summary>

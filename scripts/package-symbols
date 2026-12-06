@@ -1,0 +1,61 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+if [[ $# != 3 ]]; then
+    printf 'usage: bash scripts/package-symbols <Moon Rabbit.app> <Moon Rabbit.app.dSYM> <output.zip>\n' >&2
+    exit 2
+fi
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+arm64_uuid() {
+    xcrun dwarfdump --uuid "$1" | awk '
+        NR == 1 && $1 == "UUID:" && $3 == "(arm64)" { uuid = $2 }
+        END {
+            if (NR != 1 || uuid == "") exit 1
+            print uuid
+        }
+    '
+}
+
+app="$1"
+symbols="$2"
+output="$3"
+executable="$app/Contents/MacOS/Moon Rabbit"
+revision_path="$app/Contents/Resources/MoonRabbitBuildRevision.txt"
+dwarf_path='Contents/Resources/DWARF/Moon Rabbit'
+
+[[ -f "$executable" && -x "$executable" ]] || fail "Expected a built Moon Rabbit.app at $app."
+[[ -f "$symbols/$dwarf_path" ]] || fail "Expected a Moon Rabbit dSYM at $symbols."
+[[ "$output" == *.zip && ! -d "$output" ]] || fail "Expected a ZIP file path at $output."
+[[ -f "$revision_path" ]] || fail "Expected a clean app source commit in $revision_path."
+source_commit="$(cat "$revision_path")"
+[[ "$source_commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] ||
+    fail "Expected a clean app source commit in $revision_path."
+
+executable_uuid="$(arm64_uuid "$executable")" || fail "Expected one arm64 UUID in $executable."
+staging="$(mktemp -d "$(dirname "$output")/.moon-rabbit-symbols.XXXXXXXX")"
+trap 'rm -rf -- "$staging"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+contents="$staging/contents"
+archived_symbols="$contents/Moon Rabbit.app.dSYM"
+mkdir -p "$contents"
+ditto "$symbols" "$archived_symbols"
+symbol_uuid="$(arm64_uuid "$archived_symbols/$dwarf_path")" ||
+    fail "Expected one arm64 UUID in $symbols."
+[[ "$symbol_uuid" == "$executable_uuid" ]] ||
+    fail "dSYM UUID does not match the executable UUID ($symbol_uuid versus $executable_uuid)."
+
+printf 'source_commit=%s\nexecutable_uuid=%s\narchitecture=arm64\n' \
+    "$source_commit" "$executable_uuid" > "$contents/build-info.txt"
+ditto -c -k --sequesterRsrc "$contents" "$staging/symbols.zip"
+mv -f -- "$staging/symbols.zip" "$output"
+printf 'Packaged %s\n' "$output"
