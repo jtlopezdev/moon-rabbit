@@ -6,6 +6,48 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func lastFailedCommandFindsNewestFailureAfterWindowReflow() async throws {
+        let app = AppFixture(failedCommandHistory)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        let terminal = controller.terminal
+        try await waitFor("history fixture completes") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
+        }
+        let originalColumns = terminal.terminalDimensions.cols
+        window.setContentSize(NSSize(width: window.minSize.width, height: 400))
+        try await waitFor("command lines reflow") {
+            terminal.terminalDimensions.cols < originalColumns
+        }
+
+        for _ in 0..<2 {
+            try app.performHistoryItem("Jump to Last Failed Command")
+            #expect(terminal.visibleRowsText(0..<1).first?.hasPrefix("latest-failure> ") == true)
+        }
+    }
+
+    private var failedCommandHistory: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            command_history() {
+                printf '\033]133;A;aid=shell\007%s> \033]133;B\007' "$1"
+                printf 'a-command-with-a-long-argument-%080d\n' 0
+                printf '\033]133;C\007'
+                for i in $(/usr/bin/jot 75); do printf '%s-output-%s\n' "$1" "$i"; done
+                printf '\033]133;D;%s\007' "$2"
+            }
+            command_history older-failure '17;aid=shell'
+            command_history latest-failure '255;aid=shell'
+            printf '\033]133;D;0;aid=shell\007'
+            command_history newer-success 0
+            command_history unknown-status '+1;aid=shell'
+            printf '\033]133;A\007history-ready\n'
+            IFS= read -r line
+            """#)
+    }
+
+    @Test
     func promptMenuItemsMoveBetweenMarkedRows() async throws {
         let app = AppFixture(
             shellFixture(
@@ -88,6 +130,9 @@ extension TerminalWindowTests {
         try app.performHistoryItem("Next Prompt")
         #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
         try app.performHistoryItem("Select Last Command Output")
+        #expect(terminal.getSelection() == "plain")
+        try app.performHistoryItem("Jump to Last Failed Command")
+        #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
         #expect(terminal.getSelection() == "plain")
     }
 }

@@ -6,6 +6,7 @@ import AppKit
 enum TerminalHistoryAction {
     case previousPrompt
     case nextPrompt
+    case lastFailedCommand
     case selectLastCommandOutput
 }
 
@@ -62,6 +63,11 @@ extension TerminalApplicationDelegate {
             withTitle: "Next Prompt", action: #selector(nextPrompt(_:)), keyEquivalent: ""
         ).target = self
         menu.addItem(
+            withTitle: "Jump to Last Failed Command",
+            action: #selector(jumpToLastFailedCommand(_:)),
+            keyEquivalent: ""
+        ).target = self
+        menu.addItem(
             withTitle: "Select Last Command Output", action: #selector(selectLastCommandOutput(_:)),
             keyEquivalent: ""
         ).target = self
@@ -77,6 +83,10 @@ extension TerminalApplicationDelegate {
 
     @objc private func nextPrompt(_ sender: Any?) {
         activeController?.performHistoryAction(.nextPrompt)
+    }
+
+    @objc private func jumpToLastFailedCommand(_ sender: Any?) {
+        activeController?.performHistoryAction(.lastFailedCommand)
     }
 
     @objc private func selectLastCommandOutput(_ sender: Any?) {
