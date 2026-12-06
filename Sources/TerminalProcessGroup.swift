@@ -11,7 +11,9 @@ extension TerminalForegroundJob {
     }
 
     func shellHasForeground(_ process: LocalProcess) -> Bool {
-        process.foregroundProcessGroup() == shellGroup && process.shellPid == shellPID
+        let readForeground = process.makeForegroundProcessReader()
+        let sample = readForeground()
+        return sample?.foregroundGroup == shellGroup && sample?.shellPID == shellPID
     }
 }
 
