@@ -52,8 +52,10 @@ extension TerminalWindowTests {
         let first = try #require(app.delegate.controllers.first)
         let left = first.terminal
         let right = try app.splitRight(in: first)
+        defaults.set("mercuryMist", forKey: "terminalTheme")
         app.delegate.newWindow(nil)
         let second = try #require(app.delegate.controllers.last)
+        expectPalette(.mercuryMist, in: second.terminal)
         let menu = try themeMenu(in: app)
         try selectTheme(.mercuryMist, in: menu)
         for terminal in [left, right, second.terminal] { expectPalette(.mercuryMist, in: terminal) }

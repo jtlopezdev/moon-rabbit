@@ -159,6 +159,7 @@ final class CompositionSession: TerminalSession {
     private(set) var directoryReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var directory: String?
+    var backgroundColor = NSColor.windowBackgroundColor
 
     var programStatuses: [ProgramStatus] {
         programStatusReads += 1
@@ -174,6 +175,10 @@ final class CompositionSession: TerminalSession {
 
     func installAppearance(theme: TerminalTheme) {}
     func applyTheme(_ theme: TerminalTheme) {}
+    func changeBackground(to color: NSColor) {
+        backgroundColor = color
+        onEvent?(.backgroundChanged)
+    }
     func find(_ sender: NSMenuItem) {}
     func zoomText(_ zoom: TerminalTextZoom) {}
     func performHistoryAction(_ action: TerminalHistoryAction) {}

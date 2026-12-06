@@ -69,6 +69,7 @@ import Foundation
 
 // import AppKit
 let example = "import SwiftTerm"
+let checkedSendabilityExample = "@unchecked Swift.Sendable"
 SWIFT
 bad_policy="$results/Sources/Policy/BadPolicy.swift"
 cat > "$bad_policy" <<'SWIFT'
@@ -120,6 +121,21 @@ private import AppKit
 @preconcurrency import AppKit
 import class AppKit.NSWindow
 import `AppKit`
+import /* Presentation */ SwiftUI
+import class /* Window type */ AppKit.NSWindow
+SWIFT
+
+concurrency_fixture="$results/InvalidConcurrency.swift"
+while IFS= read -r declaration; do
+    printf '%s\n' "$declaration" > "$concurrency_fixture"
+    if lint "$concurrency_fixture" > "$results/bad-concurrency.log" 2>&1; then
+        fail "SwiftLint accepted unsafe concurrency: $declaration"
+    fi
+    grep -Eq 'error: .*\(unchecked_concurrency\)' "$results/bad-concurrency.log" ||
+        fail "SwiftLint did not report unchecked_concurrency for: $declaration"
+done <<'SWIFT'
+final class QualifiedConformance: @unchecked Swift.Sendable {}
+nonisolated(unsafe) var sharedState = 0
 SWIFT
 
 git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
@@ -193,6 +209,8 @@ for batch_file in "$results"/test-batches/*; do
     done < "$batch_file"
     check_log "$results/$batch_name.log" xcodebuild "${debug_options[@]}" "${tests[@]}" \
         -resultBundlePath "$results/$batch_name.xcresult" test-without-building
+    python3 -B scripts/check_test_results.py --allow-codex-skip \
+        "$batch_file" "$results/$batch_name.xcresult"
     coverage_dir="$results/$batch_name-coverage"
     xcrun xcresulttool export coverage --path "$results/$batch_name.xcresult" \
         --output-path "$coverage_dir"
