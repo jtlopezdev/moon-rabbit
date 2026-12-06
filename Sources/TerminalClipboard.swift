@@ -6,33 +6,37 @@ import SwiftTerm
 
 @MainActor
 final class TerminalClipboard {
-    private weak var terminal: LocalProcessTerminalView?
+    private weak var terminal: SystemAppearanceTerminalView?
     private let pasteboard: NSPasteboard
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
     private weak var sheet: NSWindow?
 
     init(
-        terminal: LocalProcessTerminalView, pasteboard: NSPasteboard,
+        terminal: SystemAppearanceTerminalView, pasteboard: NSPasteboard,
         isTargetWindow: @escaping @MainActor (NSWindow) -> Bool
     ) {
         self.terminal = terminal
         self.pasteboard = pasteboard
         self.isTargetWindow = isTargetWindow
         terminal.selectionPasteboard = pasteboard
-        terminal.unsafeTextPasteHandler = { [weak self] _, reply in
-            guard let self else { return reply(false) }
-            self.confirm("Paste this text?", button: "Paste", reply: reply)
-        }
+        terminal.textPasteApproval = (
+            requirements: TerminalPastePolicy.additionalApproval(for:),
+            confirm: { [weak self] _, reply in
+                guard let self else { return reply(false) }
+                self.confirm("Paste this text?", button: "Paste", reply: reply)
+            }
+        )
         terminal.clipboardReadRequestHandler = { [weak self] _, reply in
             guard let self else { return reply(nil) }
             self.confirmRead(reply: reply)
         }
-        terminal.clipboardWriteHandler = { [weak self] content in
+        terminal.onClipboardWrite = { [weak self] content in
             self?.write(content)
         }
     }
 
     func deactivate() {
+        terminal?.onClipboardWrite = nil
         terminal = nil
         guard let sheet else { return }
         self.sheet = nil
