@@ -132,7 +132,8 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         lifetime = .closed
         clipboard.deactivate()
         programAttention.stop()
-        terminal.setProgramStatusReceiptHandler(nil)
+        // Discard late reports without reactivating SwiftTerm's store.
+        terminal.setProgramStatusChangeHandler { _ in false }
         terminal.setTerminalTitleReceiptHandler(nil)
         terminal.setUserInputReceiptHandler(nil)
         terminal.terminate()

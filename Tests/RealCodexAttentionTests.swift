@@ -82,8 +82,8 @@ extension TerminalWindowTests {
         try await waitForCodex("Codex to mark the completed screenshot turn", in: codex) {
             codexTranscript(codex).contains("Fixture received both screenshots.")
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
-                && codex.terminal.programStatusRecords.contains {
-                    $0.id.isEmpty && $0.effectiveApp == "codex" && $0.state == .done
+                && codex.terminal.sessionStatuses.contains {
+                    $0.id.isEmpty && $0.app == "codex" && $0.state == .done
                 }
         }
         try await app.selectOtherNativeTab(window)
@@ -119,8 +119,8 @@ extension TerminalWindowTests {
         _ question: String, in codex: TerminalWindowController, window: NSWindow
     ) async throws {
         try await waitForCodex("real Codex CLI to request an answer", in: codex) {
-            let isWaiting = codex.terminal.programStatusRecords.contains {
-                $0.effectiveApp == "codex" && $0.state == .blocked && $0.kind == .question
+            let isWaiting = codex.terminal.sessionStatuses.contains {
+                $0.app == "codex" && $0.state == .blocked
             }
             return isWaiting && window.tab.accessoryView != nil
                 && codexTranscript(codex).contains(question)
@@ -173,8 +173,8 @@ extension TerminalWindowTests {
 
     private func codexIsIdle(_ codex: TerminalWindowController) -> Bool {
         !codex.needsInput
-            && codex.terminal.programStatusRecords.contains {
-                $0.effectiveApp == "codex" && $0.state == .idle
+            && codex.terminal.sessionStatuses.contains {
+                $0.app == "codex" && $0.state == .idle
             }
     }
 
@@ -191,7 +191,7 @@ extension TerminalWindowTests {
             }
             try #require(condition(), "Shell exited while waiting for \(description)")
         } catch {
-            print("Program status records: \(codex.terminal.programStatusRecords)")
+            print("Program status records: \(codex.terminal.sessionStatuses)")
             print(
                 "PTY output while waiting for \(description):\n\(codexTranscript(codex).suffix(2_000))"
             )

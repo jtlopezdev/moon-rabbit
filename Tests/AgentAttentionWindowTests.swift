@@ -19,7 +19,7 @@ extension TerminalWindowTests {
         #expect(window.tab.accessoryView == nil)
         first.terminal.send(txt: titleFirst ? "codex-working\n" : "codex-question\n")
         let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: selected)
-        #expect(first.terminal.programStatusRecords.first?.state == .working)
+        #expect(first.terminal.sessionStatuses.contains { $0.state == .working && $0.needsInput })
         #expect(selected.tab.accessoryView == nil)
 
         first.terminal.send(txt: "codex-question-blink\n")
@@ -68,6 +68,10 @@ extension TerminalWindowTests {
         #expect(controller.needsInput)
         #expect(window.tab.accessoryView != nil)
 
+        controller.terminal.send(txt: "repaint\n")
+        try await waitFor("the parent prompt to repaint") { window.title == "Parent repaint" }
+        #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
+
         controller.terminal.send(txt: "prompt\n")
         try await waitFor("the new primary prompt to clear the badge") {
             !controller.needsInput && window.tab.accessoryView == nil
@@ -78,10 +82,13 @@ extension TerminalWindowTests {
     private var nestedAgentFixture: ShellLaunchPlan {
         let child = #"printf '\033]7501;app=codex:state=blocked\007'; IFS= read -r answer"#
         let parent = #"""
+            printf '\033]133;A\007'
             /bin/sh -c "$1" || exit 1
             printf '\033]0;Parent ready\007$ '
             IFS= read -r command || exit 1
-            printf '\033]133;A\007$ '
+            printf '\033]133;A;k=r\007\033]0;Parent repaint\007$ '
+            IFS= read -r command || exit 1
+            printf '\033]133;D\007\033]133;A\007$ '
             IFS= read -r command
             """#
         return ShellLaunchPlan(
@@ -150,7 +157,7 @@ extension TerminalWindowTests {
 
         sendStatus("app=another-program:state=blocked", to: controller)
         try await waitFor("the generic program to request input") {
-            controller.terminal.programStatusRecords.first?.app == "another-program"
+            controller.terminal.sessionStatuses.first?.app == "another-program"
                 && controller.needsInput
                 && window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
         }
@@ -159,7 +166,7 @@ extension TerminalWindowTests {
             !controller.terminal.process.running && !controller.needsInput
                 && window.tab.accessoryView == nil
         }
-        #expect(controller.terminal.programStatusRecords.isEmpty)
+        #expect(controller.terminal.sessionStatuses.isEmpty)
     }
 
     @Test
@@ -179,10 +186,10 @@ extension TerminalWindowTests {
         }
         controller.terminal.send(txt: "continue\n")
         try await waitFor("Claude Code to block after the prompt") {
-            controller.terminal.programStatusRecords.first?.effectiveApp == "claude-code"
+            controller.terminal.sessionStatuses.first?.app == "claude-code"
                 && controller.needsInput && window.tab.accessoryView != nil
         }
-        #expect(controller.terminal.programStatusRecords.count == 1)
+        #expect(controller.terminal.sessionStatuses.count == 1)
     }
 
     var statusFixture: ShellLaunchPlan {

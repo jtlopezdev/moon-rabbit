@@ -4,18 +4,17 @@
 import SwiftTerm
 import Synchronization
 
-extension ProgramStatusReport {
+extension ProgramStatus {
     fileprivate init(_ record: TerminalProgramStatus) {
         let state: ProgramStatus.State =
             switch record.state {
             case .blocked: .blocked
             case .done: .done
             case .working: .working
-            case .idle, .error: .other
+            case .idle: .idle
+            case .error: .error
             }
-        let status = ProgramStatus(
-            id: record.id, state: state, isAcknowledged: false, app: record.app)
-        self.init(status: status, revision: record.reportRevision)
+        self.init(id: record.id, state: state, isAcknowledged: false, app: record.app)
     }
 }
 
@@ -43,9 +42,8 @@ final class TerminalProgramAttention {
                 requiresAction: requiresAction,
                 foregroundJob: requiresAction ? foregroundJob() : nil)
         }
-        terminal.setProgramStatusReceiptHandler { [reports] records, reset in
-            reports.observe(
-                records, reset: reset, foregroundJob: records.isEmpty ? nil : foregroundJob())
+        terminal.setProgramStatusChangeHandler { [reports] change in
+            reports.observe(change, foregroundJob: foregroundJob)
         }
         terminal.setUserInputReceiptHandler { [reports] in
             reports.acknowledgeResult()
@@ -78,8 +76,8 @@ final class TerminalProgramAttention {
         guard let terminal else { return false }
         // A suspended job also returns the foreground to zsh. Its group still exists.
         for (job, revisions) in reports.jobs where job.hasExited {
-            _ = terminal.clearProgramStatusReports(revisions: revisions) {
-                job.shellHasForeground(terminal.process)
+            terminal.updateHostProgramStatus {
+                job.shellHasForeground(terminal.process) && reports.clear(revisions: revisions)
             }
         }
         if !reports.jobs.isEmpty { return true }
@@ -132,12 +130,29 @@ private final class TerminalAttentionReports: Sendable {
     }
 
     func observe(
-        _ records: [TerminalProgramStatus], reset: Bool, foregroundJob: TerminalForegroundJob?
-    ) {
-        let reports = records.map(ProgramStatusReport.init)
+        _ change: TerminalProgramStatusChange, foregroundJob: () -> TerminalForegroundJob?
+    ) -> Bool {
+        switch change {
+        case .report(let record):
+            let job = foregroundJob()
+            return update { $0.receivingStatus(ProgramStatus(record), foregroundJob: job) }
+        case .clear(let id):
+            return update { $0.clearingStatus(id: id) }
+        case .clearActive:
+            return update { $0.clearingActiveStatuses() }
+        }
+    }
+
+    func clear(revisions: Set<UInt64>) -> Bool {
+        update { $0.clearingStatusReports(revisions: revisions) }
+    }
+
+    private func update(_ reduce: (ProgramAttentionState) -> ProgramAttentionState) -> Bool {
         state.withLock { state in
-            state.attention = state.attention.receivingReports(
-                reports, reset: reset, foregroundJob: foregroundJob)
+            let updated = reduce(state.attention)
+            guard updated != state.attention else { return false }
+            state.attention = updated
+            return true
         }
     }
 }
