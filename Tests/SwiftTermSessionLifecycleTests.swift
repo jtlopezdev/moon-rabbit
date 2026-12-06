@@ -99,7 +99,7 @@ extension TerminalWindowTests {
         }
         terminal.send(txt: "finish\n")
         try whileHoldingMainActor("zsh to retake the foreground") {
-            terminal.process.foregroundProcessGroup() == shell
+            terminal.process.foregroundJob()?.group == shell
         }
         try await waitFor("the exited child's blocked report to clear") {
             !session.programStatuses.contains(where: \.needsInput)
@@ -180,12 +180,12 @@ extension TerminalWindowTests {
                 executable: "/bin/bash", arguments: ["-c", script], argumentZero: "bash",
                 directory: "/private/tmp"))
         try await waitFor("the first job's title") { deliveredTitle == "[ ! ] Action Required" }
-        let titleGroup = try #require(terminal.process.foregroundProcessGroup())
+        let titleGroup = try #require(terminal.process.foregroundJob()?.group)
         terminal.send(txt: "finish\n")
         try await waitFor("the second job's working report") {
             session.programStatuses.first?.state == .working
         }
-        let statusGroup = try #require(terminal.process.foregroundProcessGroup())
+        let statusGroup = try #require(terminal.process.foregroundJob()?.group)
         #expect(titleGroup != statusGroup)
         #expect(session.programStatuses.first?.needsInput == false)
     }

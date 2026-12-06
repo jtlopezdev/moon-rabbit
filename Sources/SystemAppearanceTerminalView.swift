@@ -49,11 +49,11 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
 
     func receivePromisedFiles(_ receivers: [NSFilePromiseReceiver]) -> Bool {
         guard !receivers.isEmpty, process.running,
-            let foregroundGroup = process.foregroundProcessGroup()
+            let target = process.foregroundJob()
         else { return false }
         return filePromises.receive(receivers) { [weak self] file in
             guard let self, self.process.running,
-                self.process.foregroundProcessGroup() == foregroundGroup,
+                self.process.foregroundJob() == target,
                 let text = TerminalFileDrop.pasteText(for: [file.path])
             else { return }
             self.pasteText(text + " ")

@@ -96,7 +96,7 @@ extension TerminalWindowTests {
     func processGroupProbeWithoutAnOpenPtyReturnsNoGroup() {
         let controller = TerminalWindowController()
         defer { controller.window?.close() }
-        #expect(controller.terminal.process.foregroundProcessGroup() == nil)
+        #expect(controller.terminal.process.foregroundJob()?.group == nil)
         #expect(!controller.requiresCloseConfirmation)
     }
 
