@@ -62,9 +62,12 @@ extension TerminalWindowTests {
     private func verifyCloseWithQueuedAttention(
         _ session: SwiftTermSession, terminal: LocalProcessTerminalView
     ) async throws {
-        var statusNotifications = 0
+        var delivered: [TerminalSessionEvent] = []
         session.onEvent = { event in
-            if case .programStatusesChanged = event { statusNotifications += 1 }
+            switch event {
+            case .titleChanged, .programStatusesChanged: delivered.append(event)
+            default: break
+            }
         }
         terminal.send(txt: "codex-close-question\n")
         try whileHoldingMainActor("the last title to request attention") {
@@ -74,7 +77,9 @@ extension TerminalWindowTests {
         let needsInput = session.programStatuses.contains(where: \.needsInput)
         #expect(needsInput)
         session.close()
+        terminal.feed(text: "\u{1B}]7501;state=blocked:id=late\u{7}")
+        #expect(terminal.programStatusRecords.isEmpty)
         await drainTerminalCallbacks()
-        #expect(statusNotifications == 0)
+        #expect(delivered.isEmpty)
     }
 }

@@ -21,7 +21,7 @@ extension ProgramStatus {
 @MainActor
 final class TerminalProgramAttention {
     private weak var terminal: LocalProcessTerminalView?
-    private let reports = TerminalAttentionReports()
+    private let reports: TerminalAttentionReports
     private var task: Task<Void, Never>?
 
     var programStatuses: [ProgramStatus] { reports.programStatuses }
@@ -31,18 +31,8 @@ final class TerminalProgramAttention {
         foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?
     ) {
         self.terminal = terminal
-        terminal.setTerminalTitleReceiptHandler { [reports] title in
-            let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
-            return reports.observeTitle(
-                requiresAction: requiresAction,
-                foregroundJob: requiresAction ? foregroundJob() : nil)
-        }
-        terminal.setProgramStatusChangeHandler { [reports] change in
-            reports.observe(change, foregroundJob: foregroundJob)
-        }
-        terminal.setUserInputReceiptHandler { [reports] in
-            reports.acknowledgeResult()
-        }
+        reports = TerminalAttentionReports(foregroundJob: foregroundJob)
+        terminal.setHostEventReceiver(reports)
     }
 
     func watch() {
@@ -65,6 +55,12 @@ final class TerminalProgramAttention {
         task = nil
     }
 
+    func close() {
+        stop()
+        // Discard late reports without reactivating SwiftTerm's store.
+        terminal?.setHostEventReceiver(DiscardingTerminalHostEvents())
+    }
+
     private func poll() -> Bool {
         guard let terminal else { return false }
         // A suspended job also returns the foreground to zsh. Its group still exists.
@@ -79,8 +75,17 @@ final class TerminalProgramAttention {
     }
 }
 
-private final class TerminalAttentionReports: Sendable {
+private struct DiscardingTerminalHostEvents: TerminalHostEventReceiver {
+    func receive(_: TerminalHostEvent) -> Bool { false }
+}
+
+private final class TerminalAttentionReports: TerminalHostEventReceiver {
     private let state = Mutex(ProgramAttentionState())
+    private let foregroundJob: @Sendable () -> TerminalForegroundJob?
+
+    init(foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?) {
+        self.foregroundJob = foregroundJob
+    }
 
     var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0 }.jobs }
     var programStatuses: [ProgramStatus] { state.withLock { $0 }.statuses }
@@ -91,11 +96,20 @@ private final class TerminalAttentionReports: Sendable {
             && ProgramAttention.needsInput(for: snapshot.statuses)
     }
 
-    func observeTitle(requiresAction: Bool, foregroundJob: TerminalForegroundJob?) -> Bool {
-        update { $0.receivingTitle(requiresAction: requiresAction, foregroundJob: foregroundJob) }
+    func receive(_ event: TerminalHostEvent) -> Bool {
+        switch event {
+        case .title(let title):
+            let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
+            let job = requiresAction ? foregroundJob() : nil
+            return update { $0.receivingTitle(requiresAction: requiresAction, foregroundJob: job) }
+        case .programStatus(let change):
+            return observe(change)
+        case .userInput:
+            return acknowledgeResult()
+        }
     }
 
-    func acknowledgeResult() -> Bool {
+    private func acknowledgeResult() -> Bool {
         state.withLock { state in
             guard let updated = state.acknowledgingResult() else { return false }
             state = updated
@@ -103,9 +117,7 @@ private final class TerminalAttentionReports: Sendable {
         }
     }
 
-    func observe(
-        _ change: TerminalProgramStatusChange, foregroundJob: () -> TerminalForegroundJob?
-    ) -> Bool {
+    private func observe(_ change: TerminalProgramStatusChange) -> Bool {
         switch change {
         case .report(let record):
             let status = ProgramStatus(record)
