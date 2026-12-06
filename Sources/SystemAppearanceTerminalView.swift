@@ -9,9 +9,16 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     private var theme: TerminalTheme?
     private let filePromises = TerminalFilePromises()
     var onClipboardWrite: (@MainActor (Data) -> Void)?
+    var onLinkRequest: (@MainActor (TerminalLinkRequest) -> Bool)?
 
     override func clipboardCopy(source: TerminalView, content: Data) {
         onClipboardWrite?(content)
+    }
+
+    override func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+        if onLinkRequest?(request) != true {
+            super.requestOpenLink(source: source, request: request)
+        }
     }
 
     func registerFileDrops() {

@@ -40,6 +40,7 @@ When a tool supports status updates, look for them in the window title or on a t
 
 - **Clipboard.** Moon Rabbit asks before sending text it flags as unsafe. If a program asks to read the current clipboard contents, choose **Allow Once**. Programs can copy to the clipboard from the focused pane in the active window.
 - **File paths.** Drop a file from Finder into a pane to paste its path.
+- **Relative file links.** When the local shell hasn't reported its directory, Command-click a detected relative path to review the full path before opening it.
 - **Codex screenshots.** In a pane running Codex CLI, drop a PNG, a JPEG, or the floating macOS screenshot thumbnail. When `[Image #1]` appears, add your message and press Return. Drop one image at a time to attach several.
 - **Voice input.** If a local program supports voice input, start listening with its own shortcut and allow microphone access when macOS asks. Manage access in **System Settings > Privacy & Security > Microphone**.
 

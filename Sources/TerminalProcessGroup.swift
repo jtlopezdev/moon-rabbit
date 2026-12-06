@@ -29,4 +29,16 @@ extension LocalProcess {
     }
 
     func foregroundJob() -> TerminalForegroundJob? { makeForegroundJobReader()() }
+
+    func shellDirectory() -> String? {
+        // The local shell can change directory even when it doesn't report OSC 7.
+        let pid = shellPid
+        guard pid > 0 else { return nil }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        return withUnsafeBytes(of: info.pvi_cdir.vip_path) { bytes in
+            String(bytes: bytes.prefix { $0 != 0 }, encoding: .utf8)
+        }
+    }
 }
