@@ -74,14 +74,13 @@ extension TerminalWindowTests {
         }
         try await requestClipboardWrite("original", from: terminal)
         try #require(pasteboard.string(forType: .string) == "original")
-        // SwiftTerm captures the write handler before dispatching it to the main actor.
-        let queuedWrite = try #require(terminal.clipboardWriteHandler)
         let shell = terminal.process.shellPid
+        try queueClipboardWrite("stale", from: terminal)
 
         controller.closeSession()
         try #require(terminal.process.running && shell > 0 && terminal.process.shellPid == shell)
         try #require(window.firstResponder === terminal && controller.terminal === terminal)
-        queuedWrite(Data("stale".utf8))
+        await drainTerminalCallbacks()
         #expect(pasteboard.string(forType: .string) == "original")
 
         terminal.send(txt: "exit\n")
@@ -115,17 +114,33 @@ extension TerminalWindowTests {
         async throws
     {
         try await waitFor("clipboard writer to start") {
-            String(decoding: terminal.getBufferAsData(), as: UTF8.self).contains("write-ready")
+            clipboardWriteOutput(terminal).contains("write-ready")
         }
-        let payload = Data(text.utf8).base64EncodedString()
-        terminal.send(txt: "\(payload)\n")
+        let marker = sendClipboardWrite(text, from: terminal)
         try await waitFor("child's OSC 52 write followed by its output marker") {
-            String(decoding: terminal.getBufferAsData(), as: UTF8.self)
-                .contains("write-sent:\(payload)\n")
+            clipboardWriteOutput(terminal).contains(marker)
         }
         // The parser enqueues the OSC 52 callback before publishing the marker.
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            DispatchQueue.main.async { continuation.resume() }
+        await drainTerminalCallbacks()
+    }
+
+    private func sendClipboardWrite(_ text: String, from terminal: LocalProcessTerminalView)
+        -> String
+    {
+        let payload = Data(text.utf8).base64EncodedString()
+        terminal.send(txt: "\(payload)\n")
+        return "write-sent:\(payload)\n"
+    }
+
+    private func queueClipboardWrite(_ text: String, from terminal: LocalProcessTerminalView) throws
+    {
+        let marker = sendClipboardWrite(text, from: terminal)
+        try whileHoldingMainActor("the child's write to queue before close") {
+            clipboardWriteOutput(terminal).contains(marker)
         }
+    }
+
+    private func clipboardWriteOutput(_ terminal: LocalProcessTerminalView) -> String {
+        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
     }
 }
