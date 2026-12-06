@@ -93,6 +93,28 @@ extension TerminalWindowTests {
         try #require(linkAlertButton("OK", in: view)).performClick(nil)
     }
 
+    @Test
+    func relativeFileConfirmationClosesWhenItsShellExits() async throws {
+        let fixture = try RelativeFileFixture()
+        defer { fixture.remove() }
+        var opened: [URL] = []
+        let app = AppFixture(fixture.plan) { frame in
+            SwiftTermSession(frame: frame, openRelativeFile: { _, url in opened.append(url) })
+        }
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let sheet = try await relativeFileSheet(for: fixture, in: controller)
+        let window = try #require(controller.window)
+        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
+
+        controller.terminal.send(txt: "exit\n")
+        try await waitFor("the exit to dismiss the relative file confirmation") {
+            window.title == "Moon Rabbit — Shell exited" && window.attachedSheet == nil
+        }
+        await drainTerminalCallbacks()
+        #expect(opened.isEmpty)
+    }
+
     private func relativeFileSheet(
         for fixture: RelativeFileFixture, in controller: TerminalWindowController
     )
@@ -133,7 +155,7 @@ extension TerminalWindowTests {
         return own + view.subviews.flatMap(linkAlertText)
     }
 
-    private func linkAlertButton(_ title: String, in view: NSView) -> NSButton? {
+    func linkAlertButton(_ title: String, in view: NSView) -> NSButton? {
         if let button = view as? NSButton, button.title == title { return button }
         return view.subviews.lazy.compactMap { linkAlertButton(title, in: $0) }.first
     }

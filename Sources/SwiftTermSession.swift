@@ -45,7 +45,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     private let terminal: SystemAppearanceTerminalView
     private let childEnvironment: [String]
     private let clipboard: TerminalClipboard
-    private let fileLinks: TerminalFileLinks
+    private let links: TerminalLinks
     private let programAttention: TerminalProgramAttention
     private var lifetime = Lifetime.unlaunched
     var onEvent: ((TerminalSessionEvent) -> Void)?
@@ -79,7 +79,8 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal.findBarProvider = { TerminalFindControls() }
         clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: clipboardPasteboard, isTargetWindow: isClipboardTarget)
-        fileLinks = TerminalFileLinks(terminal: terminal, open: openRelativeFile)
+        links = TerminalLinks(terminal: terminal, open: openRelativeFile)
+        terminal.links = links
         programAttention = TerminalProgramAttention(
             terminal: terminal, foregroundJob: terminal.process.makeForegroundJobReader())
         terminal.processDelegate = self
@@ -90,13 +91,14 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     }
 
     private func handleFileLink(_ request: TerminalLinkRequest) -> Bool {
-        fileLinks.handle(request) { [weak self] in
+        links.handle(request) { [weak self] in
             guard let self, self.foregroundActivity() == .shell else { return nil }
             return self.shellDirectory()
         }
     }
 
     func installAppearance(theme: TerminalTheme) {
+        terminal.followSystemScrollerStyle()
         // SwiftTerm keeps Core Graphics active if Metal initialization fails.
         try? terminal.setUseMetal(true)
         applyTheme(theme)
@@ -145,9 +147,10 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func close() {
         guard !isClosed else { return }
         lifetime = .closed
+        terminal.stopFollowingSystemScrollerStyle()
         terminal.setEffectiveBackgroundChangeHandler(nil)
         clipboard.deactivate()
-        fileLinks.deactivate()
+        links.deactivate()
         programAttention.stop()
         // Discard late reports without reactivating SwiftTerm's store.
         terminal.setProgramStatusChangeHandler { _ in false }
@@ -171,7 +174,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         terminal.discardPromisedFiles()
         clipboard.deactivate()
-        fileLinks.dismiss()
+        links.shellExited()
         programAttention.stop()
         onEvent?(.exited(exitCode))
     }
