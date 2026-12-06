@@ -8,6 +8,7 @@ import SwiftTerm
 final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     private var theme: TerminalTheme?
     private let filePromises = TerminalFilePromises()
+    weak var links: TerminalLinks?
     var onClipboardWrite: (@MainActor (Data) -> Void)?
     var onLinkRequest: (@MainActor (TerminalLinkRequest) -> Bool)?
 
@@ -19,6 +20,13 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
         if onLinkRequest?(request) != true {
             super.requestOpenLink(source: source, request: request)
         }
+    }
+
+    override func presentLinkAlert(
+        _ alert: NSAlert, in window: NSWindow?,
+        completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+    ) {
+        links?.presentDefaultAlert(alert, in: window, reply: completion)
     }
 
     func registerFileDrops() {
@@ -75,6 +83,29 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         refreshAppearance()
+    }
+
+    func followSystemScrollerStyle() {
+        stopFollowingSystemScrollerStyle()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrollerStyleChanged(_:)),
+            name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        applyPreferredScrollerStyle()
+    }
+
+    func stopFollowingSystemScrollerStyle() {
+        NotificationCenter.default.removeObserver(
+            self, name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+
+    @objc private func scrollerStyleChanged(_ notification: Notification) {
+        applyPreferredScrollerStyle()
+    }
+
+    private func applyPreferredScrollerStyle() {
+        let preferred = NSScroller.preferredScrollerStyle
+        guard scrollerStyle != preferred else { return }
+        scrollerStyle = preferred
     }
 
     func applyTheme(_ theme: TerminalTheme) {

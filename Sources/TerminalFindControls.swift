@@ -7,6 +7,7 @@ import SwiftTerm
 @MainActor
 final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
     private let field = NSSearchField()
+    private let feedback = NSTextField(labelWithString: "")
     weak var findBarDelegate: TerminalFindBarDelegate?
     private(set) var options = SearchOptions()
 
@@ -22,6 +23,13 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         state = .active
         wantsLayer = true
         layer?.cornerRadius = 8
+        configureSearchField()
+        installControls()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func configureSearchField() {
         field.controlSize = .small
         field.placeholderString = "Find"
         field.cell?.setAccessibilityLabel("Find in Terminal")
@@ -30,20 +38,44 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         field.action = #selector(searchFieldAction)
         field.sendsWholeSearchString = true
         field.searchMenuTemplate = makeMenu()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(field)
+    }
+
+    private func installControls() {
+        feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        feedback.textColor = .secondaryLabelColor
+        feedback.maximumNumberOfLines = 0
+        feedback.lineBreakMode = .byWordWrapping
+        feedback.isHidden = true
+        let stack = NSStackView(views: [field, feedback])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
         let preferredWidth = widthAnchor.constraint(equalToConstant: 320)
         preferredWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             preferredWidth,
-            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            field.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            field.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            feedback.widthAnchor.constraint(equalTo: field.widthAnchor),
         ])
     }
 
-    required init?(coder: NSCoder) { nil }
+    func setFindStatus(_ status: TerminalFindStatus) {
+        let message =
+            switch status {
+            case .notFound: "No matches"
+            case .message(let message): message
+            case .none, .found, .matches: ""
+            }
+        guard feedback.stringValue != message else { return }
+        feedback.stringValue = message
+        feedback.isHidden = message.isEmpty
+    }
 
     func focusSearchField() {
         field.selectText(nil)

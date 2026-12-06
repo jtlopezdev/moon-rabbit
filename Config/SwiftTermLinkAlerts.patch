@@ -1,0 +1,35 @@
+diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+--- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
++++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+@@ -104,4 +104,12 @@
+  */
+ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
++    /// Presents an alert for a checked link activated in this view. Hosts can
++    /// bind the alert to the lifetime of the pane that received the click.
++    open func presentLinkAlert(
++        _ alert: NSAlert, in window: NSWindow?, completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
++    ) {
++        TerminalLinkOpening.present(alert, window: window, completion: completion)
++    }
++
+     let coreGraphicsRenderCache = CoreGraphicsRenderCache()
+     let frameCaptureCache = FrameCaptureCache()
+diff --git a/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift b/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift
+--- a/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift
++++ b/Sources/SwiftTerm/Mac/TerminalLinkOpening.swift
+@@ -172,10 +172,13 @@
+         params: [String: String],
+         isExplicit: Bool,
+-        presentAlert: @escaping TerminalLinkOpening.Presentation = TerminalLinkOpening.present,
++        presentAlert: TerminalLinkOpening.Presentation? = nil,
+         open: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+     ) {
+         guard allowsLink(isExplicit: isExplicit) else { return }
++        let present = presentAlert ?? { [weak self] alert, window, completion in
++            self?.presentLinkAlert(alert, in: window, completion: completion)
++        }
+         let policy = TerminalLinkPolicy(check: { [weak self] link, approved in
+-            self?.checkLink(link, isExplicit: isExplicit, presentAlert: presentAlert, approved: approved)
++            self?.checkLink(link, isExplicit: isExplicit, presentAlert: present, approved: approved)
+         }, open: open)
+         let request = TerminalLinkRequest(link: link, params: params, isExplicit: isExplicit, policy: policy)

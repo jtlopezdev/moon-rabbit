@@ -14,6 +14,7 @@ patches=(
     "$PWD/Config/SwiftTermSemanticHistory.patch"
     "$PWD/Config/SwiftTermEffectiveBackground.patch"
     "$PWD/Config/SwiftTermRelativeFileLinks.patch"
+    "$PWD/Config/SwiftTermLinkAlerts.patch"
 )
 stamp="$revision $(cat "${patches[@]}" | shasum -a 256 | awk '{print $1}')"
 destination="$PWD/.build/Dependencies/SwiftTerm"
