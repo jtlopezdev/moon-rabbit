@@ -5,9 +5,19 @@ import AppKit
 import SwiftTerm
 
 @MainActor
-final class TerminalFileLinks {
+final class TerminalLinks {
+    private enum AlertLifetime {
+        case shell
+        case pane
+    }
+
+    private struct Presentation {
+        weak var sheet: NSWindow?
+        let lifetime: AlertLifetime
+    }
+
     private weak var terminal: SystemAppearanceTerminalView?
-    private weak var sheet: NSWindow?
+    private var presentation: Presentation?
     private let open: @MainActor (TerminalLinkRequest, URL) -> Void
 
     init(
@@ -18,6 +28,24 @@ final class TerminalFileLinks {
         self.open = open
     }
 
+    func presentDefaultAlert(
+        _ alert: NSAlert, in window: NSWindow?,
+        reply: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+    ) {
+        guard let window, hasFocusedTerminal(in: window), window.attachedSheet == nil else {
+            return
+        }
+        present(alert, in: window, lifetime: .pane) { [weak self, weak window] response in
+            guard let window, self?.hasFocusedTerminal(in: window) == true else { return }
+            reply(response)
+        }
+    }
+
+    private func hasFocusedTerminal(in window: NSWindow) -> Bool {
+        guard let terminal else { return false }
+        return terminal.window === window && window.firstResponder === terminal
+    }
+
     func handle(
         _ request: TerminalLinkRequest, directory: @escaping @MainActor () -> String?
     ) -> Bool {
@@ -26,7 +54,7 @@ final class TerminalFileLinks {
             let candidate = terminal.unreportedRelativeFileCandidate(
                 for: request, directory: directory)
         else { return false }
-        guard let window = terminal.window, window.firstResponder === terminal,
+        guard let window = terminal.window, hasFocusedTerminal(in: window),
             window.attachedSheet == nil
         else { return true }
         switch candidate {
@@ -36,7 +64,7 @@ final class TerminalFileLinks {
             alert.informativeText =
                 "Moon Rabbit couldn’t find an openable file in the local shell’s current folder."
             alert.addButton(withTitle: "OK")
-            present(alert, in: window) { _ in }
+            present(alert, in: window, lifetime: .shell) { _ in }
         case .file(let url, let displayPath):
             confirm(request, url: url, displayPath: displayPath, in: window, directory: directory)
         }
@@ -52,7 +80,7 @@ final class TerminalFileLinks {
         alert.informativeText = "Resolved using the shell’s current folder.\n\n\(displayPath)"
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
         alert.addButton(withTitle: "Open File").keyEquivalent = ""
-        present(alert, in: window) { [weak self, weak window] response in
+        present(alert, in: window, lifetime: .shell) { [weak self, weak window] response in
             guard response == .alertSecondButtonReturn,
                 let self, let window, let terminal = self.terminal, terminal.window === window,
                 window.firstResponder === terminal,
@@ -64,22 +92,27 @@ final class TerminalFileLinks {
     }
 
     private func present(
-        _ alert: NSAlert, in window: NSWindow,
+        _ alert: NSAlert, in window: NSWindow, lifetime: AlertLifetime,
         reply: @escaping @MainActor (NSApplication.ModalResponse) -> Void
     ) {
         let sheet = alert.window
-        self.sheet = sheet
+        presentation = Presentation(sheet: sheet, lifetime: lifetime)
         alert.beginSheetModal(for: window) { [weak self, weak sheet] response in
-            guard let self, let sheet, self.sheet === sheet else { return }
-            self.sheet = nil
+            guard let self, let sheet, self.presentation?.sheet === sheet else { return }
+            self.presentation = nil
             reply(response)
         }
     }
 
-    func dismiss() {
-        guard let sheet else { return }
-        self.sheet = nil
-        sheet.sheetParent?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+    func shellExited() {
+        guard presentation?.lifetime == .shell else { return }
+        dismiss()
+    }
+
+    private func dismiss() {
+        let sheet = presentation?.sheet
+        presentation = nil
+        if let sheet { sheet.sheetParent?.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
     }
 
     func deactivate() {
