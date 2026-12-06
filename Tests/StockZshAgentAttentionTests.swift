@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Darwin
 import SwiftTerm
 import Testing
 
@@ -20,7 +21,7 @@ extension TerminalWindowTests {
             terminal.sessionStatuses.contains { $0.id == "answered" && $0.state == .working }
                 && !controller.needsInput && controller.window?.tab.accessoryView == nil
         }
-        #expect(terminal.process.foregroundProcessGroup() == agent)
+        #expect(terminal.process.foregroundJob()?.group == agent)
         terminal.send(txt: "finish\n")
         try await waitForShellForeground(terminal, shell: shell)
     }
@@ -52,20 +53,21 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func stockZshKeepsNeedsInputWhileItsForegroundAgentIsSuspended() async throws {
+    func stockZshKeepsAttentionForASuspendedPipelineAfterItsLeaderExits() async throws {
         let app = stockZshApp()
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let terminal = controller.terminal
         let shell = try await waitForStockZsh(terminal)
-        let agent = try await startForegroundAgent("suspended", in: controller)
+        let agent = try await startPipelineWithDepartingLeader(in: controller)
         let badge = try #require(controller.window?.tab.accessoryView)
 
         try await suspendStockZshAgent(terminal, shell: shell)
-        try await expectStockZshReportsSuspendedJob(terminal)
-        try await finishUnrelatedStatusJob(in: controller, suspendedAgent: agent)
-        // Keep the child stopped across multiple foreground polls.
-        try await Task.sleep(for: .milliseconds(650))
+        _ = try await startForegroundAgent("unrelated", in: controller)
+        terminal.send(txt: "finish\n")
+        try await waitFor("the poll to clear only the unrelated job") {
+            terminal.sessionStatuses.map(\.id) == ["suspended"]
+        }
         #expect(controller.needsInput)
         #expect(controller.window?.tab.accessoryView === badge)
 
@@ -145,7 +147,7 @@ extension TerminalWindowTests {
             terminal.sessionStatuses.contains { $0.id == id && $0.state == .blocked }
                 && controller.needsInput && controller.window?.tab.accessoryView != nil
         }
-        let group = try #require(terminal.process.foregroundProcessGroup())
+        let group = try #require(terminal.process.foregroundJob()?.group)
         try #require(group > 0 && group != terminal.process.shellPid)
         return group
     }
@@ -162,7 +164,7 @@ extension TerminalWindowTests {
     ) async throws {
         terminal.send(txt: "fg %\(job)\n")
         try await waitFor("zsh to resume foreground job \(job)") {
-            terminal.process.foregroundProcessGroup() == group
+            terminal.process.foregroundJob()?.group == group
         }
     }
 
@@ -187,42 +189,30 @@ extension TerminalWindowTests {
         }
     }
 
-    private func expectStockZshReportsSuspendedJob(_ terminal: LocalProcessTerminalView)
-        async throws
+    private func startPipelineWithDepartingLeader(in controller: TerminalWindowController)
+        async throws -> pid_t
     {
-        terminal.send(txt: #"jobs -s; printf '%s-%s\n' stopped-job checked"# + "\n")
-        try await waitFor("zsh to list the suspended job") {
-            let transcript = stockZshTranscript(terminal)
-            return transcript.contains("stopped-job-checked\n")
-                && transcript.split(whereSeparator: \.isNewline).contains {
-                    $0.hasPrefix("[") && $0.contains("suspended")
-                }
-        }
-    }
-
-    private func finishUnrelatedStatusJob(
-        in controller: TerminalWindowController, suspendedAgent: pid_t
-    ) async throws {
-        let command = #"""
-            /bin/sh -c 'printf "\033]7501;app=claude-code:state=working:id=unrelated\007
-            \033]0;Unrelated status reported\007"; IFS= read -r finish';
-            printf '%s-%s\n' unrelated-job complete
-            """#.replacingOccurrences(of: "\n", with: " ")
         let terminal = controller.terminal
+        let command = #"""
+            /bin/sh -c 'IFS= read -r depart </dev/tty' | /bin/sh -c '
+            printf "%s-%s\n" pipeline ready; IFS= read -r gate || :;
+            printf "\033]7501;state=blocked:id=suspended\007"; IFS= read -r finish </dev/tty'
+            """#.replacingOccurrences(of: "\n", with: " ")
         terminal.send(txt: command + "\n")
-        // The title callback follows the status report on the main queue.
-        try await waitFor("the unrelated foreground job to report working") {
-            controller.window?.title == "Unrelated status reported"
-                && terminal.sessionStatuses.contains {
-                    $0.id == "unrelated" && $0.state == .working
-                }
+        try await waitFor("the surviving pipeline stage to start") {
+            stockZshTranscript(terminal).contains("pipeline-ready\n")
         }
-        let group = try #require(terminal.process.foregroundProcessGroup())
-        try #require(group != terminal.process.shellPid && group != suspendedAgent)
-        terminal.send(txt: "finish\n")
-        try await waitFor("zsh to finish the unrelated foreground command") {
-            stockZshTranscript(terminal).contains("unrelated-job-complete\n")
+        let group = try #require(terminal.process.foregroundJob()?.group)
+        try #require(group != terminal.process.shellPid)
+        terminal.send(txt: "depart\n")
+        try await waitFor("the surviving pipeline stage to ask for input") {
+            controller.needsInput && controller.window?.tab.accessoryView != nil
         }
+        try await waitFor("the pipeline leader to be reaped") {
+            Darwin.kill(group, 0) == -1 && errno == ESRCH
+        }
+        try #require(Darwin.kill(-group, 0) == 0)
+        return group
     }
 
     private func waitForShellForeground(_ terminal: LocalProcessTerminalView, shell: pid_t)
@@ -230,7 +220,7 @@ extension TerminalWindowTests {
     {
         try await waitFor("the original zsh to own the foreground again") {
             terminal.process.running && terminal.process.shellPid == shell
-                && terminal.process.foregroundProcessGroup() == shell
+                && terminal.process.foregroundJob()?.group == shell
                 && terminal.terminalInputStateSnapshot()?.bracketedPasteMode == true
         }
     }
