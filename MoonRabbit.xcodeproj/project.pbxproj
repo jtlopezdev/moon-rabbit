@@ -63,6 +63,18 @@
 			files = (100000000000000000000008);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		100000000000000000000035 /* Stamp build revision */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/scripts/stamp-build-revision");
+			name = "Stamp build revision";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MoonRabbitBuildRevision.txt");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/bin/bash \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
 
 		100000000000000000000040 /* Project */ = {
 			isa = PBXProject;
@@ -86,7 +98,7 @@
 		100000000000000000000041 /* Moon Rabbit */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 100000000000000000000051;
-			buildPhases = (100000000000000000000030, 100000000000000000000031, 100000000000000000000034);
+			buildPhases = (100000000000000000000030, 100000000000000000000031, 100000000000000000000034, 100000000000000000000035);
 			buildRules = ();
 			dependencies = ();
 			fileSystemSynchronizedGroups = (100000000000000000000021);
