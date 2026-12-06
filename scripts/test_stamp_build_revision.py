@@ -62,3 +62,7 @@ class StampBuildRevisionTests(unittest.TestCase):
         self.assertEqual(self.stamp(), "unknown")
         subprocess.run(["git", "-C", self.directory, "init", "--quiet"], check=True, timeout=10)
         self.assertEqual(self.stamp(), "unknown")
+
+    def test_checkout_without_a_commit_has_unknown_revision(self):
+        self.git("init", "--quiet")
+        self.assertEqual(self.stamp(), "unknown")
