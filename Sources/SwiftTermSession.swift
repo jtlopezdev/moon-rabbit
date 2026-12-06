@@ -116,10 +116,13 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
 
     func performHistoryAction(_ action: TerminalHistoryAction) {
         switch action {
-        case .previousPrompt:
-            if let row = terminal.previousSemanticPromptRow() { terminal.scrollTo(row: row) }
-        case .nextPrompt:
-            if let row = terminal.nextSemanticPromptRow() { terminal.scrollTo(row: row) }
+        case .previousPrompt, .nextPrompt:
+            let row =
+                action == .previousPrompt
+                ? terminal.previousSemanticPromptRow() : terminal.nextSemanticPromptRow()
+            if let row { terminal.scrollTo(row: row) }
+        case .lastFailedCommand:
+            terminal.scrollToLastSemanticCommand(matching: TerminalHistory.isFailure)
         case .selectLastCommandOutput:
             terminal.selectSemanticCommandOutput()
         }

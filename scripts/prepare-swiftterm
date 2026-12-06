@@ -11,6 +11,7 @@ patches=(
     "$PWD/Config/SwiftTermHostEvents.patch"
     "$PWD/Config/SwiftTermHostColors.patch"
     "$PWD/Config/SwiftTermMetalShutdown.patch"
+    "$PWD/Config/SwiftTermSemanticHistory.patch"
 )
 stamp="$revision $(cat "${patches[@]}" | shasum -a 256 | awk '{print $1}')"
 destination="$PWD/.build/Dependencies/SwiftTerm"
