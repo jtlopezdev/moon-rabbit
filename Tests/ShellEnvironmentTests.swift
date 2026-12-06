@@ -12,10 +12,10 @@ struct ShellEnvironmentTests {
             "TERM": "parent", "COLORTERM": "parent", "UNRELATED": "ignored",
         ]
         #expect(
-            ShellEnvironment.entries(inheriting: parent, terminalName: "fixture") == [
+            ShellEnvironment.entries(inheriting: parent) == [
                 "COLORTERM=truecolor", "DISPLAY=:0", "HOME=/home/test", "LANG=fr_FR.UTF-8",
                 "LC_ALL=C", "LC_CTYPE=fr_FR.UTF-8", "LC_NUMERIC=de_DE.UTF-8", "LOGNAME=login",
-                "SSH_AUTH_SOCK=/tmp/agent=a b", "TERM=fixture", "USER=user",
+                "SSH_AUTH_SOCK=/tmp/agent=a b", "TERM=xterm-256color", "USER=user",
             ])
     }
 
@@ -24,8 +24,8 @@ struct ShellEnvironmentTests {
         var parent = [String: String]()
         parent["LANG"] = language
         #expect(
-            ShellEnvironment.entries(inheriting: parent, terminalName: "fixture") == [
-                "COLORTERM=truecolor", "LANG=en_US.UTF-8", "TERM=fixture",
+            ShellEnvironment.entries(inheriting: parent) == [
+                "COLORTERM=truecolor", "LANG=en_US.UTF-8", "TERM=xterm-256color",
             ])
     }
 }

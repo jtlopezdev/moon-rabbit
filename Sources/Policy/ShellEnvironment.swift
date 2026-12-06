@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 enum ShellEnvironment {
-    static func entries(inheriting parent: [String: String], terminalName: String) -> [String] {
+    static let terminalName = "xterm-256color"
+
+    static func entries(inheriting parent: [String: String]) -> [String] {
         let inheritedKeys = ["DISPLAY", "HOME", "LANG", "LOGNAME", "SSH_AUTH_SOCK", "USER"]
         var environment = parent.filter { name, _ in
             name.hasPrefix("LC_") || inheritedKeys.contains(name)

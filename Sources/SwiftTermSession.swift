@@ -66,9 +66,10 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         clipboardPasteboard: NSPasteboard = .general,
         isClipboardTarget: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow }
     ) {
-        let options = TerminalOptions(scrollback: 20_000, ansi256PaletteStrategy: .xterm)
-        childEnvironment = ShellEnvironment.entries(
-            inheriting: parentEnvironment, terminalName: options.termName)
+        let options = TerminalOptions(
+            termName: ShellEnvironment.terminalName, scrollback: 20_000,
+            ansi256PaletteStrategy: .xterm)
+        childEnvironment = ShellEnvironment.entries(inheriting: parentEnvironment)
         let size = CGFloat(TerminalTextZoom.defaultSize)
         terminal = SystemAppearanceTerminalView(
             frame: frame, font: .monospacedSystemFont(ofSize: size, weight: .regular),
@@ -76,9 +77,11 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal.registerFileDrops()
         terminal.optionAsMetaSide = .left
         terminal.optionAsMetaKeyForFunctionalKeys = true
+        terminal.findBarProvider = { TerminalFindControls() }
         clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: clipboardPasteboard, isTargetWindow: isClipboardTarget)
-        programAttention = TerminalProgramAttention(terminal: terminal)
+        programAttention = TerminalProgramAttention(
+            terminal: terminal, foregroundJob: terminal.process.makeForegroundJobReader())
         terminal.processDelegate = self
     }
 

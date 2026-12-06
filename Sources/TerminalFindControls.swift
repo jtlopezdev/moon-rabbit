@@ -1,0 +1,115 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import SwiftTerm
+
+@MainActor
+final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
+    private let field = NSSearchField()
+    weak var findBarDelegate: TerminalFindBarDelegate?
+    private(set) var options = SearchOptions()
+
+    var searchText: String {
+        get { field.stringValue }
+        set { field.stringValue = newValue }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        material = .popover
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        field.controlSize = .small
+        field.placeholderString = "Find"
+        field.cell?.setAccessibilityLabel("Find in Terminal")
+        field.delegate = self
+        field.target = self
+        field.action = #selector(searchFieldAction)
+        field.sendsWholeSearchString = true
+        field.searchMenuTemplate = makeMenu()
+        field.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(field)
+        let preferredWidth = widthAnchor.constraint(equalToConstant: 320)
+        preferredWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            preferredWidth,
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            field.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func focusSearchField() {
+        field.selectText(nil)
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        findBarDelegate?.findBarSearchTextChanged(self)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool
+    {
+        switch command {
+        case #selector(NSResponder.cancelOperation(_:)):
+            dismiss()
+        case #selector(NSResponder.insertNewline(_:)):
+            let backward = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+            findBarDelegate?.findBar(self, findNext: !backward)
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu(title: "Find")
+        menu.addItem(withTitle: "Find Previous", action: #selector(previous), keyEquivalent: "")
+            .target = self
+        menu.addItem(withTitle: "Find Next", action: #selector(next), keyEquivalent: "")
+            .target = self
+        menu.addItem(.separator())
+        menu.addItem(optionItem("Match Case", for: \.caseSensitive))
+        menu.addItem(optionItem("Regular Expression", for: \.regex))
+        menu.addItem(optionItem("Whole Words", for: \.wholeWord))
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Done", action: #selector(dismiss), keyEquivalent: "").target = self
+        return menu
+    }
+
+    private func optionItem(_ title: String, for option: WritableKeyPath<SearchOptions, Bool>)
+        -> NSMenuItem
+    {
+        let item = NSMenuItem(title: title, action: #selector(toggleOption(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = option
+        item.state = options[keyPath: option] ? .on : .off
+        return item
+    }
+
+    @objc private func toggleOption(_ item: NSMenuItem) {
+        guard let option = item.representedObject as? WritableKeyPath<SearchOptions, Bool> else {
+            return
+        }
+        options[keyPath: option].toggle()
+        field.searchMenuTemplate = makeMenu()
+        findBarDelegate?.findBarOptionsChanged(self)
+    }
+
+    @objc private func searchFieldAction() {
+        if searchText.isEmpty {
+            findBarDelegate?.findBarSearchTextChanged(self)
+        } else {
+            next()
+        }
+    }
+
+    @objc private func previous() { findBarDelegate?.findBar(self, findNext: false) }
+    @objc private func next() { findBarDelegate?.findBar(self, findNext: true) }
+    @objc private func dismiss() { findBarDelegate?.findBarClose(self) }
+}

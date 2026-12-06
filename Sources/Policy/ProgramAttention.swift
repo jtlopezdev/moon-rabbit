@@ -29,6 +29,7 @@ struct ProgramStatus: Equatable, Sendable {
         id.isEmpty && app == "codex" && (state == .working || state == .blocked)
     }
     var canUseCodexTitle: Bool { isActiveCodexRoot && state == .working }
+    var tracksForegroundJob: Bool { state == .blocked || canUseCodexTitle }
 
     var acknowledged: Self { Self(id: id, state: state, isAcknowledged: true, app: app) }
 
@@ -79,7 +80,7 @@ struct ProgramAttentionState: Equatable, Sendable {
 
     var jobs: [TerminalForegroundJob: Set<UInt64>] {
         var jobs: [TerminalForegroundJob: Set<UInt64>] = [:]
-        for report in reports where report.status.needsInput || report.status.canUseCodexTitle {
+        for report in reports where report.status.tracksForegroundJob {
             guard let job = report.foregroundJob, !job.isShell else { continue }
             jobs[job, default: []].insert(report.revision)
         }
