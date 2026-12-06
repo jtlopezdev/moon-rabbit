@@ -47,7 +47,7 @@ When a tool supports status updates, look for them in the window title or on a t
 <summary>Keyboard and shell details</summary>
 
 - **Option keys.** Right Option types symbols and accents from your Mac keyboard layout. Left Option sends Meta shortcuts to terminal programs. Either Option key works with Left Arrow, Right Arrow, or Delete for word editing.
-- **Find earlier commands.** If your shell marks prompts and output (OSC 133), choose **Previous Prompt** or **Next Prompt** from **View**. Choose **Select Last Command Output** to select recent output for copying.
+- **Find earlier commands.** If your shell marks prompts and output (OSC 133), choose **Previous Prompt** or **Next Prompt** from **View**. Choose **Select Last Command Output** to select recent output for copying. **Jump to Last Failed Command** uses the shell's command start and exit status markers to find the latest failure still in scrollback. A new prompt supersedes an unfinished command, including when entering a nested shell. If an exit marker supplies a shell ID, an earlier marker for that command must supply the same ID.
 - **Shell environment.** New shells inherit the app’s SSH agent socket (`SSH_AUTH_SOCK`) and locale settings (`LANG` and `LC_*`). Moon Rabbit defaults `LANG` to `en_US.UTF-8` when it’s empty or unset, and supplies `TERM` and `COLORTERM`.
 - **Program status.** The [program status protocol](https://www.superlogical.com/rex/docs/build/program-status) explains how tools report when they’re waiting or have finished. A waiting badge clears when a local foreground job exits and the shell takes over. When the shell is already in control, or the job is running through SSH or tmux, the badge depends on an update from the tool or shell.
 
