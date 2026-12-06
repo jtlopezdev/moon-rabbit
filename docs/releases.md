@@ -12,6 +12,8 @@ The preview has an ad hoc development signature. With default settings, Gatekeep
 
 The first public release is planned as `0.1.0` (build `1`) with the bundle identifier `io.github.jtlopezdev.moonrabbit`. Keep that identifier across releases and increment the build number for each build you distribute as a public release. Actions previews are identified by commit and run attempt. If the app launches without a saved theme of its own, it copies a valid saved theme from the earlier `local.moonrabbit.app` preview.
 
+**Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes, and `unknown` means the build had no Git revision. Packaging requires the app's stamped commit to match the clean checkout used for the source ZIP.
+
 ## Rehearse a signed release locally
 
 1. Run `make tools` before opening `MoonRabbit.xcodeproj`. In the MoonRabbit app target, check the version and build number, select your Apple Developer team, and enable Hardened Runtime for Release. Review and merge any project changes needed for the release.

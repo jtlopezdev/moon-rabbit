@@ -40,7 +40,7 @@ class PackageAppTests(unittest.TestCase):
         self.revision = self.root / "Config/SwiftTermRevision"
         self.revision.write_text(revision, encoding="utf-8")
         (self.root / ".gitignore").write_text("/.build/\n", encoding="utf-8")
-        self.commit_fixture(self.root)
+        self.commit = self.commit_fixture(self.root)
 
         self.app = Path(directory.name) / "Build Products/Moon Rabbit.app"
         self.executable = self.app / "Contents/MacOS/Moon Rabbit"
@@ -50,6 +50,8 @@ class PackageAppTests(unittest.TestCase):
         (self.app / "Contents/Info.plist").write_bytes(
             plistlib.dumps({"CFBundleExecutable": "Moon Rabbit"})
         )
+        self.build_revision = self.app / "Contents/Resources/MoonRabbitBuildRevision.txt"
+        self.write_file(self.build_revision).write_text(self.commit + "\n", encoding="utf-8")
         self.archive = Path(directory.name) / "Moon Rabbit preview.zip"
 
     def write_file(self, path):
@@ -85,6 +87,7 @@ class PackageAppTests(unittest.TestCase):
         self.assertTrue(os.access(executable, os.X_OK))
         self.assertEqual(executable.read_bytes(), self.executable.read_bytes())
         for path, original in (
+            (f"{self.app.name}/Contents/Resources/{self.build_revision.name}", self.build_revision),
             ("LICENSE", self.license),
             ("LICENSES/Ghostty-MIT.txt", self.notice),
             ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
@@ -110,6 +113,30 @@ class PackageAppTests(unittest.TestCase):
         result = self.package()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("Package from the clean checkout", result.stderr)
+        self.assertEqual(self.archive.read_bytes(), b"existing archive")
+
+    def test_rejects_an_app_built_from_a_different_commit(self):
+        self.expect_build_revision_rejected("a" * len(self.commit))
+
+    def test_rejects_an_app_built_with_uncommitted_changes(self):
+        self.expect_build_revision_rejected(self.commit + "-dirty")
+
+    def test_rejects_an_app_with_unknown_build_revision(self):
+        self.expect_build_revision_rejected("unknown")
+
+    def test_rejects_an_app_without_a_build_revision(self):
+        self.build_revision.unlink()
+        result = self.package()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("App build revision is missing", result.stderr)
+        self.assertFalse(self.archive.exists())
+
+    def expect_build_revision_rejected(self, revision):
+        self.build_revision.write_text(revision + "\n", encoding="utf-8")
+        self.archive.write_bytes(b"existing archive")
+        result = self.package()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("App build revision does not match", result.stderr)
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
     def test_rejects_a_bundle_without_an_executable(self):
