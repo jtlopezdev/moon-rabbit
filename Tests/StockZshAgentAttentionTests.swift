@@ -17,7 +17,7 @@ extension TerminalWindowTests {
 
         terminal.send(txt: "answer\n")
         try await waitFor("the agent to report working and clear Needs Input") {
-            terminal.programStatusRecords.contains { $0.id == "answered" && $0.state == .working }
+            terminal.sessionStatuses.contains { $0.id == "answered" && $0.state == .working }
                 && !controller.needsInput && controller.window?.tab.accessoryView == nil
         }
         #expect(terminal.process.foregroundProcessGroup() == agent)
@@ -96,7 +96,7 @@ extension TerminalWindowTests {
         }
         terminal.send(txt: "finish\n")
         try await waitFor("only the second agent's report to remain") {
-            terminal.programStatusRecords.map(\.id) == ["second"]
+            terminal.sessionStatuses.map(\.id) == ["second"]
         }
         #expect(controller.needsInput && controller.window?.tab.accessoryView != nil)
         try await resumeStockZshAgent(2, group: second, in: terminal)
@@ -142,7 +142,7 @@ extension TerminalWindowTests {
         let terminal = controller.terminal
         terminal.send(txt: "/bin/sh -c '\(script)' stock-agent \(id)\n")
         try await waitFor("foreground agent \(id) to ask for input") {
-            terminal.programStatusRecords.contains { $0.id == id && $0.state == .blocked }
+            terminal.sessionStatuses.contains { $0.id == id && $0.state == .blocked }
                 && controller.needsInput && controller.window?.tab.accessoryView != nil
         }
         let group = try #require(terminal.process.foregroundProcessGroup())
@@ -213,7 +213,7 @@ extension TerminalWindowTests {
         // The title callback follows the status report on the main queue.
         try await waitFor("the unrelated foreground job to report working") {
             controller.window?.title == "Unrelated status reported"
-                && terminal.programStatusRecords.contains {
+                && terminal.sessionStatuses.contains {
                     $0.id == "unrelated" && $0.state == .working
                 }
         }

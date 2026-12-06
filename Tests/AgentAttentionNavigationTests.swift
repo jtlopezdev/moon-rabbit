@@ -40,7 +40,8 @@ extension TerminalWindowTests {
         original.send(txt: "app=codex:state=blocked\n")
         split.send(txt: "app=claude-code:state=blocked\n")
         try await waitFor("both panes waiting") {
-            [original, split].allSatisfy { $0.programStatusRecords.first?.state == .blocked }
+            window.tab.accessoryView != nil
+                && [original, split].allSatisfy { $0.sessionStatuses.first?.state == .blocked }
         }
         let badge = try #require(window.tab.accessoryView)
         try pressJump(in: window, app: app)
@@ -50,7 +51,7 @@ extension TerminalWindowTests {
 
         split.send(txt: "app=claude-code:state=working\n")
         try await waitFor("focused pane resumes") {
-            split.programStatusRecords.first?.state == .working
+            split.sessionStatuses.first?.state == .working
         }
         #expect(controller.needsInput)
         #expect(window.tab.accessoryView === badge)

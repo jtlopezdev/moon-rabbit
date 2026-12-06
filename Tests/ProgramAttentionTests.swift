@@ -7,7 +7,7 @@ struct ProgramAttentionTests {
     func recognizesExplicitBlocksAtAnyRecordDepth() {
         let blocked = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
         let root = ProgramStatus(id: "", state: .blocked, isAcknowledged: false)
-        let working = ProgramStatus(id: "", state: .other, isAcknowledged: false)
+        let working = ProgramStatus(id: "", state: .idle, isAcknowledged: false)
         #expect(!ProgramAttention.needsInput(for: []))
         #expect(!ProgramAttention.needsInput(for: [working]))
         #expect(ProgramAttention.needsInput(for: [root]))
@@ -29,7 +29,7 @@ struct ProgramAttentionTests {
 
     @Test(arguments: [
         ("", "codex", ProgramStatus.State.working, true),
-        ("", "codex", .other, false),
+        ("", "codex", .idle, false),
         ("", "codex", .done, false),
         ("prompt", "codex", .working, false),
         ("", "another-program", .working, false),
@@ -46,7 +46,7 @@ struct ProgramAttentionTests {
     func showsOnlyAnUnacknowledgedRootResult() {
         #expect(ProgramStatus(id: "", state: .done, isAcknowledged: false).hasReadyResult)
         #expect(!ProgramStatus(id: "worker", state: .done, isAcknowledged: false).hasReadyResult)
-        #expect(!ProgramStatus(id: "", state: .other, isAcknowledged: false).hasReadyResult)
+        #expect(!ProgramStatus(id: "", state: .idle, isAcknowledged: false).hasReadyResult)
         #expect(!ProgramStatus(id: "", state: .done, isAcknowledged: true).hasReadyResult)
     }
 
@@ -77,75 +77,74 @@ struct ProgramAttentionTests {
 struct ProgramAttentionStateTests {
     @Test
     func inputAcknowledgesOnlyTheCurrentRootResult() throws {
-        let child = ProgramStatusReport(
-            status: ProgramStatus(id: "worker", state: .done, isAcknowledged: false), revision: 1)
-        let first = codexReport(.done, revision: 2)
-        let beforeResult = ProgramAttentionState().receivingReports([child])
+        let child = ProgramStatus(id: "worker", state: .working, isAcknowledged: false)
+        let beforeResult = ProgramAttentionState().receivingStatus(child)
         #expect(beforeResult.acknowledgingResult() == nil)
 
-        let ready = beforeResult.receivingReports([child, first])
+        let ready = beforeResult.receivingStatus(codexStatus(.done))
         let acknowledged = try #require(ready.acknowledgingResult())
         #expect(acknowledged.acknowledgingResult() == nil)
-        let settled = acknowledged.receivingTitle(requiresAction: false)
-            .receivingReports([first], reset: true)
+        let settled = acknowledged.clearingActiveStatuses()
         #expect(settled.statuses.first?.hasReadyResult == false)
 
-        let replacement = settled.receivingReports([codexReport(.done, revision: 3)])
+        let replacement = settled.receivingStatus(codexStatus(.done))
         #expect(replacement.statuses.first?.hasReadyResult == true)
     }
 
     @Test(arguments: [true, false])
     func appliesActionTitleInEitherReceiptOrder(titleFirst: Bool) {
         let initial = ProgramAttentionState()
-        let working = codexReport(.working, revision: 1)
+        let working = codexStatus(.working)
         let attention =
             titleFirst
-            ? initial.receivingTitle(requiresAction: true).receivingReports([working])
-            : initial.receivingReports([working]).receivingTitle(requiresAction: true)
-        #expect(attention.statuses.first?.state == .blocked)
-        #expect(attention.receivingTitle(requiresAction: false).statuses.first?.state == .working)
+            ? initial.receivingTitle(requiresAction: true).receivingStatus(working)
+            : initial.receivingStatus(working).receivingTitle(requiresAction: true)
+        #expect(attention.statuses.first?.needsInput == true)
+        #expect(attention.receivingTitle(requiresAction: false).statuses.first?.needsInput == false)
     }
 
-    @Test(arguments: [ProgramStatus.State.done, .other])
+    @Test(arguments: [ProgramStatus.State.done, .idle])
     func firstInactiveRootSupersedesPendingTitle(state: ProgramStatus.State) {
         let attention = ProgramAttentionState().receivingTitle(requiresAction: true)
-        let ended = attention.receivingReports([codexReport(state, revision: 1)])
-        let next = ended.receivingReports([codexReport(.working, revision: 2)])
-        #expect(next.statuses.first?.state == .working)
+        let ended = attention.receivingStatus(codexStatus(state))
+        let next = ended.receivingStatus(codexStatus(.working))
+        #expect(next.statuses.first?.needsInput == false)
     }
 
     @Test
     func childUpdatePreservesATitleForTheNextRoot() {
-        let done = codexReport(.done, revision: 1)
-        let child = ProgramStatusReport(
-            status: ProgramStatus(
-                id: "child", state: .working, isAcknowledged: false, app: "codex"),
-            revision: 2)
-        let attention = ProgramAttentionState().receivingReports([done])
+        let child = ProgramStatus(id: "child", state: .working, isAcknowledged: false, app: "codex")
+        let attention = ProgramAttentionState().receivingStatus(codexStatus(.done))
             .receivingTitle(requiresAction: true)
-            .receivingReports([done, child])
-            .receivingReports([codexReport(.working, revision: 3), child])
-        #expect(attention.statuses.first?.state == .blocked)
-        #expect(attention.statuses.last?.state == .working)
+            .receivingStatus(child)
+            .receivingStatus(codexStatus(.working))
+        #expect(attention.statuses.first?.needsInput == false)
+        #expect(attention.statuses.last?.needsInput == true)
     }
 
     @Test
-    func removingAnActiveRootClearsItsTitle() {
-        let attention = ProgramAttentionState()
-            .receivingReports([codexReport(.working, revision: 1)])
-            .receivingTitle(requiresAction: true)
-            .receivingReports([])
-            .receivingReports([codexReport(.working, revision: 2)])
-        #expect(attention.statuses.first?.state == .working)
+    func cleanupRemovesOnlyTheReportOwnedByTheExitedJob() throws {
+        let job = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        let working = codexStatus(.working)
+        let blocked = ProgramAttentionState().receivingStatus(working, foregroundJob: job)
+            .receivingTitle(requiresAction: true, foregroundJob: job)
+        let revisions = try #require(blocked.jobs[job])
+        let cleared = blocked.clearingStatusReports(revisions: revisions)
+        #expect(
+            cleared.receivingStatus(working, foregroundJob: job).statuses.first?.needsInput == false
+        )
+
+        let replacement = blocked.receivingStatus(working, foregroundJob: job)
+        #expect(replacement.clearingStatusReports(revisions: revisions) == replacement)
     }
 
     @Test
-    func resettingAnEmptySnapshotClearsPendingAttention() {
+    func clearingAnEmptyStoreClearsPendingAttention() {
         let attention = ProgramAttentionState()
             .receivingTitle(requiresAction: true)
-            .receivingReports([], reset: true)
-            .receivingReports([codexReport(.working, revision: 1)])
-        #expect(attention.statuses.first?.state == .working)
+            .clearingStatus(id: "")
+            .receivingStatus(codexStatus(.working))
+        #expect(attention.statuses.first?.needsInput == false)
     }
 
     @Test(arguments: [true, false])
@@ -153,16 +152,16 @@ struct ProgramAttentionStateTests {
         let initial = ProgramAttentionState()
         let titleJob = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         let reportJob = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
-        let working = codexReport(.working, revision: 1)
+        let working = codexStatus(.working)
         let attention =
             titleFirst
             ? initial.receivingTitle(requiresAction: true, foregroundJob: titleJob)
-                .receivingReports([working], foregroundJob: reportJob)
-            : initial.receivingReports([working], foregroundJob: reportJob)
+                .receivingStatus(working, foregroundJob: reportJob)
+            : initial.receivingStatus(working, foregroundJob: reportJob)
                 .receivingTitle(requiresAction: true, foregroundJob: titleJob)
-        #expect(attention.statuses.first?.state == .working)
+        #expect(attention.statuses.first?.needsInput == false)
         let sameJob = attention.receivingTitle(requiresAction: true, foregroundJob: reportJob)
-        #expect(sameJob.statuses.first?.state == .blocked)
+        #expect(sameJob.statuses.first?.needsInput == true)
     }
 
     @Test
@@ -170,49 +169,67 @@ struct ProgramAttentionStateTests {
         let earlier = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         let later = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
         let attention = ProgramAttentionState()
-            .receivingReports([codexReport(.working, revision: 1)], foregroundJob: earlier)
+            .receivingStatus(codexStatus(.working), foregroundJob: earlier)
             .receivingTitle(requiresAction: true, foregroundJob: later)
-        #expect(attention.statuses.first?.state == .working)
-        let replacement = attention.receivingReports(
-            [codexReport(.working, revision: 2)], foregroundJob: later)
-        #expect(replacement.statuses.first?.state == .blocked)
+        #expect(attention.statuses.first?.needsInput == false)
+        let replacement = attention.receivingStatus(codexStatus(.working), foregroundJob: later)
+        #expect(replacement.statuses.first?.needsInput == true)
     }
 
     @Test(arguments: [true, false])
-    func repeatedRevisionKeepsTheOriginalOwner(ownerKnown: Bool) {
+    func aChildUpdateKeepsTheRootsOriginalOwner(ownerKnown: Bool) {
         let first = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         let later = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
         let owner = ownerKnown ? first : nil
-        let working = codexReport(.working, revision: 1)
-        let attention = ProgramAttentionState().receivingReports([working], foregroundJob: owner)
-            .receivingReports([working], foregroundJob: later)
+        let child = ProgramStatus(id: "child", state: .working, isAcknowledged: false)
+        let attention = ProgramAttentionState()
+            .receivingStatus(codexStatus(.working), foregroundJob: owner)
+            .receivingStatus(child, foregroundJob: later)
             .receivingTitle(requiresAction: true, foregroundJob: later)
-        #expect(attention.statuses.first?.state == .working)
+        #expect(attention.statuses.first?.needsInput == false)
         #expect(attention.jobs[later] == nil)
         let original = attention.receivingTitle(requiresAction: true, foregroundJob: owner)
-        #expect(original.statuses.first?.state == .blocked)
+        #expect(original.statuses.first?.needsInput == true)
     }
 
     @Test
     func shellForegroundCanMatchATitleWithoutOwningAWatch() {
         let shell = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 10)
         let job = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
-        let working = codexReport(.working, revision: 1)
+        let working = codexStatus(.working)
         let attention = ProgramAttentionState().receivingTitle(
             requiresAction: true, foregroundJob: shell)
-        let sameGroup = attention.receivingReports([working], foregroundJob: shell)
-        #expect(sameGroup.statuses.first?.state == .blocked)
+        let sameGroup = attention.receivingStatus(working, foregroundJob: shell)
+        #expect(sameGroup.statuses.first?.needsInput == true)
         #expect(sameGroup.jobs.isEmpty)
-        let differentGroup = attention.receivingReports([working], foregroundJob: job)
-        #expect(differentGroup.statuses.first?.state == .working)
+        let differentGroup = attention.receivingStatus(working, foregroundJob: job)
+        #expect(differentGroup.statuses.first?.needsInput == false)
         #expect(differentGroup.jobs[job] == [1])
     }
 
-    private func codexReport(_ state: ProgramStatus.State, revision: UInt64) -> ProgramStatusReport
-    {
-        ProgramStatusReport(
-            status: ProgramStatus(id: "", state: state, isAcknowledged: false, app: "codex"),
-            revision: revision)
+    @Test
+    func reportLimitUsesUpdateOrderAndClearingRemovesOnlyTheRequestedSubtree() {
+        let branch = ProgramStatus(id: "job10/worker", state: .blocked, isAcknowledged: false)
+        let statuses = (0..<256).map {
+            ProgramStatus(id: "job\($0)", state: .working, isAcknowledged: false)
+        }
+        let full = statuses.reduce(ProgramAttentionState().receivingStatus(branch)) {
+            state, status in
+            state.receivingStatus(status)
+        }
+        #expect(full.statuses.count == 256)
+        #expect(full.statuses.first?.id == "job0")
+
+        let updated = full.receivingStatus(statuses[10]).receivingStatus(branch)
+        #expect(updated.statuses.first?.id == "job1")
+        #expect(updated.statuses.suffix(2).map(\.id) == ["job10", "job10/worker"])
+        let cleared = updated.clearingStatus(id: "job10")
+        #expect(cleared.statuses.count == 254)
+        #expect(cleared.statuses.contains { $0.id == "job100" })
+        #expect(cleared.clearingStatus(id: "job10") == cleared)
     }
 
+    private func codexStatus(_ state: ProgramStatus.State) -> ProgramStatus {
+        ProgramStatus(id: "", state: state, isAcknowledged: false, app: "codex")
+    }
 }

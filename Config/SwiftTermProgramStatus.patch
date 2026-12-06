@@ -20,37 +20,6 @@ diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm
 +            registerInput: { bytes, reportsUserInput in
 +                owner.registerUserInput(bytes, reportsUserInput: reportsUserInput)
 +            },
-@@ -4970 +4976,16 @@
--        programStatusState.withLock { $0 = records }
-+        publishProgramStatus(records, reset: false)
-+    }
-+
-+#if os(macOS)
-+    public nonisolated func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?) {
-+        publishProgramStatus(records, reset: true)
-+    }
-+#endif
-+
-+    private nonisolated func publishProgramStatus(_ records: [TerminalProgramStatus]?, reset: Bool) {
-+#if os(macOS)
-+        let receiptHandler = programStatusReceiptHandler.withLock { $0 }
-+        guard records != nil || receiptHandler != nil else { return }
-+        receiptHandler?(records ?? programStatusRecords, reset)
-+#endif
-+        if let records { programStatusState.withLock { $0 = records } }
-@@ -4981,0 +5003,12 @@
-+    }
-+
-+    /// Removes the exact reports observed by the host if its foreground
-+    /// check succeeds while parsing is excluded by the terminal lock.
-+    public func clearProgramStatusReports(
-+        revisions: Set<UInt64>, when shouldClear: () -> Bool
-+    ) -> Bool {
-+        withTerminal { terminal in
-+            guard shouldClear() else { return false }
-+            terminal.clearProgramStatusReports(revisions: revisions)
-+            return true
-+        }
 diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 --- a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
 +++ b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
@@ -61,50 +30,39 @@ diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTe
 -            terminal.registerUserInput(bytes[...])
 +            terminal.registerUserInput(bytes[...], reportsUserInput: reportsUserInput)
 diff --git a/Sources/SwiftTerm/ProgramStatus.swift b/Sources/SwiftTerm/ProgramStatus.swift
+index 59712d0..de63b27 100644
 --- a/Sources/SwiftTerm/ProgramStatus.swift
 +++ b/Sources/SwiftTerm/ProgramStatus.swift
-@@ -27,0 +28,2 @@
-+    /// Changes on every report, including a replacement with identical contents.
-+    public internal(set) var reportRevision: UInt64 = 0
-@@ -34,0 +37 @@
-+    private var revision: UInt64 = 0
-@@ -58,0 +62,3 @@
-+        revision &+= 1
-+        var record = record
-+        record.reportRevision = revision
-@@ -74,0 +81,4 @@
-+    }
+@@ -85,2 +85,9 @@ struct TerminalProgramStatusStore {
+
++/// Decoded OSC 7501 changes and actual prompt/process boundaries.
++public enum TerminalProgramStatusChange: Sendable {
++    case report(TerminalProgramStatus)
++    case clear(id: String)
++    case clearActive
++}
 +
-+    mutating func clear(revisions: Set<UInt64>) -> Bool {
-+        remove { revisions.contains($0.reportRevision) }
-@@ -100 +110,6 @@
--        if programStatusStore.clear(id: id) { programStatusDidChange() }
-+        let changed = programStatusStore.clear(id: id)
-+        if id.isEmpty {
-+            programStatusDidReset(recordsChanged: changed)
-+        } else if changed {
-+            programStatusDidChange()
-+        }
-@@ -107 +122,10 @@
--        if programStatusStore.removeActiveRecords() { programStatusDidChange() }
-+        let changed = programStatusStore.removeActiveRecords()
-+        programStatusDidReset(recordsChanged: changed)
-+    }
-+
-+    func clearProgramStatusReports(revisions: Set<UInt64>) {
-+        if programStatusStore.clear(revisions: revisions) { programStatusDidChange() }
-+    }
-+
-+    private func programStatusDidReset(recordsChanged: Bool) {
-+        tdel?.programStatusReset(source: self, records: recordsChanged ? programStatusRecords : nil)
+ extension Terminal {
+@@ -99,2 +106,3 @@ extension Terminal {
+     public func clearProgramStatus(id: String = "") {
++        guard tdel?.handleProgramStatus(source: self, change: .clear(id: id)) != true else { return }
+         if programStatusStore.clear(id: id) { programStatusDidChange() }
+@@ -106,2 +114,3 @@ extension Terminal {
+     public func programStatusProcessExited() {
++        guard tdel?.handleProgramStatus(source: self, change: .clearActive) != true else { return }
+         if programStatusStore.removeActiveRecords() { programStatusDidChange() }
+@@ -127,2 +136,3 @@ extension Terminal {
+         } else if let record = report.record {
++            guard tdel?.handleProgramStatus(source: self, change: .report(record)) != true else { return }
+             programStatusStore.replace(record)
 diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
 --- a/Sources/SwiftTerm/Terminal.swift
 +++ b/Sources/SwiftTerm/Terminal.swift
 @@ -319,0 +320,7 @@
 +
-+    /// Receives a root clear or the end of an active program in parser order.
-+    /// A nil snapshot means the status records did not change.
-+    func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?)
++    /// Handles a decoded change in parser order in place of the built-in store.
++    /// Return false to use SwiftTerm's store. The callback must not call the terminal.
++    func handleProgramStatus(source: Terminal, change: TerminalProgramStatusChange) -> Bool
 +
 +    /// Receives user interaction in order with parser events under the terminal lock.
 +    func terminalDidReceiveUserInput(source: Terminal)
@@ -121,29 +79,41 @@ diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
 +        let isMotion = buttonFlags & 32 != 0
 +        let isRelease = buttonFlags & (64 | 3) == 3
 +        if !isMotion && !isRelease { tdel?.terminalDidReceiveUserInput(source: self) }
-@@ -10763,0 +10778,6 @@
+@@ -10763,0 +10778,4 @@
 +
-+    func programStatusReset(source: Terminal, records: [TerminalProgramStatus]?) {
-+        if let records { programStatusChanged(source: source, records: records) }
-+    }
++    func handleProgramStatus(source: Terminal, change: TerminalProgramStatusChange) -> Bool { false }
 +
 +    func terminalDidReceiveUserInput(source: Terminal) {}
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+index 4e929d8..a861566 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -4368 +4368,32 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+@@ -4368,2 +4369,46 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
      nonisolated let programStatusState = Locked<[TerminalProgramStatus]>([])
-+    nonisolated let programStatusReceiptHandler = Locked<(@Sendable ([TerminalProgramStatus], Bool) -> Void)?>(nil)
++    nonisolated private let programStatusChangeHandler = Locked<(@Sendable (TerminalProgramStatusChange) -> Bool)?>(nil)
 +    nonisolated let terminalTitleReceiptHandler = Locked<(@Sendable (String) -> Void)?>(nil)
 +    nonisolated private let userInputReceiptHandler = Locked<(@Sendable () -> Bool)?>(nil)
 +
-+    /// Observes snapshots before publication to the UI. The second argument
-+    /// identifies a reset, including when the snapshot is unchanged. The
-+    /// handler runs under the terminal lock and must not call the terminal.
-+    public nonisolated func setProgramStatusReceiptHandler(
-+        _ handler: (@Sendable ([TerminalProgramStatus], Bool) -> Void)?
++    /// Installs a host-owned program status consumer before feeding output.
++    /// The handler runs under the terminal lock and returns whether to refresh the UI.
++    public nonisolated func setProgramStatusChangeHandler(
++        _ handler: @escaping @Sendable (TerminalProgramStatusChange) -> Bool
 +    ) {
-+        programStatusReceiptHandler.withLock { $0 = handler }
++        programStatusChangeHandler.withLock { $0 = handler }
++    }
++
++    public nonisolated func handleProgramStatus(source: Terminal, change: TerminalProgramStatusChange) -> Bool {
++        guard let consume = programStatusChangeHandler.withLock({ $0 }) else { return false }
++        if consume(change) { eventQueue.post(.programStatusChanged) }
++        return true
++    }
++
++    /// Updates host status while parsing is excluded. The callback must not
++    /// call the terminal and should return true to refresh the UI.
++    public func updateHostProgramStatus(_ update: () -> Bool) {
++        withTerminal { _ in
++            if update() { eventQueue.post(.programStatusChanged) }
++        }
 +    }
 +
 +    /// Observes a title in parser order, before its main-actor delivery.
@@ -164,10 +134,13 @@ diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac
 +        let receiveInput = userInputReceiptHandler.withLock { $0 }
 +        if receiveInput?() == true { eventQueue.post(.programStatusChanged) }
 +    }
-@@ -4483,0 +4515,2 @@ public nonisolated func setTerminalTitle(source: Terminal, title: String) {
+
+@@ -4483,2 +4528,4 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
+     public nonisolated func setTerminalTitle(source: Terminal, title: String) {
 +        let receiptHandler = terminalTitleReceiptHandler.withLock { $0 }
 +        receiptHandler?(title)
-@@ -4766,3 +4799,3 @@ extension TerminalView: TerminalKeyboardHost {
+         let capturedTitle = title
+@@ -4766,3 +4813,3 @@ extension TerminalView: TerminalKeyboardHost {
      public func keyboardRouter(send event: TerminalKeyEvent, bytes: [UInt8]) {
 -        send(bytes)
 +        inputSender.send(data: bytes[...], reportsUserInput: event.event.eventType != .release)
