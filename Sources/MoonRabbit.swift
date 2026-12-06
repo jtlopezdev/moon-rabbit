@@ -32,7 +32,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let makeSession: TerminalSessionFactory
     private let closeConfirmation: TerminalCloseConfirmation
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
-    var themePreference: TerminalThemePreference
+    let themePreference: TerminalThemePreference
     private(set) var controllers: [TerminalWindowController] = []
 
     init(

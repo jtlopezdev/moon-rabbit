@@ -86,18 +86,19 @@ extension TerminalWindowTests {
         terminal.send(txt: "done-then-exit")
         #expect(session.programStatuses.first?.hasReadyResult == false)
         terminal.send(txt: "\n")
-        try whileHoldingMainActor("the identical completion to finish parsing") {
+        let resultIsVisible = {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
                 .contains { $0.hasPrefix("second result") }
         }
+        try whileHoldingMainActor(
+            "the identical completion to finish parsing", until: resultIsVisible)
         #expect(session.programStatuses.first?.hasReadyResult == true)
         #expect(terminal.programStatusRecords.isEmpty)
         try await waitFor("completion and child exit to reach the window") {
             window.title == TerminalTabTitle.exited(status: 0)
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
-        let scrollback = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
-        #expect(scrollback.contains("second result"))
+        #expect(resultIsVisible())
     }
 
     @Test

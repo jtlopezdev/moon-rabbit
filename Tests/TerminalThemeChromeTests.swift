@@ -65,9 +65,9 @@ extension TerminalWindowTests {
         let right = try #require(sessions.created.last)
         try #require(window.firstResponder === right.view)
         let split = try #require(right.view.superview?.superview as? NSSplitView)
-        right.onEvent?(.backgroundChanged(.red))
+        right.changeBackground(to: .red)
 
-        // Set window-owned presentation distinct from the active pane's cached values.
+        // Set window-owned presentation distinct from the active pane's current values.
         window.setFocusedPane(left.view)
         let divider = try dividerColor(split, leading: true)
         try expectRoutedSessionPresentation(in: window, from: right)
@@ -89,13 +89,15 @@ extension TerminalWindowTests {
         try #require(window.firstResponder === right.view)
 
         right.onEvent?(.titleChanged("Right logs"))
-        right.onEvent?(.backgroundChanged(.blue))
+        right.changeBackground(to: .blue)
         left.onEvent?(.titleChanged("Left logs"))
-        left.onEvent?(.backgroundChanged(.green))
+        left.changeBackground(to: .red)
         #expect(window.firstResponder === right.view)
         #expect(window.title == "Right logs")
         #expect(window.backgroundColor == .blue)
 
+        // Focus can change before the new background's observation reaches the window.
+        left.backgroundColor = .green
         try #require(window.makeFirstResponder(left.view))
         #expect(window.title == "Left logs")
         #expect(window.backgroundColor == .green)
@@ -122,7 +124,7 @@ extension TerminalWindowTests {
         #expect(window.tab.accessoryView === badge)
 
         window.title = "Existing window title"
-        session.onEvent?(.backgroundChanged(.green))
+        session.changeBackground(to: .green)
         #expect(window.backgroundColor == .green)
         #expect(window.title == "Existing window title")
         #expect(window.tab.accessoryView === badge)

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(pwd -P)"
 bash scripts/prepare-swiftterm
-test_name=realCodexQuestionLifecycleInZsh
+test_identifier='MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()'
 codex_path="$(command -v "${MOON_RABBIT_CODEX_BIN:-codex}")" || {
     printf 'error: Codex CLI was not found. Set MOON_RABBIT_CODEX_BIN to its path.\n' >&2
     exit 1
@@ -106,14 +106,12 @@ xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbit \
     -destination "platform=macOS,arch=$(uname -m)" -configuration Debug \
     -derivedDataPath "$derived_data" -clonedSourcePackagesDirPath "$root/.build/SourcePackages" \
     -disableAutomaticPackageResolution -parallel-testing-enabled NO \
-    "-only-testing:MoonRabbitTests/TerminalWindowTests/$test_name()" \
+    "-only-testing:$test_identifier" \
     -resultBundlePath "$results/Tests.xcresult" \
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual ONLY_ACTIVE_ARCH=YES test \
     2>&1 | tee "$results/test.log"
-if ! grep -Fq "Test $test_name() passed" "$results/test.log"; then
-    printf 'error: The real Codex test did not report a pass. See %s/test.log\n' "$results" >&2
-    exit 1
-fi
+printf '%s\n' "$test_identifier" > "$results/test-selection"
+python3 -B scripts/check_test_results.py "$results/test-selection" "$results/Tests.xcresult"
 if grep -Fq 'The canceled fixture question received an answer' "$results/model.log"; then
     printf 'error: Codex submitted an answer to the canceled question. See %s/model.log\n' "$results" >&2
     exit 1
