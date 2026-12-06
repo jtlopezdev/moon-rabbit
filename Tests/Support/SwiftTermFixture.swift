@@ -5,6 +5,16 @@ import SwiftTerm
 @testable import MoonRabbit
 
 @MainActor
+extension LocalProcessTerminalView {
+    var sessionStatuses: [ProgramStatus] {
+        guard let session = processDelegate as? SwiftTermSession else {
+            preconditionFailure("Integration fixture requires an attached Moon Rabbit session")
+        }
+        return session.programStatuses
+    }
+}
+
+@MainActor
 extension TerminalWindowController {
     convenience init(
         isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
