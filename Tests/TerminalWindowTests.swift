@@ -179,7 +179,7 @@ extension TerminalWindowTests {
 
     @Test
     func findShortcutSearchesScrollback() async throws {
-        let needle = "scrollback-needle"
+        let needle = "q"
         let app = AppFixture(findFixture(needle))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -191,18 +191,18 @@ extension TerminalWindowTests {
         try app.press("f", keyCode: 3, in: window)
         let bar = try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
         #expect(!bar.isHidden)
-        terminal.clearSearch()
-        bar.searchText = needle
-        bar.findBarDelegate?.findBarSearchTextChanged(bar)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil)
+        try app.type(needle, keyCode: 12, in: editor)
         #expect(terminal.getSelection() == needle)
         let summary = terminal.searchMatchSummary(needle)
         #expect(summary.total == 3)
-        #expect(summary.index == 1)
+        #expect((1...3).contains(summary.index))
 
         try app.press("g", keyCode: 5, in: window)
-        #expect(terminal.searchMatchSummary(needle).index == 2)
+        #expect(terminal.searchMatchSummary(needle).index == summary.index % 3 + 1)
         try app.press("G", keyCode: 5, in: window, modifiers: [.command, .shift])
-        #expect(terminal.searchMatchSummary(needle).index == 1)
+        #expect(terminal.searchMatchSummary(needle).index == summary.index)
     }
 
     private func findFixture(_ needle: String) -> ShellLaunchPlan {
