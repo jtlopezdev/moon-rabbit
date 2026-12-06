@@ -151,11 +151,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         terminal.setEffectiveBackgroundChangeHandler(nil)
         clipboard.deactivate()
         links.deactivate()
-        programAttention.stop()
-        // Discard late reports without reactivating SwiftTerm's store.
-        terminal.setProgramStatusChangeHandler { _ in false }
-        terminal.setTerminalTitleReceiptHandler(nil)
-        terminal.setUserInputReceiptHandler(nil)
+        programAttention.close()
         terminal.terminate()
         terminal.discardPromisedFiles()
         closeTerminalUI()
@@ -185,6 +181,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     }
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
+        guard !isClosed else { return }
         onEvent?(.titleChanged(title))
     }
 

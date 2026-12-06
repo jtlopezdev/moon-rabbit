@@ -255,6 +255,38 @@ release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "min
 [[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
 checked_app="$results/Moon Rabbit.app"
 mv "$release_app" "$checked_app"
+
+echo '==> Optimized terminal host event tests'
+release_test_selection="$results/release-test-selection"
+cat > "$release_test_selection" <<'TESTS'
+MoonRabbitTests/TerminalWindowTests/hostCallbackStackDepthStaysBounded(callback:)
+MoonRabbitTests/TerminalWindowTests/paneReceiverGetsTitleStatusAndEachInputInOrder()
+MoonRabbitTests/TerminalWindowTests/readingClipboardCallbackKeepsStackDepthStable(reinstall:)
+MoonRabbitTests/TerminalWindowTests/replacingTheReceiverReleasesItOutsideTheParserLock()
+MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPublishingTheTitle()
+TESTS
+release_test_options=(
+    "${xcode_options[@]}"
+    -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
+    -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
+    ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO ENABLE_TESTABILITY=YES
+    # Copy the pre-signed XCTest runtime into the test host without stripping it.
+    COPY_PHASE_STRIP=NO
+)
+check_log "$results/release-test-build.log" xcodebuild "${release_test_options[@]}" build-for-testing
+xcrun otool -l "$release_executable" > "$results/release-test-executable.txt"
+if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$results/release-test-executable.txt"; then
+    fail "The optimized terminal host event test app contains coverage instrumentation."
+fi
+release_tests=()
+while IFS= read -r identifier; do
+    release_tests+=("-only-testing:$identifier")
+done < "$release_test_selection"
+release_test_results="$results/Tests-Release.xcresult"
+check_log "$results/release-tests.log" xcodebuild "${release_test_options[@]}" "${release_tests[@]}" \
+    -resultBundlePath "$release_test_results" test-without-building
+python3 -B scripts/check_test_results.py "$release_test_selection" "$release_test_results"
+
 printf 'Checked Release app: %s\n' "$checked_app"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     printf 'release_app=%s\n' "$checked_app" >> "$GITHUB_OUTPUT"
