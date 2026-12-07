@@ -111,6 +111,9 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(focusOtherPane(_:)) {
+            return activeController?.canFocusOtherPane == true
+        }
         guard item.action == #selector(toggleOptionAsMeta(_:)) else { return true }
         let terminal = optionMetaTerminal
         item.state = terminal?.optionAsMetaKey == true ? .on : .off
@@ -139,7 +142,7 @@ extension TerminalApplicationDelegate {
             keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(
-            withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: ""
+            withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: "O"
         ).target = self
         window.addItem(
             withTitle: "Jump to Next Needs Input",

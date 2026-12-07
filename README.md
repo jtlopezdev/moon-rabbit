@@ -22,6 +22,7 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 | To do this | Press |
 | --- | --- |
 | Open a second terminal side by side | ⌘D |
+| Move keyboard focus to the other pane | ⌘⇧O |
 | Jump to the next pane that needs input, across tabs and windows | ⌘⇧U |
 | Toggle Option as Meta for text keys in the current pane | ⌘⌥O |
 
