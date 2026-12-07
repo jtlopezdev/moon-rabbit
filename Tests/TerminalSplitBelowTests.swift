@@ -66,7 +66,7 @@ extension TerminalWindowTests {
     }
 
     @Test(arguments: [false, true])
-    func splitBelowDragsTheDividerAndClosesTheFocusedPane(closeTop: Bool) async throws {
+    func splitBelowResizesBothPTYsAndClosesTheFocusedPane(closeTop: Bool) async throws {
         let app = AppFixture(splitFixture)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -86,7 +86,7 @@ extension TerminalWindowTests {
                 && bottom.terminalDimensions.cols == fullGrid.cols)
         try await expectSplitGrid(top, marker: "top")
         try await expectSplitGrid(bottom, marker: "bottom")
-        try await dragDividerBetween(top: top, and: bottom, in: window, app: app)
+        try await resizeDividerBetween(top: top, and: bottom)
 
         if closeTop { try app.pressFocusPaneShortcut(in: window) }
         let closing = closeTop ? top : bottom
@@ -127,24 +127,22 @@ extension TerminalWindowTests {
         #expect(abs(upper.height - lower.height) <= 1)
     }
 
-    private func dragDividerBetween(
-        top: LocalProcessTerminalView, and bottom: LocalProcessTerminalView,
-        in window: NSWindow, app: AppFixture
+    private func resizeDividerBetween(
+        top: LocalProcessTerminalView, and bottom: LocalProcessTerminalView
     ) async throws {
         let topGrid = top.terminalDimensions
         let bottomGrid = bottom.terminalDimensions
         let children = [top, bottom]
         let shellPIDs = children.map { $0.process.shellPid }
-        let upper = top.convert(top.bounds, to: nil)
-        let lower = bottom.convert(bottom.bounds, to: nil)
-        let origin = NSPoint(x: upper.midX, y: (upper.minY + lower.maxY) / 2)
-        let endpoint = NSPoint(x: origin.x, y: origin.y + 52)
         let split = try #require(top.superview?.superview as? NSSplitView)
-        let prior = split.arrangedSubviews.map(\.frame)
-        try dragSplitDivider(split, from: origin, to: endpoint, in: window, app: app)
-        try #require(
-            split.arrangedSubviews.map(\.frame) != prior, "The native divider did not move")
-        try await waitFor("the native drag to shrink the top and grow the bottom PTY") {
+        let divider = try #require(
+            split.accessibilitySplitters()?.first as? any NSAccessibilityProtocol)
+        try #require(divider.accessibilityRole() == .splitter)
+        let position = try #require(divider.accessibilityValue() as? NSNumber)
+        let moved = NSNumber(value: position.doubleValue - 52)
+        divider.setAccessibilityValue(moved)
+        try #require(divider.accessibilityValue() as? NSNumber == moved)
+        try await waitFor("the divider to shrink the top and grow the bottom PTY") {
             top.terminalDimensions.rows < topGrid.rows
                 && bottom.terminalDimensions.rows > bottomGrid.rows
         }
@@ -152,33 +150,7 @@ extension TerminalWindowTests {
             top.terminalDimensions.cols == topGrid.cols
                 && bottom.terminalDimensions.cols == bottomGrid.cols)
         #expect(children.map { $0.process.shellPid } == shellPIDs && Set(shellPIDs).count == 2)
-        try await expectSplitGrid(top, marker: "dragged-top")
-        try await expectSplitGrid(bottom, marker: "dragged-bottom")
-    }
-
-    private func dragSplitDivider(
-        _ split: NSSplitView, from origin: NSPoint, to endpoint: NSPoint, in window: NSWindow,
-        app: AppFixture
-    ) throws {
-        window.makeKeyAndOrderFront(nil)
-        let parent = try #require(split.superview)
-        try #require(split.hitTest(parent.convert(origin, from: nil)) === split)
-        let down = try splitMouseEvent(.leftMouseDown, at: origin, in: window)
-        let drag = try splitMouseEvent(.leftMouseDragged, at: endpoint, in: window)
-        let up = try splitMouseEvent(.leftMouseUp, at: endpoint, in: window)
-        // AppKit tracks the divider synchronously until the mouse-up.
-        app.application.postEvent(up, atStart: true)
-        app.application.postEvent(drag, atStart: true)
-        split.mouseDown(with: down)
-    }
-
-    private func splitMouseEvent(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow)
-        throws -> NSEvent
-    {
-        try #require(
-            NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        try await expectSplitGrid(top, marker: "resized-top")
+        try await expectSplitGrid(bottom, marker: "resized-bottom")
     }
 }

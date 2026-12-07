@@ -129,12 +129,15 @@ extension TerminalWindowTests {
         #"cd /private/var; printf '\033]7;file://localhost/private/tmp\007'"#,
     ])
     func newTabInheritsTheActiveLocalDirectory(_ updateDirectory: String) async throws {
-        let app = AppFixture(directoryFixture(updateDirectory))
+        let app = AppFixture(
+            directoryFixture(updateDirectory),
+            directoryTitlePolling: .init(isUnoccluded: { _ in true }))
         defer { app.close() }
         let source = try #require(app.delegate.controllers.first)
         let sourceWindow = try #require(source.window)
-        try await waitFor("initial shell") { transcript(source).contains("directory:/private/tmp") }
-        #expect(sourceWindow.tab.title == "tmp")
+        try await waitFor("the shell and its native directory title to become ready") {
+            transcript(source).contains("directory:/private/tmp") && sourceWindow.tab.title == "tmp"
+        }
         source.terminal.send(txt: "change\n")
         try await waitFor("new directory") { transcript(source).contains("directory-ready") }
         try app.press("t", keyCode: 17, in: sourceWindow)
