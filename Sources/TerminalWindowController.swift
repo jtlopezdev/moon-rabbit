@@ -99,15 +99,15 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 }
 
 extension TerminalWindowController {
-    func splitRight(from plan: ShellLaunchPlan, makeSession: TerminalSessionFactory) {
+    func split(_ direction: SplitDirection, plan: ShellLaunchPlan, make: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
         let plan = plan.startingIn(directoryForNewShell)
-        let right = TerminalPane(session: makeSession(activePane.view.frame))
-        right.prepare(plan)
-        panes.append(right)
-        window.addSplitPane(right.view)
-        installAppearance(for: right, theme: window.theme)
-        layoutAndLaunch(right, plan: plan)
+        let pane = TerminalPane(session: make(activePane.view.frame))
+        pane.prepare(plan)
+        panes.append(pane)
+        window.addSplitPane(pane.view, direction: direction)
+        installAppearance(for: pane, theme: window.theme)
+        layoutAndLaunch(pane, plan: plan)
     }
 
     func focusOtherPane() {
