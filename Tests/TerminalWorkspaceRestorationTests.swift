@@ -164,7 +164,13 @@ extension TerminalWindowTests {
         let second = try #require(second.window)
         if group.windows.first !== second { group.insertWindow(second, at: 0) }
         try #require(group.windows.first === second)
-        if group.selectedWindow !== first { try await app.selectOtherNativeTab(first) }
+        if group.selectedWindow !== first {
+            let menu = try #require(app.application.windowsMenu)
+            let item = try #require(menu.item(withTitle: "Show Next Tab"))
+            let action = try #require(item.action)
+            try #require(app.application.sendAction(action, to: second, from: item))
+        }
+        try await waitFor("the first-created tab to be selected") { group.selectedWindow === first }
         return group
     }
 
