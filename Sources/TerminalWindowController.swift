@@ -19,10 +19,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
     var needsInput: Bool { panes.contains(where: \.needsInput) }
     private var terminalWindow: TerminalWindow? { window as? TerminalWindow }
-    var canSplit: Bool {
-        panes.count == 1 && !activePane.session.isClosed
-            && closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil
+    private var paneActionWindow: NSWindow? {
+        closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
     }
+    var canSplit: Bool {
+        panes.count == 1 && !activePane.session.isClosed && paneActionWindow != nil
+    }
+    var canFocusOtherPane: Bool { panes.count > 1 && paneActionWindow != nil }
 
     init(
         session: any TerminalSession,
@@ -108,10 +111,9 @@ extension TerminalWindowController {
     }
 
     func focusOtherPane() {
-        guard let window, window.attachedSheet == nil, closeConfirmation.pendingPrompt == nil,
-            let other = panes.first(where: { $0 !== activePane })
-        else { return }
-        window.makeFirstResponder(other.view)
+        if canFocusOtherPane, let other = panes.first(where: { $0 !== activePane }) {
+            window?.makeFirstResponder(other.view)
+        }
     }
 
     private func responderFocused(_ view: NSView) {
@@ -168,9 +170,7 @@ extension TerminalWindowController {
     var requiresCloseConfirmation: Bool { protectedSessionCount > 0 }
 
     func closeFocusedPane() {
-        guard let window, window.attachedSheet == nil, closeConfirmation.pendingPrompt == nil else {
-            return
-        }
+        guard let window = paneActionWindow else { return }
         guard panes.count == 2 else { return window.performClose(nil) }
         let pane = activePane
         guard pane.requiresCloseConfirmation else { return removePane(pane) }
