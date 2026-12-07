@@ -28,10 +28,14 @@ enum MoonRabbit {
 
 @MainActor
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
+    private enum Lifecycle { case launching, running, terminating }
+
     private let launchPlan: ShellLaunchPlan
     private let makeSession: TerminalSessionFactory
     private let closeConfirmation: TerminalCloseConfirmation
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
+    private let workspace: TerminalWorkspaceRestoration
+    private var lifecycle = Lifecycle.launching
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
     private(set) var controllers: [TerminalWindowController] = []
@@ -47,15 +51,18 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         self.makeSession = makeSession
         self.closeConfirmation = closeConfirmation
         self.directoryTitlePolling = directoryTitlePolling
+        workspace = TerminalWorkspaceRestoration(defaults: defaults)
         themePreference = TerminalThemePreference(defaults: defaults)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard lifecycle == .launching else { return }
+        lifecycle = .running
         let application = NSApplication.shared
         let windowMenu = makeWindowMenu()
         application.mainMenu = makeMenu(windowMenu: windowMenu)
         application.windowsMenu = windowMenu
-        newWindow(nil)
+        workspace.reopen(from: launchPlan, open: openWindow)
         application.activate()
     }
 
@@ -89,6 +96,9 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard lifecycle == .running else { return }
+        lifecycle = .terminating
+        workspace.save(in: NSApplication.shared, controllers: controllers)
         directoryTitlePolling.stop()
         for controller in controllers {
             controller.closeSession()
@@ -96,15 +106,12 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func newWindow(_ sender: Any?) {
-        openWindow(tabOf: nil)
+        openWindow(tabOf: nil, plan: launchPlan)
     }
 
     @objc func newWindowForTab(_ sender: Any?) {
-        openWindow(tabOf: activeController)
-    }
-
-    @objc func findInTerminal(_ sender: NSMenuItem) {
-        activeController?.findInTerminal(sender)
+        let source = activeController
+        openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell))
     }
 
     @objc private func splitRight(_ sender: Any?) {
@@ -124,8 +131,10 @@ extension TerminalApplicationDelegate {
         return window?.windowController as? TerminalWindowController
     }
 
-    private func openWindow(tabOf source: TerminalWindowController?) {
-        let plan = source?.inheritedLaunchPlan(from: launchPlan) ?? launchPlan
+    @discardableResult
+    private func openWindow(
+        tabOf source: TerminalWindowController?, plan: ShellLaunchPlan
+    ) -> TerminalWindowController {
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
@@ -142,6 +151,7 @@ extension TerminalApplicationDelegate {
             guard let self else { return }
             for controller in controllers { controller.refreshVisibleDirectoryTitle() }
         }
+        return controller
     }
 
     private func removeController(_ controller: TerminalWindowController) {
