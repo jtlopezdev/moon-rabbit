@@ -67,15 +67,6 @@ final class TerminalPane {
         }
     }
 
-    var usableDirectory: String? {
-        guard let path = session.shellDirectory() else { return nil }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
-            isDirectory.boolValue, access(path, X_OK) == 0
-        else { return nil }
-        return path
-    }
-
     func refreshDirectory() -> Bool {
         guard case .directory(let previous) = title, session.isRunning, !session.isClosed,
             let directory = session.shellDirectory(), directory != previous
@@ -100,4 +91,11 @@ final class TerminalPane {
         session.onEvent = nil
         session.close()
     }
+}
+
+func isUsableLocalDirectory(_ path: String) -> Bool {
+    guard path.hasPrefix("/"), !path.utf8.contains(0) else { return false }
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        && isDirectory.boolValue && access(path, X_OK) == 0
 }

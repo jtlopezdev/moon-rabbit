@@ -14,6 +14,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     var terminalView: NSView { activePane.view }
     var paneViews: [NSView] { panes.map(\.view) }
+    var shellDirectory: String? { activePane.session.shellDirectory() }
+    var directoryForNewShell: String? {
+        shellDirectory.flatMap { isUsableLocalDirectory($0) ? $0 : nil }
+    }
     var attentionPanes: [(view: NSView, needsInput: Bool)] {
         panes.map { ($0.view, $0.needsInput) }
     }
@@ -81,10 +85,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         activePane.session.performHistoryAction(action)
     }
 
-    func inheritedLaunchPlan(from plan: ShellLaunchPlan) -> ShellLaunchPlan {
-        plan.startingIn(activePane.usableDirectory)
-    }
-
     func windowWillClose(_ notification: Notification) {
         closeSession()
         onClose?(self)
@@ -101,7 +101,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 extension TerminalWindowController {
     func splitRight(from plan: ShellLaunchPlan, makeSession: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
-        let plan = inheritedLaunchPlan(from: plan)
+        let plan = plan.startingIn(directoryForNewShell)
         let right = TerminalPane(session: makeSession(activePane.view.frame))
         right.prepare(plan)
         panes.append(right)
