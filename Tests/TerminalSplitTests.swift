@@ -95,19 +95,21 @@ extension TerminalWindowTests {
         let left = controller.terminal
         let right = try await openRightPane(app, controller: controller, in: window)
 
-        try #require(window.makeFirstResponder(left))
+        try app.pressFocusPaneShortcut(in: window)
         #expect(controller.terminal === left)
-        try await typeAndExpectPaneReply("l", keyCode: UInt16(kVK_ANSI_L), in: left, app: app)
+        try await typeRepeatedKeyAndExpectReply(
+            "l", keyCode: UInt16(kVK_ANSI_L), in: left, app: app)
         try app.press("=", keyCode: UInt16(kVK_ANSI_Equal), in: window)
         #expect(left.font.pointSize == 14)
         #expect(right.font.pointSize == 13)
         try await expectSplitGrid(left, marker: "zoomed")
 
-        try focusOtherPane(app)
+        try app.pressFocusPaneShortcut(in: window)
         #expect(controller.terminal === right)
-        try await typeAndExpectPaneReply("r", keyCode: UInt16(kVK_ANSI_R), in: right, app: app)
-        #expect(!splitTranscript(left).contains("reply:r:"))
-        #expect(!splitTranscript(right).contains("reply:l:"))
+        try await typeRepeatedKeyAndExpectReply(
+            "r", keyCode: UInt16(kVK_ANSI_R), in: right, app: app)
+        #expect(!splitTranscript(left).contains("reply:rr:"))
+        #expect(!splitTranscript(right).contains("reply:ll:"))
         try app.press("-", keyCode: UInt16(kVK_ANSI_Minus), in: window)
         #expect(left.font.pointSize == 14)
         #expect(right.font.pointSize == 12)
@@ -171,19 +173,13 @@ extension TerminalWindowTests {
         #expect(left.process.running)
     }
 
-    private func focusOtherPane(_ app: AppFixture) throws {
-        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
-        let item = try #require(menu.item(withTitle: "Focus Other Pane"))
-        let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: item.target, from: item))
-    }
-
-    private func typeAndExpectPaneReply(
-        _ marker: String, keyCode: UInt16, in terminal: LocalProcessTerminalView, app: AppFixture
+    private func typeRepeatedKeyAndExpectReply(
+        _ key: String, keyCode: UInt16, in terminal: LocalProcessTerminalView, app: AppFixture
     ) async throws {
-        try app.type(marker, keyCode: keyCode, in: terminal)
+        try app.type(key, keyCode: keyCode, in: terminal)
+        try app.type(key, keyCode: keyCode, in: terminal)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
-        try await expectSplitReply(terminal, marker: marker)
+        try await expectSplitReply(terminal, marker: key + key)
     }
 
     private func expectSplitGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws
