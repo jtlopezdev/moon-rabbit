@@ -138,7 +138,7 @@ extension TerminalWindowTests {
 }
 
 extension AppFixture {
-    fileprivate func performHistoryItem(_ title: String) throws {
+    func performHistoryItem(_ title: String) throws {
         let menu = try #require(application.mainMenu?.item(withTitle: "View")?.submenu)
         let item = try #require(menu.item(withTitle: title))
         let action = try #require(item.action)

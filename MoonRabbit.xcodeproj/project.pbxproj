@@ -5,16 +5,18 @@
 	objectVersion = 77;
 	objects = {
 		100000000000000000000008 /* MoonRabbit.icon in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000016; };
+		100000000000000000000009 /* ShellIntegration in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000025; };
 		100000000000000000000007 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000061; };
 
 		100000000000000000000016 /* MoonRabbit.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Resources/MoonRabbit.icon; sourceTree = "<group>"; };
 		100000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Quality.xcconfig; sourceTree = "<group>"; };
 		100000000000000000000018 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Moon Rabbit.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000019 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MoonRabbitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000025 /* ShellIntegration */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/ShellIntegration; sourceTree = "<group>"; };
 
 		100000000000000000000020 /* Project files */ = {
 			isa = PBXGroup;
-			children = (100000000000000000000021, 100000000000000000000023, 100000000000000000000016, 100000000000000000000017, 100000000000000000000024);
+			children = (100000000000000000000021, 100000000000000000000023, 100000000000000000000016, 100000000000000000000017, 100000000000000000000025, 100000000000000000000024);
 			sourceTree = "<group>";
 		};
 		100000000000000000000021 /* Sources */ = {
@@ -60,7 +62,7 @@
 		100000000000000000000034 /* Application resources phase */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (100000000000000000000008);
+			files = (100000000000000000000008, 100000000000000000000009);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		100000000000000000000035 /* Stamp build revision */ = {
