@@ -33,8 +33,7 @@ struct TerminalWindowTests {
         #expect(controller.window?.tab.title == exitTitle)
         #expect(transcript(controller).split(whereSeparator: \.isNewline).contains("received:ok"))
         #expect(controller.window?.isVisible == true)
-        let fallback = shellFixture("")
-        #expect(controller.inheritedLaunchPlan(from: fallback) == fallback)
+        #expect(controller.directoryForNewShell == nil)
     }
 
     @Test

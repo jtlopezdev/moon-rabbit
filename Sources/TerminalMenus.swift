@@ -11,6 +11,10 @@ enum TerminalHistoryAction {
 }
 
 extension TerminalApplicationDelegate {
+    @objc func findInTerminal(_ sender: NSMenuItem) {
+        activeController?.findInTerminal(sender)
+    }
+
     func makeViewMenu() -> NSMenu {
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = makeThemeMenu()
