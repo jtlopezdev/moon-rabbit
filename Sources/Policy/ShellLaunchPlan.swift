@@ -6,6 +6,18 @@ struct ShellLaunchPlan: Equatable {
     let arguments: [String]
     let argumentZero: String
     let directory: String
+    let environment: [String: String]
+
+    init(
+        executable: String, arguments: [String], argumentZero: String, directory: String,
+        environment: [String: String] = [:]
+    ) {
+        self.executable = executable
+        self.arguments = arguments
+        self.argumentZero = argumentZero
+        self.directory = directory
+        self.environment = environment
+    }
 
     static func login(shell: String?, homeDirectory: String) -> Self {
         if let shell, shell.hasPrefix("/"), let name = shell.split(separator: "/").last {
@@ -21,7 +33,15 @@ struct ShellLaunchPlan: Equatable {
         guard let directory else { return self }
         return Self(
             executable: executable, arguments: arguments, argumentZero: argumentZero,
-            directory: directory)
+            directory: directory, environment: environment)
+    }
+
+    func enablingHistory(_ integration: ShellHistoryIntegration, zshDirectory: String?) -> Self {
+        guard arguments.isEmpty else { return self }
+        let additions = integration.environment(for: argumentZero, zshDirectory: zshDirectory)
+        return Self(
+            executable: executable, arguments: arguments, argumentZero: argumentZero,
+            directory: directory, environment: environment.merging(additions) { _, new in new })
     }
 
 }

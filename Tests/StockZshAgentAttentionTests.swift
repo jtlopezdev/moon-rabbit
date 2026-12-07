@@ -52,9 +52,12 @@ extension TerminalWindowTests {
         try await waitForStockZshAttentionToClear(in: controller)
     }
 
-    @Test
-    func stockZshKeepsAttentionForASuspendedPipelineAfterItsLeaderExits() async throws {
-        let app = stockZshApp()
+    @Test(arguments: [false, true])
+    func stockZshKeepsAttentionForASuspendedPipelineAfterItsLeaderExits(history: Bool) async throws
+    {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let app = stockZshApp(historyHome: history ? home.path : nil)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let terminal = controller.terminal
@@ -107,12 +110,17 @@ extension TerminalWindowTests {
         try await waitForStockZshAttentionToClear(in: controller)
     }
 
-    func stockZshApp() -> AppFixture {
-        let plan = ShellLaunchPlan(
+    func stockZshApp(historyHome: String? = nil) -> AppFixture {
+        var plan = ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
             directory: "/private/tmp")
+        if let historyHome {
+            plan = ShellLaunchPlan.login(shell: "/bin/zsh", homeDirectory: historyHome)
+                .enablingHistory(.bundled(), zshDirectory: nil)
+        }
         return AppFixture(plan) { frame in
-            SwiftTermSession(frame: frame, parentEnvironment: ["HOME": "/private/tmp"])
+            SwiftTermSession(
+                frame: frame, parentEnvironment: ["HOME": historyHome ?? "/private/tmp"])
         }
     }
 

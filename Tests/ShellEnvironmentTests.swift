@@ -4,6 +4,15 @@ import Testing
 
 struct ShellEnvironmentTests {
     @Test
+    func launchEntriesCanOverrideAnInheritedValue() {
+        let entries = ShellEnvironment.entries(
+            inheriting: ["HOME": "/account", "LANG": "C"],
+            overriding: ["HOME": "/fixture", "ZDOTDIR": "/bundle/zsh"])
+        #expect(entries.contains("HOME=/fixture") && !entries.contains("HOME=/account"))
+        #expect(entries.contains("ZDOTDIR=/bundle/zsh") && entries.contains("LANG=C"))
+    }
+
+    @Test
     func inheritsAccountAgentAndLocaleValues() {
         let parent = [
             "DISPLAY": ":0", "HOME": "/home/test", "LANG": "fr_FR.UTF-8",

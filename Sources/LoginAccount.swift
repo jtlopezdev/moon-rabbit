@@ -6,9 +6,11 @@ import Foundation
 
 enum LoginAccount {
     static func launchPlan() -> ShellLaunchPlan {
-        launchPlan(
+        let plan = launchPlan(
             shell: configuredShell(),
             homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path)
+        return plan.enablingHistory(
+            .bundled(), zshDirectory: ProcessInfo.processInfo.environment["ZDOTDIR"])
     }
 
     static func launchPlan(shell: String?, homeDirectory: String) -> ShellLaunchPlan {
