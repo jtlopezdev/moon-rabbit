@@ -50,6 +50,11 @@ When a tool supports status updates, look for them in the window title or on a t
 
 - **Option keys.** Right Option types symbols and accents from your Mac keyboard layout. Left Option sends Meta shortcuts to terminal programs. Either Option key works with Left Arrow, Right Arrow, or Delete for word editing.
 - **Find earlier commands.** If your shell marks prompts and output (OSC 133), choose **Previous Prompt** or **Next Prompt** from **View**. Choose **Select Last Command Output** to select recent output for copying. **Jump to Last Failed Command** uses the shell's command start and exit status markers to find the latest failure still in scrollback. A new prompt supersedes an unfinished command, including when entering a nested shell. If an exit marker supplies a shell ID, an earlier marker for that command must supply the same ID.
+- **Shell history integration.** Moon Rabbit loads prompt markers in the zsh login shells it starts. Fish 4 or later supplies its own markers. In Bash, run the bundled hook in a Moon Rabbit session or add the command to your Bash login profile after configuring your prompt. Bash 4.4 and later support command output selection and failed-command history. The Bash included with macOS supports prompt navigation.
+
+  ```bash
+  source "/Applications/Moon Rabbit.app/Contents/Resources/ShellIntegration/history.bash"
+  ```
 - **Shell environment.** New shells inherit the app’s SSH agent socket (`SSH_AUTH_SOCK`) and locale settings (`LANG` and `LC_*`). Moon Rabbit defaults `LANG` to `en_US.UTF-8` when it’s empty or unset, and supplies `TERM` and `COLORTERM`.
 - **Program status.** The [program status protocol](https://www.superlogical.com/rex/docs/build/program-status) explains how tools report when they’re waiting or have finished. A waiting badge clears when a local foreground job exits and the shell takes over. When the shell is already in control, or the job is running through SSH or tmux, the badge depends on an update from the tool or shell.
 
