@@ -58,11 +58,14 @@ final class TerminalWindow: NSWindow {
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
     }
 
-    func addSplitPane(_ terminal: NSView) {
+    func addSplitPane(_ terminal: NSView, direction: SplitDirection) {
+        split.isVertical = direction.usesVerticalDivider
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
         chrome.layoutSubtreeIfNeeded()
         split.adjustSubviews()
-        split.setPosition((split.bounds.width - split.dividerThickness) / 2, ofDividerAt: 0)
+        let position = direction.centeredDivider(
+            in: split.bounds.size, thickness: split.dividerThickness)
+        split.setPosition(position, ofDividerAt: 0)
     }
 
     func removeSplitPane(_ terminal: NSView) {
