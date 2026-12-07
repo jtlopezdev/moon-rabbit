@@ -175,6 +175,17 @@ struct TerminalCompletedCommandTests {
     }
 }
 
+extension TerminalCompletedCommandTests {
+    @Test
+    func fishPromptAndCommandMetadataPreserveTheExitStatus() {
+        let delegate = HistoryTerminalDelegate()
+        let terminal = Terminal(delegate: delegate)
+        terminal.feed(text: mark("A;click_events=1") + "fish> " + mark("B") + "false\r\n")
+        terminal.feed(text: mark("C;cmdline_url=false") + mark("D;1"))
+        #expect(terminal.buffer.lastSemanticCommandRow(matching: TerminalHistory.isFailure) == 0)
+    }
+}
+
 private final class HistoryTerminalDelegate: TerminalDelegate {
     func send(source: Terminal, data: ArraySlice<UInt8>) {}
 }

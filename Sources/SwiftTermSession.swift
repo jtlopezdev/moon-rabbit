@@ -43,7 +43,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     }
 
     private let terminal: SystemAppearanceTerminalView
-    private let childEnvironment: [String]
+    private let parentEnvironment: [String: String]
     private let clipboard: TerminalClipboard
     private let links: TerminalLinks
     private let programAttention: TerminalProgramAttention
@@ -68,7 +68,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         let options = TerminalOptions(
             termName: ShellEnvironment.terminalName, scrollback: 20_000,
             ansi256PaletteStrategy: .xterm)
-        childEnvironment = ShellEnvironment.entries(inheriting: parentEnvironment)
+        self.parentEnvironment = parentEnvironment
         let size = CGFloat(TerminalTextZoom.defaultSize)
         terminal = SystemAppearanceTerminalView(
             frame: frame, font: .monospacedSystemFont(ofSize: size, weight: .regular),
@@ -139,8 +139,10 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     func launch(_ plan: ShellLaunchPlan) {
         guard canLaunch else { return }
         lifetime = .launched
+        let environment = ShellEnvironment.entries(
+            inheriting: parentEnvironment, overriding: plan.environment)
         terminal.startProcess(
-            executable: plan.executable, args: plan.arguments, environment: childEnvironment,
+            executable: plan.executable, args: plan.arguments, environment: environment,
             execName: plan.argumentZero, currentDirectory: plan.directory)
     }
 

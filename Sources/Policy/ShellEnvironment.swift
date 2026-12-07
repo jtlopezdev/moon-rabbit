@@ -4,7 +4,9 @@
 enum ShellEnvironment {
     static let terminalName = "xterm-256color"
 
-    static func entries(inheriting parent: [String: String]) -> [String] {
+    static func entries(
+        inheriting parent: [String: String], overriding overrides: [String: String] = [:]
+    ) -> [String] {
         let inheritedKeys = ["DISPLAY", "HOME", "LANG", "LOGNAME", "SSH_AUTH_SOCK", "USER"]
         var environment = parent.filter { name, _ in
             name.hasPrefix("LC_") || inheritedKeys.contains(name)
@@ -14,6 +16,7 @@ enum ShellEnvironment {
         }
         environment["TERM"] = terminalName
         environment["COLORTERM"] = "truecolor"
-        return environment.map { "\($0.key)=\($0.value)" }.sorted()
+        return environment.merging(overrides) { _, new in new }
+            .map { "\($0.key)=\($0.value)" }.sorted()
     }
 }
