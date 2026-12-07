@@ -34,7 +34,7 @@ extension TerminalWindowTests {
         let split = try #require(left.superview?.superview as? NSSplitView)
         #expect(split.arrangedSubviews.count == 1)
         let right = NSView(frame: left.frame)
-        window.addSplitPane(right)
+        window.addSplitPane(right, direction: .right)
         #expect(split.arrangedSubviews.count == 2)
         #expect(split.dividerThickness == 10)
         window.setFocusedPane(left)
@@ -50,6 +50,32 @@ extension TerminalWindowTests {
         #expect(left.frame == left.superview?.bounds.insetBy(dx: 14, dy: 11))
         #expect(right.frame == right.superview?.bounds.insetBy(dx: 14, dy: 11))
         try expectNativeDividerWidth(split)
+    }
+
+    @Test
+    func stackedSplitAccentFollowsKeyboardFocus() throws {
+        let app = AppFixture(
+            ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp"),
+            makeSession: CompositionSessions().make)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        let split = try #require(controller.terminalView.superview?.superview as? NSSplitView)
+        try app.press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
+        let top = try #require(split.arrangedSubviews.first)
+        let height = split.dividerThickness
+        let y = split.isFlipped ? top.frame.maxY : top.frame.minY - height
+        let divider = NSRect(x: 0, y: y, width: 4, height: height)
+        let topPixel = split.isFlipped ? Int(height) - 1 : 0
+        let bottomPixel = Int(height) - 1 - topPixel
+
+        let lower = try renderDivider(split, in: divider)
+        #expect(lower.colorAt(x: 2, y: bottomPixel)?.alphaComponent == 1)
+        #expect(lower.colorAt(x: 2, y: topPixel)?.alphaComponent == 0)
+        try app.pressFocusPaneShortcut(in: window)
+        let upper = try renderDivider(split, in: divider)
+        #expect(upper.colorAt(x: 2, y: topPixel)?.alphaComponent == 1)
+        #expect(upper.colorAt(x: 2, y: bottomPixel)?.alphaComponent == 0)
     }
 
     @Test
@@ -157,13 +183,20 @@ extension TerminalWindowTests {
     }
 
     private func dividerColor(_ split: NSSplitView, leading: Bool) throws -> NSColor {
-        let pixels = try bitmap(width: 10, height: 4) {
-            split.drawDivider(in: NSRect(x: 0, y: 0, width: 10, height: 4))
-        }
+        let first = try #require(split.arrangedSubviews.first)
+        let rect = NSRect(x: first.frame.maxX, y: 0, width: 10, height: 4)
+        let pixels = try renderDivider(split, in: rect)
         for x in 0..<10 {
             let alpha = try #require(pixels.colorAt(x: x, y: 2)?.alphaComponent)
             #expect(alpha == ((leading ? x < 2 : x >= 8) ? 1 : 0))
         }
         return try #require(pixels.colorAt(x: leading ? 0 : 9, y: 2))
+    }
+
+    private func renderDivider(_ split: NSSplitView, in rect: NSRect) throws -> NSBitmapImageRep {
+        try bitmap(width: Int(rect.width), height: Int(rect.height)) {
+            NSGraphicsContext.current?.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
+            split.drawDivider(in: rect)
+        }
     }
 }

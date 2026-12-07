@@ -114,8 +114,9 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell))
     }
 
-    @objc private func splitRight(_ sender: Any?) {
-        activeController?.splitRight(from: launchPlan, makeSession: makeSession)
+    @objc func splitPane(_ sender: NSMenuItem) {
+        guard let direction = sender.representedObject as? SplitDirection else { return }
+        activeController?.split(direction, plan: launchPlan, make: makeSession)
     }
 
     @objc private func closeFocusedPane(_ sender: Any?) {
@@ -181,9 +182,7 @@ extension TerminalApplicationDelegate {
         file.addItem(
             withTitle: "New Tab", action: #selector(newWindowForTab(_:)), keyEquivalent: "t"
         ).target = self
-        file.addItem(
-            withTitle: "Split Right", action: #selector(splitRight(_:)), keyEquivalent: "d"
-        ).target = self
+        addSplitItems(to: file)
         file.addItem(
             withTitle: "Close", action: #selector(closeFocusedPane(_:)), keyEquivalent: "w"
         ).target = self

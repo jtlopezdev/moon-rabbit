@@ -116,7 +116,7 @@ extension TerminalWindowTests {
         try await expectSplitGrid(right, marker: "zoomed")
     }
 
-    private var splitFixture: ShellLaunchPlan {
+    var splitFixture: ShellLaunchPlan {
         shellFixture(
             #"""
             /bin/stty -echo || exit 1
@@ -182,8 +182,7 @@ extension TerminalWindowTests {
         try await expectSplitReply(terminal, marker: key + key)
     }
 
-    private func expectSplitGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws
-    {
+    func expectSplitGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws {
         try await expectSplitChildReady(terminal)
         terminal.send(txt: "\(marker)\n")
         try await expectSplitReply(terminal, marker: marker)
