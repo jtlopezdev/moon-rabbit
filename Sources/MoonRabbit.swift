@@ -46,6 +46,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private var notifications: TerminalNotifications?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
+    let fontPreference: TerminalFontPreference
     var terminalAttention = TerminalAttentionEnvironment()
     private(set) var controllers: [TerminalWindowController] = []
 
@@ -57,7 +58,13 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         makeSession: @escaping TerminalSessionFactory
     ) {
         self.launchPlan = launchPlan
-        self.makeSession = makeSession
+        let fontPreference = TerminalFontPreference(defaults: defaults)
+        self.fontPreference = fontPreference
+        self.makeSession = { frame in
+            let session = makeSession(frame)
+            session.applyFont(fontPreference.selected.font)
+            return session
+        }
         self.closeConfirmation = closeConfirmation
         self.directoryTitlePolling = directoryTitlePolling
         workspace = TerminalWorkspaceRestoration(defaults: defaults)
@@ -228,19 +235,5 @@ extension TerminalApplicationDelegate {
     private func removeController(_ controller: TerminalWindowController) {
         controllers.removeAll { $0 === controller }
         if controllers.isEmpty { directoryTitlePolling.stop() }
-    }
-}
-
-extension TerminalApplicationDelegate {
-    private func makeMenu(windowMenu: NSMenu) -> NSMenu {
-        let menu = NSMenu()
-        let application = makeApplicationMenu()
-
-        for submenu in [application, makeFileMenu(), makeEditMenu(), makeViewMenu(), windowMenu] {
-            let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
-            item.submenu = submenu
-            menu.addItem(item)
-        }
-        return menu
     }
 }

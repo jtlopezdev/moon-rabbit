@@ -185,6 +185,7 @@ final class CompositionSession: TerminalSession {
     }
     func find(_ sender: NSMenuItem) {}
     func zoomText(_ zoom: TerminalTextZoom) {}
+    func applyFont(_ font: NSFont) {}
     func performHistoryAction(_ action: TerminalHistoryAction) {}
 
     func launch(_ plan: ShellLaunchPlan) {

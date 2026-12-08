@@ -4,7 +4,18 @@
 import AppKit
 
 extension TerminalApplicationDelegate {
-    func makeFileMenu() -> NSMenu {
+    func makeMenu(windowMenu: NSMenu) -> NSMenu {
+        let menu = NSMenu()
+        let application = makeApplicationMenu()
+        for submenu in [application, makeFileMenu(), makeEditMenu(), makeViewMenu(), windowMenu] {
+            let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    private func makeFileMenu() -> NSMenu {
         let file = NSMenu(title: "File")
         file.addItem(
             withTitle: "New Window", action: #selector(newWindow(_:)), keyEquivalent: "n"
