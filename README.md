@@ -39,6 +39,8 @@ When a tool supports status updates, look for them in the window title or on a t
 - **Needs Input** means a tool is waiting for you.
 - **Result Ready** means a tool finished a task. Switching tabs leaves the badge in place. It clears when you send input to that pane, the tool updates or clears its status, or a fresh session starts.
 
+Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission. Moon Rabbit can send a notification for a new **Needs Input** or **Result Ready** status when the app is in the background. Click a notification to return to its pane. Manage alerts in **System Settings > Notifications**.
+
 ### Clipboard, files, and voice input
 
 - **Clipboard.** Moon Rabbit asks before sending text it flags as unsafe. If a program asks to read the current clipboard contents, choose **Allow Once**. Programs can copy to the clipboard from the focused pane in the active window.

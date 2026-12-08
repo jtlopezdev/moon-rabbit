@@ -12,22 +12,19 @@ final class TerminalPane {
     }
 
     let session: any TerminalSession
+    let notificationID = UUID()
+    private let attentionChanged: ((TerminalPane) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
 
     var view: NSView { session.view }
 
-    var needsInput: Bool {
-        session.isRunning && !session.isClosed
-            && ProgramAttention.needsInput(for: session.programStatuses)
-    }
+    var needsInput: Bool { attentionEpisodes[.needsInput] != nil }
 
     var tabIndicator: TerminalTabIndicator? {
-        guard !session.isClosed else { return nil }
-        let statuses = session.programStatuses
+        let episodes = attentionEpisodes
         return terminalTabIndicator(
-            needsInput: session.isRunning && ProgramAttention.needsInput(for: statuses),
-            hasReadyResult: statuses.contains(where: \.hasReadyResult))
+            needsInput: episodes[.needsInput] != nil, hasReadyResult: episodes[.resultReady] != nil)
     }
 
     var requiresCloseConfirmation: Bool {
@@ -36,8 +33,16 @@ final class TerminalPane {
                 foreground: session.foregroundActivity(), needsInput: needsInput)
     }
 
-    init(session: any TerminalSession) {
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] {
+        guard !session.isClosed else { return [:] }
+        var episodes = session.attentionEpisodes
+        if !session.isRunning { episodes[.needsInput] = nil }
+        return episodes
+    }
+
+    init(session: any TerminalSession, attentionChanged: ((TerminalPane) -> Void)? = nil) {
         self.session = session
+        self.attentionChanged = attentionChanged
     }
 
     func prepare(_ plan: ShellLaunchPlan) {
@@ -49,11 +54,14 @@ final class TerminalPane {
         switch event {
         case .exited(let code):
             title = .fixed(TerminalTabTitle.exited(status: code))
+            attentionChanged?(self)
         case .launchFailed:
             title = .fixed("Moon Rabbit — Shell launch failed")
         case .titleChanged(let title):
             changeTitle(to: title)
-        case .programStatusesChanged, .directoryReported, .backgroundChanged:
+        case .programStatusesChanged:
+            attentionChanged?(self)
+        case .directoryReported, .backgroundChanged:
             break
         }
     }
@@ -90,6 +98,7 @@ final class TerminalPane {
         guard !session.isClosed else { return }
         session.onEvent = nil
         session.close()
+        attentionChanged?(self)
     }
 }
 

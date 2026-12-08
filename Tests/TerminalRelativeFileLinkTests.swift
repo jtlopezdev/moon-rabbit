@@ -22,7 +22,7 @@ extension TerminalWindowTests {
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         let content = try #require(sheet.contentView)
-        #expect(linkAlertText(in: content).contains { $0.contains(fixture.file.path) })
+        #expect(textValues(in: content).contains { $0.contains(fixture.file.path) })
     }
 
     @Test(arguments: [true, false])
@@ -89,7 +89,7 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
         let view = try #require(sheet.contentView)
-        #expect(linkAlertText(in: view).contains("Relative file unavailable"))
+        #expect(textValues(in: view).contains("Relative file unavailable"))
         try #require(linkAlertButton("OK", in: view)).performClick(nil)
     }
 
@@ -148,11 +148,6 @@ extension TerminalWindowTests {
                 with: type, location: point, modifierFlags: .command, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
                 pressure: 0))
-    }
-
-    private func linkAlertText(in view: NSView) -> [String] {
-        let own = (view as? NSTextField).map { [$0.stringValue] } ?? []
-        return own + view.subviews.flatMap(linkAlertText)
     }
 
     func linkAlertButton(_ title: String, in view: NSView) -> NSButton? {
