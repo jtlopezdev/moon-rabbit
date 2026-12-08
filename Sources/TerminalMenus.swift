@@ -30,6 +30,8 @@ extension TerminalApplicationDelegate {
     func makeViewMenu() -> NSMenu {
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = makeThemeMenu()
+        view.addItem(withTitle: "Terminal Font", action: nil, keyEquivalent: "").submenu =
+            makeTerminalFontMenu()
         view.addItem(.separator())
         let increase = #selector(increaseTextSize(_:))
         view.addItem(withTitle: "Increase Text Size", action: increase, keyEquivalent: "+").target =
