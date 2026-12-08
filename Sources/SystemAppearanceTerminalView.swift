@@ -12,6 +12,22 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     var onClipboardWrite: (@MainActor (Data) -> Void)?
     var onLinkRequest: (@MainActor (TerminalLinkRequest) -> Bool)?
 
+    private var canHandleTerminalMenuAction: Bool {
+        window?.firstResponder === self && window?.attachedSheet == nil
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(clearTerminalScrollback(_:)) {
+            return canHandleTerminalMenuAction && canScroll
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    @objc func clearTerminalScrollback(_ sender: Any?) {
+        guard canHandleTerminalMenuAction else { return }
+        clearScrollback()
+    }
+
     override func clipboardCopy(source: TerminalView, content: Data) {
         onClipboardWrite?(content)
     }
