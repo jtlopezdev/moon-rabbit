@@ -53,8 +53,22 @@ extension TerminalWindowController {
     func windowDidChangeOcclusionState(_: Notification) { refreshVisibleTabGroupDirectoryTitles() }
 
     func windowDidBecomeKey(_: Notification) {
+        onKeyboardFocusChanged?(nil)
         refreshVisibleTabGroupDirectoryTitles()
         acknowledgeViewedPane()
+    }
+
+    func windowDidResignKey(_: Notification) { onKeyboardFocusChanged?(terminalWindow) }
+
+    func windowWillBeginSheet(_: Notification) { onKeyboardFocusChanged?(terminalWindow) }
+
+    func windowDidEndSheet(_: Notification) { onKeyboardFocusChanged?(nil) }
+
+    var hasTerminalKeyboardFocus: Bool {
+        guard let window = terminalWindow, window.attachedSheet == nil,
+            (window.tabGroup?.selectedWindow ?? window) === window
+        else { return false }
+        return terminalPanes.contains { !$0.session.isClosed && $0.view === window.firstResponder }
     }
 
     func windowDidBecomeMain(_: Notification) {

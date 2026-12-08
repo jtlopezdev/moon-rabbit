@@ -21,6 +21,7 @@ enum MoonRabbit {
         }
         let notificationCenter = TerminalNotificationCenter()
         delegate.installNotifications(using: notificationCenter)
+        delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
         notificationCenter.registerForSystemResponses()
         application.delegate = delegate
         withExtendedLifetime(delegate) {
@@ -44,6 +45,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let scrollbackExports = TerminalScrollbackExports()
     private var lifecycle = Lifecycle.launching([])
     private var notifications: TerminalNotifications?
+    private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
     let fontPreference: TerminalFontPreference
@@ -97,9 +99,22 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        secureKeyboard?.refresh()
         notifications?.didBecomeActive()
         (terminalAttention.keyTerminalWindow?.windowController as? TerminalWindowController)?
             .acknowledgeViewedPane()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        secureKeyboard?.suspend()
+    }
+
+    func installSecureKeyboard(using driver: @escaping SecureKeyboardDriver) {
+        guard secureKeyboard == nil else { return }
+        secureKeyboard = TerminalSecureKeyboard(apply: driver) { [weak self] excluded in
+            guard let self, case .running = lifecycle else { return false }
+            return hasTerminalKeyboardFocus(excluding: excluded)
+        }
     }
 
     func installNotifications(using center: TerminalNotificationCenter) {
@@ -132,16 +147,10 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         requestTermination { approved in sender.reply(toApplicationShouldTerminate: approved) }
     }
 
-    private var availableSheetWindow: NSWindow? {
-        if let window = activeController?.window, window.canPresentSheet {
-            return window
-        }
-        return controllers.lazy.compactMap(\.window).first(where: \.canPresentSheet)
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
         guard case .running = lifecycle else { return }
         lifecycle = .terminating
+        secureKeyboard?.stop()
         workspace.save(in: NSApplication.shared, controllers: controllers)
         directoryTitlePolling.stop()
         notifications?.stop()
@@ -163,7 +172,6 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         guard let direction = sender.representedObject as? SplitDirection else { return }
         activeController?.split(direction, plan: launchPlan, make: makeSession)
     }
-
 }
 
 extension TerminalApplicationDelegate {
@@ -217,6 +225,9 @@ extension TerminalApplicationDelegate {
             notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
         (controller.window as? TerminalWindow)?.scrollbackExports = scrollbackExports
         controller.terminalAttention = terminalAttention
+        controller.onKeyboardFocusChanged = { [weak self] excluded in
+            self?.secureKeyboard?.refresh(excluding: excluded)
+        }
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)
         }
