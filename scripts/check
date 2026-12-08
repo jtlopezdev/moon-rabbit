@@ -282,6 +282,13 @@ release_symbols="$release_app.dSYM"
 echo '==> Release startup'
 check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py "$release_app"
 
+echo '==> Release notification activation'
+activation_probe="$results/notification-activation"
+check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
+    -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
+    scripts/quality/NotificationActivation.swift -o "$activation_probe"
+check_log "$results/notification-activation.log" "$activation_probe" "$release_info"
+
 checked_app="$results/Moon Rabbit.app"
 checked_symbols="$results/Moon Rabbit.app.dSYM"
 mv "$release_app" "$checked_app"
