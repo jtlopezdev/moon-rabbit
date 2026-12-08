@@ -21,6 +21,15 @@ check_microphone_usage() {
     [[ "$description" =~ [^[:space:]] ]] || fail "Blank microphone usage description in $1."
 }
 
+check_folder_open_type() {
+    local info="$1"
+    local entry=CFBundleDocumentTypes.0
+    [[ "$(plutil -extract "$entry.LSItemContentTypes.0" raw -expect string -o - "$info")" == public.folder &&
+        "$(plutil -extract "$entry.CFBundleTypeRole" raw -expect string -o - "$info")" == Viewer &&
+        "$(plutil -extract "$entry.LSHandlerRank" raw -expect string -o - "$info")" == Alternate ]] ||
+        fail "Moon Rabbit must register as an alternate folder viewer in $info."
+}
+
 check_log() {
     local log="$1"
     shift
@@ -225,7 +234,9 @@ echo '==> Coverage and Debug bundle'
 xcrun xccov merge --outReport "$results/merged.xccovreport" \
     --outArchive "$results/merged.xccovarchive" "${coverage_inputs[@]}"
 xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/coverage.json"
-check_microphone_usage "$derived_data/Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
+debug_info="$derived_data/Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
+check_microphone_usage "$debug_info"
+check_folder_open_type "$debug_info"
 python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files"
 echo '==> Release build and bundle'
 check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
@@ -246,6 +257,7 @@ release_build="$(plutil -extract CFBundleVersion raw -expect string -o - "$relea
 [[ "$(plutil -extract LSApplicationCategoryType raw -o - "$release_info")" == public.app-category.utilities ]] ||
     fail "Release must use the Utilities app category."
 check_microphone_usage "$release_info"
+check_folder_open_type "$release_info"
 [[ "$(plutil -extract CFBundleIconName raw -o - "$release_info")" == MoonRabbit &&
     -s "$release_app/Contents/Resources/Assets.car" ]] ||
     fail "Release must contain the compiled Moon Rabbit app icon."
