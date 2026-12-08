@@ -20,12 +20,22 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
         if item.action == #selector(clearTerminalScrollback(_:)) {
             return canHandleTerminalMenuAction && canScroll
         }
+        if item.action == #selector(useSelectionForFind(_:)) { return canUseSelectionForFind }
         return super.validateUserInterfaceItem(item)
     }
 
     @objc func clearTerminalScrollback(_ sender: Any?) {
         guard canHandleTerminalMenuAction else { return }
         clearScrollback()
+    }
+
+    private var canUseSelectionForFind: Bool {
+        canHandleTerminalMenuAction && getSelection()?.isEmpty == false
+    }
+
+    @objc func useSelectionForFind(_ sender: NSMenuItem) {
+        guard canUseSelectionForFind else { return }
+        performFindPanelAction(sender)
     }
 
     override func clipboardCopy(source: TerminalView, content: Data) {
