@@ -3,6 +3,8 @@
 
 import AppKit
 
+typealias TerminalSessionFactory = @MainActor (NSRect) -> any TerminalSession
+
 @MainActor
 final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private var panes: [TerminalPane]
