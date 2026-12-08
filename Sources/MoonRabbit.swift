@@ -41,6 +41,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let closeConfirmation: TerminalCloseConfirmation
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
     private let workspace: TerminalWorkspaceRestoration
+    private let scrollbackExports = TerminalScrollbackExports()
     private var lifecycle = Lifecycle.launching([])
     private var notifications: TerminalNotifications?
     let buildRevision = readBuildRevision()
@@ -118,20 +119,6 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         requestTermination { approved in sender.reply(toApplicationShouldTerminate: approved) }
     }
 
-    func requestTermination(reply: @escaping TerminalCloseConfirmation.Reply)
-        -> NSApplication.TerminateReply
-    {
-        if let prompt = closeConfirmation.pendingPrompt {
-            if case .quit = prompt { return .terminateLater }
-            return .terminateCancel
-        }
-        let count = controllers.reduce(0) { $0 + $1.protectedSessionCount }
-        guard count > 0 else { return .terminateNow }
-        guard let window = availableSheetWindow else { return .terminateCancel }
-        closeConfirmation.ask(.quit(count), in: window, reply: reply)
-        return .terminateLater
-    }
-
     private var availableSheetWindow: NSWindow? {
         if let window = activeController?.window, window.canPresentSheet {
             return window
@@ -164,12 +151,33 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         activeController?.split(direction, plan: launchPlan, make: makeSession)
     }
 
-    @objc private func closeFocusedPane(_ sender: Any?) {
-        activeController?.closeFocusedPane()
-    }
 }
 
 extension TerminalApplicationDelegate {
+    func requestTermination(reply: @escaping TerminalCloseConfirmation.Reply)
+        -> NSApplication.TerminateReply
+    {
+        if let pending = pendingTerminationReply { return pending }
+        let count = controllers.reduce(0) { $0 + $1.protectedSessionCount }
+        guard count > 0 else {
+            return scrollbackExports.deferQuitIfWriting(reply) ? .terminateLater : .terminateNow
+        }
+        guard let window = availableSheetWindow else { return .terminateCancel }
+        let failedWrites = scrollbackExports.failedWriteCount
+        closeConfirmation.ask(.quit(count), in: window) { [scrollbackExports] approved in
+            let mayQuit = approved && scrollbackExports.failedWriteCount == failedWrites
+            if !mayQuit || !scrollbackExports.deferQuitIfWriting(reply) { reply(mayQuit) }
+        }
+        return .terminateLater
+    }
+
+    private var pendingTerminationReply: NSApplication.TerminateReply? {
+        if scrollbackExports.isDeferringQuit { return .terminateLater }
+        guard let prompt = closeConfirmation.pendingPrompt else { return nil }
+        if case .quit = prompt { return .terminateLater }
+        return .terminateCancel
+    }
+
     var activeController: TerminalWindowController? {
         let application = NSApplication.shared
         let window =
@@ -186,6 +194,7 @@ extension TerminalApplicationDelegate {
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
             isUnoccluded: directoryTitlePolling.isUnoccluded,
             notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
+        (controller.window as? TerminalWindow)?.scrollbackExports = scrollbackExports
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)
         }
@@ -218,21 +227,6 @@ extension TerminalApplicationDelegate {
             menu.addItem(item)
         }
         return menu
-    }
-
-    private func makeFileMenu() -> NSMenu {
-        let file = NSMenu(title: "File")
-        file.addItem(
-            withTitle: "New Window", action: #selector(newWindow(_:)), keyEquivalent: "n"
-        ).target = self
-        file.addItem(
-            withTitle: "New Tab", action: #selector(newWindowForTab(_:)), keyEquivalent: "t"
-        ).target = self
-        addSplitItems(to: file)
-        file.addItem(
-            withTitle: "Close", action: #selector(closeFocusedPane(_:)), keyEquivalent: "w"
-        ).target = self
-        return file
     }
 
     private func makeEditMenu() -> NSMenu {

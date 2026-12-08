@@ -52,12 +52,6 @@ extension TerminalApplicationDelegate {
         alert.messageText = content.title
         alert.informativeText = content.detail
         alert.addButton(withTitle: "OK")
-        if let window {
-            alert.beginSheetModal(for: window, completionHandler: nil)
-        } else {
-            // Establish the alert as the focus target before entering AppKit’s modal loop.
-            alert.window.makeKeyAndOrderFront(nil)
-            _ = alert.runModal()
-        }
+        alert.present(in: window)
     }
 }
