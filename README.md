@@ -40,6 +40,7 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 - **Terminal bells.** A bell from an inactive pane marks its tab until you view that pane. An unread bell also requests Dock attention once when Moon Rabbit is in the background.
 - **Themes.** Choose **Moon Rabbit**, **Mercury Mist**, **Mars Afterglow**, **Jupiter Clover**, or **Venus Ribbon** from **View > Theme**. Moon Rabbit remembers your choice across windows and follows your Mac’s light or dark appearance.
 - **Terminal font.** Choose a monospace font installed on your Mac from **View > Terminal Font**. Moon Rabbit remembers the family across launches and keeps each pane’s text size when you change it.
+- **Secure Keyboard Entry.** Choose **Moon Rabbit > Secure Keyboard Entry** to protect keystrokes from system event monitors while a terminal pane has keyboard focus. A dash in the menu means protection is suspended or a change is pending. The setting starts off each time you launch Moon Rabbit.
 
 ### See when a tool needs you
 
