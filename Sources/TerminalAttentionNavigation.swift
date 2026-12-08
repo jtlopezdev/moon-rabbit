@@ -36,8 +36,7 @@ extension TerminalApplicationDelegate {
     }
 
     private func focusPane(_ view: NSView, in window: NSWindow) {
-        window.tabGroup?.selectedWindow = window
-        window.makeKeyAndOrderFront(nil)
+        window.revealTerminalTab()
         window.makeFirstResponder(view)
     }
 

@@ -126,3 +126,10 @@ final class TerminalWindow: NSWindow {
         updateTitlebar()
     }
 }
+
+extension NSWindow {
+    func revealTerminalTab() {
+        tabGroup?.selectedWindow = self
+        makeKeyAndOrderFront(nil)
+    }
+}
