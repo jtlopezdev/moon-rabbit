@@ -11,7 +11,7 @@ struct TerminalTextZoomTests {
         (.decrease, 13, 12),
         (.decrease, 9, 9),
         (.reset, 32, 13),
-        (.reset, 13, 13),
+        (.reset, 9, 13),
     ])
     func calculatesTheNextTextSize(_ zoom: TerminalTextZoom, current: Int, expected: Int) {
         #expect(zoom.size(after: current) == expected)

@@ -39,13 +39,24 @@ struct TerminalThemeTests {
     func appearanceResolvesEveryInk(_ theme: TerminalTheme) throws {
         let day = try #require(NSAppearance(named: .aqua))
         let night = try #require(NSAppearance(named: .darkAqua))
-        for ink in [
-            theme.foregroundColor, theme.backgroundColor, theme.attentionColor, theme.accentColor,
+        for (color, ink) in [
+            (theme.foregroundColor, theme.palette.foreground),
+            (theme.backgroundColor, theme.palette.background),
+            (theme.attentionColor, theme.palette.attention),
+            (theme.accentColor, theme.palette.accent),
         ] {
-            let lightColor = try resolved(ink, in: day)
-            let darkColor = try resolved(ink, in: night)
-            #expect(lightColor != darkColor)
+            try expectColor(color, in: day, rgb: ink.light)
+            try expectColor(color, in: night, rgb: ink.dark)
+            #expect(ink.light != ink.dark)
         }
+    }
+
+    private func expectColor(_ color: NSColor, in appearance: NSAppearance, rgb: UInt32) throws {
+        let actual = try resolved(color, in: appearance)
+        #expect(abs(actual.redComponent - CGFloat((rgb >> 16) & 255) / 255) < 0.001)
+        #expect(abs(actual.greenComponent - CGFloat((rgb >> 8) & 255) / 255) < 0.001)
+        #expect(abs(actual.blueComponent - CGFloat(rgb & 255) / 255) < 0.001)
+        #expect(actual.alphaComponent == 1)
     }
 
     @Test(arguments: TerminalTheme.allCases, [NSAppearance.Name.aqua, .darkAqua])
