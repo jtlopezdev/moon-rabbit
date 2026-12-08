@@ -19,6 +19,11 @@ extension TerminalApplicationDelegate {
             withTitle: "About Moon Rabbit", action: #selector(showAboutMoonRabbit(_:)),
             keyEquivalent: ""
         ).target = self
+        application.addItem(
+            withTitle: "Enable Desktop Notifications…",
+            action: #selector(enableDesktopNotifications(_:)),
+            keyEquivalent: ""
+        ).target = self
         application.addItem(.separator())
         application.addItem(
             withTitle: "Quit Moon Rabbit", action: #selector(NSApplication.terminate(_:)),
@@ -29,5 +34,30 @@ extension TerminalApplicationDelegate {
     @objc private func showAboutMoonRabbit(_ sender: Any?) {
         let credits = NSAttributedString(string: "Source revision \(buildRevision)")
         NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    func showNotificationPermissionResult(_ result: Result<Bool, any Error>, in window: NSWindow?) {
+        let content: (title: String, detail: String)
+        switch result {
+        case .success(true): return
+        case .success(false):
+            content = (
+                "Desktop Notifications Are Off",
+                "Allow Moon Rabbit in System Settings > Notifications."
+            )
+        case .failure(let error):
+            content = ("Couldn’t Enable Desktop Notifications", error.localizedDescription)
+        }
+        let alert = NSAlert()
+        alert.messageText = content.title
+        alert.informativeText = content.detail
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: nil)
+        } else {
+            // Establish the alert as the focus target before entering AppKit’s modal loop.
+            alert.window.makeKeyAndOrderFront(nil)
+            _ = alert.runModal()
+        }
     }
 }
