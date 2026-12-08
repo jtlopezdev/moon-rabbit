@@ -23,6 +23,7 @@ protocol TerminalSession: AnyObject {
     var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }
     // Publish programStatusesChanged after updating attentionEpisodes.
     var onEvent: ((TerminalSessionEvent) -> Void)? { get set }
+    var onNotification: ((TerminalNotificationMessage) -> Void)? { get set }
 
     func installAppearance(theme: TerminalTheme)
     func applyTheme(_ theme: TerminalTheme)
@@ -48,7 +49,9 @@ final class SwiftTermSession: TerminalSession {
     private let links: TerminalLinks
     private let programAttention: TerminalProgramAttention
     private var lifetime = Lifetime.unlaunched
+    private var notificationObservation: TerminalOscObservation?
     var onEvent: ((TerminalSessionEvent) -> Void)?
+    var onNotification: ((TerminalNotificationMessage) -> Void)?
 
     var view: NSView { terminal }
     var backgroundColor: NSColor { terminal.effectiveBackgroundColor }
@@ -140,6 +143,7 @@ final class SwiftTermSession: TerminalSession {
     func launch(_ plan: ShellLaunchPlan) {
         guard canLaunch else { return }
         lifetime = .launched
+        observeNotifications()
         let environment = ShellEnvironment.entries(
             inheriting: parentEnvironment, overriding: plan.environment)
         terminal.startProcess(
@@ -147,9 +151,24 @@ final class SwiftTermSession: TerminalSession {
             execName: plan.argumentZero, currentDirectory: plan.directory)
     }
 
+    private func observeNotifications() {
+        notificationObservation = terminal.observeOscEvents(codes: [9, 777]) { [weak self] event in
+            guard
+                let message = TerminalNotificationMessage.decode(
+                    code: event.code, payload: event.payload)
+            else { return }
+            // SwiftTerm delivers copied events in order on its observer queue.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !isClosed else { return }
+                onNotification?(message)
+            }
+        }
+    }
+
     func close() {
         guard !isClosed else { return }
         lifetime = .closed
+        notificationObservation = nil
         terminal.stopFollowingSystemScrollerStyle()
         terminal.setEffectiveBackgroundChangeHandler(nil)
         clipboard.deactivate()
