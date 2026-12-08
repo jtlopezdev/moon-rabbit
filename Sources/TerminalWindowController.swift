@@ -65,13 +65,25 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { nil }
 
-    func open(_ plan: ShellLaunchPlan) {
-        let pane = activePane
-        guard pane.session.canLaunch else { return }
-        pane.prepare(plan)
+    func open(
+        _ plan: ShellLaunchPlan,
+        restoring split: (
+            configuration: TerminalWorkspacePlan.Split, makeSession: TerminalSessionFactory
+        )? = nil
+    ) {
+        let primary = activePane
+        guard primary.session.canLaunch, let window = terminalWindow else { return }
+        primary.prepare(plan)
+        let secondary = split.map { configuration, make in
+            installSplitPane(
+                configuration.direction, plan: configuration.launchPlan, in: window, make: make)
+        }
         showWindow(nil)
-        terminalWindow?.watchTabSelection()
-        layoutAndLaunch(pane, plan: plan)
+        window.watchTabSelection()
+        let focused = split?.configuration.selectsSecondary == true ? secondary ?? primary : primary
+        layout(focusing: focused)
+        primary.session.launch(plan)
+        if let secondary, let split { secondary.session.launch(split.configuration.launchPlan) }
     }
 
     func findInTerminal(_ sender: NSMenuItem) { activePane.session.find(sender) }
@@ -105,12 +117,21 @@ extension TerminalWindowController {
     func split(_ direction: SplitDirection, plan: ShellLaunchPlan, make: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
         let plan = plan.startingIn(directoryForNewShell)
+        let pane = installSplitPane(direction, plan: plan, in: window, make: make)
+        layout(focusing: pane)
+        pane.session.launch(plan)
+    }
+
+    private func installSplitPane(
+        _ direction: SplitDirection, plan: ShellLaunchPlan, in window: TerminalWindow,
+        make: TerminalSessionFactory
+    ) -> TerminalPane {
         let pane = TerminalPane(session: make(activePane.view.frame), notify: notify)
         pane.prepare(plan)
         panes.append(pane)
         window.addSplitPane(pane.view, direction: direction)
         installAppearance(for: pane, theme: window.theme)
-        layoutAndLaunch(pane, plan: plan)
+        return pane
     }
 
     func focusOtherPane() {
@@ -127,11 +148,10 @@ extension TerminalWindowController {
         applyActivePanePresentation()
     }
 
-    private func layoutAndLaunch(_ pane: TerminalPane, plan: ShellLaunchPlan) {
+    private func layout(focusing pane: TerminalPane) {
         window?.makeFirstResponder(pane.view)
         window?.contentView?.layoutSubtreeIfNeeded()
         applyActivePanePresentation()
-        pane.session.launch(plan)
     }
 
     private func installAppearance(for pane: TerminalPane, theme: TerminalTheme) {

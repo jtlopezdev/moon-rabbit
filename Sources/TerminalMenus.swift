@@ -11,6 +11,18 @@ enum TerminalHistoryAction {
 }
 
 extension TerminalApplicationDelegate {
+    func makeEditMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(
+            withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let clear = #selector(SystemAppearanceTerminalView.clearTerminalScrollback(_:))
+        edit.addItem(withTitle: "Clear Scrollback", action: clear, keyEquivalent: "k")
+        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
+        return edit
+    }
+
     @objc func findInTerminal(_ sender: NSMenuItem) {
         activeController?.findInTerminal(sender)
     }
