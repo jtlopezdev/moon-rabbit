@@ -22,6 +22,7 @@ final class TerminalPane {
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
+    private(set) var hasUnreadBell = false
 
     var view: NSView { session.view }
 
@@ -73,10 +74,12 @@ final class TerminalPane {
             changeTitle(to: title)
         case .programStatusesChanged:
             notify?(self, .attentionChanged)
-        case .directoryReported, .backgroundChanged:
+        case .directoryReported, .backgroundChanged, .bell:
             break
         }
     }
+
+    func setBellUnread(_ unread: Bool) { hasUnreadBell = unread }
 
     private func changeTitle(to value: String) {
         guard !session.isClosed, session.isRunning else { return }
@@ -110,6 +113,7 @@ final class TerminalPane {
 
     func close() {
         guard !session.isClosed else { return }
+        hasUnreadBell = false
         session.onEvent = nil
         session.onNotification = nil
         session.close()

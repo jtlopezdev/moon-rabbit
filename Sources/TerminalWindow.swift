@@ -15,11 +15,36 @@ final class TerminalWindow: NSWindow {
     var onResponderFocused: ((NSView) -> Void)?
     var onReveal: (() -> Void)?
     weak var scrollbackExports: TerminalScrollbackExports?
+    var onTabSelected: (() -> Void)?
+    private weak var observedTabGroup: NSWindowTabGroup?
+    private var tabSelectionObservation: NSKeyValueObservation?
 
     override func makeKeyAndOrderFront(_ sender: Any?) {
         let wasVisible = isVisible
         super.makeKeyAndOrderFront(sender)
         if !wasVisible && isVisible && !isKeyWindow { onReveal?() }
+    }
+
+    func watchTabSelection() {
+        let group = tabGroup
+        guard onTabSelected != nil, group !== observedTabGroup else { return }
+        observedTabGroup = group
+        tabSelectionObservation = group?.observe(\.selectedWindow) { [weak self] group, _ in
+            let groupID = ObjectIdentifier(group)
+            // AppKit changes a native tab group on the main thread.
+            MainActor.assumeIsolated {
+                guard let self, let current = self.tabGroup, ObjectIdentifier(current) == groupID,
+                    current.selectedWindow === self
+                else { return }
+                self.onTabSelected?()
+            }
+        }
+    }
+
+    func stopWatchingTabSelection() {
+        onTabSelected = nil
+        tabSelectionObservation = nil
+        observedTabGroup = nil
     }
 
     func canRefreshDirectoryTitle(isUnoccluded: @MainActor (NSWindow) -> Bool) -> Bool {
@@ -120,10 +145,10 @@ final class TerminalWindow: NSWindow {
         split.setFocusedPane(view)
     }
 
-    func setTabIndicator(_ indicator: TerminalTabIndicator?) {
-        guard (tab.accessoryView as? TerminalTabBadge)?.indicator != indicator else { return }
-        tab.accessoryView = indicator.map { TerminalTabBadge($0, theme: theme) }
-        subtitle = indicator?.label ?? ""
+    func setTabBadge(_ content: TerminalTabBadgeContent?) {
+        guard (tab.accessoryView as? TerminalTabBadge)?.content != content else { return }
+        tab.accessoryView = content.map { TerminalTabBadge($0, theme: theme) }
+        subtitle = content?.label ?? ""
         updateTitlebar()
     }
 }

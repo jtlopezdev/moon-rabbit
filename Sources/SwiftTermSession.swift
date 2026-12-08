@@ -11,6 +11,7 @@ enum TerminalSessionEvent {
     case directoryReported
     case programStatusesChanged
     case backgroundChanged
+    case bell
 }
 
 @MainActor
@@ -202,6 +203,12 @@ final class SwiftTermSession: TerminalSession {
 }
 
 extension SwiftTermSession: LocalProcessTerminalViewDelegate {
+    func bellRang(source: LocalProcessTerminalView, style: BellStyle) {
+        guard !isClosed else { return }
+        if style.playsSound { source.playDefaultBell() }
+        onEvent?(.bell)
+    }
+
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         terminal.discardPromisedFiles()
         clipboard.deactivate()

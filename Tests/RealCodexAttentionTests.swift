@@ -13,10 +13,7 @@ extension TerminalWindowTests {
         let environment = ProcessInfo.processInfo.environment
         let launcher = try #require(environment["MOON_RABBIT_CODEX_SMOKE_LAUNCHER"])
         let directory = try #require(environment["MOON_RABBIT_CODEX_SMOKE_DIRECTORY"])
-        let app = AppFixture(
-            ShellLaunchPlan(
-                executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
-                directory: directory))
+        let app = makeCodexSmokeApp(in: directory)
         defer { app.close() }
         let start = try #require(app.delegate.controllers.first?.window)
         try app.press("t", keyCode: UInt16(kVK_ANSI_T), in: start)
@@ -34,6 +31,28 @@ extension TerminalWindowTests {
         try await answerCodexQuestion(in: codex, window: codexWindow, app: app)
         try await cancelCodexQuestion(in: codex, window: codexWindow, app: app)
         try await exitCodex(in: codex, window: codexWindow, app: app)
+    }
+
+    private func makeCodexSmokeApp(in directory: String) -> AppFixture {
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: ShellLaunchPlan(
+                executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
+                directory: directory),
+            defaults: AppFixture.isolatedDefaults()
+        ) { SwiftTermSession(frame: $0) }
+        // The smoke host sends input directly while its native tab selection models the user’s view.
+        delegate.terminalAttention = TerminalAttentionEnvironment(
+            isApplicationActive: { true },
+            keyWindow: { [weak delegate] in
+                let first = delegate?.controllers.first?.window
+                return first?.tabGroup?.selectedWindow ?? first
+            },
+            requestDockAttention: {
+                Issue.record("The active smoke fixture requested Dock attention")
+            })
+        let app = AppFixture(unlaunched: delegate)
+        app.finishLaunching()
+        return app
     }
 
     private func launchCodex(
@@ -122,7 +141,7 @@ extension TerminalWindowTests {
             let isWaiting = codex.terminal.sessionStatuses.contains {
                 $0.app == "codex" && $0.state == .blocked
             }
-            return isWaiting && window.tab.accessoryView != nil
+            return isWaiting && window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
                 && codexTranscript(codex).contains(question)
         }
     }
@@ -192,6 +211,9 @@ extension TerminalWindowTests {
             try #require(condition(), "Shell exited while waiting for \(description)")
         } catch {
             print("Program status records: \(codex.terminal.sessionStatuses)")
+            print(
+                "Native tab badge: \(codex.window?.tab.accessoryView?.accessibilityLabel() ?? "none")"
+            )
             print(
                 "PTY output while waiting for \(description):\n\(codexTranscript(codex).suffix(2_000))"
             )
