@@ -92,20 +92,23 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         notifications?.didBecomeActive()
         (terminalAttention.keyTerminalWindow?.windowController as? TerminalWindowController)?
-            .acknowledgeViewedBell()
+            .acknowledgeViewedPane()
     }
 
-    func installNotifications(
-        using center: TerminalNotificationCenter,
-        isActive: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive }
-    ) {
+    func installNotifications(using center: TerminalNotificationCenter) {
         guard notifications == nil else { return }
-        notifications = TerminalNotifications(center: center, isActive: isActive)
+        notifications = TerminalNotifications(
+            center: center, isActive: terminalAttention.isApplicationActive)
         center.openPane = { [weak self] id in
             guard let self, case .running = lifecycle, closeConfirmation.pendingPrompt == nil else {
                 return
             }
             openAttentionPane(id)
+        }
+        center.canPresentTerminalMessage = { [weak self] paneID, token in
+            guard let self, case .running = lifecycle else { return false }
+            return notifications?.canPresentMessage(in: terminalPane(id: paneID), token: token)
+                == true
         }
     }
 
