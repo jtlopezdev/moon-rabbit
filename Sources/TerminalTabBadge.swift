@@ -4,15 +4,15 @@
 import AppKit
 
 final class TerminalTabBadge: NSImageView {
-    let indicator: TerminalTabIndicator
+    let content: TerminalTabBadgeContent
 
-    init(_ indicator: TerminalTabIndicator, theme: TerminalTheme) {
-        self.indicator = indicator
+    init(_ content: TerminalTabBadgeContent, theme: TerminalTheme) {
+        self.content = content
         super.init(frame: .zero)
         applyTheme(theme)
-        toolTip = indicator.label
+        toolTip = content.label
         setAccessibilityElement(true)
-        setAccessibilityLabel(indicator.label)
+        setAccessibilityLabel(content.label)
         widthAnchor.constraint(equalToConstant: 14).isActive = true
         heightAnchor.constraint(equalToConstant: 14).isActive = true
     }
@@ -20,12 +20,15 @@ final class TerminalTabBadge: NSImageView {
     required init?(coder: NSCoder) { nil }
 
     func applyTheme(_ theme: TerminalTheme) {
-        switch indicator {
-        case .needsInput:
+        switch content {
+        case .program(.needsInput):
             image = Self.pixelImage(theme.needsInputPixels.rows)
             contentTintColor = theme.attentionColor
-        case .resultReady:
+        case .program(.resultReady):
             image = Self.pixelImage(theme.resultReadyPixels.rows)
+            contentTintColor = theme.accentColor
+        case .bell:
+            image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)
             contentTintColor = theme.accentColor
         }
     }

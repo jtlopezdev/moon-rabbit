@@ -37,6 +37,7 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 - **Renaming tabs.** Choose **Window → Rename Tab…** to set a name that stays put as you switch panes or the shell updates its title. Clear the name to return to automatic naming.
 - **Reopening tabs.** Quitting saves the active window’s tab order, selected tab, custom names, and each tab’s active pane folder. On launch, Moon Rabbit opens a fresh shell in each folder and uses your home folder if a folder is unavailable. Close the last window to start with a single tab next time.
 - **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting if a command is still using the pane, a tool is waiting for you, or closing might interrupt work.
+- **Terminal bells.** A bell from an inactive pane marks its tab until you view that pane. An unread bell also requests Dock attention once when Moon Rabbit is in the background.
 - **Themes.** Choose **Moon Rabbit**, **Mercury Mist**, **Mars Afterglow**, **Jupiter Clover**, or **Venus Ribbon** from **View > Theme**. Moon Rabbit remembers your choice across windows and follows your Mac’s light or dark appearance.
 
 ### See when a tool needs you
