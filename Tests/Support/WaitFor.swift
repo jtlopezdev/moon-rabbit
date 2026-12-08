@@ -1,4 +1,4 @@
-import Dispatch
+import AppKit
 
 @MainActor
 func waitFor(
@@ -13,6 +13,18 @@ func waitFor(
 
 private enum WaitFailure: Error {
     case timeout(String)
+}
+
+@MainActor
+func runAppTerminationLoop(until finished: () -> Bool) {
+    let timer = Timer(timeInterval: 0.02, repeats: true) { _ in }
+    let runLoop = RunLoop.main
+    runLoop.add(timer, forMode: .modalPanel)
+    defer { timer.invalidate() }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !finished() && ContinuousClock.now < deadline {
+        runLoop.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.05))
+    }
 }
 
 @MainActor

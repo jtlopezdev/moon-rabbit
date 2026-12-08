@@ -170,7 +170,7 @@ struct TerminalCompletedCommandTests {
         #expect(terminal.buffer.lastSemanticCommandRow(matching: { $0 == 17 }) == nil)
     }
 
-    private func mark(_ body: String) -> String {
+    func mark(_ body: String) -> String {
         "\u{1B}]133;\(body)\u{7}"
     }
 }
@@ -186,6 +186,6 @@ extension TerminalCompletedCommandTests {
     }
 }
 
-private final class HistoryTerminalDelegate: TerminalDelegate {
+final class HistoryTerminalDelegate: TerminalDelegate {
     func send(source: Terminal, data: ArraySlice<UInt8>) {}
 }

@@ -34,4 +34,21 @@ struct TerminalClosePolicyTests {
             TerminalClosePolicy.requiresConfirmation(foreground: foreground, needsInput: needsInput)
                 == expected)
     }
+
+    @Test(arguments: [
+        (nil, false, 0, TerminalQuitDecision.proceed),
+        (nil, false, 1, .confirm(1)),
+        (nil, false, 2, .confirm(2)),
+        (TerminalClosePrompt.quit(1), false, 0, .wait),
+        (.close, false, 1, .cancel),
+        (.closePane, false, 1, .cancel),
+        (.closeTab, true, 1, .wait),
+    ])
+    func decidesWhetherQuitCanStart(
+        prompt: TerminalClosePrompt?, isWaiting: Bool, count: Int, expected: TerminalQuitDecision
+    ) {
+        #expect(
+            TerminalClosePolicy.quit(
+                pending: prompt, isWaiting: isWaiting, protectedSessions: count) == expected)
+    }
 }

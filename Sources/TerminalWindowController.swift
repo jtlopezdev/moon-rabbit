@@ -10,6 +10,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private let closeConfirmation: TerminalCloseConfirmation
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     var onClose: ((TerminalWindowController) -> Void)?
+    var onChildTermination: ((@escaping TerminalChildReaped) -> Void)?
     var onKeyboardFocusChanged: ((TerminalWindow?) -> Void)?
     var terminalAttention = TerminalAttentionEnvironment()
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
@@ -123,8 +124,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     func closeSession() {
         terminalWindow?.stopWatchingTabSelection()
-        for pane in panes { pane.close() }
+        for pane in panes { close(pane) }
         terminalWindow?.setTabBadge(nil)
+    }
+
+    private func close(_ pane: TerminalPane) {
+        if let child = pane.close() { onChildTermination?(child) }
     }
 }
 
@@ -205,7 +210,7 @@ extension TerminalWindowController {
         else { return }
         panes = [survivor]
         activePane = survivor
-        target.close()
+        close(target)
         window.removeSplitPane(target.view)
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(survivor.view)
