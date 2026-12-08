@@ -32,6 +32,7 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 | Toggle Option as Meta for text keys in the current pane | ⌘⌥O |
 
 - **Tabs and panes.** New tabs and splits start in the current folder when Moon Rabbit can find it, or your home folder otherwise. In a split tab, **⌘W** closes the active pane. The window’s close button closes the whole tab.
+- **Opening a folder.** Drop a folder onto Moon Rabbit’s Dock icon or run `open -a "Moon Rabbit" /path/to/folder` to start a shell there in a new window. Pass a file to open its parent folder.
 - **Renaming tabs.** Choose **Window → Rename Tab…** to set a name that stays put as you switch panes or the shell updates its title. Clear the name to return to automatic naming.
 - **Reopening tabs.** Quitting saves the active window’s tab order, selected tab, custom names, and each tab’s active pane folder. On launch, Moon Rabbit opens a fresh shell in each folder and uses your home folder if a folder is unavailable. Close the last window to start with a single tab next time.
 - **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting if a command is still using the pane, a tool is waiting for you, or closing might interrupt work.
