@@ -3,8 +3,8 @@
 
 import Foundation
 
-enum TerminalTabTitle {
-    enum ShellEnd {
+enum TerminalTabTitle: Equatable {
+    enum ShellEnd: Equatable {
         case exited(Int32?)
         case launchFailed
 

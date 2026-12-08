@@ -13,6 +13,7 @@ struct KittyNotificationAssemblyTests {
             "future-flag;An incomplete unknown attribute is ignored",
             "An incomplete unknown attribute is ignored"
         ),
+        ("p=buttons:p=title;Last metadata value wins", "Last metadata value wins"),
         ("e=1;Y2Fmw6k", "café"),
     ])
     func receivesASingleMessage(_ payload: String, title: String) throws {
@@ -85,6 +86,12 @@ struct KittyNotificationAssemblyTests {
         let text = String(repeating: "x", count: 2048)
         let exact = messages(from: ["i=size:d=0;\(text)", "i=size;"])
         #expect(exact.first?.title == text)
+        let title = String(repeating: "x", count: 1024)
+        let body = String(repeating: "y", count: 1024)
+        let pendingBody = "i=size:p=body:d=0;\(body)"
+        let combined = messages(from: [pendingBody, "i=size;\(title)"])
+        #expect(combined.first?.title == title && combined.first?.body == body)
+        #expect(messages(from: [pendingBody, "i=size;\(title)x"]).isEmpty)
         let received = messages(from: [
             "i=size:d=0;\(text)",
             "i=size:p=body:d=0;overflow",

@@ -30,6 +30,10 @@ class SourceRuleTests(unittest.TestCase):
 import Foundation
 
 let creation = Date(timeIntervalSince1970: 0)
+let deadline = Date(timeInterval: 60, since: creation)
+let calendar = Calendar(identifier: .gregorian)
+let locale = Locale(identifier: "en_US_POSIX")
+let zone = TimeZone(secondsFromGMT: 0)
 let id = UUID(uuidString: "A27F7FBB-4C2E-4347-B4B4-A35EAB92704F")
 let sample = Int.random(in: 1...3, using: &generator)
 let element = values.randomElement(using: &generator)
@@ -57,7 +61,12 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
     def test_clock_randomness_and_platform_singletons_stay_at_the_boundary(self):
         for expression in (
             "Date()", "Foundation.Date()", "Date.init()", "Date.now", "Foundation.Date.now",
-            "ContinuousClock.now", "ContinuousClock().now", "UUID()", "UUID.init()",
+            "ContinuousClock.now", "ContinuousClock().now", "Swift.ContinuousClock().now",
+            "_Concurrency.ContinuousClock.now", "_Concurrency.SuspendingClock.now",
+            "UUID()", "UUID.init()",
+            "Date(timeIntervalSinceNow: 60)", "Foundation.Date.init(timeIntervalSinceNow: 60)",
+            "Calendar.current", "Foundation.Calendar.autoupdatingCurrent", "Locale.current",
+            "Locale.autoupdatingCurrent", "TimeZone.current", "TimeZone.autoupdatingCurrent",
             "UserDefaults.standard", "Foundation.UserDefaults.standard",
             "Foundation.FileManager.default", "ProcessInfo.processInfo", "Bundle.main",
             "Int.random(in: 1...3)", "values.randomElement()", "values.shuffle()",
@@ -66,6 +75,113 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             with self.subTest(expression=expression):
                 self.rejects(f"let value = {expression}", "policy_effect")
         self.assertEqual(self.check("let value = Date()", policy=False).returncode, 0)
+
+    def test_implicit_platform_values_with_an_explicit_type_stay_at_the_boundary(self):
+        for declaration in (
+            "let calendar: Calendar = .current",
+            "let calendar: Calendar? = .current",
+            "let calendar: Optional<Foundation.Calendar> = .current",
+            "let zone: Foundation.TimeZone = .autoupdatingCurrent",
+            "let zone: TimeZone! = .autoupdatingCurrent",
+            "let deadline: Date = .init(timeIntervalSinceNow: 60)",
+            "let date: Date = .init()",
+            "let date: Swift.Optional<Foundation.Date> = .now",
+            "func now() -> Date { .now }",
+            "func now() -> Date? { .now }",
+            "func now() -> Foundation.Date { return .now }",
+            "func now(_ urgent: Bool) -> Date { if urgent { return .now }; return .distantPast }",
+            "func resolveDate(for date: Date = .now) -> Date { date }",
+            "func pick(_ context: Calendar? = .current) -> Calendar? { context }",
+            "let readLocale = { () -> Locale in .current }",
+            "let readLocale = { () -> Locale in return .autoupdatingCurrent }",
+            "func sampleDate() -> Date { let read: () -> Date = { .now }; return read() }",
+            "var locale: Locale { .current }",
+            "var zone: TimeZone { get { return .current } }",
+        ):
+            with self.subTest(declaration=declaration):
+                self.rejects(declaration, "policy_effect")
+        self.assertEqual(self.check("let clock: Date = .now", policy=False).returncode, 0)
+
+    def test_explicit_context_keeps_unrelated_members_and_explicit_inputs_available(self):
+        result = self.check("""
+let creation: Date = .init(timeIntervalSince1970: 0)
+let calendar: Calendar = .init(identifier: .gregorian)
+let unset: Calendar? = .none
+let unsetExplicit: Optional<Foundation.Calendar> = .none
+enum Version { case current, now }
+let selected: Version = .current
+let optionalVersion: Version? = .current
+func latestVersion() -> Version { .now }
+func resolve(_ version: Version = .current) -> Version { version }
+let selectVersion = { () -> Version in .now }
+func past() -> Date {
+    let selection: () -> Version = { return .now }
+    _ = selection()
+    return creation
+}
+enum Catalog {
+    enum Calendar { case current }
+    enum Optional<Value> { case current }
+}
+let current: Catalog.Calendar = .current
+let wrappedDomainType: Swift.Optional<Catalog.Calendar> = .current
+let domainWrapper: Catalog.Optional<Foundation.Calendar> = .current
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_qualified_domain_types_keep_their_own_members_and_initializers(self):
+        result = self.check("""
+enum Catalog {
+    enum Calendar { case current }
+    struct Date {
+        init(timeIntervalSinceNow: Int) {}
+    }
+}
+let calendar = Catalog.Calendar.current
+let date = Catalog.Date.init(timeIntervalSinceNow: 0)
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_shared_mutable_storage_stays_at_the_boundary(self):
+        for declaration in (
+            "private var counter = 0",
+            "@MainActor private var counter = 0",
+            "#if os(macOS)\nprivate var counter = 0\n#endif",
+            "@MainActor enum Counter { static var value = 0 }",
+            "enum Counter { @MainActor private static var value = 0 }",
+            "enum Counter { #if os(macOS)\nstatic var value = 0\n#endif\n}",
+            "enum Counter { static var value = 0 { didSet {} } }",
+            "class Counter { class var value: Int { get { 0 } set {} } }",
+        ):
+            with self.subTest(declaration=declaration):
+                self.rejects(declaration, "policy_shared_mutation")
+        self.assertEqual(
+            self.check("@MainActor enum Counter { static var value = 0 }", policy=False).returncode,
+            0,
+        )
+
+    def test_policy_allows_immutable_shared_values_and_value_updates(self):
+        result = self.check("""
+let defaultCount = 4
+var increment: Int {
+    var base = 0
+    base += 1
+    return base
+}
+enum Defaults {
+    static let count = 4
+    static var increment: Int { get { 1 } }
+}
+struct Counter {
+    private var count = 0
+    func next() -> Self {
+        var next = self
+        if next.count < defaultCount { next.count += 1 }
+        return next
+    }
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_unchecked_concurrency_is_rejected_in_app_and_tests(self):
         for declaration in (

@@ -59,6 +59,7 @@ final class TerminalWindow: NSWindow {
     }
 
     func setTerminalTitle(_ presentation: TerminalTabTitle) {
+        guard automaticTitle != presentation else { return }
         automaticTitle = presentation
         let toolTip = presentation.toolTip
         if tab.toolTip != toolTip { tab.toolTip = toolTip }
@@ -156,6 +157,10 @@ final class TerminalWindow: NSWindow {
 }
 
 extension NSWindow {
+    var canRevealTerminalTab: Bool {
+        attachedSheet == nil && tabGroup?.selectedWindow?.attachedSheet == nil
+    }
+
     func revealTerminalTab() {
         tabGroup?.selectedWindow = self
         makeKeyAndOrderFront(nil)

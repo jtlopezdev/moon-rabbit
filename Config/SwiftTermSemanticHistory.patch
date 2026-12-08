@@ -72,21 +72,22 @@ index 97ff326..67e011a 100644
          }
      }
 diff --git a/Sources/SwiftTerm/Buffer.swift b/Sources/SwiftTerm/Buffer.swift
-index 20e714f..6391c8e 100644
+index 20e714f..e8d158c 100644
 --- a/Sources/SwiftTerm/Buffer.swift
 +++ b/Sources/SwiftTerm/Buffer.swift
-@@ -391,4 +391,10 @@ public final class Buffer {
+@@ -391,4 +391,11 @@ public final class Buffer {
      private var semanticGroupCounter: UInt64 = 0
      private(set) var activeSemanticGroupID: UInt64 = 0
 +    private enum SemanticCommandPhase {
 +        case awaitingStart(shellID: String?, sawInput: Bool)
 +        case running(shellID: String?)
++        case discardedOpeningCell
 +        case finished
 +    }
 +    private var semanticCommandPhase = SemanticCommandPhase.awaitingStart(shellID: nil, sawInput: false)
 
      var semanticPromptStartRow: Int? {
-@@ -447,11 +453,11 @@ public final class Buffer {
+@@ -447,11 +454,11 @@ public final class Buffer {
      // a dead prompt.
      private func rowHasGroupOpeningMark(_ row: Int) -> Bool {
 -        lines[row].semanticMarks.contains {
@@ -102,13 +103,21 @@ index 20e714f..6391c8e 100644
 +        }
      }
 
-@@ -492,4 +498,52 @@ public final class Buffer {
+@@ -492,4 +499,62 @@ public final class Buffer {
          semanticPromptStartLine = lines[row]
          semanticPromptStartRowCache = row
 +        semanticCommandPhase = .awaitingStart(shellID: nil, sawInput: false)
 +    }
 +
-+    func noteSemanticCommandShellID(_ shellID: String?, sawInput: Bool = false) {
++    func noteSemanticCommandPrompt(shellID: String?) {
++        if case .discardedOpeningCell = semanticCommandPhase {
++            semanticCommandPhase = .awaitingStart(shellID: shellID, sawInput: false)
++            return
++        }
++        noteSemanticCommandShellID(shellID, sawInput: false)
++    }
++
++    func noteSemanticCommandShellID(_ shellID: String?, sawInput: Bool) {
 +        guard semanticPromptStartLine != nil,
 +              case let .awaitingStart(knownShellID, sawEarlierInput) = semanticCommandPhase,
 +              Self.semanticShellsAgree(knownShellID, shellID) else { return }
@@ -144,24 +153,26 @@ index 20e714f..6391c8e 100644
 +    }
 +
 +    /// Ends history tracking for a discarded opening cell. The terminal may
-+    /// still use its clamped mark for click routing within the same group.
++    /// still use its clamped mark for click routing within the same group. A
++    /// primary redraw can establish a new opening cell without reallocating it.
 +    func discardSemanticCompletion(on line: BufferLine, ifOpeningColumnMatches matches: (Int) -> Bool) {
 +        guard let origin = rawSemanticOrigin(), origin.line === line,
 +              matches(origin.column) else { return }
-+        semanticCommandPhase = .finished
++        if case .finished = semanticCommandPhase { return }
++        semanticCommandPhase = .discardedOpeningCell
 +    }
 +
 +    private static func semanticShellsAgree(_ first: String?, _ second: String?) -> Bool {
 +        first == nil || second == nil || first == second
      }
 
-@@ -513,4 +567,5 @@ public final class Buffer {
+@@ -513,4 +578,5 @@ public final class Buffer {
      func clearSemanticPromptGroup() {
          semanticPromptStartLine = nil
 +        semanticCommandPhase = .awaitingStart(shellID: nil, sawInput: false)
      }
 
-@@ -520,11 +575,6 @@ public final class Buffer {
+@@ -520,11 +586,6 @@ public final class Buffer {
      func rawSemanticOrigin() -> (line: BufferLine, kind: SemanticPromptKind, column: Int)? {
          guard let line = semanticPromptStartLine else { return nil }
 -        if let mark = line.semanticMarks.first(where: { $0.kind == .initial }) {
@@ -175,7 +186,7 @@ index 20e714f..6391c8e 100644
 +        return (line, mark.kind, mark.column)
      }
 
-@@ -661,4 +711,31 @@ public final class Buffer {
+@@ -661,4 +722,31 @@ public final class Buffer {
      }
 
 +    /// Finds the closest prompt in the given direction from the viewport.
@@ -207,7 +218,7 @@ index 20e714f..6391c8e 100644
 +
      /// The rows that hold the output of one OSC 133 command.
      ///
-@@ -996,5 +1073,5 @@ public final class Buffer {
+@@ -996,5 +1084,5 @@ public final class Buffer {
          semanticClickMode = .none
          semanticUsesSpecialCursorKeys = false
 -        semanticPromptStartLine = nil
@@ -378,7 +389,7 @@ index 3ad6e7a..e96d29a 100644
  /// The per-buffer input lifetime state machine (R4). Authoritative
  /// transitions come from the pty stream; heuristics only ever move toward
 diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
-index a60121d..2162406 100644
+index a60121d..7cd7593 100644
 --- a/Sources/SwiftTerm/Terminal.swift
 +++ b/Sources/SwiftTerm/Terminal.swift
 @@ -3579,4 +3579,5 @@ open class Terminal {
@@ -397,13 +408,13 @@ index a60121d..2162406 100644
 @@ -3702,4 +3705,5 @@ open class Terminal {
              // (`A;k=s`) carries none and must not wipe the group's config.
              if kind == .initial || allocates {
-+                buffer.noteSemanticCommandShellID(options.shellID)
++                buffer.noteSemanticCommandPrompt(shellID: options.shellID)
                  buffer.semanticClickMode = options.clickMode
                  buffer.semanticUsesSpecialCursorKeys = options.specialKeys
 @@ -3717,4 +3721,5 @@ open class Terminal {
                      buffer.beginSemanticPromptGroup(originRow: buffer.yBase + buffer.y)
                  }
-+                buffer.noteSemanticCommandShellID(options.shellID)
++                buffer.noteSemanticCommandPrompt(shellID: options.shellID)
                  // F.2c: options on both the allocate and reuse paths.
                  buffer.semanticClickMode = options.clickMode
 @@ -3724,7 +3729,17 @@ open class Terminal {

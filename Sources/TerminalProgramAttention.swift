@@ -64,10 +64,11 @@ final class TerminalProgramAttention {
 
     private func poll() -> Bool {
         guard let terminal else { return false }
-        // A suspended job also returns the foreground to zsh. Its group still exists.
+        // Suspended pipelines keep their process group. A departed group may hand the PTY
+        // straight to the shell's next command before this poll runs.
         for (job, revisions) in reports.jobs where job.hasExited {
             terminal.updateHostProgramStatus {
-                job.shellHasForeground(terminal.process) && reports.clear(revisions: revisions)
+                reports.clear(revisions: revisions)
             }
         }
         if !reports.jobs.isEmpty { return true }

@@ -175,7 +175,7 @@ extension TerminalWindowTests {
         try await waitFor("the approved quit after reaping") { replies == [false, true] }
     }
 
-    private var closeShell: ShellLaunchPlan {
+    var closeShell: ShellLaunchPlan {
         let script = #"""
             set -m
             printf 'shell-ready\n'
