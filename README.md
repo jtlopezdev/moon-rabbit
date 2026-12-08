@@ -90,6 +90,8 @@ Maintainers can request a preview ZIP from **Actions > Quality**. The [release g
 
 ## Development checks
 
+For fast feedback, run `make test-policy` to test the Swift policy directly. Run `make test-swiftterm` for standalone parser and command-history tests against the pinned, patched SwiftTerm dependency. Both commands share their test files with the full suite and reuse local build caches.
+
 ```sh
 make tools
 make check
@@ -119,7 +121,7 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 Run `make test-codex` to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
 
-In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. New commits cancel the previous run for the same pull request. The job summary reports test and coverage results, and failed runs keep available logs and test result bundles for seven days.
+In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. CI reuses the Debug test build from the same Quality run for the smoke test. New commits cancel the previous run for the same pull request. The job summary reports test and coverage results, and failed runs keep available logs and test result bundles for seven days.
 
 </details>
 

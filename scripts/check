@@ -14,6 +14,12 @@ fail() {
     exit 1
 }
 
+retain_debug_build=false
+if [[ "$#" != 0 ]]; then
+    [[ "$#" == 1 && "$1" == --retain-debug-build ]] || fail "Usage: scripts/check [--retain-debug-build]"
+    retain_debug_build=true
+fi
+
 check_microphone_usage() {
     local description
     description=$(plutil -extract NSMicrophoneUsageDescription raw -expect string -o - "$1") ||
@@ -123,8 +129,8 @@ while IFS= read -r -d '' path; do
     case "$path" in
         Sources/*) has_source=true ;;
         Tests/*) has_tests=true ;;
-        scripts/latency/*|scripts/quality/*) ;;
-        *) fail "Place first-party Swift files under Sources/, Tests/, or scripts/: $path" ;;
+        Package.swift|scripts/latency/*|scripts/quality/*) ;;
+        *) fail "Place first-party Swift files under Sources/, Tests/, or scripts/, or in Package.swift: $path" ;;
     esac
     files+=("$root/$path")
     if [[ "$path" == Sources/Policy/* ]]; then policy_files+=("$root/$path"); fi
@@ -169,7 +175,15 @@ bash scripts/prepare-swiftterm
 
 derived_data="$results/DerivedData"
 profile_dir="$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-profile.XXXXXXXX")"
-trap 'rm -rf -- "$derived_data" "$profile_dir"' EXIT
+keep_derived_data=false
+cleanup() {
+    if "$keep_derived_data"; then
+        rm -rf -- "$profile_dir"
+    else
+        rm -rf -- "$derived_data" "$profile_dir"
+    fi
+}
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -191,6 +205,15 @@ debug_options=(
     -configuration Debug -parallel-testing-enabled NO
 )
 check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
+if "$retain_debug_build"; then
+    products="$derived_data/Build/Products"
+    debug_test_runs=("$products"/MoonRabbit_*.xctestrun)
+    [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
+        fail "Expected exactly one Debug test run specification in $products."
+    # Release may overwrite the generated name. Restore the Debug copy after both test stages.
+    retained_spec="$results/MoonRabbit-CodexSmoke.xctestrun"
+    cp -- "${debug_test_runs[0]}" "$retained_spec"
+fi
 check_log "$results/test-list.log" xcodebuild "${debug_options[@]}" \
     -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
     -test-enumeration-output-path "$results/test-list.json" test-without-building
@@ -298,5 +321,14 @@ python3 -B scripts/check_test_results.py "$release_test_selection" "$release_tes
 
 printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    printf 'release_app=%s\nrelease_symbols=%s\n' "$checked_app" "$checked_symbols" >> "$GITHUB_OUTPUT"
+    printf 'release_app=%s\nrelease_symbols=%s\ntest_results_dir=%s\n' \
+        "$checked_app" "$checked_symbols" "$results" >> "$GITHUB_OUTPUT"
+fi
+if "$retain_debug_build"; then
+    mv -- "$retained_spec" "$products/MoonRabbit-CodexSmoke.xctestrun"
+    printf 'Retained Debug test build: %s\n' "$derived_data"
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        printf 'debug_derived_data=%s\n' "$derived_data" >> "$GITHUB_OUTPUT"
+    fi
+    keep_derived_data=true
 fi

@@ -40,13 +40,20 @@ jobs:
       - name: Prepare tools
         id: tools
         run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
-      - name: Check Moon Rabbit
-        id: checks
-        run: make check 2>&1 | tee "$RUNNER_TEMP/quality.log"
       - name: Select Codex smoke test
         id: select
         if: github.event_name != 'push'
         run: bash scripts/select-codex-smoke "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
+      - name: Check Moon Rabbit
+        id: checks
+        env:
+          SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
+        run: |
+          arguments=()
+          if [[ "$SMOKE_SELECTED" == true ]]; then
+            arguments+=(--retain-debug-build)
+          fi
+          bash scripts/check "${arguments[@]}" 2>&1 | tee "$RUNNER_TEMP/quality.log"
       - name: Install pinned Codex CLI
         id: install
         if: steps.select.outputs.smoke == 'true'
@@ -61,7 +68,36 @@ jobs:
       - name: Exercise Codex in stock zsh
         id: smoke
         if: steps.select.outputs.smoke == 'true'
-        run: make test-codex 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+        env:
+          DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
+        run: bash scripts/test-codex --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+      - name: Remove retained Debug test build
+        if: always() && steps.checks.outputs.debug_derived_data != ''
+        env:
+          CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
+          DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
+        run: |
+          if [[ "$DEBUG_DERIVED_DATA" != "$CHECK_RESULTS/DerivedData" ||
+                "${CHECK_RESULTS%/*}" != "$(pwd -P)/.build" || -L "$CHECK_RESULTS" ||
+                ! "${CHECK_RESULTS##*/}" =~ ^check\.[[:alnum:]]{8}$ ]]; then
+            echo '::error::Retained Debug test build is outside the check results directory.'
+            exit 1
+          fi
+          rm -rf -- "$DEBUG_DERIVED_DATA"
+      - name: Require recorded test results
+        env:
+          CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
+          SMOKE_RESULTS: ${{ steps.smoke.outputs.test_results_dir }}
+          SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
+        run: |
+          python3 -B scripts/require_ci_test_results.py quality "$CHECK_RESULTS"
+          if [[ "$GITHUB_EVENT_NAME" != push && "$SMOKE_SELECTED" != true && "$SMOKE_SELECTED" != false ]]; then
+            echo '::error::Codex smoke selection did not return true or false.'
+            exit 1
+          fi
+          if [[ "$SMOKE_SELECTED" == true ]]; then
+            python3 -B scripts/require_ci_test_results.py smoke "$SMOKE_RESULTS"
+          fi
       - name: Package preview
         id: package
         if: github.event_name == 'workflow_dispatch' && inputs.package_preview && github.ref == 'refs/heads/main'

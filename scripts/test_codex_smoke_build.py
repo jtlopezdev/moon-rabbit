@@ -1,0 +1,166 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+
+SMOKE = Path(__file__).resolve().with_name("test-codex")
+
+
+class CodexSmokeBuildTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.scripts = self.root / "scripts"
+        self.bin = self.root / "bin"
+        self.scripts.mkdir()
+        self.bin.mkdir()
+        shutil.copy2(SMOKE, self.scripts / SMOKE.name)
+        self.arguments = self.root / "xcode-arguments.json"
+        self.prepared = self.root / "prepared"
+        self.verified = self.root / "verified.json"
+        self.outputs = self.root / "outputs"
+        self.stub("prepare-swiftterm", '#!/bin/bash\ntouch "$FIXTURE_PREPARED"\n', scripts=True)
+        self.stub("mock-codex-responses.py", MOCK_MODEL, scripts=True)
+        self.stub("check_test_results.py", TEST_VERIFIER, scripts=True)
+        self.stub("xcodebuild", "#!/usr/bin/env python3\n" + XCODEBUILD)
+        self.stub("codex", "#!/bin/bash\nexit 1\n")
+        self.environment = {
+            **os.environ,
+            "PATH": os.pathsep.join((str(self.bin), os.environ.get("PATH", os.defpath))),
+            "TMPDIR": str(self.root),
+            "MOON_RABBIT_CODEX_BIN": str(self.bin / "codex"),
+            "MOON_RABBIT_CODEX_TEST_DERIVED_DATA": str(self.root / "standalone DerivedData"),
+            "GITHUB_OUTPUT": str(self.outputs),
+            "FIXTURE_XCODE_ARGUMENTS": str(self.arguments),
+            "FIXTURE_PREPARED": str(self.prepared),
+            "FIXTURE_VERIFIED": str(self.verified),
+        }
+
+    def stub(self, name, body, *, scripts=False):
+        path = (self.scripts if scripts else self.bin) / name
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o700)
+
+    def run_smoke(self, *arguments):
+        with subprocess.Popen(
+            ["bash", self.scripts / SMOKE.name, *arguments], env=self.environment,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+        ) as process:
+            try:
+                output, errors = process.communicate(timeout=10)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                # Bash may not run its EXIT trap when the fixture is interrupted.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.communicate()
+                raise
+        return subprocess.CompletedProcess(process.args, process.returncode, output, errors)
+
+    def retained_build(self):
+        directory = self.root / "retained DerivedData"
+        products = directory / "Build/Products"
+        spec = products / "MoonRabbit-CodexSmoke.xctestrun"
+        contents = products / "Debug/Moon Rabbit.app/Contents"
+        host = contents / "MacOS/Moon Rabbit"
+        tests = contents / "PlugIns/MoonRabbitTests.xctest/Contents/MacOS/MoonRabbitTests"
+        for file in (spec, host, tests):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"fixture")
+            file.chmod(0o700)
+        return directory, spec, host, tests
+
+    def assert_recorded_success(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        selection, bundle = map(Path, json.loads(self.verified.read_text()))
+        self.assertEqual(bundle.name, "Tests.xcresult")
+        self.assertEqual(
+            selection.read_text(), "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()\n",
+        )
+        self.assertEqual(self.outputs.read_text(), f"test_results_dir={bundle.parent}\n")
+        return json.loads(self.arguments.read_text())
+
+    def test_standalone_smoke_builds_and_keeps_the_existing_derived_data_override(self):
+        arguments = self.assert_recorded_success(self.run_smoke())
+        self.assertTrue(self.prepared.is_file())
+        self.assertIn("test", arguments)
+        self.assertNotIn("-xctestrun", arguments)
+        derived_data = arguments[arguments.index("-derivedDataPath") + 1]
+        self.assertEqual(derived_data, self.environment["MOON_RABBIT_CODEX_TEST_DERIVED_DATA"])
+
+    def test_reuse_runs_the_retained_debug_spec_without_building(self):
+        directory, spec, _, _ = self.retained_build()
+        arguments = self.assert_recorded_success(self.run_smoke("--reuse-debug-build", directory))
+        self.assertFalse(self.prepared.exists())
+        self.assertIn("test-without-building", arguments)
+        self.assertNotIn("test", arguments)
+        self.assertNotIn("-project", arguments)
+        self.assertEqual(arguments[arguments.index("-xctestrun") + 1], str(spec))
+
+    def test_missing_retained_records_do_not_fall_back_to_building(self):
+        directory, *records = self.retained_build()
+        for file in records:
+            with self.subTest(file=file):
+                original = file.read_bytes()
+                file.unlink()
+                result = self.run_smoke("--reuse-debug-build", directory)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(file.name, result.stderr)
+                self.assertFalse(self.arguments.exists())
+                self.assertFalse(self.outputs.exists())
+                file.write_bytes(original)
+                file.chmod(0o700)
+
+    def test_reuse_needs_an_explicit_nonempty_path(self):
+        result = self.run_smoke("--reuse-debug-build", "")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.arguments.exists())
+        self.assertFalse(self.outputs.exists())
+
+    def test_reuse_still_requires_a_passing_recorded_test(self):
+        directory, _, _, _ = self.retained_build()
+        self.stub("check_test_results.py", "raise SystemExit(1)\n", scripts=True)
+        result = self.run_smoke("--reuse-debug-build", directory)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(self.arguments.is_file())
+        self.assertFalse(self.outputs.exists())
+
+
+MOCK_MODEL = """\
+from pathlib import Path
+from signal import pause
+import sys
+
+Path(sys.argv[1]).write_text("12345\\n", encoding="ascii")
+pause()
+"""
+
+TEST_VERIFIER = """\
+import json
+import os
+from pathlib import Path
+import sys
+
+Path(os.environ["FIXTURE_VERIFIED"]).write_text(json.dumps(sys.argv[1:]))
+"""
+
+XCODEBUILD = """\
+import json
+import os
+from pathlib import Path
+import sys
+
+assert Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_LAUNCHER"]).is_file()
+assert Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_DIRECTORY"]).is_dir()
+Path(os.environ["FIXTURE_XCODE_ARGUMENTS"]).write_text(json.dumps(sys.argv[1:]))
+"""
