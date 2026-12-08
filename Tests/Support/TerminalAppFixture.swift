@@ -5,6 +5,12 @@ import Testing
 @testable import MoonRabbit
 
 @MainActor
+func textValues(in view: NSView) -> [String] {
+    let own = (view as? NSTextField)?.stringValue ?? (view as? NSTextView)?.string
+    return [own].compactMap { $0 } + view.subviews.flatMap(textValues)
+}
+
+@MainActor
 struct AppFixture {
     let application = NSApplication.shared
     let delegate: TerminalApplicationDelegate

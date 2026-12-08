@@ -116,13 +116,13 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func projectsThePaneIndicatorFromOneStatusSnapshot() {
+    func projectsThePaneIndicatorFromOneAttentionSnapshot() {
         let session = CompositionSession(frame: .zero)
         session.launch(compositionLaunchPlan)
         session.latestProgramStatuses = [ProgramStatus(id: "", state: .done, isAcknowledged: false)]
         let pane = TerminalPane(session: session)
         #expect(pane.tabIndicator == .resultReady)
-        #expect(session.programStatusReads == 1)
+        #expect(session.attentionSnapshotReads == 1)
     }
 
     private var compositionLaunchPlan: ShellLaunchPlan {
@@ -150,20 +150,23 @@ final class CompositionSessions {
 
 @MainActor
 final class CompositionSession: TerminalSession {
+    private var episodes = AttentionEpisodes()
     let view: NSView
     private(set) var launchPlan: ShellLaunchPlan?
     private var didExit = false
     private(set) var isClosed = false
-    var latestProgramStatuses: [ProgramStatus] = []
-    private(set) var programStatusReads = 0
+    var latestProgramStatuses: [ProgramStatus] = [] {
+        didSet { episodes = episodes.observing(latestProgramStatuses) }
+    }
+    private(set) var attentionSnapshotReads = 0
     private(set) var directoryReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var directory: String?
     var backgroundColor = NSColor.windowBackgroundColor
 
-    var programStatuses: [ProgramStatus] {
-        programStatusReads += 1
-        return latestProgramStatuses
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] {
+        attentionSnapshotReads += 1
+        return episodes.current
     }
 
     var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }

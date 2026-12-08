@@ -20,8 +20,8 @@ protocol TerminalSession: AnyObject {
     var isRunning: Bool { get }
     var canLaunch: Bool { get }
     var isClosed: Bool { get }
-    var programStatuses: [ProgramStatus] { get }
-    // Publish programStatusesChanged after updating programStatuses.
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }
+    // Publish programStatusesChanged after updating attentionEpisodes.
     var onEvent: ((TerminalSessionEvent) -> Void)? { get set }
 
     func installAppearance(theme: TerminalTheme)
@@ -37,7 +37,7 @@ protocol TerminalSession: AnyObject {
 }
 
 @MainActor
-final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate {
+final class SwiftTermSession: TerminalSession {
     private enum Lifetime {
         case unlaunched, launched, closed
     }
@@ -56,6 +56,7 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
     var programStatuses: [ProgramStatus] { isClosed ? [] : programAttention.programStatuses }
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] { programAttention.attentionEpisodes }
 
     init(
         frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
@@ -169,6 +170,19 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         }
     }
 
+    func foregroundActivity() -> TerminalForeground {
+        guard let process = terminal.process, process.running else { return .inactive }
+        let sample = process.foregroundJob()
+        guard process.running else { return .inactive }
+        guard let sample, process.shellPid == sample.shellPID else { return .unknown }
+        return TerminalClosePolicy.foreground(
+            shellGroup: sample.shellGroup, terminalGroup: sample.group)
+    }
+
+    func shellDirectory() -> String? { terminal.process.shellDirectory() }
+}
+
+extension SwiftTermSession: LocalProcessTerminalViewDelegate {
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         terminal.discardPromisedFiles()
         clipboard.deactivate()
@@ -202,14 +216,4 @@ final class SwiftTermSession: TerminalSession, LocalProcessTerminalViewDelegate 
         onEvent?(.directoryReported)
     }
 
-    func foregroundActivity() -> TerminalForeground {
-        guard let process = terminal.process, process.running else { return .inactive }
-        let sample = process.foregroundJob()
-        guard process.running else { return .inactive }
-        guard let sample, process.shellPid == sample.shellPID else { return .unknown }
-        return TerminalClosePolicy.foreground(
-            shellGroup: sample.shellGroup, terminalGroup: sample.group)
-    }
-
-    func shellDirectory() -> String? { terminal.process.shellDirectory() }
 }
