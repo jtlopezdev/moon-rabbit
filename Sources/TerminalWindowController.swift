@@ -18,10 +18,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     var terminalView: NSView { activePane.view }
     var paneViews: [NSView] { panes.map(\.view) }
-    var shellDirectory: String? { activePane.session.shellDirectory() }
-    var directoryForNewShell: String? {
-        shellDirectory.flatMap { isUsableLocalDirectory($0) ? $0 : nil }
-    }
     var terminalPanes: [TerminalPane] { panes }
     var needsInput: Bool { panes.contains(where: \.needsInput) }
     var terminalWindow: TerminalWindow? { window as? TerminalWindow }
@@ -134,9 +130,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 }
 
 extension TerminalWindowController {
+    func directoryForNewShell() -> String? {
+        activePane.sampleShellDirectory().flatMap { isUsableLocalDirectory($0) ? $0 : nil }
+    }
+
     func split(_ direction: SplitDirection, plan: ShellLaunchPlan, make: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
-        let plan = plan.startingIn(directoryForNewShell)
+        let plan = plan.startingIn(directoryForNewShell())
         let pane = installSplitPane(direction, plan: plan, in: window, make: make)
         layout(focusing: pane)
         pane.session.launch(plan)
@@ -190,8 +190,7 @@ extension TerminalWindowController {
 }
 
 extension TerminalWindowController {
-    var protectedSessionCount: Int { panes.count(where: \.requiresCloseConfirmation) }
-    var requiresCloseConfirmation: Bool { protectedSessionCount > 0 }
+    var requiresCloseConfirmation: Bool { panes.contains(where: \.requiresCloseConfirmation) }
 
     func closeFocusedPane() {
         guard let window = paneActionWindow else { return }

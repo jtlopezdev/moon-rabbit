@@ -17,7 +17,13 @@ extension TerminalApplicationDelegate {
 
 @MainActor
 final class TerminalApplicationTermination {
-    private typealias Reply = TerminalCloseConfirmation.Reply
+    private struct Request {
+        let protectedSessions: @MainActor () -> Set<UUID>
+        let sheetWindow: @MainActor () -> NSWindow?
+        let prepare: @MainActor () -> Void
+        let reply: TerminalCloseConfirmation.Reply
+    }
+
     private let confirmation: TerminalCloseConfirmation
     private let children = TerminalChildShutdowns()
     let exports = TerminalScrollbackExports()
@@ -29,57 +35,73 @@ final class TerminalApplicationTermination {
     func track(_ reaped: @escaping TerminalChildReaped) { children.track(reaped) }
 
     func request(
-        protectedSessions: Int, in window: NSWindow?, prepare: @escaping @MainActor () -> Void,
-        reply: @escaping TerminalCloseConfirmation.Reply
+        protectedSessions: @escaping @MainActor () -> Set<UUID>,
+        in sheetWindow: @escaping @MainActor () -> NSWindow?,
+        prepare: @escaping @MainActor () -> Void, reply: @escaping TerminalCloseConfirmation.Reply
+    ) -> NSApplication.TerminateReply {
+        let request = Request(
+            protectedSessions: protectedSessions, sheetWindow: sheetWindow, prepare: prepare,
+            reply: reply)
+        return advance(request, approved: [])
+    }
+
+    private func advance(
+        _ request: Request, approved: Set<UUID>
     ) -> NSApplication.TerminateReply {
         let isWaiting = exports.isDeferringQuit || children.isWaiting
+        let protected = request.protectedSessions()
         switch TerminalClosePolicy.quit(
             pending: confirmation.pendingPrompt, isWaiting: isWaiting,
-            protectedSessions: protectedSessions)
+            protectedSessions: protected, approvedSessions: approved)
         {
         case .wait:
             return .terminateLater
         case .cancel:
             return .terminateCancel
         case .proceed:
-            return prepareOrWait(prepare, reply: reply)
+            return prepareOrWait(request, approved: approved)
         case .confirm(let count):
-            confirm(count, in: window, prepare: prepare, reply: reply)
+            confirm(count, for: request, approving: approved.union(protected))
             return .terminateLater
         }
     }
 
     private func confirm(
-        _ count: Int, in window: NSWindow?, prepare: @escaping @MainActor () -> Void,
-        reply: @escaping Reply
+        _ count: Int, for request: Request, approving protected: Set<UUID>
     ) {
         let failures = exports.failedWriteCount
-        confirmation.ask(.quit(count), in: window) { [weak self] approved in
+        confirmation.ask(.quit(count), in: request.sheetWindow()) { [weak self] approved in
             guard let self, approved, exports.failedWriteCount == failures else {
-                return reply(false)
+                return request.reply(false)
             }
-            if prepareOrWait(prepare, reply: reply) == .terminateNow { reply(true) }
+            resume(request, approved: protected)
         }
     }
 
     private func prepareOrWait(
-        _ prepare: @escaping @MainActor () -> Void, reply: @escaping Reply
+        _ request: Request, approved: Set<UUID>
     ) -> NSApplication.TerminateReply {
         if exports.deferQuitIfWriting({ [weak self] saved in
-            guard let self, saved else { return reply(false) }
-            if closeAndWait(prepare, reply: reply) == .terminateNow { reply(true) }
+            guard let self, saved else { return request.reply(false) }
+            resume(request, approved: approved)
         }) {
             return .terminateLater
         }
-        return closeAndWait(prepare, reply: reply)
+        request.prepare()
+        return children.waitIfNeeded(request.reply) ? .terminateLater : .terminateNow
     }
 
-    private func closeAndWait(
-        _ prepare: @MainActor () -> Void, reply: @escaping Reply
-    ) -> NSApplication.TerminateReply {
-        prepare()
-        return children.waitIfNeeded(reply) ? .terminateLater : .terminateNow
+    private func resume(_ request: Request, approved: Set<UUID>) {
+        let decision = advance(request, approved: approved)
+        if decision != .terminateLater { request.reply(decision == .terminateNow) }
     }
+}
+
+@MainActor
+func protectedQuitPaneIDs(in controllers: [TerminalWindowController]) -> Set<UUID> {
+    Set(
+        controllers.lazy.flatMap(\.terminalPanes).filter(\.requiresCloseConfirmation)
+            .map(\.notificationID))
 }
 
 @MainActor

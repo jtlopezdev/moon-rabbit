@@ -9,11 +9,6 @@ extension TerminalForegroundJob {
         // Signal zero tests group existence without delivering a signal.
         Darwin.kill(-group, 0) == -1 && errno == ESRCH
     }
-
-    func shellHasForeground(_ process: LocalProcess) -> Bool {
-        let sample = process.foregroundJob()
-        return sample?.group == shellGroup && sample?.shellPID == shellPID
-    }
 }
 
 extension LocalProcess {

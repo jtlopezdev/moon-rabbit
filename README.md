@@ -112,7 +112,7 @@ Debug and Release share [Quality.xcconfig](Config/Quality.xcconfig). Keep the Sw
 | --- | --- |
 | Compiler and build | Swift 6 isolation, warnings as errors, and a check for warnings in the Xcode log. An independent policy type check enables strict memory safety. |
 | SwiftLint limits | Cyclomatic complexity ≤ 5 (including switch cases), function body ≤ 25 lines, closure body ≤ 15, type body ≤ 150, file ≤ 250, parameters ≤ 5 |
-| Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. In policy it allows Swift, Foundation, and CoreGraphics imports and flags common reads of ambient clock, randomness, and platform state. |
+| Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. In policy it allows Swift, Foundation, and CoreGraphics imports, rejects writable global and type properties, and flags common reads of ambient clock, randomness, and platform state. |
 | First-party executable-line coverage | ≥ 95% overall, ≥ 90% per source file, and 100% for every file in `Sources/Policy/` |
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
