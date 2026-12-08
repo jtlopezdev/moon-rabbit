@@ -14,6 +14,7 @@ final class TerminalWindow: NSWindow {
     private let split = TerminalSplitView()
     var onResponderFocused: ((NSView) -> Void)?
     var onReveal: (() -> Void)?
+    weak var scrollbackExports: TerminalScrollbackExports?
 
     override func makeKeyAndOrderFront(_ sender: Any?) {
         let wasVisible = isVisible
