@@ -13,10 +13,12 @@ struct TerminalFileDropTests {
                 == #"'/tmp/Screenshot 1.png' '/tmp/It'\''s $5 \! 📸.jpeg'"#)
         #expect(
             TerminalFileDrop.pasteText(for: ["/tmp/'\u{301}.png"]) == "'/tmp/'\\''\u{301}.png'")
+        #expect(TerminalFileDrop.pasteText(for: ["/tmp/last'"]) == #"'/tmp/last'\'''"#)
     }
 
     @Test(arguments: [
-        [], ["relative.png"], ["/tmp/ok.png", "/tmp/a\nb.png"], ["/tmp/a\u{7F}b.png"],
+        [], ["relative.png"], ["/tmp/ok.png", "/tmp/a\nb.png"], ["/tmp/a\u{1F}b.png"],
+        ["/tmp/a\u{7F}b.png"],
     ])
     func rejectsEmptyDropsAndPathsTheTerminalCannotPasteVerbatim(paths: [String]) {
         #expect(TerminalFileDrop.pasteText(for: paths) == nil)
@@ -42,6 +44,30 @@ struct TerminalFileDropTests {
         let drop = TerminalDropItems(board)
         #expect(drop.promises.count == 1)
         #expect(drop.paths == [directory.path])
+    }
+
+    @Test
+    @MainActor
+    func discardingPromisesSuppressesAlreadyQueuedDelivery() async throws {
+        let promises = TerminalFilePromises()
+        defer { promises.removeAll() }
+        let discarded = ScreenshotPromiseFixture()
+        let retained = ScreenshotPromiseFixture()
+        var deliveries: [URL] = []
+
+        try #require(promises.receive([discarded]) { deliveries.append($0) })
+        let discardedFile = try #require(discarded.file)
+        try #require(FileManager.default.fileExists(atPath: discardedFile.path))
+        promises.removeAll()
+        try #require(promises.receive([retained]) { deliveries.append($0) })
+        let retainedFile = try #require(retained.file)
+
+        try await waitFor("the discarded callback to finish and the current file to arrive") {
+            !FileManager.default.fileExists(atPath: discardedFile.path)
+                && deliveries.contains(retainedFile)
+        }
+        #expect(deliveries == [retainedFile])
+        #expect(FileManager.default.fileExists(atPath: retainedFile.path))
     }
 }
 
