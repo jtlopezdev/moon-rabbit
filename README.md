@@ -40,7 +40,14 @@ When a tool supports status updates, look for them in the window title or on a t
 - **Needs Input** means a tool is waiting for you.
 - **Result Ready** means a tool finished a task. Switching tabs leaves the badge in place. It clears when you send input to that pane, the tool updates or clears its status, or a fresh session starts.
 
-Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission. Moon Rabbit can send a notification for a new **Needs Input** or **Result Ready** status when the app is in the background. Click a notification to return to its pane. Manage alerts in **System Settings > Notifications**.
+Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission. Moon Rabbit can send a notification for a new **Needs Input** or **Result Ready** status when the app is in the background. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.
+
+Terminal programs can also send a message with OSC 9 or a title and message with OSC 777. These alerts use the same permission and appear while Moon Rabbit is in the background. The UTF-8 payload limit is 2,048 bytes. To try one, run a command below and switch to another app before it finishes.
+
+```sh
+sleep 3; printf '\033]9;Build complete\007'
+sleep 3; printf '\033]777;notify;Build;All tests passed\007'
+```
 
 ### Clipboard, files, and voice input
 

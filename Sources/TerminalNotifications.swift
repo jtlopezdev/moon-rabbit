@@ -4,14 +4,15 @@
 import Foundation
 import UserNotifications
 
-struct AttentionNotice: Sendable {
+struct TerminalNotice: Sendable {
     let id = UUID()
     let paneID: UUID
-    let kind: TerminalTabIndicator
+    let title: String
+    let body: String
 }
 
 @MainActor
-final class AttentionNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
+final class TerminalNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
     struct SystemCalls {
         let requestAuthorization: (UNAuthorizationOptions) async throws -> Bool
         let authorizationStatus: () async -> UNAuthorizationStatus
@@ -54,9 +55,10 @@ final class AttentionNotificationCenter: NSObject, UNUserNotificationCenterDeleg
         await system.authorizationStatus() == .authorized
     }
 
-    func post(_ notice: AttentionNotice) async throws {
+    func post(_ notice: TerminalNotice) async throws {
         let content = UNMutableNotificationContent()
-        content.title = notice.kind.label
+        content.title = notice.title
+        content.body = notice.body
         content.userInfo = [Self.paneKey: notice.paneID.uuidString]
         try await system.add(
             UNNotificationRequest(identifier: notice.id.uuidString, content: content, trigger: nil))
@@ -82,7 +84,7 @@ final class AttentionNotificationCenter: NSObject, UNUserNotificationCenterDeleg
 }
 
 @MainActor
-final class TerminalAttentionNotifications {
+final class TerminalNotifications {
     private struct Delivery {
         let id: UUID
         let task: Task<Void, Never>
@@ -93,13 +95,15 @@ final class TerminalAttentionNotifications {
         let delivery: Delivery?
     }
 
-    private let center: AttentionNotificationCenter
+    private let center: TerminalNotificationCenter
     private let isActive: @MainActor () -> Bool
     private var activation: UInt64 = 0
     private var authorization: Task<Void, Never>?
     private var observations: [UUID: [TerminalTabIndicator: Observation]] = [:]
+    // Posted messages belong to Notification Center. Retain only in-flight requests.
+    private var pendingMessages: [UUID: [UUID: Delivery]] = [:]
 
-    init(center: AttentionNotificationCenter, isActive: @escaping @MainActor () -> Bool) {
+    init(center: TerminalNotificationCenter, isActive: @escaping @MainActor () -> Bool) {
         self.center = center
         self.isActive = isActive
     }
@@ -117,7 +121,17 @@ final class TerminalAttentionNotifications {
 
     func didBecomeActive() { activation &+= 1 }
 
-    func observe(_ pane: TerminalPane) {
+    func receive(_ event: TerminalPaneNotification, from pane: TerminalPane) {
+        switch event {
+        case .attentionChanged:
+            observeAttention(in: pane)
+            if pane.session.isClosed { cancelMessages(for: pane.notificationID) }
+        case .requested(let message):
+            request(message, from: pane)
+        }
+    }
+
+    private func observeAttention(in pane: TerminalPane) {
         let id = pane.notificationID
         let episodes = pane.attentionEpisodes
         var current = observations[id] ?? [:]
@@ -145,19 +159,48 @@ final class TerminalAttentionNotifications {
             for observation in slots.values { cancel(observation.delivery) }
         }
         observations.removeAll()
+        for paneID in pendingMessages.keys { cancelMessages(for: paneID) }
     }
 
     private func enqueue(_ kind: TerminalTabIndicator, episode: UInt64, for pane: TerminalPane)
         -> Delivery
     {
-        let notice = AttentionNotice(paneID: pane.notificationID, kind: kind)
+        let notice = TerminalNotice(paneID: pane.notificationID, title: kind.label, body: "")
+        return enqueue(
+            notice, isRelevant: { [weak pane] in pane?.attentionEpisodes[kind] == episode })
+    }
+
+    private func request(_ message: TerminalNotificationMessage, from pane: TerminalPane) {
+        guard !isActive() else { return }
+        let notice = TerminalNotice(
+            paneID: pane.notificationID, title: message.title, body: message.body)
+        let delivery = enqueue(
+            notice, isRelevant: { [weak pane] in pane?.session.isClosed == false },
+            onFinish: { [weak self] in self?.forgetMessage(notice) })
+        pendingMessages[notice.paneID, default: [:]][notice.id] = delivery
+    }
+
+    private func forgetMessage(_ notice: TerminalNotice) {
+        pendingMessages[notice.paneID]?[notice.id] = nil
+        if pendingMessages[notice.paneID]?.isEmpty == true { pendingMessages[notice.paneID] = nil }
+    }
+
+    private func cancelMessages(for paneID: UUID) {
+        guard let deliveries = pendingMessages.removeValue(forKey: paneID) else { return }
+        for delivery in deliveries.values { cancel(delivery) }
+    }
+
+    private func enqueue(
+        _ notice: TerminalNotice, isRelevant: @escaping @MainActor () -> Bool,
+        onFinish: (@MainActor () -> Void)? = nil
+    ) -> Delivery {
         let generation = activation
-        let isCurrent = { [weak self, weak pane] in
+        let isCurrent = { [weak self] in
             guard let self else { return false }
-            return !Task.isCancelled && activation == generation && !isActive()
-                && pane?.attentionEpisodes[kind] == episode
+            return !Task.isCancelled && activation == generation && !isActive() && isRelevant()
         }
         let task = Task { [center] in
+            defer { onFinish?() }
             guard isCurrent(), await center.isAuthorized(), isCurrent(),
                 (try? await center.post(notice)) != nil
             else { return }

@@ -161,6 +161,7 @@ final class CompositionSession: TerminalSession {
     private(set) var attentionSnapshotReads = 0
     private(set) var directoryReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
+    var onNotification: ((TerminalNotificationMessage) -> Void)?
     var directory: String?
     var backgroundColor = NSColor.windowBackgroundColor
 
