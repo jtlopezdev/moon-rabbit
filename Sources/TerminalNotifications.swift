@@ -1,15 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Foundation
+import AppKit
 import UserNotifications
-
-struct TerminalNotice: Sendable {
-    let id = UUID()
-    let paneID: UUID
-    let title: String
-    let body: String
-}
 
 @MainActor
 final class TerminalNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
@@ -20,9 +13,9 @@ final class TerminalNotificationCenter: NSObject, UNUserNotificationCenterDelega
         let remove: ([String]) -> Void
     }
 
-    private nonisolated static let paneKey = "paneID"
     private let system: SystemCalls
     var openPane: (@MainActor (UUID) -> Void)?
+    var canPresentTerminalMessage: (@MainActor (UUID, UUID) -> Bool)?
 
     override convenience init() {
         let center = UNUserNotificationCenter.current()
@@ -59,7 +52,7 @@ final class TerminalNotificationCenter: NSObject, UNUserNotificationCenterDelega
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
-        content.userInfo = [Self.paneKey: notice.paneID.uuidString]
+        content.userInfo = notice.metadata
         try await system.add(
             UNNotificationRequest(identifier: notice.id.uuidString, content: content, trigger: nil))
     }
@@ -71,8 +64,25 @@ final class TerminalNotificationCenter: NSObject, UNUserNotificationCenterDelega
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
-        let paneID = response.notification.request.content.userInfo[Self.paneKey] as? String
+        let paneID =
+            response.notification.request.content.userInfo[TerminalNotice.paneKey] as? String
         await receive(action: response.actionIdentifier, paneID: paneID)
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        let source = TerminalNotice.terminalMessageSource(in: notification.request.content.userInfo)
+        return await presentationOptions(for: source)
+    }
+
+    func presentationOptions(for source: (paneID: UUID, token: UUID)?)
+        -> UNNotificationPresentationOptions
+    {
+        guard let source, canPresentTerminalMessage?(source.paneID, source.token) == true else {
+            return []
+        }
+        return [.banner, .list]
     }
 
     func receive(action: String, paneID: String?) {
@@ -166,18 +176,42 @@ final class TerminalNotifications {
         -> Delivery
     {
         let notice = TerminalNotice(paneID: pane.notificationID, title: kind.label, body: "")
+        let generation = activation
         return enqueue(
-            notice, isRelevant: { [weak pane] in pane?.attentionEpisodes[kind] == episode })
+            notice,
+            isRelevant: { [weak self, weak pane] in
+                guard let self else { return false }
+                return activation == generation && !isActive()
+                    && pane?.attentionEpisodes[kind] == episode
+            })
     }
 
     private func request(_ message: TerminalNotificationMessage, from pane: TerminalPane) {
-        guard !isActive() else { return }
+        guard let exposure = sourceExposure(of: pane), exposure != .viewed else { return }
+        let token = pane.unviewedNotificationToken()
         let notice = TerminalNotice(
-            paneID: pane.notificationID, title: message.title, body: message.body)
+            paneID: pane.notificationID, title: message.title, body: message.body,
+            terminalToken: token)
         let delivery = enqueue(
-            notice, isRelevant: { [weak pane] in pane?.session.isClosed == false },
+            notice,
+            isRelevant: { [weak self, weak pane] in
+                self?.canPresentMessage(in: pane, token: token) == true
+            },
             onFinish: { [weak self] in self?.forgetMessage(notice) })
         pendingMessages[notice.paneID, default: [:]][notice.id] = delivery
+    }
+
+    func canPresentMessage(in pane: TerminalPane?, token: UUID) -> Bool {
+        guard let pane, pane.terminalNotificationToken == token,
+            let exposure = sourceExposure(of: pane)
+        else { return false }
+        return exposure != .viewed
+    }
+
+    private func sourceExposure(of pane: TerminalPane) -> TerminalPaneExposure? {
+        guard !pane.session.isClosed else { return nil }
+        let controller = pane.view.window?.windowController as? TerminalWindowController
+        return controller?.exposure(of: pane)
     }
 
     private func forgetMessage(_ notice: TerminalNotice) {
@@ -194,11 +228,7 @@ final class TerminalNotifications {
         _ notice: TerminalNotice, isRelevant: @escaping @MainActor () -> Bool,
         onFinish: (@MainActor () -> Void)? = nil
     ) -> Delivery {
-        let generation = activation
-        let isCurrent = { [weak self] in
-            guard let self else { return false }
-            return !Task.isCancelled && activation == generation && !isActive() && isRelevant()
-        }
+        let isCurrent = { !Task.isCancelled && isRelevant() }
         let task = Task { [center] in
             defer { onFinish?() }
             guard isCurrent(), await center.isAuthorized(), isCurrent(),

@@ -60,14 +60,22 @@ extension TerminalWindowTests {
         #expect(Set(probe.posted.map(\.content.title)) == ["Needs Input", "Result Ready"])
         let request = try #require(probe.posted.first)
         let paneID = try #require(request.content.userInfo["paneID"] as? String)
-        #expect(request.content.userInfo.count == 1)
-        #expect(
-            request.content.body.isEmpty && request.content.sound == nil && request.trigger == nil)
+        expectBackgroundProgramNotice(request, through: center)
         center.receive(action: UNNotificationDismissActionIdentifier, paneID: paneID)
         center.receive(action: UNNotificationDefaultActionIdentifier, paneID: "invalid")
         #expect(group.selectedWindow === other)
         center.receive(action: UNNotificationDefaultActionIdentifier, paneID: paneID)
         #expect(group.selectedWindow === window && window.firstResponder === original)
+    }
+
+    private func expectBackgroundProgramNotice(
+        _ request: UNNotificationRequest, through center: TerminalNotificationCenter
+    ) {
+        #expect(request.content.userInfo.count == 1)
+        let source = TerminalNotice.terminalMessageSource(in: request.content.userInfo)
+        #expect(center.presentationOptions(for: source).isEmpty)
+        #expect(
+            request.content.body.isEmpty && request.content.sound == nil && request.trigger == nil)
     }
 
     @Test
@@ -170,57 +178,5 @@ extension TerminalWindowTests {
             probe.removed.count == removalsBeforePosting + 1
         }
         #expect(Set(probe.removed) == Set(probe.posted.map(\.identifier)))
-    }
-}
-
-@MainActor
-final class NotificationProbe {
-    var active = false
-    var holdPost = false
-    private(set) var postCompletion: CheckedContinuation<Void, Never>?
-    private(set) var authorizationChecks = 0
-    private(set) var requested: [UNAuthorizationOptions] = []
-    private(set) var posted: [UNNotificationRequest] = []
-    private(set) var removed: [String] = []
-    private let authorization: UNAuthorizationStatus
-    private let permission: @MainActor () async throws -> Bool
-
-    init(
-        authorization: UNAuthorizationStatus = .authorized,
-        permission: @escaping @MainActor () async throws -> Bool = { true }
-    ) {
-        self.authorization = authorization
-        self.permission = permission
-    }
-
-    @discardableResult
-    func install(in app: AppFixture) -> TerminalNotificationCenter {
-        let center = TerminalNotificationCenter(
-            system: .init(
-                requestAuthorization: { [self] in
-                    requested.append($0)
-                    return try await permission()
-                },
-                authorizationStatus: { [self] in
-                    authorizationChecks += 1
-                    return authorization
-                },
-                add: add,
-                remove: { [self] in removed.append(contentsOf: $0) }))
-        app.delegate.installNotifications(using: center, isActive: { [self] in active })
-        return center
-    }
-
-    func finishPost() {
-        let completion = postCompletion
-        postCompletion = nil
-        completion?.resume()
-    }
-
-    private func add(_ request: UNNotificationRequest) async {
-        if holdPost {
-            await withCheckedContinuation { postCompletion = $0 }
-        }
-        posted.append(request)
     }
 }

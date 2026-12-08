@@ -49,7 +49,7 @@ When a tool supports status updates, look for them in the window title or on a t
 
 Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission. Moon Rabbit can send a notification for a new **Needs Input** or **Result Ready** status when the app is in the background. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.
 
-Terminal programs can also send a message with OSC 9 or a title and message with OSC 777. These alerts use the same permission and appear while Moon Rabbit is in the background. The UTF-8 payload limit is 2,048 bytes. To try one, run a command below and switch to another app before it finishes.
+Terminal programs can also send a message with OSC 9 or a title and message with OSC 777. These alerts use the same permission and appear when their pane is out of view. The UTF-8 payload limit is 2,048 bytes. To try one, run a command below and switch to another pane, tab, or app before it finishes.
 
 ```sh
 sleep 3; printf '\033]9;Build complete\007'

@@ -23,6 +23,7 @@ final class TerminalPane {
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
     private(set) var hasUnreadBell = false
+    private(set) var terminalNotificationToken: UUID?
 
     var view: NSView { session.view }
 
@@ -79,7 +80,22 @@ final class TerminalPane {
         }
     }
 
-    func setBellUnread(_ unread: Bool) { hasUnreadBell = unread }
+    func recordUnreadBell() { hasUnreadBell = true }
+
+    func unviewedNotificationToken() -> UUID {
+        if let terminalNotificationToken { return terminalNotificationToken }
+        (view.window as? TerminalWindow)?.watchTabSelection()
+        let token = UUID()
+        terminalNotificationToken = token
+        return token
+    }
+
+    func markViewed() -> Bool {
+        terminalNotificationToken = nil
+        let hadUnreadBell = hasUnreadBell
+        hasUnreadBell = false
+        return hadUnreadBell
+    }
 
     private func changeTitle(to value: String) {
         guard !session.isClosed, session.isRunning else { return }
@@ -114,6 +130,7 @@ final class TerminalPane {
     func close() {
         guard !session.isClosed else { return }
         hasUnreadBell = false
+        terminalNotificationToken = nil
         session.onEvent = nil
         session.onNotification = nil
         session.close()
