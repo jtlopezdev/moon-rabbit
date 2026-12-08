@@ -104,22 +104,22 @@ Run `make check` before submitting a change. GitHub requires the same check befo
 
 Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm for the terminal itself. [AGENTS.md](AGENTS.md) describes the project’s design and review rules.
 
-`make check` verifies that formatting and lint detect known violations, then checks all first-party Swift. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. It also runs the terminal host event regressions in an optimized build with coverage disabled. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
+`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. It launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. It also runs the terminal host event regressions in an optimized build with coverage disabled. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
-Debug and Release share [Quality.xcconfig](Config/Quality.xcconfig). Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed false positive, scope the lint exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
+Debug and Release share [Quality.xcconfig](Config/Quality.xcconfig). Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
 | Automated gate | Requirement |
 | --- | --- |
-| Compiler and build | Swift 6 isolation, warnings as errors, and a check for warnings in the Xcode log |
+| Compiler and build | Swift 6 isolation, warnings as errors, and a check for warnings in the Xcode log. An independent policy type check enables strict memory safety. |
 | SwiftLint limits | Cyclomatic complexity ≤ 5 (including switch cases), function body ≤ 25 lines, closure body ≤ 15, type body ≤ 150, file ≤ 250, parameters ≤ 5 |
-| Architecture lint rules | Reject AppKit, Cocoa, SwiftUI, and SwiftTerm imports in policy, and reject `@unchecked Sendable` and `nonisolated(unsafe)` in first-party Swift |
+| Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. In policy it allows Swift, Foundation, and CoreGraphics imports and flags common reads of ambient clock, randomness, and platform state. |
 | First-party executable-line coverage | ≥ 95% overall, ≥ 90% per source file, and 100% for every file in `Sources/Policy/` |
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
 Run `make test-codex` to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
 
-In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it for changes to agent integration, tab badges and selection, SwiftTerm patches, or the smoke-test harness. New commits cancel the previous run for the same pull request. The job summary reports test and coverage results, and failed runs keep available logs and test result bundles for seven days.
+In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. New commits cancel the previous run for the same pull request. The job summary reports test and coverage results, and failed runs keep available logs and test result bundles for seven days.
 
 </details>
 
