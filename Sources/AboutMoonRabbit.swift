@@ -24,6 +24,7 @@ extension TerminalApplicationDelegate {
             action: #selector(enableDesktopNotifications(_:)),
             keyEquivalent: ""
         ).target = self
+        if let secureKeyboard { application.addItem(secureKeyboard.makeMenuItem()) }
         application.addItem(.separator())
         application.addItem(
             withTitle: "Quit Moon Rabbit", action: #selector(NSApplication.terminate(_:)),
@@ -53,5 +54,12 @@ extension TerminalApplicationDelegate {
         alert.informativeText = content.detail
         alert.addButton(withTitle: "OK")
         alert.present(in: window)
+    }
+
+    var availableSheetWindow: NSWindow? {
+        if let window = activeController?.window, window.canPresentSheet {
+            return window
+        }
+        return controllers.lazy.compactMap(\.window).first(where: \.canPresentSheet)
     }
 }

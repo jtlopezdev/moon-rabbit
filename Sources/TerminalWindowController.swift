@@ -10,6 +10,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private let closeConfirmation: TerminalCloseConfirmation
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     var onClose: ((TerminalWindowController) -> Void)?
+    var onKeyboardFocusChanged: ((TerminalWindow?) -> Void)?
     var terminalAttention = TerminalAttentionEnvironment()
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     let isUnoccluded: @MainActor (NSWindow) -> Bool
@@ -53,14 +54,25 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.install(terminalView)
         window.applyTheme(theme)
-        window.onResponderFocused = { [weak self] view in self?.responderFocused(view) }
-        window.onTabSelected = { [weak self] in self?.acknowledgeViewedPane() }
+        observeFocus(in: window)
         installAppearance(for: pane, theme: window.theme)
         applyActivePanePresentation()
         window.minSize = NSSize(width: 260, height: 150)
         window.delegate = self
         window.onReveal = { [weak self] in self?.refreshVisibleTabGroupDirectoryTitles() }
         window.center()
+    }
+
+    private func observeFocus(in window: TerminalWindow) {
+        window.onFirstResponderChanged = { [weak self] responder in
+            guard let self else { return }
+            if let view = responder as? NSView { responderFocused(view) }
+            onKeyboardFocusChanged?(nil)
+        }
+        window.onTabSelected = { [weak self] in
+            self?.onKeyboardFocusChanged?(nil)
+            self?.acknowledgeViewedPane()
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -79,7 +91,9 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
                 configuration.direction, plan: configuration.launchPlan, in: window, make: make)
         }
         showWindow(nil)
-        window.watchTabSelection()
+        for case let tab as TerminalWindow in window.tabGroup?.windows ?? [window] {
+            tab.watchTabSelection()
+        }
         let focused = split?.configuration.selectsSecondary == true ? secondary ?? primary : primary
         layout(focusing: focused)
         primary.session.launch(plan)
@@ -102,6 +116,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        onKeyboardFocusChanged?(terminalWindow)
         closeSession()
         onClose?(self)
     }
