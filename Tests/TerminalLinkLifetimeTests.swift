@@ -19,7 +19,7 @@ extension TerminalWindowTests {
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         let content = try #require(sheet.contentView)
-        let button = try #require(linkAlertButton(approve ? "Open Link" : "Cancel", in: content))
+        let button = try #require(alertButton(approve ? "Open Link" : "Cancel", in: content))
         #expect(opened.isEmpty)
         button.performClick(nil)
         try await waitFor("the link confirmation to close") { window.attachedSheet == nil }
@@ -46,7 +46,7 @@ extension TerminalWindowTests {
         try await waitFor("the shell to exit") { window.title == "Moon Rabbit — Shell exited" }
         try #require(window.attachedSheet === sheet)
         let content = try #require(sheet.contentView)
-        try #require(linkAlertButton("Open Link", in: content)).performClick(nil)
+        try #require(alertButton("Open Link", in: content)).performClick(nil)
         try await waitFor("the confirmed target to open") { opened == [target] }
     }
 
