@@ -9,12 +9,12 @@ extension TerminalWindowTests {
         let controller = TerminalWindowController()
         let window = try #require(controller.window as? TerminalWindow)
         defer { window.close() }
-        window.setTabIndicator(indicator)
+        window.setTabBadge(.program(indicator))
         let badge = try #require(window.tab.accessoryView as? NSImageView)
         var images = Set<Data>()
         for theme in TerminalTheme.allCases {
             window.applyTheme(theme)
-            window.setTabIndicator(indicator)
+            window.setTabBadge(.program(indicator))
             #expect(window.tab.accessoryView === badge)
             let ink = indicator == .needsInput ? theme.attentionColor : theme.accentColor
             #expect(badge.contentTintColor?.usingColorSpace(.sRGB) == ink.usingColorSpace(.sRGB))

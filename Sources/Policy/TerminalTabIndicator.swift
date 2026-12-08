@@ -17,3 +17,22 @@ func terminalTabIndicator(needsInput: Bool, hasReadyResult: Bool) -> TerminalTab
     if needsInput { return .needsInput }
     return hasReadyResult ? .resultReady : nil
 }
+
+enum TerminalTabBadgeContent: Equatable {
+    case program(TerminalTabIndicator)
+    case bell
+
+    var label: String {
+        switch self {
+        case .program(let indicator): indicator.label
+        case .bell: "Bell Rang"
+        }
+    }
+}
+
+func terminalTabBadge(program: TerminalTabIndicator?, hasUnreadBell: Bool)
+    -> TerminalTabBadgeContent?
+{
+    if let program { return .program(program) }
+    return hasUnreadBell ? .bell : nil
+}

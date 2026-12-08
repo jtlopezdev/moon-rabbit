@@ -46,6 +46,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private var notifications: TerminalNotifications?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
+    var terminalAttention = TerminalAttentionEnvironment()
     private(set) var controllers: [TerminalWindowController] = []
 
     init(
@@ -90,6 +91,8 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         notifications?.didBecomeActive()
+        (terminalAttention.keyTerminalWindow?.windowController as? TerminalWindowController)?
+            .acknowledgeViewedBell()
     }
 
     func installNotifications(
@@ -195,6 +198,7 @@ extension TerminalApplicationDelegate {
             isUnoccluded: directoryTitlePolling.isUnoccluded,
             notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
         (controller.window as? TerminalWindow)?.scrollbackExports = scrollbackExports
+        controller.terminalAttention = terminalAttention
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)
         }
