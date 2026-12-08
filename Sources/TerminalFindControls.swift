@@ -4,6 +4,30 @@
 import AppKit
 import SwiftTerm
 
+extension TerminalApplicationDelegate {
+    func makeFindMenu() -> NSMenu {
+        let menu = NSMenu(title: "Find")
+        addFindItem("Find…", action: .showFindPanel, key: "f", to: menu)
+        addFindItem("Find Next", action: .next, key: "g", to: menu)
+        addFindItem("Find Previous", action: .previous, key: "G", to: menu)
+        let selection = menu.addItem(
+            withTitle: "Use Selection for Find",
+            action: #selector(SystemAppearanceTerminalView.useSelectionForFind(_:)),
+            keyEquivalent: "e")
+        selection.tag = Int(NSFindPanelAction.setFindString.rawValue)
+        return menu
+    }
+
+    private func addFindItem(
+        _ title: String, action: NSFindPanelAction, key: String, to menu: NSMenu
+    ) {
+        let item = menu.addItem(
+            withTitle: title, action: #selector(findInTerminal(_:)), keyEquivalent: key)
+        item.target = self
+        item.tag = Int(action.rawValue)
+    }
+}
+
 @MainActor
 final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
     private let field = NSSearchField()
