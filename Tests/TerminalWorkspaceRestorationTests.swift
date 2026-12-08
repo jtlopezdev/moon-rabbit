@@ -179,14 +179,6 @@ extension TerminalWindowTests {
         return group
     }
 
-    func quitWorkspace(_ app: AppFixture) throws {
-        try #require(app.delegate.applicationShouldTerminate(app.application) == .terminateNow)
-        let notification = Notification(
-            name: NSApplication.willTerminateNotification, object: app.application)
-        app.delegate.applicationWillTerminate(notification)
-        app.delegate.applicationWillTerminate(notification)
-    }
-
     private var workspaceKey: String { "terminalWorkspace" }
 
     private func seedWorkspace(

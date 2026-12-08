@@ -34,7 +34,7 @@ protocol TerminalSession: AnyObject {
     func performHistoryAction(_ action: TerminalHistoryAction)
     func launch(_ plan: ShellLaunchPlan)
     // Each pane launches once. Natural exit leaves its contents available until close.
-    func close()
+    @discardableResult func close() -> TerminalChildReaped?
     func shellDirectory() -> String?
     func foregroundActivity() -> TerminalForeground
 }
@@ -135,10 +135,7 @@ final class SwiftTermSession: TerminalSession {
     func performHistoryAction(_ action: TerminalHistoryAction) {
         switch action {
         case .previousPrompt, .nextPrompt:
-            let row =
-                action == .previousPrompt
-                ? terminal.previousSemanticPromptRow() : terminal.nextSemanticPromptRow()
-            if let row { terminal.scrollTo(row: row) }
+            terminal.scrollToSemanticPrompt(searchingUpward: action == .previousPrompt)
         case .lastFailedCommand:
             terminal.scrollToLastSemanticCommand(matching: TerminalHistory.isFailure)
         case .selectLastCommandOutput:
@@ -172,8 +169,9 @@ final class SwiftTermSession: TerminalSession {
         }
     }
 
-    func close() {
-        guard !isClosed else { return }
+    @discardableResult
+    func close() -> TerminalChildReaped? {
+        guard !isClosed else { return nil }
         lifetime = .closed
         notificationObservation = nil
         terminal.stopFollowingSystemScrollerStyle()
@@ -181,9 +179,10 @@ final class SwiftTermSession: TerminalSession {
         clipboard.deactivate()
         links.deactivate()
         programAttention.close()
-        terminal.terminate()
+        let child = terminal.process.terminateWithEscalation()
         terminal.discardPromisedFiles()
         closeTerminalUI()
+        return child.map { child in { @Sendable in child.isComplete } }
     }
 
     private func closeTerminalUI() {

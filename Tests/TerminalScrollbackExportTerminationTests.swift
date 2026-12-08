@@ -93,23 +93,12 @@ extension TerminalWindowTests {
             app.delegate.requestTermination { _ in Issue.record("Repeated quit replied") }
                 == .terminateLater)
         if response == .terminateLater {
-            runTerminationLoop { !replies.isEmpty }
+            runAppTerminationLoop { !replies.isEmpty }
         } else {
             try await waitFor("both exports to finish") {
                 destinations.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
             }
         }
         #expect(replies == [true])
-    }
-
-    private func runTerminationLoop(until finished: () -> Bool) {
-        let timer = Timer(timeInterval: 0.02, repeats: true) { _ in }
-        let runLoop = RunLoop.main
-        runLoop.add(timer, forMode: .modalPanel)
-        defer { timer.invalidate() }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !finished() && ContinuousClock.now < deadline {
-            runLoop.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.05))
-        }
     }
 }
