@@ -4,7 +4,7 @@
 import Foundation
 
 struct TerminalNotificationMessage: Equatable, Sendable {
-    private static let payloadLimit = 2048
+    static let payloadLimit = 2048
     let title: String
     let body: String
 
@@ -39,11 +39,16 @@ struct TerminalNotificationMessage: Equatable, Sendable {
         return !prefix.isEmpty && prefix.allSatisfy { (0x30...0x39).contains($0) }
     }
 
-    private init?(title: String, body: String) {
+    init?(title: String, body: String, promoteBody: Bool = false) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty || !body.isEmpty else { return nil }
-        self.title = title.isEmpty ? "Terminal" : title
-        self.body = body
+        if title.isEmpty && promoteBody {
+            self.title = body
+            self.body = ""
+        } else {
+            self.title = title.isEmpty ? "Terminal" : title
+            self.body = body
+        }
     }
 }
