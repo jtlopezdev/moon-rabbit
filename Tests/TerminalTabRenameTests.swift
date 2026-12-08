@@ -1,0 +1,127 @@
+import AppKit
+import SwiftTerm
+import Testing
+
+@testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test
+    func renamedTabKeepsItsLabelAcrossShellTitlesAndPaneFocus() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        let original = controller.terminal
+        controller.simulateTerminalTitle("Primary")
+        _ = try app.splitRight(in: controller)
+        controller.simulateTerminalTitle("Secondary")
+
+        try await editTabTitle("  Review  ", in: app, window: window)
+        #expect(window.tab.title == "Review")
+        let titlebar = try #require(window.titlebarAccessoryViewControllers.first)
+        #expect(textValues(in: titlebar.view).contains("Review"))
+
+        controller.simulateTerminalTitle("New logs")
+        #expect(window.title == "Review" && window.tab.toolTip == "New logs")
+        try #require(window.makeFirstResponder(original))
+        #expect(window.tab.title == "Review" && window.tab.toolTip == "Primary")
+    }
+
+    @Test
+    func cancelPreservesTheNameAndClearingFollowsTheLatestAutomaticTitle() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        try await editTabTitle("Build", in: app, window: window)
+        try await editTabTitle("Tests", choosing: "Cancel", in: app, window: window)
+        #expect(window.tab.title == "Build")
+
+        controller.simulateTerminalTitle("Compiler")
+        try await editTabTitle("   ", in: app, window: window)
+        #expect(window.tab.title == "Compiler")
+        controller.simulateTerminalTitle("Linker")
+        #expect(window.tab.title == "Linker")
+    }
+
+    @Test
+    func standaloneRenamedTabShowsRealShellExitStatus() async throws {
+        let app = AppFixture(shellFixture("IFS= read -r command; exit 7"))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        try await editTabTitle("Build", in: app, window: window)
+        #expect(window.tabGroup?.isTabBarVisible != true)
+        let exitTitle = "Moon Rabbit — Shell exited (status 7)"
+        controller.simulateTerminalTitle(exitTitle)
+        try expectCenteredWindowTitle("Build", in: window)
+        controller.simulateTerminalTitle("Waiting")
+
+        controller.terminal.send(txt: "finish\n")
+        try await waitFor("the active shell to exit") { !controller.terminal.process.running }
+        try await waitFor("the exit status to reach the tab") { window.tab.toolTip == exitTitle }
+        #expect(window.tab.title == "Build")
+        try expectCenteredWindowTitle(
+            "Build – Shell exited (status 7)", in: window, truncating: .byTruncatingHead)
+    }
+
+    @Test
+    func namingAFailedShellKeepsItsLaunchFailureVisible() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        controller.simulateLaunchFailure()
+        try await editTabTitle("Logs", in: app, window: window)
+        #expect(window.tab.title == "Logs")
+        try expectCenteredWindowTitle(
+            "Logs – Shell launch failed", in: window, truncating: .byTruncatingHead)
+    }
+
+    @Test
+    func windowMenuDistinguishesRenamedWindowsInTheSameDirectory() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let first = try #require(app.delegate.controllers.first?.window)
+        try await editTabTitle("Build task", in: app, window: first)
+        try app.press("n", keyCode: 45, in: first)
+        let second = try #require(app.delegate.controllers.last?.window)
+        try #require(second !== first)
+        second.makeKeyAndOrderFront(nil)
+        try await editTabTitle("Test task", in: app, window: second)
+        let menu = try #require(app.application.windowsMenu)
+        menu.update()
+        #expect(menu.item(withTitle: "Build task") != nil)
+        #expect(menu.item(withTitle: "Test task") != nil)
+
+        try await editTabTitle("", in: app, window: second)
+        menu.update()
+        #expect(menu.item(withTitle: "Build task") != nil)
+        #expect(menu.item(withTitle: "Test task") == nil)
+        #expect(menu.item(withTitle: "tmp") != nil)
+    }
+
+    func editTabTitle(
+        _ title: String, choosing button: String = "Rename", in app: AppFixture, window: NSWindow
+    ) async throws {
+        let menu = try #require(app.application.windowsMenu)
+        let item = try #require(menu.item(withTitle: "Rename Tab…"))
+        menu.update()
+        try #require(item.isEnabled)
+        try #require(app.delegate.activeController?.window === window)
+        let action = try #require(item.action)
+        try #require(app.application.sendAction(action, to: item.target, from: item))
+        try await waitFor("the tab naming sheet to attach") { window.attachedSheet != nil }
+        let sheet = try #require(window.attachedSheet)
+        menu.update()
+        #expect(!item.isEnabled)
+        try await waitFor("the focused tab name editor") { sheet.firstResponder is NSTextView }
+        let editor = try #require(sheet.firstResponder as? NSTextView)
+        editor.insertText(
+            title, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        let content = try #require(sheet.contentView)
+        try #require(alertButton(button, in: content)).performClick(nil)
+        try await waitFor("the tab naming sheet to close") { window.attachedSheet == nil }
+        await drainTerminalCallbacks()
+    }
+}

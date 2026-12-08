@@ -18,6 +18,9 @@ extension TerminalWindowTests {
         #expect(restored.selectedWindow?.tab.toolTip == expected.selected)
         #expect(restored.windows.map(\.tab.toolTip) == expected.order)
         try await expectWorkspaceShells(in: restored, directories: expected.order)
+        #expect(restored.windows.map(\.tab.title) == ["etc", "Review"])
+        try await app.selectOtherNativeTab(restored.windows[0])
+        try await app.selectOtherNativeTab(restored.windows[1])
 
         app.delegate.applicationDidFinishLaunching(
             Notification(
@@ -143,6 +146,7 @@ extension TerminalWindowTests {
         let first = try #require(app.delegate.controllers.first)
         let firstWindow = try #require(first.window)
         try await changeWorkspaceDirectory(in: first, to: "/private/var")
+        try await editTabTitle("Review", in: app, window: firstWindow)
         try app.press("t", keyCode: 17, in: firstWindow)
         let second = try #require(app.delegate.controllers.last)
         try #require(second !== first)
@@ -153,6 +157,7 @@ extension TerminalWindowTests {
         }
         let group = try await reorderWorkspaceTabs(first: firstWindow, second: second, in: app)
         try #require(group.windows.count == 2)
+        #expect(group.windows.last?.tab.title == "Review")
         try quitWorkspace(app)
         return (["/private/etc", "/private/var"], "/private/var")
     }

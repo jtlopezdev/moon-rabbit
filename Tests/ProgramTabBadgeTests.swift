@@ -95,7 +95,7 @@ extension TerminalWindowTests {
         #expect(session.programStatuses.first?.hasReadyResult == true)
         #expect(terminal.programStatusRecords.isEmpty)
         try await waitFor("completion and child exit to reach the window") {
-            window.title == TerminalTabTitle.exited(status: 0)
+            window.title == "Moon Rabbit — Shell exited"
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
         #expect(resultIsVisible())

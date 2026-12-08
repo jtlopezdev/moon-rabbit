@@ -9,6 +9,7 @@ final class TerminalPane {
     private enum Title {
         case directory(String?)
         case fixed(String)
+        case shellEnded(TerminalTabTitle.ShellEnd)
     }
 
     let session: any TerminalSession
@@ -53,10 +54,10 @@ final class TerminalPane {
     func receive(_ event: TerminalSessionEvent) {
         switch event {
         case .exited(let code):
-            title = .fixed(TerminalTabTitle.exited(status: code))
+            title = .shellEnded(.exited(code))
             attentionChanged?(self)
         case .launchFailed:
-            title = .fixed("Moon Rabbit — Shell launch failed")
+            title = .shellEnded(.launchFailed)
         case .titleChanged(let title):
             changeTitle(to: title)
         case .programStatusesChanged:
@@ -83,14 +84,16 @@ final class TerminalPane {
         return true
     }
 
-    func tabTitle(homeDirectory: String) -> (label: String, toolTip: String) {
+    func tabTitle(homeDirectory: String) -> TerminalTabTitle {
         switch title {
         case .directory(let directory):
             let label = TerminalTabTitle.label(
                 directory: directory, homeDirectory: homeDirectory, shellName: shellName)
-            return (label, directory ?? label)
+            return .standard(label: label, toolTip: directory ?? label)
         case .fixed(let label):
-            return (label, label)
+            return .standard(label: label, toolTip: label)
+        case .shellEnded(let end):
+            return .shellEnded(end)
         }
     }
 

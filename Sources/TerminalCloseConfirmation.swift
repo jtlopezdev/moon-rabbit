@@ -29,7 +29,7 @@ final class TerminalCloseConfirmation {
     }
 
     func ask(_ prompt: TerminalClosePrompt, in window: NSWindow, reply: @escaping Reply) {
-        guard pending == nil, window.canPresentCloseConfirmation else { return }
+        guard pending == nil, window.canPresentSheet else { return }
         let request = Request(prompt: prompt)
         pending = request
         present(prompt, window) { [weak self] approved in
@@ -82,7 +82,7 @@ final class TerminalCloseConfirmation {
 }
 
 extension NSWindow {
-    var canPresentCloseConfirmation: Bool {
+    var canPresentSheet: Bool {
         isVisible && !isMiniaturized && attachedSheet == nil
     }
 }
