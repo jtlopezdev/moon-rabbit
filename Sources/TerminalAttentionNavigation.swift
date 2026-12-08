@@ -5,6 +5,7 @@ import AppKit
 
 extension TerminalApplicationDelegate {
     @objc func jumpToNextNeedsInput(_ sender: Any?) {
+        if case .quit = pendingClosePrompt { return }
         let panes = controllersInTabOrder.flatMap {
             controller -> [(view: NSView, needsInput: Bool, window: NSWindow)] in
             guard let window = controller.window else { return [] }
@@ -27,7 +28,6 @@ extension TerminalApplicationDelegate {
             let window = pane.view.window, window.canRevealTerminalTab
         else { return }
         NSApplication.shared.activate()
-        if window.isMiniaturized { window.deminiaturize(nil) }
         focusPane(pane.view, in: window)
     }
 
@@ -36,6 +36,7 @@ extension TerminalApplicationDelegate {
     }
 
     private func focusPane(_ view: NSView, in window: NSWindow) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.revealTerminalTab()
         window.makeFirstResponder(view)
     }

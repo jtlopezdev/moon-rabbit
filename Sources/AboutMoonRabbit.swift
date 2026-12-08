@@ -27,6 +27,11 @@ extension TerminalApplicationDelegate {
         if let secureKeyboard { application.addItem(secureKeyboard.makeMenuItem()) }
         application.addItem(.separator())
         application.addItem(
+            withTitle: "Hide Moon Rabbit", action: #selector(NSApplication.hide(_:)),
+            keyEquivalent: "h"
+        ).target = NSApplication.shared
+        application.addItem(.separator())
+        application.addItem(
             withTitle: "Quit Moon Rabbit", action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
         return application

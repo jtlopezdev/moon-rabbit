@@ -149,6 +149,10 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
 extension TerminalApplicationDelegate {
     func makeWindowMenu() -> NSMenu {
         let window = NSMenu(title: "Window")
+        window.addItem(
+            withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)),
+            keyEquivalent: "m")
+        window.addItem(.separator())
         addTabItems(to: window)
         window.addItem(.separator())
         window.addItem(

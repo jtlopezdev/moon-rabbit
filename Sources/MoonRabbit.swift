@@ -3,8 +3,6 @@
 
 import AppKit
 
-typealias TerminalSessionFactory = @MainActor (NSRect) -> any TerminalSession
-
 @main
 @MainActor
 enum MoonRabbit {
@@ -52,6 +50,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     let fontPreference: TerminalFontPreference
     var terminalAttention = TerminalAttentionEnvironment()
     private(set) var controllers: [TerminalWindowController] = []
+    var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
 
     init(
         launchPlan: ShellLaunchPlan,
