@@ -3,22 +3,6 @@ import Testing
 @testable import MoonRabbit
 
 struct TerminalWorkspacePlanTests {
-    @Test
-    func findsAvailableDirectoriesAndPreservesTheLoginPlan() throws {
-        let login = ShellLaunchPlan(
-            executable: "/bin/zsh", arguments: [], argumentZero: "-zsh",
-            directory: "/home", environment: ["TERM": "xterm-256color"])
-        let snapshot = TerminalWorkspaceSnapshot(
-            directories: ["/project", "/deleted", nil], selectedTab: 2,
-            customTabTitles: [1: "Review", 3: "Missing tab"])
-        let plan = try #require(
-            TerminalWorkspacePlan(
-                snapshot: snapshot, defaultPlan: login, availableDirectories: ["/project"]))
-        #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/project"), login, login])
-        #expect(plan.tabs.map(\.customTitle) == [nil, "Review", nil])
-        #expect(plan.selectedTab == 2)
-    }
-
     @Test(arguments: [-1, 1, Int.max])
     func invalidSelectionFallsBackToFirstTab(_ selection: Int) throws {
         let login = ShellLaunchPlan.login(shell: nil, homeDirectory: "/home")

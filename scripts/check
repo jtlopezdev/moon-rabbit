@@ -146,7 +146,7 @@ source_rules="$results/swift-source-rules"
 check_log "$results/source-rules-build.log" xcrun swiftc -parse-as-library -swift-version 6 \
     -warnings-as-errors -module-cache-path "$results/SourceRulesModuleCache" \
     -I "$swift_syntax" -L "$swift_syntax" -Xlinker -rpath -Xlinker "$swift_syntax" \
-    scripts/quality/SwiftSourceRules.swift -o "$source_rules"
+    scripts/quality/SwiftSourceRules.swift scripts/quality/SwiftSourceSyntax.swift -o "$source_rules"
 check_log "$results/source-rules-tests.log" python3 -B scripts/swift_source_rules_tests.py "$source_rules"
 check_log "$results/source-rules.log" "$source_rules" "$root" "${files[@]}"
 check_log "$results/format.log" format_lint "${files[@]}"

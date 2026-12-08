@@ -35,20 +35,25 @@ struct TerminalClosePolicyTests {
                 == expected)
     }
 
-    @Test(arguments: [
-        (nil, false, 0, TerminalQuitDecision.proceed),
-        (nil, false, 1, .confirm(1)),
-        (nil, false, 2, .confirm(2)),
-        (TerminalClosePrompt.quit(1), false, 0, .wait),
-        (.close, false, 1, .cancel),
-        (.closePane, false, 1, .cancel),
-        (.closeTab, true, 1, .wait),
-    ])
+    @Test(
+        arguments: [
+            (nil, false, [], [], .proceed),
+            (nil, false, [1], [], .confirm(1)),
+            (nil, false, [1, 2], [1], .confirm(2)),
+            (nil, false, [1], [1, 2], .proceed),
+            (nil, false, [1], [2], .confirm(1)),
+            (.quit(1), false, [], [], .wait),
+            (.close, false, [1], [], .cancel),
+            (.closePane, false, [1], [], .cancel),
+            (.closeTab, true, [1], [], .wait),
+        ] as [(TerminalClosePrompt?, Bool, [Int], [Int], TerminalQuitDecision)])
     func decidesWhetherQuitCanStart(
-        prompt: TerminalClosePrompt?, isWaiting: Bool, count: Int, expected: TerminalQuitDecision
+        prompt: TerminalClosePrompt?, isWaiting: Bool, protected: [Int], approved: [Int],
+        expected: TerminalQuitDecision
     ) {
         #expect(
             TerminalClosePolicy.quit(
-                pending: prompt, isWaiting: isWaiting, protectedSessions: count) == expected)
+                pending: prompt, isWaiting: isWaiting, protectedSessions: Set(protected),
+                approvedSessions: Set(approved)) == expected)
     }
 }

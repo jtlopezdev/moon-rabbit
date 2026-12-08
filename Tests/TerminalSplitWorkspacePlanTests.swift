@@ -22,7 +22,8 @@ struct TerminalSplitWorkspacePlanTests {
     @Test
     func resolvesEachRestoredPaneIndependentlyAndIgnoresSplitEntriesWithoutATab() throws {
         let snapshot = TerminalWorkspaceSnapshot(
-            directories: ["/one", "/deleted-primary", nil], selectedTab: 1,
+            directories: ["/one", "/deleted-primary", nil], selectedTab: 2,
+            customTabTitles: [1: "Review", 7: "Out of range"],
             splits: [
                 0: .init(
                     direction: .right, directory: "/deleted-secondary", selectsSecondary: false),
@@ -34,8 +35,9 @@ struct TerminalSplitWorkspacePlanTests {
         let plan = try #require(
             TerminalWorkspacePlan(
                 snapshot: decoded, defaultPlan: login, availableDirectories: ["/one", "/two"]))
-        #expect(plan.selectedTab == 1)
+        #expect(plan.selectedTab == 2)
         #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/one"), login, login])
+        #expect(plan.tabs.map(\.customTitle) == [nil, "Review", nil])
         let right = try #require(plan.tabs[0].split)
         #expect(right.direction == .right && right.launchPlan == login && !right.selectsSecondary)
         let below = try #require(plan.tabs[1].split)

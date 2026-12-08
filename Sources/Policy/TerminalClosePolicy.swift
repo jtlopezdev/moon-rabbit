@@ -32,12 +32,14 @@ enum TerminalClosePolicy {
         foreground != .inactive && (needsInput || foreground != .shell)
     }
 
-    static func quit(
-        pending: TerminalClosePrompt?, isWaiting: Bool, protectedSessions: Int
+    static func quit<Session: Hashable>(
+        pending: TerminalClosePrompt?, isWaiting: Bool, protectedSessions: Set<Session>,
+        approvedSessions: Set<Session>
     ) -> TerminalQuitDecision {
         if isWaiting { return .wait }
         if case .quit = pending { return .wait }
         if pending != nil { return .cancel }
-        return protectedSessions > 0 ? .confirm(protectedSessions) : .proceed
+        return protectedSessions.isSubset(of: approvedSessions)
+            ? .proceed : .confirm(protectedSessions.count)
     }
 }
