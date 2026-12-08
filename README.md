@@ -24,6 +24,7 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 | Select a tab by its position | ⌘1–⌘8 |
 | Select the last tab | ⌘9 |
 | Clear the focused pane’s scrollback and keep its live screen | ⌘K |
+| Export the focused pane’s scrollback and screen to a text file | ⌘⇧S |
 | Use selected terminal text as the Find query | ⌘E |
 | Open a second terminal side by side | ⌘D |
 | Open a second terminal below the first | ⌘⇧D |
