@@ -39,6 +39,7 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 - **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting if a command is still using the pane, a tool is waiting for you, or closing might interrupt work.
 - **Terminal bells.** A bell from an inactive pane marks its tab until you view that pane. An unread bell also requests Dock attention once when Moon Rabbit is in the background.
 - **Themes.** Choose **Moon Rabbit**, **Mercury Mist**, **Mars Afterglow**, **Jupiter Clover**, or **Venus Ribbon** from **View > Theme**. Moon Rabbit remembers your choice across windows and follows your Mac’s light or dark appearance.
+- **Terminal font.** Choose a monospace font installed on your Mac from **View > Terminal Font**. Moon Rabbit remembers the family across launches and keeps each pane’s text size when you change it.
 
 ### See when a tool needs you
 

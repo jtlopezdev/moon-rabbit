@@ -28,6 +28,7 @@ protocol TerminalSession: AnyObject {
 
     func installAppearance(theme: TerminalTheme)
     func applyTheme(_ theme: TerminalTheme)
+    func applyFont(_ font: NSFont)
     func find(_ sender: NSMenuItem)
     func zoomText(_ zoom: TerminalTextZoom)
     func performHistoryAction(_ action: TerminalHistoryAction)
@@ -74,9 +75,8 @@ final class SwiftTermSession: TerminalSession {
             termName: ShellEnvironment.terminalName, scrollback: 20_000,
             ansi256PaletteStrategy: .xterm)
         self.parentEnvironment = parentEnvironment
-        let size = CGFloat(TerminalTextZoom.defaultSize)
         terminal = SystemAppearanceTerminalView(
-            frame: frame, font: .monospacedSystemFont(ofSize: size, weight: .regular),
+            frame: frame, font: TerminalFontPreference.systemFont,
             options: options)
         terminal.registerFileDrops()
         terminal.optionAsMetaSide = .left
@@ -116,6 +116,11 @@ final class SwiftTermSession: TerminalSession {
         terminal.applyTheme(theme)
     }
 
+    func applyFont(_ font: NSFont) {
+        let resized = font.withSize(terminal.font.pointSize)
+        if terminal.font != resized { terminal.font = resized }
+    }
+
     func find(_ sender: NSMenuItem) {
         terminal.performFindPanelAction(sender)
     }
@@ -124,7 +129,7 @@ final class SwiftTermSession: TerminalSession {
         let current = Int(terminal.font.pointSize)
         let size = zoom.size(after: current)
         guard size != current else { return }
-        terminal.font = .monospacedSystemFont(ofSize: CGFloat(size), weight: .regular)
+        terminal.font = terminal.font.withSize(CGFloat(size))
     }
 
     func performHistoryAction(_ action: TerminalHistoryAction) {

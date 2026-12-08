@@ -71,8 +71,7 @@ extension TerminalWindowTests {
         #expect(zoomTranscript(terminal).contains("zoom-ready"))
     }
 
-    private func expectChildGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws
-    {
+    func expectChildGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws {
         let size = terminal.terminalDimensions
         terminal.send(txt: "\(marker)\n")
         try await waitFor("the live PTY to report the \(marker) grid") {
