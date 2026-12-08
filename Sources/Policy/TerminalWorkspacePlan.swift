@@ -2,29 +2,75 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 struct TerminalWorkspaceSnapshot: Codable {
+    struct Split: Codable {
+        let direction: SplitDirection
+        let directory: String?
+        let selectsSecondary: Bool
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, directories, selectedTab, customTabTitles, splits
+    }
+
+    private struct SplitEntry: Decodable {
+        let value: Split?
+
+        init(from decoder: any Decoder) { value = try? Split(from: decoder) }
+    }
+
     static let currentVersion = 1
 
     let version: Int
     let directories: [String?]
     let selectedTab: Int
     let customTabTitles: [Int: String]?
+    let splits: [Int: Split]?
     var isRestorable: Bool { version == Self.currentVersion && !directories.isEmpty }
+
+    var directoryCandidates: Set<String> {
+        Set(directories.compactMap { $0 }).union(
+            directories.indices.compactMap { splits?[$0]?.directory })
+    }
 
     init(
         directories: [String?], selectedTab: Int, customTabTitles: [Int: String] = [:],
-        version: Int = Self.currentVersion
+        splits: [Int: Split] = [:], version: Int = Self.currentVersion
     ) {
         self.version = version
         self.directories = directories
         self.selectedTab = selectedTab
         self.customTabTitles = customTabTitles.isEmpty ? nil : customTabTitles
+        self.splits = splits.isEmpty ? nil : splits
+    }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try fields.decode(Int.self, forKey: .version)
+        let directories = try fields.decode([String?].self, forKey: .directories)
+        let selectedTab = try fields.decode(Int.self, forKey: .selectedTab)
+        let titles = try fields.decodeIfPresent([Int: String].self, forKey: .customTabTitles)
+        let entries = (try? fields.decode([String: SplitEntry].self, forKey: .splits)) ?? [:]
+        let validSplits = Dictionary(
+            uniqueKeysWithValues: directories.indices.compactMap { index in
+                entries[String(index)]?.value.map { (index, $0) }
+            })
+        self.init(
+            directories: directories, selectedTab: selectedTab, customTabTitles: titles ?? [:],
+            splits: validSplits, version: version)
     }
 }
 
 struct TerminalWorkspacePlan {
+    struct Split {
+        let direction: SplitDirection
+        let launchPlan: ShellLaunchPlan
+        let selectsSecondary: Bool
+    }
+
     struct Tab {
         let launchPlan: ShellLaunchPlan
         let customTitle: String?
+        let split: Split?
     }
 
     let tabs: [Tab]
@@ -36,11 +82,19 @@ struct TerminalWorkspacePlan {
     ) {
         guard snapshot.isRestorable else { return nil }
 
-        tabs = snapshot.directories.enumerated().map { index, directory in
+        func launchPlan(in directory: String?) -> ShellLaunchPlan {
             let available = directory.flatMap { availableDirectories.contains($0) ? $0 : nil }
+            return defaultPlan.startingIn(available)
+        }
+        tabs = snapshot.directories.enumerated().map { index, directory in
+            let split = snapshot.splits?[index].map { saved in
+                Split(
+                    direction: saved.direction, launchPlan: launchPlan(in: saved.directory),
+                    selectsSecondary: saved.selectsSecondary)
+            }
             return Tab(
-                launchPlan: defaultPlan.startingIn(available),
-                customTitle: snapshot.customTabTitles?[index])
+                launchPlan: launchPlan(in: directory),
+                customTitle: snapshot.customTabTitles?[index], split: split)
         }
         selectedTab =
             snapshot.directories.indices.contains(snapshot.selectedTab) ? snapshot.selectedTab : 0

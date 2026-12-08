@@ -58,7 +58,7 @@ extension TerminalWindowTests {
         defer { app.close() }
         let tab = try #require(app.delegate.controllers.first)
         try await waitFor("the shell to use the now-available directory") {
-            workspaceOutput(tab).contains("started:\(directory)")
+            workspaceOutput(tab.terminal).contains("started:\(directory)")
         }
     }
 
@@ -73,7 +73,7 @@ extension TerminalWindowTests {
         try #require(app.delegate.controllers.count == 2)
         let second = try #require(app.delegate.controllers.last)
         let secondWindow = try #require(second.window)
-        try await changeWorkspaceDirectory(in: second, to: "/private/etc")
+        try await changeWorkspaceDirectory(in: second.terminal, to: "/private/etc")
         secondWindow.makeKeyAndOrderFront(nil)
         try #require(app.delegate.activeController === second)
 
@@ -92,7 +92,7 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         #expect(app.delegate.controllers.count == 1)
         try await waitFor("the default shell to launch") {
-            workspaceOutput(controller).contains("started:/private/tmp")
+            workspaceOutput(controller.terminal).contains("started:/private/tmp")
         }
     }
 
@@ -105,7 +105,7 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        try await changeWorkspaceDirectory(in: controller, to: "/private/etc")
+        try await changeWorkspaceDirectory(in: controller.terminal, to: "/private/etc")
         controller.terminal.send(txt: "block\n")
         try await waitFor("a shell that needs input") { controller.needsInput }
 
@@ -127,7 +127,7 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         try await waitFor("the idle shell") {
-            workspaceOutput(controller).contains("started:/private/var")
+            workspaceOutput(controller.terminal).contains("started:/private/var")
                 && !controller.requiresCloseConfirmation
         }
 
@@ -145,12 +145,12 @@ extension TerminalWindowTests {
         defer { app.close() }
         let first = try #require(app.delegate.controllers.first)
         let firstWindow = try #require(first.window)
-        try await changeWorkspaceDirectory(in: first, to: "/private/var")
+        try await changeWorkspaceDirectory(in: first.terminal, to: "/private/var")
         try await editTabTitle("Review", in: app, window: firstWindow)
         try app.press("t", keyCode: 17, in: firstWindow)
         let second = try #require(app.delegate.controllers.last)
         try #require(second !== first)
-        try await changeWorkspaceDirectory(in: second, to: "/private/etc")
+        try await changeWorkspaceDirectory(in: second.terminal, to: "/private/etc")
         try await waitFor("the two native tab titles") {
             firstWindow.tab.toolTip == "Workspace /private/var"
                 && second.window?.tab.toolTip == "Workspace /private/etc"
@@ -179,7 +179,7 @@ extension TerminalWindowTests {
         return group
     }
 
-    private func quitWorkspace(_ app: AppFixture) throws {
+    func quitWorkspace(_ app: AppFixture) throws {
         try #require(app.delegate.applicationShouldTerminate(app.application) == .terminateNow)
         let notification = Notification(
             name: NSApplication.willTerminateNotification, object: app.application)
@@ -192,16 +192,21 @@ extension TerminalWindowTests {
     private func seedWorkspace(
         _ directories: [String?], selectedTab: Int, in defaults: UserDefaults
     ) throws {
-        let snapshot = TerminalWorkspaceSnapshot(directories: directories, selectedTab: selectedTab)
+        try seedWorkspace(
+            TerminalWorkspaceSnapshot(directories: directories, selectedTab: selectedTab),
+            in: defaults)
+    }
+
+    func seedWorkspace(_ snapshot: TerminalWorkspaceSnapshot, in defaults: UserDefaults) throws {
         defaults.set(try JSONEncoder().encode(snapshot), forKey: workspaceKey)
     }
 
-    private func changeWorkspaceDirectory(in controller: TerminalWindowController, to path: String)
+    func changeWorkspaceDirectory(in terminal: LocalProcessTerminalView, to path: String)
         async throws
     {
-        controller.terminal.send(txt: path + "\n")
+        terminal.send(txt: path + "\n")
         try await waitFor("shell to change directory to \(path)") {
-            workspaceOutput(controller).contains("changed:\(path)")
+            workspaceOutput(terminal).contains("changed:\(path)")
         }
     }
 
@@ -212,18 +217,18 @@ extension TerminalWindowTests {
         try #require(tabs.count == directories.count)
         for (tab, directory) in zip(tabs, directories) {
             try await waitFor("fresh shell to start in \(directory)") {
-                workspaceOutput(tab).contains("started:\(directory)")
+                workspaceOutput(tab.terminal).contains("started:\(directory)")
             }
         }
         let shells = tabs.map { $0.terminal.process.shellPid }
         #expect(shells.allSatisfy { $0 > 0 } && Set(shells).count == directories.count)
     }
 
-    private func workspaceOutput(_ controller: TerminalWindowController) -> String {
-        String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
+    func workspaceOutput(_ terminal: LocalProcessTerminalView) -> String {
+        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
     }
 
-    private var workspaceShell: ShellLaunchPlan {
+    var workspaceShell: ShellLaunchPlan {
         shellFixture(
             #"""
             /bin/stty -echo || exit 1

@@ -12,6 +12,10 @@ final class TerminalWindow: NSWindow {
     private let chrome = NSView()
     private let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
+    var splitDirection: SplitDirection? {
+        guard split.arrangedSubviews.count == 2 else { return nil }
+        return split.isVertical ? .right : .below
+    }
     var onResponderFocused: ((NSView) -> Void)?
     var onReveal: (() -> Void)?
     weak var scrollbackExports: TerminalScrollbackExports?
