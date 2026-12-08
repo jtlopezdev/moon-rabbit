@@ -228,6 +228,8 @@ extension TerminalApplicationDelegate {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(
             withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let clear = #selector(SystemAppearanceTerminalView.clearTerminalScrollback(_:))
+        edit.addItem(withTitle: "Clear Scrollback", action: clear, keyEquivalent: "k")
         let find = NSMenu(title: "Find")
         addFindItem("Find…", action: .showFindPanel, key: "f", to: find)
         addFindItem("Find Next", action: .next, key: "g", to: find)
