@@ -230,20 +230,7 @@ extension TerminalApplicationDelegate {
             withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let clear = #selector(SystemAppearanceTerminalView.clearTerminalScrollback(_:))
         edit.addItem(withTitle: "Clear Scrollback", action: clear, keyEquivalent: "k")
-        let find = NSMenu(title: "Find")
-        addFindItem("Find…", action: .showFindPanel, key: "f", to: find)
-        addFindItem("Find Next", action: .next, key: "g", to: find)
-        addFindItem("Find Previous", action: .previous, key: "G", to: find)
-        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = find
+        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
         return edit
-    }
-
-    private func addFindItem(
-        _ title: String, action: NSFindPanelAction, key: String, to menu: NSMenu
-    ) {
-        let item = menu.addItem(
-            withTitle: title, action: #selector(findInTerminal(_:)), keyEquivalent: key)
-        item.target = self
-        item.tag = Int(action.rawValue)
     }
 }
