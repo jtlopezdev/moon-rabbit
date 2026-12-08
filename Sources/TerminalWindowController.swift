@@ -8,7 +8,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private var panes: [TerminalPane]
     private var activePane: TerminalPane
     private let closeConfirmation: TerminalCloseConfirmation
-    private let attentionChanged: ((TerminalPane) -> Void)?
+    private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     var onClose: ((TerminalWindowController) -> Void)?
     private let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     private let isUnoccluded: @MainActor (NSWindow) -> Bool
@@ -37,11 +37,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
             $0.occlusionState.contains(.visible)
         },
-        attentionChanged: ((TerminalPane) -> Void)? = nil
+        notify: ((TerminalPane, TerminalPaneNotification) -> Void)? = nil
     ) {
         self.isUnoccluded = isUnoccluded
-        self.attentionChanged = attentionChanged
-        let pane = TerminalPane(session: session, attentionChanged: attentionChanged)
+        self.notify = notify
+        let pane = TerminalPane(session: session, notify: notify)
         panes = [pane]
         activePane = pane
         self.closeConfirmation = closeConfirmation
@@ -101,8 +101,7 @@ extension TerminalWindowController {
     func split(_ direction: SplitDirection, plan: ShellLaunchPlan, make: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
         let plan = plan.startingIn(directoryForNewShell)
-        let pane = TerminalPane(
-            session: make(activePane.view.frame), attentionChanged: attentionChanged)
+        let pane = TerminalPane(session: make(activePane.view.frame), notify: notify)
         pane.prepare(plan)
         panes.append(pane)
         window.addSplitPane(pane.view, direction: direction)

@@ -10,9 +10,9 @@ extension TerminalWindowTests {
         let system = UNUserNotificationCenter.current()
         let previous = system.delegate
         defer { system.delegate = previous }
-        let center = AttentionNotificationCenter()
+        let center = TerminalNotificationCenter()
         center.registerForSystemResponses()
-        _ = AttentionNotificationCenter()
+        _ = TerminalNotificationCenter()
         #expect(system.delegate === center)
     }
 
@@ -168,8 +168,8 @@ final class NotificationProbe {
     }
 
     @discardableResult
-    func install(in app: AppFixture) -> AttentionNotificationCenter {
-        let center = AttentionNotificationCenter(
+    func install(in app: AppFixture) -> TerminalNotificationCenter {
+        let center = TerminalNotificationCenter(
             system: .init(
                 requestAuthorization: { [self] in
                     requested.append($0)
