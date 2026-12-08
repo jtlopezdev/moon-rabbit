@@ -249,8 +249,9 @@ check_microphone_usage "$debug_info"
 check_folder_open_type "$debug_info"
 python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files"
 echo '==> Release build and bundle'
+# Apply the app's architecture to SwiftPM dependencies as well.
 check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
-    -destination 'generic/platform=macOS' -configuration Release build
+    -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
 release_app="$derived_data/Build/Products/Release/Moon Rabbit.app"
 release_executable="$release_app/Contents/MacOS/Moon Rabbit"
 release_info="$release_app/Contents/Info.plist"
