@@ -3,7 +3,7 @@
 
 import CoreGraphics
 
-enum SplitDirection {
+enum SplitDirection: String, Codable {
     case right
     case below
 

@@ -14,16 +14,18 @@ struct TerminalWorkspaceRestoration {
 
     func reopen(
         from defaultPlan: ShellLaunchPlan,
-        open: (TerminalWindowController?, ShellLaunchPlan) -> TerminalWindowController
+        open: (TerminalWindowController?, TerminalWorkspacePlan.Tab) -> TerminalWindowController
     ) {
         guard let plan = restorePlan(from: defaultPlan) else {
-            _ = open(nil, defaultPlan)
+            _ = open(
+                nil,
+                TerminalWorkspacePlan.Tab(launchPlan: defaultPlan, customTitle: nil, split: nil))
             return
         }
         var previous: TerminalWindowController?
         var selectedWindow: NSWindow?
         for (index, tab) in plan.tabs.enumerated() {
-            let controller = open(previous, tab.launchPlan)
+            let controller = open(previous, tab)
             (controller.window as? TerminalWindow)?.setCustomTabTitle(tab.customTitle)
             previous = controller
             if index == plan.selectedTab { selectedWindow = controller.window }
@@ -37,7 +39,7 @@ struct TerminalWorkspaceRestoration {
             snapshot.isRestorable
         else { return nil }
 
-        let directories = Set(snapshot.directories.compactMap { $0 }).filter(isUsableLocalDirectory)
+        let directories = snapshot.directoryCandidates.filter(isUsableLocalDirectory)
         return TerminalWorkspacePlan(
             snapshot: snapshot, defaultPlan: defaultPlan, availableDirectories: directories)
     }
@@ -47,6 +49,12 @@ struct TerminalWorkspaceRestoration {
             defaults.removeObject(forKey: Self.key)
             return
         }
+        if let data = try? JSONEncoder().encode(snapshot(in: window)) {
+            defaults.set(data, forKey: Self.key)
+        }
+    }
+
+    private func snapshot(in window: NSWindow) -> TerminalWorkspaceSnapshot {
         let group = window.tabGroup
         let selectedWindow = group?.selectedWindow ?? window
         let tabs = (group?.windows ?? [window]).compactMap {
@@ -61,12 +69,24 @@ struct TerminalWorkspaceRestoration {
                 }
                 return (index, title)
             })
-        let snapshot = TerminalWorkspaceSnapshot(
-            directories: tabs.map(\.shellDirectory), selectedTab: selectedTab,
-            customTabTitles: customTabTitles)
-        if let data = try? JSONEncoder().encode(snapshot) {
-            defaults.set(data, forKey: Self.key)
-        }
+        let splits = Dictionary(
+            uniqueKeysWithValues: tabs.enumerated().compactMap { index, controller in
+                savedSplit(in: controller).map { (index, $0) }
+            })
+        return TerminalWorkspaceSnapshot(
+            directories: tabs.map { $0.terminalPanes.first?.session.shellDirectory() },
+            selectedTab: selectedTab, customTabTitles: customTabTitles, splits: splits)
+    }
+
+    private func savedSplit(in controller: TerminalWindowController) -> TerminalWorkspaceSnapshot
+        .Split?
+    {
+        guard let direction = controller.terminalWindow?.splitDirection,
+            let secondary = controller.terminalPanes.dropFirst().first
+        else { return nil }
+        return .init(
+            direction: direction, directory: secondary.session.shellDirectory(),
+            selectsSecondary: controller.activePane === secondary)
     }
 
     private func workspaceWindow(

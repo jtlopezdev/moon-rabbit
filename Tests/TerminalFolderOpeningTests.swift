@@ -23,6 +23,7 @@ extension TerminalWindowTests {
         let sessions = delegate.controllers
         try #require(sessions.count == 2)
         #expect(sessions.allSatisfy(isStandalone))
+        #expect(sessions.allSatisfy { $0.paneViews.count == 1 })
         for (controller, directory) in zip(sessions, [fixture.first, fixture.second]) {
             try await expectFolderShell(controller, at: directory.path)
         }
@@ -43,6 +44,7 @@ extension TerminalWindowTests {
 
         let controller = try #require(delegate.controllers.first)
         #expect(delegate.controllers.count == 1)
+        #expect(controller.paneViews.count == 2)
         try await expectFolderShell(controller, at: "/private/etc")
     }
 
@@ -86,8 +88,12 @@ extension TerminalWindowTests {
 
     private func folderDefaultsWithSavedWorkspace() throws -> UserDefaults {
         let defaults = AppFixture.isolatedDefaults()
-        let workspace = TerminalWorkspaceSnapshot(directories: ["/private/etc"], selectedTab: 0)
-        defaults.set(try JSONEncoder().encode(workspace), forKey: "terminalWorkspace")
+        let workspace = TerminalWorkspaceSnapshot(
+            directories: ["/private/etc"], selectedTab: 0,
+            splits: [
+                0: .init(direction: .below, directory: "/private/var", selectsSecondary: false)
+            ])
+        try seedWorkspace(workspace, in: defaults)
         return defaults
     }
 
