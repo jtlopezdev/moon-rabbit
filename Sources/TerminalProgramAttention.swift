@@ -25,6 +25,7 @@ final class TerminalProgramAttention {
     private var task: Task<Void, Never>?
 
     var programStatuses: [ProgramStatus] { reports.programStatuses }
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] { reports.attentionEpisodes }
 
     init(
         terminal: LocalProcessTerminalView,
@@ -80,20 +81,20 @@ private struct DiscardingTerminalHostEvents: TerminalHostEventReceiver {
 }
 
 private final class TerminalAttentionReports: TerminalHostEventReceiver {
-    private let state = Mutex(ProgramAttentionState())
+    private let state = Mutex((program: ProgramAttentionState(), episodes: AttentionEpisodes()))
     private let foregroundJob: @Sendable () -> TerminalForegroundJob?
 
     init(foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?) {
         self.foregroundJob = foregroundJob
     }
 
-    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0 }.jobs }
-    var programStatuses: [ProgramStatus] { state.withLock { $0 }.statuses }
+    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.program }.jobs }
+    var programStatuses: [ProgramStatus] { state.withLock { $0.program }.statuses }
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] { state.withLock { $0.episodes.current } }
 
     var shouldWatch: Bool {
         let snapshot = state.withLock { $0 }
-        return !snapshot.jobs.isEmpty
-            && ProgramAttention.needsInput(for: snapshot.statuses)
+        return snapshot.episodes.current[.needsInput] != nil && !snapshot.program.jobs.isEmpty
     }
 
     func receive(_ event: TerminalHostEvent) -> Bool {
@@ -105,15 +106,7 @@ private final class TerminalAttentionReports: TerminalHostEventReceiver {
         case .programStatus(let change):
             return observe(change)
         case .userInput:
-            return acknowledgeResult()
-        }
-    }
-
-    private func acknowledgeResult() -> Bool {
-        state.withLock { state in
-            guard let updated = state.acknowledgingResult() else { return false }
-            state = updated
-            return true
+            return update { $0.acknowledgingResult() }
         }
     }
 
@@ -134,11 +127,12 @@ private final class TerminalAttentionReports: TerminalHostEventReceiver {
         update { $0.clearingStatusReports(revisions: revisions) }
     }
 
-    private func update(_ reduce: (ProgramAttentionState) -> ProgramAttentionState) -> Bool {
+    private func update(_ reduce: (ProgramAttentionState) -> ProgramAttentionState?) -> Bool {
         state.withLock { state in
-            let updated = reduce(state)
-            guard updated != state else { return false }
-            state = updated
+            guard let updated = reduce(state.program), updated != state.program else {
+                return false
+            }
+            state = (updated, state.episodes.observing(updated.statuses))
             return true
         }
     }

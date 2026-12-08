@@ -19,6 +19,9 @@ enum MoonRabbit {
         let delegate = TerminalApplicationDelegate(launchPlan: LoginAccount.launchPlan()) {
             SwiftTermSession(frame: $0)
         }
+        let notificationCenter = AttentionNotificationCenter()
+        delegate.installNotifications(using: notificationCenter)
+        notificationCenter.registerForSystemResponses()
         application.delegate = delegate
         withExtendedLifetime(delegate) {
             application.run()
@@ -36,6 +39,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
     private let workspace: TerminalWorkspaceRestoration
     private var lifecycle = Lifecycle.launching
+    private var notifications: TerminalAttentionNotifications?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
     private(set) var controllers: [TerminalWindowController] = []
@@ -70,6 +74,33 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        notifications?.didBecomeActive()
+    }
+
+    func installNotifications(
+        using center: AttentionNotificationCenter,
+        isActive: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive }
+    ) {
+        guard notifications == nil else { return }
+        notifications = TerminalAttentionNotifications(center: center, isActive: isActive)
+        center.openPane = { [weak self] id in
+            guard let self, lifecycle == .running, closeConfirmation.pendingPrompt == nil else {
+                return
+            }
+            openAttentionPane(id)
+        }
+    }
+
+    @objc func enableDesktopNotifications(_ sender: Any?) {
+        notifications?.requestPermission { [weak self] result in
+            guard let self, lifecycle == .running, closeConfirmation.pendingPrompt == nil else {
+                return
+            }
+            showNotificationPermissionResult(result, in: availableSheetWindow)
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         requestTermination { approved in sender.reply(toApplicationShouldTerminate: approved) }
     }
@@ -83,12 +114,12 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         }
         let count = controllers.reduce(0) { $0 + $1.protectedSessionCount }
         guard count > 0 else { return .terminateNow }
-        guard let window = terminationSheetWindow else { return .terminateCancel }
+        guard let window = availableSheetWindow else { return .terminateCancel }
         closeConfirmation.ask(.quit(count), in: window, reply: reply)
         return .terminateLater
     }
 
-    private var terminationSheetWindow: NSWindow? {
+    private var availableSheetWindow: NSWindow? {
         if let window = activeController?.window, window.canPresentCloseConfirmation {
             return window
         }
@@ -100,6 +131,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         lifecycle = .terminating
         workspace.save(in: NSApplication.shared, controllers: controllers)
         directoryTitlePolling.stop()
+        notifications?.stop()
         for controller in controllers {
             controller.closeSession()
         }
@@ -139,7 +171,8 @@ extension TerminalApplicationDelegate {
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
-            isUnoccluded: directoryTitlePolling.isUnoccluded)
+            isUnoccluded: directoryTitlePolling.isUnoccluded,
+            attentionChanged: { [weak self] pane in self?.notifications?.observe(pane) })
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)
         }
@@ -210,38 +243,5 @@ extension TerminalApplicationDelegate {
             withTitle: title, action: #selector(findInTerminal(_:)), keyEquivalent: key)
         item.target = self
         item.tag = Int(action.rawValue)
-    }
-}
-
-extension TerminalApplicationDelegate {
-    @objc func jumpToNextNeedsInput(_ sender: Any?) {
-        let panes = controllersInTabOrder.flatMap {
-            controller -> [(view: NSView, needsInput: Bool, window: NSWindow)] in
-            guard let window = controller.window else { return [] }
-            let acceptsFocus = window.attachedSheet == nil
-            return controller.attentionPanes.map {
-                (view: $0.view, needsInput: $0.needsInput && acceptsFocus, window: window)
-            }
-        }
-        let activeView = activeController?.terminalView
-        let current = panes.firstIndex { $0.view === activeView }
-        guard let index = ProgramAttention.nextTab(after: current, in: panes.map(\.needsInput))
-        else {
-            return
-        }
-        let window = panes[index].window
-        window.tabGroup?.selectedWindow = window
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(panes[index].view)
-    }
-
-    private var controllersInTabOrder: [TerminalWindowController] {
-        // Keep window groups in creation order so changing focus doesn't reorder the cycle.
-        var seenGroups = Set<ObjectIdentifier>()
-        return controllers.flatMap { controller -> [TerminalWindowController] in
-            guard let group = controller.window?.tabGroup else { return [controller] }
-            guard seenGroups.insert(ObjectIdentifier(group)).inserted else { return [] }
-            return group.windows.compactMap { $0.windowController as? TerminalWindowController }
-        }
     }
 }
