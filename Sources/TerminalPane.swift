@@ -22,10 +22,14 @@ final class TerminalPane {
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
+    private var closedDirectory: String?
     private(set) var hasUnreadBell = false
     private(set) var terminalNotificationToken: UUID?
 
     var view: NSView { session.view }
+    var workspaceDirectory: String? {
+        session.isClosed ? closedDirectory : session.shellDirectory()
+    }
 
     var needsInput: Bool { attentionEpisodes[.needsInput] != nil }
 
@@ -127,14 +131,16 @@ final class TerminalPane {
         }
     }
 
-    func close() {
-        guard !session.isClosed else { return }
+    func close() -> TerminalChildReaped? {
+        guard !session.isClosed else { return nil }
+        closedDirectory = session.shellDirectory()
         hasUnreadBell = false
         terminalNotificationToken = nil
         session.onEvent = nil
         session.onNotification = nil
-        session.close()
+        let child = session.close()
         notify?(self, .attentionChanged)
+        return child
     }
 }
 

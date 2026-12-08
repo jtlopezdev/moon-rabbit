@@ -8,6 +8,20 @@ enum TerminalForeground: Equatable {
     case unknown
 }
 
+enum TerminalClosePrompt: Equatable, Sendable {
+    case close
+    case closePane
+    case closeTab
+    case quit(Int)
+}
+
+enum TerminalQuitDecision: Equatable {
+    case wait
+    case cancel
+    case proceed
+    case confirm(Int)
+}
+
 enum TerminalClosePolicy {
     static func foreground(shellGroup: Int32, terminalGroup: Int32?) -> TerminalForeground {
         guard shellGroup > 0, let terminalGroup, terminalGroup > 0 else { return .unknown }
@@ -16,5 +30,14 @@ enum TerminalClosePolicy {
 
     static func requiresConfirmation(foreground: TerminalForeground, needsInput: Bool) -> Bool {
         foreground != .inactive && (needsInput || foreground != .shell)
+    }
+
+    static func quit(
+        pending: TerminalClosePrompt?, isWaiting: Bool, protectedSessions: Int
+    ) -> TerminalQuitDecision {
+        if isWaiting { return .wait }
+        if case .quit = pending { return .wait }
+        if pending != nil { return .cancel }
+        return protectedSessions > 0 ? .confirm(protectedSessions) : .proceed
     }
 }

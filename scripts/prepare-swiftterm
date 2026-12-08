@@ -9,6 +9,7 @@ revision=$(cat Config/SwiftTermRevision)
 patches=(
     "$PWD/Config/SwiftTermClipboard.patch"
     "$PWD/Config/SwiftTermHostEvents.patch"
+    "$PWD/Config/SwiftTermProcessShutdown.patch"
     "$PWD/Config/SwiftTermHostColors.patch"
     "$PWD/Config/SwiftTermMetalShutdown.patch"
     "$PWD/Config/SwiftTermSemanticHistory.patch"

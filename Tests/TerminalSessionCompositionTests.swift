@@ -123,6 +123,15 @@ extension TerminalWindowTests {
         let pane = TerminalPane(session: session)
         #expect(pane.tabIndicator == .resultReady)
         #expect(session.attentionSnapshotReads == 1)
+
+        session.latestProgramStatuses.append(
+            ProgramStatus(id: "worker", state: .blocked, isAcknowledged: false))
+        #expect(pane.tabIndicator == .needsInput)
+        #expect(session.attentionSnapshotReads == 2)
+
+        session.exit(0)
+        #expect(pane.tabIndicator == .resultReady)
+        #expect(!pane.needsInput)
     }
 
     private var compositionLaunchPlan: ShellLaunchPlan {
@@ -162,6 +171,7 @@ final class CompositionSession: TerminalSession {
     private(set) var directoryReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
+    var childReaped: TerminalChildReaped?
     var directory: String?
     var backgroundColor = NSColor.windowBackgroundColor
 
@@ -197,8 +207,10 @@ final class CompositionSession: TerminalSession {
         onEvent?(.exited(code))
     }
 
-    func close() {
+    @discardableResult
+    func close() -> TerminalChildReaped? {
         isClosed = true
+        return childReaped
     }
 
     func shellDirectory() -> String? {
