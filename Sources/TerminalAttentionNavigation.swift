@@ -23,16 +23,17 @@ extension TerminalApplicationDelegate {
     }
 
     func openAttentionPane(_ id: UUID) {
-        for controller in controllers {
-            guard let pane = controller.terminalPanes.first(where: { $0.notificationID == id }),
-                !pane.session.isClosed, let window = controller.window,
-                window.attachedSheet == nil, window.tabGroup?.selectedWindow?.attachedSheet == nil
-            else { continue }
-            NSApplication.shared.activate()
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            focusPane(pane.view, in: window)
-            return
-        }
+        guard let pane = terminalPane(id: id), !pane.session.isClosed,
+            let window = pane.view.window,
+            window.attachedSheet == nil, window.tabGroup?.selectedWindow?.attachedSheet == nil
+        else { return }
+        NSApplication.shared.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        focusPane(pane.view, in: window)
+    }
+
+    func terminalPane(id: UUID) -> TerminalPane? {
+        controllers.lazy.flatMap(\.terminalPanes).first { $0.notificationID == id }
     }
 
     private func focusPane(_ view: NSView, in window: NSWindow) {

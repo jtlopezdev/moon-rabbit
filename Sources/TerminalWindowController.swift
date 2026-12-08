@@ -54,7 +54,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         window.install(terminalView)
         window.applyTheme(theme)
         window.onResponderFocused = { [weak self] view in self?.responderFocused(view) }
-        window.onTabSelected = { [weak self] in self?.acknowledgeViewedBell() }
+        window.onTabSelected = { [weak self] in self?.acknowledgeViewedPane() }
         installAppearance(for: pane, theme: window.theme)
         applyActivePanePresentation()
         window.minSize = NSSize(width: 260, height: 150)

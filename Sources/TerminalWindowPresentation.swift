@@ -33,20 +33,20 @@ extension TerminalWindowController {
     func receiveBell(from pane: TerminalPane) -> Bool {
         guard !pane.session.isClosed else { return false }
         terminalWindow?.watchTabSelection()
-        let exposure = terminalAttention.exposure(
-            in: terminalWindow, paneIsActive: pane === activePane)
-        let action = TerminalBellAction.receive(in: exposure, alreadyUnread: pane.hasUnreadBell)
+        let action = TerminalBellAction.receive(
+            in: exposure(of: pane), alreadyUnread: pane.hasUnreadBell)
         guard action != .ignore else { return false }
-        pane.setBellUnread(true)
+        pane.recordUnreadBell()
         if action == .markUnreadAndBounce { terminalAttention.requestDockAttention() }
         return true
     }
 
-    func acknowledgeViewedBell() {
-        guard activePane.hasUnreadBell,
-            terminalAttention.exposure(in: terminalWindow, paneIsActive: true) == .viewed
-        else { return }
-        activePane.setBellUnread(false)
+    func exposure(of pane: TerminalPane) -> TerminalPaneExposure {
+        terminalAttention.exposure(in: terminalWindow, paneIsActive: pane === activePane)
+    }
+
+    func acknowledgeViewedPane() {
+        guard exposure(of: activePane) == .viewed, activePane.markViewed() else { return }
         updateTabBadge()
     }
 
@@ -54,7 +54,7 @@ extension TerminalWindowController {
 
     func windowDidBecomeKey(_: Notification) {
         refreshVisibleTabGroupDirectoryTitles()
-        acknowledgeViewedBell()
+        acknowledgeViewedPane()
     }
 
     func windowDidBecomeMain(_: Notification) {
@@ -91,6 +91,6 @@ extension TerminalWindowController {
         terminalWindow?.setFocusedPane(activePane.view)
         updateTitle(for: activePane)
         updateBackground(for: activePane)
-        acknowledgeViewedBell()
+        acknowledgeViewedPane()
     }
 }
