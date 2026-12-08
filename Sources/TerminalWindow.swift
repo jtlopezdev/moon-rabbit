@@ -16,7 +16,7 @@ final class TerminalWindow: NSWindow {
         guard split.arrangedSubviews.count == 2 else { return nil }
         return split.isVertical ? .right : .below
     }
-    var onResponderFocused: ((NSView) -> Void)?
+    var onFirstResponderChanged: ((NSResponder?) -> Void)?
     var onReveal: (() -> Void)?
     weak var scrollbackExports: TerminalScrollbackExports?
     var onTabSelected: (() -> Void)?
@@ -87,9 +87,7 @@ final class TerminalWindow: NSWindow {
     @discardableResult
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let accepted = super.makeFirstResponder(responder)
-        if accepted, let view = firstResponder as? NSView {
-            onResponderFocused?(view)
-        }
+        if accepted { onFirstResponderChanged?(firstResponder) }
         return accepted
     }
 

@@ -1,0 +1,86 @@
+import AppKit
+import Carbon.HIToolbox
+import Testing
+
+@testable import MoonRabbit
+
+@MainActor
+final class SecureKeyboardFixture {
+    let app: AppFixture
+    let window: NSWindow
+    let terminal: NSView
+    let item: NSMenuItem
+    private let probe: SecureKeyboardProbe
+
+    var calls: [SecureKeyboardAction] { probe.calls }
+    var result: OSStatus {
+        get { probe.result }
+        set { probe.result = newValue }
+    }
+
+    init() throws {
+        let probe = SecureKeyboardProbe()
+        let app = Self.openApp(probe: probe)
+        do {
+            let controller = try #require(app.delegate.controllers.first)
+            window = try #require(controller.window)
+            terminal = controller.terminalView
+            item = try #require(
+                app.application.mainMenu?.items.first?.submenu?.item(
+                    withTitle: "Secure Keyboard Entry"))
+        } catch {
+            app.close()
+            throw error
+        }
+        probe.keyWindow = window
+        self.app = app
+        self.probe = probe
+    }
+
+    private static func openApp(probe: SecureKeyboardProbe) -> AppFixture {
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: ProgramBadgeFixture.shell, defaults: AppFixture.isolatedDefaults()
+        ) { SwiftTermSession(frame: $0) }
+        delegate.terminalAttention.isApplicationActive = { probe.active }
+        delegate.terminalAttention.keyWindow = { probe.keyWindow }
+        delegate.installSecureKeyboard(using: probe.apply)
+        let app = AppFixture(unlaunched: delegate)
+        app.finishLaunching()
+        return app
+    }
+
+    func toggle() {
+        guard let menu = item.menu else {
+            Issue.record("Missing application menu")
+            return
+        }
+        menu.performActionForItem(at: menu.index(of: item))
+        updateMenu()
+    }
+
+    func updateMenu() { item.menu?.update() }
+
+    func setActive(_ active: Bool) {
+        probe.active = active
+        if active {
+            app.delegate.applicationDidBecomeActive(
+                Notification(name: NSApplication.didBecomeActiveNotification))
+        } else {
+            app.delegate.applicationDidResignActive(
+                Notification(name: NSApplication.didResignActiveNotification))
+        }
+    }
+}
+
+@MainActor
+private final class SecureKeyboardProbe {
+    var active = true
+    weak var keyWindow: NSWindow?
+    private(set) var calls: [SecureKeyboardAction] = []
+    var result: OSStatus = 0
+
+    func apply(_ action: SecureKeyboardAction) -> OSStatus {
+        calls.append(action)
+        return result
+    }
+}
