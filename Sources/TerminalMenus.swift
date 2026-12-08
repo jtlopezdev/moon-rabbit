@@ -130,6 +130,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
             return activeController?.canFocusOtherPane == true
         }
         if item.action == #selector(renameTab(_:)) { return tabRenameWindow != nil }
+        if item.action == #selector(selectNumberedTab(_:)) { return numberedTab(for: item) != nil }
         guard item.action == #selector(toggleOptionAsMeta(_:)) else { return true }
         let terminal = optionMetaTerminal
         item.state = terminal?.optionAsMetaKey == true ? .on : .off
@@ -164,6 +165,8 @@ extension TerminalApplicationDelegate {
         window.addItem(
             withTitle: "Show Next Tab", action: #selector(NSWindow.selectNextTab(_:)),
             keyEquivalent: "}")
+        window.addItem(withTitle: "Select Tab", action: nil, keyEquivalent: "").submenu =
+            makeNumberedTabMenu()
         window.addItem(
             withTitle: "Rename Tab…", action: #selector(renameTab(_:)), keyEquivalent: ""
         ).target = self
@@ -173,6 +176,34 @@ extension TerminalApplicationDelegate {
         window.addItem(
             withTitle: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)),
             keyEquivalent: "")
+    }
+
+    private func makeNumberedTabMenu() -> NSMenu {
+        let menu = NSMenu(title: "Select Tab")
+        for digit in TerminalTabShortcut.digits {
+            let title = digit == TerminalTabShortcut.lastDigit ? "Last Tab" : "Tab \(digit)"
+            let item = menu.addItem(
+                withTitle: title, action: #selector(selectNumberedTab(_:)),
+                keyEquivalent: String(digit))
+            item.tag = digit
+            item.target = self
+        }
+        return menu
+    }
+
+    private func numberedTab(for item: NSMenuItem) -> TerminalWindow? {
+        guard let source = activeController?.window as? TerminalWindow, source.attachedSheet == nil,
+            let group = source.tabGroup, group.selectedWindow?.attachedSheet == nil
+        else { return nil }
+        let windows = group.windows
+        guard let index = TerminalTabShortcut.index(for: item.tag, tabCount: windows.count),
+            let target = windows[index] as? TerminalWindow, target.attachedSheet == nil
+        else { return nil }
+        return target
+    }
+
+    @objc private func selectNumberedTab(_ sender: NSMenuItem) {
+        numberedTab(for: sender)?.revealTerminalTab()
     }
 
     private var tabRenameWindow: TerminalWindow? {

@@ -28,10 +28,7 @@ struct TerminalWorkspaceRestoration {
             previous = controller
             if index == plan.selectedTab { selectedWindow = controller.window }
         }
-        if let selectedWindow {
-            selectedWindow.tabGroup?.selectedWindow = selectedWindow
-            selectedWindow.makeKeyAndOrderFront(nil)
-        }
+        selectedWindow?.revealTerminalTab()
     }
 
     private func restorePlan(from defaultPlan: ShellLaunchPlan) -> TerminalWorkspacePlan? {
