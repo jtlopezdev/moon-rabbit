@@ -158,11 +158,12 @@ final class SwiftTermSession: TerminalSession {
     }
 
     private func observeNotifications() {
-        notificationObservation = terminal.observeOscEvents(codes: [9, 777]) { [weak self] event in
-            guard
-                let message = TerminalNotificationMessage.decode(
-                    code: event.code, payload: event.payload)
-            else { return }
+        let reports = TerminalNotificationReports()
+        notificationObservation = terminal.observeOscEvents(
+            codes: TerminalNotificationReports.codes,
+            payloadPrefixLimit: TerminalNotificationReports.payloadPrefixLimit
+        ) { [weak self] event in
+            guard let message = reports.receive(event) else { return }
             // SwiftTerm delivers copied events in order on its observer queue.
             DispatchQueue.main.async { [weak self] in
                 guard let self, !isClosed else { return }
@@ -246,5 +247,4 @@ extension SwiftTermSession: LocalProcessTerminalViewDelegate {
         // A report is a hint to sample the local shell.
         onEvent?(.directoryReported)
     }
-
 }
