@@ -21,6 +21,8 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 
 | To do this | Press |
 | --- | --- |
+| Select a tab by its position | ⌘1–⌘8 |
+| Select the last tab | ⌘9 |
 | Open a second terminal side by side | ⌘D |
 | Open a second terminal below the first | ⌘⇧D |
 | Move keyboard focus to the other pane | ⌘⇧O |
