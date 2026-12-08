@@ -6,12 +6,13 @@ import AppKit
 @MainActor
 final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private var panes: [TerminalPane]
-    private var activePane: TerminalPane
+    private(set) var activePane: TerminalPane
     private let closeConfirmation: TerminalCloseConfirmation
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     var onClose: ((TerminalWindowController) -> Void)?
-    private let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
-    private let isUnoccluded: @MainActor (NSWindow) -> Bool
+    var terminalAttention = TerminalAttentionEnvironment()
+    let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
+    let isUnoccluded: @MainActor (NSWindow) -> Bool
 
     var terminalView: NSView { activePane.view }
     var paneViews: [NSView] { panes.map(\.view) }
@@ -21,7 +22,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
     var terminalPanes: [TerminalPane] { panes }
     var needsInput: Bool { panes.contains(where: \.needsInput) }
-    private var terminalWindow: TerminalWindow? { window as? TerminalWindow }
+    var terminalWindow: TerminalWindow? { window as? TerminalWindow }
     private var paneActionWindow: NSWindow? {
         closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
     }
@@ -53,6 +54,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         window.install(terminalView)
         window.applyTheme(theme)
         window.onResponderFocused = { [weak self] view in self?.responderFocused(view) }
+        window.onTabSelected = { [weak self] in self?.acknowledgeViewedBell() }
         installAppearance(for: pane, theme: window.theme)
         applyActivePanePresentation()
         window.minSize = NSSize(width: 260, height: 150)
@@ -68,6 +70,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         guard pane.session.canLaunch else { return }
         pane.prepare(plan)
         showWindow(nil)
+        terminalWindow?.watchTabSelection()
         layoutAndLaunch(pane, plan: plan)
     }
 
@@ -92,8 +95,9 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func closeSession() {
+        terminalWindow?.stopWatchingTabSelection()
         for pane in panes { pane.close() }
-        terminalWindow?.setTabIndicator(nil)
+        terminalWindow?.setTabBadge(nil)
     }
 }
 
@@ -139,29 +143,10 @@ extension TerminalWindowController {
 
     private func receive(_ event: TerminalSessionEvent, from pane: TerminalPane) {
         pane.receive(event)
-        switch event {
-        case .programStatusesChanged:
-            updateTabIndicator()
-        case .exited, .launchFailed:
-            updateTabIndicator()
-            updateTitle(for: pane)
-        case .titleChanged:
-            updateTitle(for: pane)
-        case .directoryReported:
-            refreshVisibleDirectoryTitle(from: pane)
-        case .backgroundChanged:
-            updateBackground(for: pane)
-        }
+        if case .bell = event, !receiveBell(from: pane) { return }
+        updatePresentation(for: event, from: pane)
     }
 
-    private var tabIndicator: TerminalTabIndicator? {
-        let indicators = panes.compactMap(\.tabIndicator)
-        return terminalTabIndicator(
-            needsInput: indicators.contains(.needsInput),
-            hasReadyResult: indicators.contains(.resultReady))
-    }
-
-    private func updateTabIndicator() { terminalWindow?.setTabIndicator(tabIndicator) }
 }
 
 extension TerminalWindowController {
@@ -189,7 +174,7 @@ extension TerminalWindowController {
         window.removeSplitPane(target.view)
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(survivor.view)
-        updateTabIndicator()
+        updateTabBadge()
         applyActivePanePresentation()
     }
 
@@ -203,46 +188,5 @@ extension TerminalWindowController {
             sender.close()
         }
         return false
-    }
-}
-
-extension TerminalWindowController {
-    func windowDidChangeOcclusionState(_: Notification) { refreshVisibleTabGroupDirectoryTitles() }
-
-    func windowDidBecomeKey(_: Notification) { refreshVisibleTabGroupDirectoryTitles() }
-
-    func windowDidBecomeMain(_: Notification) {
-        if window?.isKeyWindow == false { refreshVisibleTabGroupDirectoryTitles() }
-    }
-
-    private func refreshVisibleTabGroupDirectoryTitles() {
-        refreshVisibleDirectoryTitle()
-        for tab in window?.tabGroup?.windows ?? [] where tab !== window {
-            (tab.windowController as? TerminalWindowController)?.refreshVisibleDirectoryTitle()
-        }
-    }
-
-    func refreshVisibleDirectoryTitle(from source: TerminalPane? = nil) {
-        guard source == nil || source === activePane,
-            terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
-        else { return }
-        if activePane.refreshDirectory() { updateTitle(for: activePane) }
-    }
-
-    private func updateTitle(for pane: TerminalPane) {
-        guard pane === activePane else { return }
-        terminalWindow?.setTerminalTitle(pane.tabTitle(homeDirectory: homeDirectory))
-    }
-
-    private func updateBackground(for pane: TerminalPane) {
-        guard pane === activePane, let window else { return }
-        let color = pane.session.backgroundColor
-        if window.backgroundColor != color { window.backgroundColor = color }
-    }
-
-    private func applyActivePanePresentation() {
-        terminalWindow?.setFocusedPane(activePane.view)
-        updateTitle(for: activePane)
-        updateBackground(for: activePane)
     }
 }
