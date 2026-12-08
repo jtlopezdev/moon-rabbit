@@ -55,20 +55,31 @@ extension TerminalWindowTests {
             try? FileManager.default.removeItem(at: directory)
         }
         let controller = try #require(app.delegate.controllers.first)
-        if protectedSession {
-            controller.terminal.send(txt: "blocked\n")
-            try await waitFor("the session to need input") { controller.needsInput }
-        }
+        try await prepareQuitSession(controller, protected: protectedSession)
         let chooser = try chooseExportDestination(on: controller.terminal, in: app)
         let window = try #require(controller.window)
         try chooser.select(directory.appending(path: "missing/transcript.txt"))
         var replies: [Bool] = []
         #expect(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
+        #expect(presenter.prompts == (protectedSession ? [.quit(1)] : []))
 
         try await expectExportErrorSheet(in: window)
         if protectedSession { try presenter.takeReply()(true) }
         #expect(replies == [false])
         #expect(controller.terminal.process.running)
+    }
+
+    private func prepareQuitSession(_ controller: TerminalWindowController, protected: Bool)
+        async throws
+    {
+        if protected {
+            controller.terminal.send(txt: "blocked\n")
+            try await waitFor("the session to need input") { controller.needsInput }
+        } else {
+            try await waitFor("the idle shell to establish its foreground group") {
+                controller.terminal.process.running && !controller.requiresCloseConfirmation
+            }
+        }
     }
 
     private func expectQuitAfterExports(to destinations: [URL], in app: AppFixture) async throws {
