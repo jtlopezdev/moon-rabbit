@@ -163,7 +163,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private final class AppModalAlertProbe {
+final class AppModalAlertProbe {
     private(set) var labels: [String]?
 
     func inspectAndDismiss() {
