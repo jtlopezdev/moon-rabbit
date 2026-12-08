@@ -1,0 +1,21 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+if [[ "$1" == workflow_dispatch ]]; then
+    printf 'smoke=true\n'
+elif git diff --quiet HEAD^1 HEAD -- \
+    Sources/ Resources/ShellIntegration/ MoonRabbit.xcodeproj/ Config/ \
+    scripts/prepare-swiftterm scripts/test-codex scripts/select-codex-smoke \
+    scripts/check_test_results.py scripts/mock-codex-responses.py \
+    'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/ProgramTabBadgeTests.swift \
+    Tests/ProgramAttentionTests.swift Tests/TerminalTabIndicatorTests.swift Tests/Support/ \
+    .github/workflows/quality.yml; then
+    printf 'smoke=false\n'
+else
+    status=$?
+    [[ "$status" == 1 ]] || exit "$status"
+    printf 'smoke=true\n'
+fi

@@ -46,25 +46,7 @@ jobs:
       - name: Select Codex smoke test
         id: select
         if: github.event_name != 'push'
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            echo 'smoke=true' >> "$GITHUB_OUTPUT"
-          elif git diff --quiet HEAD^1 HEAD -- \
-            'Sources/*ProgramAttention*' 'Sources/*ProgramStatus*' Sources/TerminalProcessGroup.swift \
-            Sources/SwiftTermSession.swift Sources/TerminalPane.swift Sources/TerminalWindowController.swift \
-            Sources/MoonRabbit.swift Sources/TerminalWindow.swift 'Sources/TerminalTab*.swift' \
-            Sources/Policy/TerminalTabIndicator.swift \
-            'Config/SwiftTerm*' scripts/prepare-swiftterm scripts/test-codex \
-            scripts/check_test_results.py scripts/mock-codex-responses.py \
-            'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/ProgramTabBadgeTests.swift \
-            Tests/ProgramAttentionTests.swift Tests/TerminalTabIndicatorTests.swift \
-            Tests/Support/TerminalAppFixture.swift .github/workflows/quality.yml; then
-            echo 'smoke=false' >> "$GITHUB_OUTPUT"
-          else
-            status=$?
-            [[ "$status" == 1 ]] || exit "$status"
-            echo 'smoke=true' >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/select-codex-smoke "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - name: Install pinned Codex CLI
         id: install
         if: steps.select.outputs.smoke == 'true'

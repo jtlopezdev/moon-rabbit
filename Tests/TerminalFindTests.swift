@@ -44,8 +44,8 @@ extension TerminalWindowTests {
             "Editable search text \(NSStringFromRect(textFrame))")
     }
 
-    @Test(arguments: ["Match Case", "Regular Expression", "Whole Words"])
-    func findMenuTogglesSearchOptions(title: String) throws {
+    @Test
+    func findMenuTogglesSearchOptions() throws {
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -55,18 +55,28 @@ extension TerminalWindowTests {
         let field = try #require(findSearchField(in: bar))
         #expect(bar.options == SearchOptions())
 
+        let options = [
+            ("Match Case", SearchOptions(caseSensitive: true)),
+            ("Regular Expression", SearchOptions(regex: true)),
+            ("Whole Words", SearchOptions(wholeWord: true)),
+        ]
+        for (title, expected) in options {
+            try expectFindOption(title, in: field, bar: bar, expected: expected)
+        }
+        try chooseFindItem("Done", in: field)
+        #expect(bar.isHidden)
+        #expect(window.firstResponder === controller.terminal)
+    }
+
+    private func expectFindOption(
+        _ title: String, in field: NSSearchField, bar: any TerminalFindBar, expected: SearchOptions
+    ) throws {
         try chooseFindItem(title, in: field)
-        let expected = SearchOptions(
-            caseSensitive: title == "Match Case", regex: title == "Regular Expression",
-            wholeWord: title == "Whole Words")
         #expect(bar.options == expected)
         #expect(field.searchMenuTemplate?.item(withTitle: title)?.state == .on)
         try chooseFindItem(title, in: field)
         #expect(bar.options == SearchOptions())
         #expect(field.searchMenuTemplate?.item(withTitle: title)?.state == .off)
-        try chooseFindItem("Done", in: field)
-        #expect(bar.isHidden)
-        #expect(window.firstResponder === controller.terminal)
     }
 
     @Test(arguments: [false, true])

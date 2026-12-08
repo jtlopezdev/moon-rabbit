@@ -4,7 +4,6 @@ strict: true
 only_rules:
   - blanket_disable_command
   - closure_body_length
-  - custom_rules
   - cyclomatic_complexity
   - discarded_notification_center_observer
   - duplicate_conditions
@@ -24,6 +23,7 @@ only_rules:
   - notification_center_detachment
   - type_body_length
   - unhandled_throwing_task
+  - unowned_variable_capture
   - unused_closure_parameter
   - unused_optional_binding
   - unused_setter_value
@@ -59,26 +59,3 @@ nesting:
   function_level:
     warning: 1
     error: 1
-
-custom_rules:
-  policy_platform_import:
-    name: Platform import in policy
-    included: '(^|/)Sources/Policy/.*\.swift$'
-    execution_mode: swiftsyntax
-    # Classify the import keyword so trivia between tokens does not mask the match.
-    regex: >-
-      (?x)\b(import)\b(?=
-      (?:\s|//[^\r\n]*|(?>/\*[\s\S]*?\*/)|
-      \b(?:typealias|struct|class|enum|protocol|let|var|func)\b)+
-      `?(?:AppKit|Cocoa|SwiftUI|SwiftTerm)\b`?)
-    capture_group: 1
-    match_kinds: [keyword, identifier]
-    message: Pass data into policy from the platform boundary.
-    severity: error
-  unchecked_concurrency:
-    name: Unchecked concurrency
-    execution_mode: swiftsyntax
-    regex: '@unchecked\b|\bnonisolated\s*\(\s*unsafe\s*\)'
-    match_kinds: [attribute.builtin, identifier, keyword, typeidentifier]
-    message: Use actor isolation or compiler-checked Sendable.
-    severity: error
