@@ -9,11 +9,13 @@ struct TerminalWorkspacePlanTests {
             executable: "/bin/zsh", arguments: [], argumentZero: "-zsh",
             directory: "/home", environment: ["TERM": "xterm-256color"])
         let snapshot = TerminalWorkspaceSnapshot(
-            directories: ["/project", "/deleted", nil], selectedTab: 2)
+            directories: ["/project", "/deleted", nil], selectedTab: 2,
+            customTabTitles: [1: "Review", 3: "Missing tab"])
         let plan = try #require(
             TerminalWorkspacePlan(
                 snapshot: snapshot, defaultPlan: login, availableDirectories: ["/project"]))
-        #expect(plan.tabs == [login.startingIn("/project"), login, login])
+        #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/project"), login, login])
+        #expect(plan.tabs.map(\.customTitle) == [nil, "Review", nil])
         #expect(plan.selectedTab == 2)
     }
 
@@ -23,7 +25,8 @@ struct TerminalWorkspacePlanTests {
         let snapshot = TerminalWorkspaceSnapshot(directories: [nil], selectedTab: selection)
         let plan = try #require(
             TerminalWorkspacePlan(snapshot: snapshot, defaultPlan: login, availableDirectories: []))
-        #expect(plan.tabs == [login] && plan.selectedTab == 0)
+        #expect(plan.tabs.map(\.launchPlan) == [login] && plan.selectedTab == 0)
+        #expect(plan.tabs.map(\.customTitle) == [nil])
     }
 
     @Test(arguments: [

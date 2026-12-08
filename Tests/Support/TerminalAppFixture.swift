@@ -11,6 +11,12 @@ func textValues(in view: NSView) -> [String] {
 }
 
 @MainActor
+func alertButton(_ title: String, in view: NSView) -> NSButton? {
+    if let button = view as? NSButton, button.title == title { return button }
+    return view.subviews.lazy.compactMap { alertButton(title, in: $0) }.first
+}
+
+@MainActor
 struct AppFixture {
     let application = NSApplication.shared
     let delegate: TerminalApplicationDelegate

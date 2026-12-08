@@ -232,8 +232,7 @@ extension TerminalWindowController {
 
     private func updateTitle(for pane: TerminalPane) {
         guard pane === activePane else { return }
-        let title = pane.tabTitle(homeDirectory: homeDirectory)
-        terminalWindow?.setTerminalTitle(title.label, toolTip: title.toolTip)
+        terminalWindow?.setTerminalTitle(pane.tabTitle(homeDirectory: homeDirectory))
     }
 
     private func updateBackground(for pane: TerminalPane) {

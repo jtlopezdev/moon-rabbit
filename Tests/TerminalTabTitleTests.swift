@@ -11,9 +11,25 @@ struct TerminalTabTitleTests {
 
     @Test
     func displaysNonzeroExitStatuses() {
-        #expect(TerminalTabTitle.exited(status: nil) == "Moon Rabbit — Shell exited")
-        #expect(TerminalTabTitle.exited(status: 0) == "Moon Rabbit — Shell exited")
-        #expect(TerminalTabTitle.exited(status: 1) == "Moon Rabbit — Shell exited (status 1)")
+        #expect(TerminalTabTitle.shellEnded(.exited(nil)).label == "Moon Rabbit — Shell exited")
+        #expect(TerminalTabTitle.shellEnded(.exited(0)).label == "Moon Rabbit — Shell exited")
+        #expect(
+            TerminalTabTitle.shellEnded(.exited(1)).label == "Moon Rabbit — Shell exited (status 1)"
+        )
+    }
+
+    @Test
+    func keepsAttentionAndShellStatusInTheNamedTitlebar() {
+        let title = TerminalTabTitle.shellEnded(.exited(7))
+        #expect(
+            title.titlebarSubtitle(hasCustomTitle: false, attention: "Result Ready")
+                == "Result Ready")
+        #expect(
+            title.titlebarSubtitle(hasCustomTitle: true, attention: "") == "Shell exited (status 7)"
+        )
+        #expect(
+            title.titlebarSubtitle(hasCustomTitle: true, attention: "Result Ready")
+                == "Result Ready – Shell exited (status 7)")
     }
 
     @Test(arguments: [

@@ -17,8 +17,11 @@ final class TerminalTitlebar: NSView {
     required init?(coder: NSCoder) { nil }
 
     func update(title: String, subtitle: String) {
-        label.stringValue = subtitle.isEmpty ? title : "\(title) – \(subtitle)"
-        label.lineBreakMode = subtitle.isEmpty ? .byTruncatingTail : .byTruncatingHead
+        let text = subtitle.isEmpty ? title : "\(title) – \(subtitle)"
+        let truncation: NSLineBreakMode = subtitle.isEmpty ? .byTruncatingTail : .byTruncatingHead
+        guard label.stringValue != text || label.lineBreakMode != truncation else { return }
+        label.stringValue = text
+        label.lineBreakMode = truncation
         needsLayout = true
     }
 

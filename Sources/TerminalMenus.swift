@@ -129,6 +129,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         if item.action == #selector(focusOtherPane(_:)) {
             return activeController?.canFocusOtherPane == true
         }
+        if item.action == #selector(renameTab(_:)) { return tabRenameWindow != nil }
         guard item.action == #selector(toggleOptionAsMeta(_:)) else { return true }
         let terminal = optionMetaTerminal
         item.state = terminal?.optionAsMetaKey == true ? .on : .off
@@ -143,18 +144,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
 extension TerminalApplicationDelegate {
     func makeWindowMenu() -> NSMenu {
         let window = NSMenu(title: "Window")
-        window.addItem(
-            withTitle: "Show Previous Tab", action: #selector(NSWindow.selectPreviousTab(_:)),
-            keyEquivalent: "{")
-        window.addItem(
-            withTitle: "Show Next Tab", action: #selector(NSWindow.selectNextTab(_:)),
-            keyEquivalent: "}")
-        window.addItem(
-            withTitle: "Move Tab to New Window", action: #selector(NSWindow.moveTabToNewWindow(_:)),
-            keyEquivalent: "")
-        window.addItem(
-            withTitle: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)),
-            keyEquivalent: "")
+        addTabItems(to: window)
         window.addItem(.separator())
         window.addItem(
             withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: "O"
@@ -165,6 +155,53 @@ extension TerminalApplicationDelegate {
             keyEquivalent: "U"
         ).target = self
         return window
+    }
+
+    private func addTabItems(to window: NSMenu) {
+        window.addItem(
+            withTitle: "Show Previous Tab", action: #selector(NSWindow.selectPreviousTab(_:)),
+            keyEquivalent: "{")
+        window.addItem(
+            withTitle: "Show Next Tab", action: #selector(NSWindow.selectNextTab(_:)),
+            keyEquivalent: "}")
+        window.addItem(
+            withTitle: "Rename Tab…", action: #selector(renameTab(_:)), keyEquivalent: ""
+        ).target = self
+        window.addItem(
+            withTitle: "Move Tab to New Window", action: #selector(NSWindow.moveTabToNewWindow(_:)),
+            keyEquivalent: "")
+        window.addItem(
+            withTitle: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)),
+            keyEquivalent: "")
+    }
+
+    private var tabRenameWindow: TerminalWindow? {
+        guard let window = activeController?.window as? TerminalWindow, window.canPresentSheet
+        else { return nil }
+        return window
+    }
+
+    @objc private func renameTab(_ sender: Any?) {
+        guard let window = tabRenameWindow else { return }
+        let entry = NSTextField(string: window.title)
+        entry.setFrameSize(NSSize(width: 260, height: entry.fittingSize.height))
+        entry.setAccessibilityLabel("Tab name")
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Rename Tab"
+        alert.informativeText = "Leave the name blank to use the automatic title."
+        alert.accessoryView = entry
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"
+        alert.layout()
+        alert.window.initialFirstResponder = entry
+        alert.beginSheetModal(for: window) { [weak window] response in
+            guard response == .alertFirstButtonReturn, let window,
+                let controller = window.windowController as? TerminalWindowController,
+                controller.terminalPanes.contains(where: { !$0.session.isClosed })
+            else { return }
+            window.setCustomTabTitle(entry.stringValue)
+        }
     }
 
     @objc private func focusOtherPane(_ sender: Any?) {
