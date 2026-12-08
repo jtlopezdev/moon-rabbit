@@ -31,14 +31,17 @@ enum MoonRabbit {
 
 @MainActor
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
-    private enum Lifecycle { case launching, running, terminating }
+    private enum Lifecycle {
+        case launching([URL])
+        case running, terminating
+    }
 
     private let launchPlan: ShellLaunchPlan
     private let makeSession: TerminalSessionFactory
     private let closeConfirmation: TerminalCloseConfirmation
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
     private let workspace: TerminalWorkspaceRestoration
-    private var lifecycle = Lifecycle.launching
+    private var lifecycle = Lifecycle.launching([])
     private var notifications: TerminalNotifications?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
@@ -60,14 +63,24 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard lifecycle == .launching else { return }
+        guard case .launching(let pendingURLs) = lifecycle else { return }
         lifecycle = .running
         let application = NSApplication.shared
         let windowMenu = makeWindowMenu()
         application.mainMenu = makeMenu(windowMenu: windowMenu)
         application.windowsMenu = windowMenu
-        workspace.reopen(from: launchPlan, open: openWindow)
+        if !openTerminalFolders(pendingURLs, from: launchPlan, open: openWindow) {
+            workspace.reopen(from: launchPlan, open: openWindow)
+        }
         application.activate()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        switch lifecycle {
+        case .launching(let pendingURLs): lifecycle = .launching(pendingURLs + urls)
+        case .running: openTerminalFolders(urls, from: launchPlan, open: openWindow)
+        case .terminating: break
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -85,7 +98,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         guard notifications == nil else { return }
         notifications = TerminalNotifications(center: center, isActive: isActive)
         center.openPane = { [weak self] id in
-            guard let self, lifecycle == .running, closeConfirmation.pendingPrompt == nil else {
+            guard let self, case .running = lifecycle, closeConfirmation.pendingPrompt == nil else {
                 return
             }
             openAttentionPane(id)
@@ -94,7 +107,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 
     @objc func enableDesktopNotifications(_ sender: Any?) {
         notifications?.requestPermission { [weak self] result in
-            guard let self, lifecycle == .running, closeConfirmation.pendingPrompt == nil else {
+            guard let self, case .running = lifecycle, closeConfirmation.pendingPrompt == nil else {
                 return
             }
             showNotificationPermissionResult(result, in: availableSheetWindow)
@@ -127,7 +140,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        guard lifecycle == .running else { return }
+        guard case .running = lifecycle else { return }
         lifecycle = .terminating
         workspace.save(in: NSApplication.shared, controllers: controllers)
         directoryTitlePolling.stop()
