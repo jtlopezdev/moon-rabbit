@@ -158,6 +158,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/MoonRabbit-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
 				MARKETING_VERSION = 0.1.0;
@@ -174,6 +175,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/MoonRabbit-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";

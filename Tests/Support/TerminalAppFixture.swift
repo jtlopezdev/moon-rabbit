@@ -30,14 +30,23 @@ struct AppFixture {
         directoryTitlePolling: TerminalDirectoryTitlePolling = .init(),
         makeSession: @escaping TerminalSessionFactory = { SwiftTermSession(frame: $0) }
     ) {
+        self.init(
+            unlaunched: TerminalApplicationDelegate(
+                launchPlan: plan, closeConfirmation: closeConfirmation, defaults: defaults,
+                directoryTitlePolling: directoryTitlePolling, makeSession: makeSession))
+        finishLaunching()
+    }
+
+    init(unlaunched delegate: TerminalApplicationDelegate) {
         #expect(
             !(application.delegate is TerminalApplicationDelegate), "Expected an isolated test host"
         )
         previousMenu = application.mainMenu
         previousWindowsMenu = application.windowsMenu
-        delegate = TerminalApplicationDelegate(
-            launchPlan: plan, closeConfirmation: closeConfirmation, defaults: defaults,
-            directoryTitlePolling: directoryTitlePolling, makeSession: makeSession)
+        self.delegate = delegate
+    }
+
+    func finishLaunching() {
         delegate.applicationDidFinishLaunching(
             Notification(name: NSApplication.didFinishLaunchingNotification, object: application))
     }
