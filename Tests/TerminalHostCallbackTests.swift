@@ -11,19 +11,19 @@ extension TerminalWindowTests {
         let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
         defer { _ = terminal.updateUiClosed() }
         let source = try #require(terminal.terminal)
-        let phases = Mutex<[String]>([])
+        let trace = ClipboardCallbackTrace()
         terminal.clipboardReadRequestHandler = { _ in
-            phases.withLock { $0.append("prepared") }
+            trace.record("prepared")
             return { reply in
-                phases.withLock { $0.append("delivered") }
+                trace.record("delivered")
                 reply(nil)
             }
         }
 
         #expect(terminal.clipboardReadRequest(source: source, selection: "p"))
-        #expect(phases.withLock { $0 } == ["prepared"])
+        #expect(trace.phases == ["prepared"])
         await drainTerminalCallbacks()
-        #expect(phases.withLock { $0 } == ["prepared", "delivered"])
+        #expect(trace.phases == ["prepared", "delivered"])
     }
 
     @Test(arguments: TerminalHostCallback.allCases)
@@ -133,6 +133,14 @@ private struct StackDepthReceiver: TerminalHostEventReceiver {
         depths.record()
         return false
     }
+}
+
+private final class ClipboardCallbackTrace: Sendable {
+    private let storage = Mutex<[String]>([])
+
+    var phases: [String] { storage.withLock { $0 } }
+
+    func record(_ phase: String) { storage.withLock { $0.append(phase) } }
 }
 
 private final class CallbackStackDepths: Sendable {
