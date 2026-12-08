@@ -1,0 +1,61 @@
+# Developing Moon Rabbit
+
+Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm for the terminal itself. See the project’s [design and review rules](../AGENTS.md).
+
+## Development checks
+
+Find logs, test results, coverage, the successful Release app, and its dSYM under `.build/check.*/`. [Commands and coverage thresholds](../README.md#development-checks)
+
+For fast feedback, run `make test-policy` to test the Swift policy directly. Run `make test-swiftterm` for standalone parser and command-history tests against the pinned, patched SwiftTerm dependency. Both commands share their test files with the full suite and reuse local build caches.
+
+`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout with the patches in [Config](../Config/). GitHub Actions uses Xcode 26.6.
+
+`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. It launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. It also runs the terminal host event regressions in an optimized build with coverage disabled. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
+
+Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
+
+| Automated gate | Requirement |
+| --- | --- |
+| Compiler and build | Swift 6 isolation, warnings as errors, and a check for warnings in the Xcode log. An independent policy type check enables strict memory safety. |
+| SwiftLint limits | Cyclomatic complexity ≤ 5 (including switch cases), function body ≤ 25 lines, closure body ≤ 15, type body ≤ 150, file ≤ 250, parameters ≤ 5 |
+| Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. In policy it allows Swift, Foundation, and CoreGraphics imports, rejects writable global and type properties, and flags common reads of ambient clock, randomness, and platform state. |
+
+SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
+
+## Shell environment and program status
+
+New shells inherit the app’s SSH agent socket (`SSH_AUTH_SOCK`) and locale settings (`LANG` and `LC_*`). Moon Rabbit defaults `LANG` to `en_US.UTF-8` when it’s empty or unset, and supplies `TERM` and `COLORTERM`.
+
+Tools can report when they’re waiting for input or have finished a task using OSC 7501. [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+
+### Terminal notifications
+
+Terminal programs can send alerts with OSC 9, OSC 777, or Kitty OSC 99. These alerts use the same permission and appear when their pane is out of view. OSC 99 supports title and body text in plain UTF-8 or the independently decodable Base64 chunks sent by `kitten notify`, with up to 2,048 total text bytes per message. To try a terminal alert, run a command below and switch to another pane, tab, or app before it finishes.
+
+```sh
+sleep 3; printf '\033]9;Build complete\007'
+sleep 3; printf '\033]777;notify;Build;All tests passed\007'
+sleep 3; printf '\033]99;;All tests passed\033\\'
+```
+
+## Codex smoke test
+
+Run `make test-codex` to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
+
+In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. CI reuses the Debug test build from the same Quality run for the smoke test. New commits cancel the previous run for the same pull request. The job summary reports test and coverage results, and failed runs keep available logs and test result bundles for seven days.
+
+## Performance diagnostics
+
+When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm revision or patches, or the session adapter also trigger a comparison.
+
+The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
+
+The report includes the active renderer, grid size, median and p95 visible echo latency, app CPU use (including the probe), and PTY throughput. GitHub Actions records both commits and saves the individual samples. Repeat comparisons to measure variability.
+
+To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Xcode set to a toolchain that includes Swift 6.3 or later.
+
+```sh
+python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/head/Moon Rabbit.app" results
+```
+
+Use a new results directory and leave the benchmark windows visible and undisturbed for all four runs.
