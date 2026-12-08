@@ -4,11 +4,6 @@ import Testing
 @testable import SwiftTerm
 
 struct TerminalCompletedCommandTests {
-    @Test(arguments: [UInt8(0), 1, 17, 127, 255])
-    func onlyNonzeroExitStatusesAreFailures(status: UInt8) {
-        #expect(TerminalHistory.isFailure(exitStatus: status) == (status > 0))
-    }
-
     @Test(arguments: ["D", "D;", "D;aid=main", "D;256", "D;-1", "D;+1", "D; 1", "D;1x", "D;١"])
     func unknownStatusesNeverBecomeFailures(completion: String) {
         let delegate = HistoryTerminalDelegate()

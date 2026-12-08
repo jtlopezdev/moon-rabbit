@@ -1,0 +1,34 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root="$(pwd -P)"
+bash scripts/prepare-swiftterm
+
+# SwiftPM stores the resolution beside the manifest. Stage a separate package
+# so the dependency-free policy command never shares the parser's lockfile.
+workspace="$root/.build/swiftterm-parser-tests"
+mkdir -p "$workspace/.build/Dependencies" "$workspace/ModuleCache"
+for path in Package.swift Sources Tests .build/Dependencies/SwiftTerm; do
+    alias="$workspace/$path"
+    if [[ -e "$alias" && ! -L "$alias" ]]; then
+        printf 'error: Expected a symlink at %s. Move the existing file or directory aside and retry.\n' "$alias" >&2
+        exit 1
+    fi
+    ln -sfn "$root/$path" "$alias"
+done
+
+lockfile="$root/MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+if ! cmp -s "$lockfile" "$workspace/Package.resolved"; then
+    cp "$lockfile" "$workspace/Package.resolved"
+fi
+
+export MOON_RABBIT_SWIFTTERM_PARSER=1
+export SWIFTPM_MODULECACHE_OVERRIDE="$workspace/ModuleCache"
+export CLANG_MODULE_CACHE_PATH="$workspace/ModuleCache"
+exec swift test --package-path "$workspace" --scratch-path "$workspace/build" \
+    --cache-path "$workspace/cache" --config-path "$workspace/config" \
+    --security-path "$workspace/security" --only-use-versions-from-resolved-file --disable-xctest
