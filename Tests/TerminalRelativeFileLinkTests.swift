@@ -43,7 +43,7 @@ extension TerminalWindowTests {
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         let content = try #require(sheet.contentView)
-        let button = try #require(linkAlertButton(approve ? "Open File" : "Cancel", in: content))
+        let button = try #require(alertButton(approve ? "Open File" : "Cancel", in: content))
         #expect(opened.isEmpty)
         button.performClick(nil)
         try await waitFor("the confirmation to close") { window.attachedSheet == nil }
@@ -64,7 +64,7 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
         let view = try #require(sheet.contentView)
-        let open = try #require(linkAlertButton("Open File", in: view))
+        let open = try #require(alertButton("Open File", in: view))
         if close {
             controller.closeSession()
         } else {
@@ -90,7 +90,7 @@ extension TerminalWindowTests {
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
         let view = try #require(sheet.contentView)
         #expect(textValues(in: view).contains("Relative file unavailable"))
-        try #require(linkAlertButton("OK", in: view)).performClick(nil)
+        try #require(alertButton("OK", in: view)).performClick(nil)
     }
 
     @Test
@@ -150,10 +150,6 @@ extension TerminalWindowTests {
                 pressure: 0))
     }
 
-    func linkAlertButton(_ title: String, in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.title == title { return button }
-        return view.subviews.lazy.compactMap { linkAlertButton(title, in: $0) }.first
-    }
 }
 
 struct RelativeFileFixture {

@@ -7,6 +7,8 @@ import AppKit
 final class TerminalWindow: NSWindow {
     static let defaultContentRect = NSRect(x: 0, y: 0, width: 720, height: 450)
     private(set) var theme: TerminalTheme = .moonRabbit
+    private(set) var customTabTitle: String?
+    private var automaticTitle = TerminalTabTitle.standard(label: "", toolTip: "")
     private let chrome = NSView()
     private let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
@@ -26,12 +28,30 @@ final class TerminalWindow: NSWindow {
         return titleWindow.isVisible && !titleWindow.isMiniaturized && isUnoccluded(titleWindow)
     }
 
-    func setTerminalTitle(_ label: String, toolTip: String) {
-        if title != label {
-            title = label
-            titlebar.update(title: title, subtitle: subtitle)
-        }
+    func setTerminalTitle(_ presentation: TerminalTabTitle) {
+        automaticTitle = presentation
+        let toolTip = presentation.toolTip
         if tab.toolTip != toolTip { tab.toolTip = toolTip }
+        updateWindowTitle()
+    }
+
+    func setCustomTabTitle(_ proposed: String?) {
+        let label = proposed.flatMap(TerminalTabTitle.explicit)
+        guard label != customTabTitle else { return }
+        customTabTitle = label
+        updateWindowTitle()
+    }
+
+    private func updateWindowTitle() {
+        let label = customTabTitle ?? automaticTitle.label
+        if title != label { title = label }
+        updateTitlebar()
+    }
+
+    private func updateTitlebar() {
+        let status = automaticTitle.titlebarSubtitle(
+            hasCustomTitle: customTabTitle != nil, attention: subtitle)
+        titlebar.update(title: title, subtitle: status)
     }
 
     @discardableResult
@@ -103,6 +123,6 @@ final class TerminalWindow: NSWindow {
         guard (tab.accessoryView as? TerminalTabBadge)?.indicator != indicator else { return }
         tab.accessoryView = indicator.map { TerminalTabBadge($0, theme: theme) }
         subtitle = indicator?.label ?? ""
-        titlebar.update(title: title, subtitle: subtitle)
+        updateTitlebar()
     }
 }

@@ -120,10 +120,10 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var availableSheetWindow: NSWindow? {
-        if let window = activeController?.window, window.canPresentCloseConfirmation {
+        if let window = activeController?.window, window.canPresentSheet {
             return window
         }
-        return controllers.lazy.compactMap(\.window).first(where: \.canPresentCloseConfirmation)
+        return controllers.lazy.compactMap(\.window).first(where: \.canPresentSheet)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

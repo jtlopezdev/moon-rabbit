@@ -22,8 +22,9 @@ struct TerminalWorkspaceRestoration {
         }
         var previous: TerminalWindowController?
         var selectedWindow: NSWindow?
-        for (index, launch) in plan.tabs.enumerated() {
-            let controller = open(previous, launch)
+        for (index, tab) in plan.tabs.enumerated() {
+            let controller = open(previous, tab.launchPlan)
+            (controller.window as? TerminalWindow)?.setCustomTabTitle(tab.customTitle)
             previous = controller
             if index == plan.selectedTab { selectedWindow = controller.window }
         }
@@ -55,8 +56,17 @@ struct TerminalWorkspaceRestoration {
             $0.windowController as? TerminalWindowController
         }
         let selectedTab = tabs.firstIndex { $0.window === selectedWindow } ?? 0
+        let customTabTitles = Dictionary(
+            uniqueKeysWithValues: tabs.enumerated().compactMap {
+                index, controller -> (Int, String)? in
+                guard let title = (controller.window as? TerminalWindow)?.customTabTitle else {
+                    return nil
+                }
+                return (index, title)
+            })
         let snapshot = TerminalWorkspaceSnapshot(
-            directories: tabs.map(\.shellDirectory), selectedTab: selectedTab)
+            directories: tabs.map(\.shellDirectory), selectedTab: selectedTab,
+            customTabTitles: customTabTitles)
         if let data = try? JSONEncoder().encode(snapshot) {
             defaults.set(data, forKey: Self.key)
         }
