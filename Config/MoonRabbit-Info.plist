@@ -17,5 +17,8 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Notification Center can activate another copy of the app by path. -->
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 </dict>
 </plist>
