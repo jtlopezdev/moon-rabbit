@@ -221,7 +221,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private final class ClosePresenterFixture {
+final class ClosePresenterFixture {
     private(set) var prompts: [TerminalClosePrompt] = []
     private var reply: TerminalCloseConfirmation.Reply?
 

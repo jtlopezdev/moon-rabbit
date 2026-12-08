@@ -71,6 +71,32 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func attentionClickIsIgnoredWhileQuitConfirmationIsPending() async throws {
+        let presenter = ClosePresenterFixture()
+        let app = AppFixture(ProgramBadgeFixture.shell, closeConfirmation: presenter.confirmation)
+        defer { app.close() }
+        let probe = NotificationProbe()
+        let center = probe.install(in: app)
+        let source = try #require(app.delegate.controllers.first)
+        let window = try #require(source.window)
+        source.terminal.send(txt: "blocked\n")
+        try await waitFor("the input notification") { probe.posted.count == 1 }
+        let paneID = try #require(probe.posted.first?.content.userInfo["paneID"] as? String)
+        try app.press("t", keyCode: 17, in: window)
+        let other = try #require(app.delegate.controllers.last?.window)
+        let group = try #require(window.tabGroup)
+        try await waitFor("the other tab to be selected") { group.selectedWindow === other }
+        try #require(app.delegate.requestTermination { _ in } == .terminateLater)
+        #expect(other.attachedSheet == nil)
+
+        center.receive(action: UNNotificationDefaultActionIdentifier, paneID: paneID)
+        #expect(group.selectedWindow === other)
+        try presenter.takeReply()(false)
+        center.receive(action: UNNotificationDefaultActionIdentifier, paneID: paneID)
+        #expect(group.selectedWindow === window)
+    }
+
+    @Test
     func clearingAttentionWithdrawsOnlyItsOwnNotification() async throws {
         let app = AppFixture(ProgramBadgeFixture.shell)
         defer { app.close() }
