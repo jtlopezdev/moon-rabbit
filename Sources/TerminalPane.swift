@@ -12,7 +12,7 @@ enum TerminalPaneNotification {
 @MainActor
 final class TerminalPane {
     private enum Title {
-        case directory(String?)
+        case directory
         case fixed(String)
         case shellEnded(TerminalTabTitle.ShellEnd)
     }
@@ -22,13 +22,14 @@ final class TerminalPane {
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
-    private var closedDirectory: String?
+    private var lastKnownDirectory: String?
     private(set) var hasUnreadBell = false
     private(set) var terminalNotificationToken: UUID?
 
     var view: NSView { session.view }
-    var workspaceDirectory: String? {
-        session.isClosed ? closedDirectory : session.shellDirectory()
+    var usesDirectoryTitle: Bool {
+        if case .directory = title { return true }
+        return false
     }
 
     var needsInput: Bool { attentionEpisodes[.needsInput] != nil }
@@ -65,7 +66,8 @@ final class TerminalPane {
 
     func prepare(_ plan: ShellLaunchPlan) {
         shellName = plan.executable.split(separator: "/").last.map(String.init) ?? "Shell"
-        title = .directory(plan.directory)
+        lastKnownDirectory = plan.directory
+        title = .directory
     }
 
     func receive(_ event: TerminalSessionEvent) {
@@ -106,24 +108,29 @@ final class TerminalPane {
         if let explicit = TerminalTabTitle.explicit(value) {
             title = .fixed(explicit)
         } else {
-            title = .directory(session.shellDirectory())
+            sampleShellDirectory()
+            title = .directory
         }
     }
 
-    func refreshDirectory() -> Bool {
-        guard case .directory(let previous) = title, session.isRunning, !session.isClosed,
-            let directory = session.shellDirectory(), directory != previous
-        else { return false }
-        title = .directory(directory)
-        return true
+    @discardableResult
+    func sampleShellDirectory() -> String? {
+        guard !session.isClosed, session.isRunning, let directory = session.shellDirectory()
+        else { return nil }
+        lastKnownDirectory = directory
+        return directory
+    }
+
+    func captureWorkspaceDirectory() -> String? {
+        sampleShellDirectory() ?? lastKnownDirectory
     }
 
     func tabTitle(homeDirectory: String) -> TerminalTabTitle {
         switch title {
-        case .directory(let directory):
+        case .directory:
             let label = TerminalTabTitle.label(
-                directory: directory, homeDirectory: homeDirectory, shellName: shellName)
-            return .standard(label: label, toolTip: directory ?? label)
+                directory: lastKnownDirectory, homeDirectory: homeDirectory, shellName: shellName)
+            return .standard(label: label, toolTip: lastKnownDirectory ?? label)
         case .fixed(let label):
             return .standard(label: label, toolTip: label)
         case .shellEnded(let end):
@@ -133,7 +140,7 @@ final class TerminalPane {
 
     func close() -> TerminalChildReaped? {
         guard !session.isClosed else { return nil }
-        closedDirectory = session.shellDirectory()
+        sampleShellDirectory()
         hasUnreadBell = false
         terminalNotificationToken = nil
         session.onEvent = nil

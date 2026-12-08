@@ -62,6 +62,31 @@ extension TerminalCompletedCommandTests {
         #expect(completions.first?.exitStatus == 17)
     }
 
+    @Test(arguments: ["A", "P"], ["\u{1B}[20P", nil] as [String?])
+    func primaryRedrawRestoresHistoryAfterTheOpeningCellIsLost(redraw: String, deletion: String?) {
+        let delegate = HistoryTerminalDelegate()
+        let terminal = Terminal(delegate: delegate, options: TerminalOptions(cols: 20, rows: 6))
+        terminal.feed(text: "\u{1B}[19G" + mark("P;aid=initial") + "x" + mark("B"))
+        let group = terminal.buffer.activeSemanticGroupID
+        #expect(terminal.activeSemanticPromptOrigin == Position(col: 18, row: 0))
+
+        if let deletion {
+            terminal.feed(text: "\r" + deletion)
+        } else {
+            terminal.resize(cols: 12, rows: 6)
+        }
+        let clampedColumn = deletion == nil ? 11 : 0
+        #expect(terminal.activeSemanticPromptOrigin == Position(col: clampedColumn, row: 0))
+
+        terminal.feed(text: "\r" + mark("\(redraw);aid=live") + "new> " + mark("B"))
+        #expect(terminal.buffer.activeSemanticGroupID == group)
+        #expect(terminal.activeSemanticPromptOrigin == Position(col: 0, row: 0))
+        terminal.feed(text: "command" + mark("C") + mark("D;255;aid=initial"))
+        #expect(terminal.buffer.lastSemanticCommandRow(matching: { _ in true }) == nil)
+        terminal.feed(text: mark("D;17;aid=live"))
+        #expect(terminal.buffer.lastSemanticCommandRow(matching: { $0 == 17 }) == 0)
+    }
+
     @Test
     func recordingACompletionKeepsAnOccupiedCell() {
         let delegate = HistoryTerminalDelegate()

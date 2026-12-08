@@ -39,7 +39,15 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     private static let effectOwners: Set<String> = [
         "FileManager", "NotificationCenter", "ProcessInfo", "UserDefaults",
     ]
-    private static let clocks: Set<String> = ["ContinuousClock", "Date", "SuspendingClock"]
+    private static let ambientMembers: [String: Set<String>] = [
+        "Bundle": ["main"],
+        "Calendar": ["current", "autoupdatingCurrent"],
+        "ContinuousClock": ["now"],
+        "Date": ["now"],
+        "Locale": ["current", "autoupdatingCurrent"],
+        "SuspendingClock": ["now"],
+        "TimeZone": ["current", "autoupdatingCurrent"],
+    ]
     private static let ambientConstructors: Set<String> = [
         "Date", "SystemRandomNumberGenerator", "UUID",
     ]
@@ -80,6 +88,15 @@ private final class SourceRuleVisitor: SyntaxVisitor {
         return .visitChildren
     }
 
+    override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+        if isPolicy, node.allowsSharedMutation {
+            report(
+                "Keep shared mutable state at its owning boundary.", .policySharedMutation, at: node
+            )
+        }
+        return .visitChildren
+    }
+
     override func visit(_ node: TokenSyntax) -> SyntaxVisitorContinueKind {
         if node.tokenKind == .atSign, node.nextToken(viewMode: .sourceAccurate)?.name == "unchecked"
         {
@@ -103,36 +120,36 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, let owner = expressionName(node.base) {
-            let member = node.declName.baseName.name
-            if (member == "now" && Self.clocks.contains(owner))
-                || (member == "main" && owner == "Bundle")
-            {
-                reportEffect(at: node)
-            }
+        if isPolicy, let owner = memberOwner(node),
+            Self.ambientMembers[owner]?.contains(node.declName.baseName.name) == true
+        {
+            reportEffect(at: node)
         }
         return .visitChildren
     }
 
-    private func expressionName(_ expression: ExprSyntax?) -> String? {
-        if let reference = expression?.as(DeclReferenceExprSyntax.self) {
-            return reference.baseName.name
-        }
-        if let call = expression?.as(FunctionCallExprSyntax.self) {
-            return expressionName(call.calledExpression)
-        }
-        guard let member = expression?.as(MemberAccessExprSyntax.self) else { return nil }
-        let name = member.declName.baseName.name
-        return name == "init" ? expressionName(member.base) : name
+    private func memberOwner(_ member: MemberAccessExprSyntax) -> String? {
+        if let base = member.base { return base.platformTypeName }
+        return ExprSyntax(member).explicitContextTypeName
     }
 
     private func readsAmbientValue(_ call: FunctionCallExprSyntax) -> Bool {
-        guard let name = expressionName(call.calledExpression) else { return false }
-        if call.arguments.isEmpty, Self.ambientConstructors.contains(name) { return true }
-        guard call.calledExpression.is(MemberAccessExprSyntax.self),
-            Self.randomMethods.contains(name)
+        let name = call.calledExpression.platformTypeName ?? implicitInitializerType(call)
+        if let name, call.arguments.isEmpty, Self.ambientConstructors.contains(name) { return true }
+        if name == "Date", call.arguments.first?.label?.name == "timeIntervalSinceNow" {
+            return true
+        }
+        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
+            Self.randomMethods.contains(member.declName.baseName.name)
         else { return false }
         return !call.arguments.contains { $0.label?.text == "using" }
+    }
+
+    private func implicitInitializerType(_ call: FunctionCallExprSyntax) -> String? {
+        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
+            member.base == nil, member.declName.baseName.name == "init"
+        else { return nil }
+        return ExprSyntax(call).explicitContextTypeName
     }
 
     private func isTestAttribute(_ element: AttributeListSyntax.Element) -> Bool {
@@ -181,9 +198,6 @@ private enum SourceRule: String {
     case formatSuppression = "format_suppression"
     case policyEffect = "policy_effect"
     case policyImport = "policy_import"
+    case policySharedMutation = "policy_shared_mutation"
     case uncheckedConcurrency = "unchecked_concurrency"
-}
-
-extension TokenSyntax {
-    fileprivate var name: String { text.trimmingCharacters(in: CharacterSet(charactersIn: "`")) }
 }

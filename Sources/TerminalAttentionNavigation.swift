@@ -8,7 +8,7 @@ extension TerminalApplicationDelegate {
         let panes = controllersInTabOrder.flatMap {
             controller -> [(view: NSView, needsInput: Bool, window: NSWindow)] in
             guard let window = controller.window else { return [] }
-            let acceptsFocus = window.attachedSheet == nil
+            let acceptsFocus = window.canRevealTerminalTab
             return controller.terminalPanes.map {
                 (view: $0.view, needsInput: $0.needsInput && acceptsFocus, window: window)
             }
@@ -24,8 +24,7 @@ extension TerminalApplicationDelegate {
 
     func openAttentionPane(_ id: UUID) {
         guard let pane = terminalPane(id: id), !pane.session.isClosed,
-            let window = pane.view.window,
-            window.attachedSheet == nil, window.tabGroup?.selectedWindow?.attachedSheet == nil
+            let window = pane.view.window, window.canRevealTerminalTab
         else { return }
         NSApplication.shared.activate()
         if window.isMiniaturized { window.deminiaturize(nil) }

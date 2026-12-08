@@ -80,7 +80,7 @@ struct TerminalWorkspaceRestoration {
                 savedSplit(in: controller).map { (index, $0) }
             })
         return TerminalWorkspaceSnapshot(
-            directories: tabs.map { $0.terminalPanes.first?.workspaceDirectory },
+            directories: tabs.map { $0.terminalPanes.first?.captureWorkspaceDirectory() },
             selectedTab: selectedTab, customTabTitles: customTabTitles, splits: splits)
     }
 
@@ -91,7 +91,7 @@ struct TerminalWorkspaceRestoration {
             let secondary = controller.terminalPanes.dropFirst().first
         else { return nil }
         return .init(
-            direction: direction, directory: secondary.workspaceDirectory,
+            direction: direction, directory: secondary.captureWorkspaceDirectory(),
             selectsSecondary: controller.activePane === secondary)
     }
 

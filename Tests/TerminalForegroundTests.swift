@@ -7,6 +7,33 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func stockZshClearsNeedsInputWhenTheNextJobImmediatelyTakesTheForeground() async throws {
+        let app = stockZshApp()
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let terminal = controller.terminal
+        let shell = try await waitForStockZsh(terminal)
+        let command = #"""
+            /bin/sh -c 'printf "\033]7501;state=blocked:id=first\007"; IFS= read -r finish'; /bin/sleep 20
+            """#
+        terminal.send(txt: command + "\n")
+        try await waitFor("the first foreground job to mark its tab") {
+            controller.needsInput && controller.window?.tab.accessoryView != nil
+        }
+        let first = try #require(terminal.process.foregroundJob()?.group)
+        try #require(first != shell)
+
+        terminal.send(txt: "finish\n")
+        // Keep the main-actor poll from observing the brief handoff back to zsh.
+        try whileHoldingMainActor("the second job to take over from the exited first job") {
+            guard let group = terminal.process.foregroundJob()?.group else { return false }
+            return group != first && group != shell && kill(-first, 0) == -1 && errno == ESRCH
+        }
+        try await waitForStockZshAttentionToClear(in: controller)
+        #expect(terminal.process.foregroundJob()?.group != shell)
+    }
+
+    @Test
     func shellOwnershipSurvivesDescriptorDuplicationFailure() async throws {
         let delegate = ForegroundProcessDelegate()
         let process = LocalProcess(
@@ -28,8 +55,8 @@ extension TerminalWindowTests {
         let sample = try #require(readForeground())
         let job = TerminalForegroundJob(
             shellPID: sample.shellPID, shellGroup: sample.shellGroup, group: sample.foregroundGroup)
-        #expect(process.foregroundJob()?.group == sample.foregroundGroup)
-        #expect(job.shellHasForeground(process))
+        #expect(process.foregroundJob() == job)
+        #expect(job.isShell)
     }
 
     @Test

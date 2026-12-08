@@ -81,6 +81,35 @@ extension TerminalWindowTests {
         #expect(waitingWindow.tab.accessoryView != nil)
     }
 
+    @Test
+    func jumpSkipsTheWaitingSiblingOfATabWithAnAttachedSheet() async throws {
+        let app = AppFixture(statusFixture)
+        defer { app.close() }
+        let host = try #require(app.delegate.controllers.first)
+        let sheetHost = try #require(host.window)
+        try app.press("t", keyCode: 17, in: sheetHost)
+        let sibling = try #require(app.delegate.controllers.last)
+        let group = try #require(sheetHost.tabGroup)
+        try #require(group.windows.count == 2)
+        sendStatus("app=codex:state=blocked", to: host)
+        sendStatus("app=codex:state=blocked", to: sibling)
+        let destination = try openWaitingWindow(app: app)
+        app.delegate.newWindow(nil)
+        let start = try #require(app.delegate.controllers.last?.window)
+        try await waitFor("the three destinations to be waiting") {
+            host.needsInput && sibling.needsInput && destination.needsInput
+        }
+
+        sheetHost.revealTerminalTab()
+        sheetHost.performClose(nil)
+        let sheet = try #require(sheetHost.attachedSheet)
+        defer { sheetHost.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        start.makeKeyAndOrderFront(nil)
+        try pressJump(in: start, app: app)
+        #expect(group.selectedWindow === sheetHost && sheetHost.attachedSheet === sheet)
+        #expect(app.application.orderedWindows.first === destination.window)
+    }
+
     private func openTabAndCheckIdleJump(from start: NSWindow, in app: AppFixture) throws
         -> TerminalWindowController
     {

@@ -14,7 +14,7 @@ extension TerminalWindowController {
         case .titleChanged:
             updateTitle(for: pane)
         case .directoryReported:
-            refreshVisibleDirectoryTitle(from: pane)
+            receiveDirectoryReport(from: pane)
         case .backgroundChanged:
             updateBackground(for: pane)
         }
@@ -83,11 +83,25 @@ extension TerminalWindowController {
         }
     }
 
-    func refreshVisibleDirectoryTitle(from source: TerminalPane? = nil) {
-        guard source == nil || source === activePane,
-            terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
-        else { return }
-        if activePane.refreshDirectory() { updateTitle(for: activePane) }
+    func refreshVisibleDirectoryTitle() {
+        let pane = activePane
+        guard canPublishDirectoryTitle(for: pane), pane.sampleShellDirectory() != nil else {
+            return
+        }
+        updateTitle(for: pane)
+    }
+
+    private func receiveDirectoryReport(from pane: TerminalPane) {
+        // Sample the local shell even when the title is explicit or invisible.
+        guard pane.sampleShellDirectory() != nil, canPublishDirectoryTitle(for: pane) else {
+            return
+        }
+        updateTitle(for: pane)
+    }
+
+    private func canPublishDirectoryTitle(for pane: TerminalPane) -> Bool {
+        pane === activePane && pane.usesDirectoryTitle
+            && terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
     }
 
     func updateTitle(for pane: TerminalPane) {

@@ -178,7 +178,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     @objc func newWindowForTab(_ sender: Any?) {
         guard case .running = lifecycle else { return }
         let source = activeController
-        openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell))
+        openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell()))
     }
 
     @objc func splitPane(_ sender: NSMenuItem) {
@@ -194,8 +194,8 @@ extension TerminalApplicationDelegate {
     {
         let snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
         return termination.request(
-            protectedSessions: controllers.reduce(0) { $0 + $1.protectedSessionCount },
-            in: availableSheetWindow,
+            protectedSessions: { [weak self] in protectedQuitPaneIDs(in: self?.controllers ?? []) },
+            in: { [weak self] in self?.availableSheetWindow },
             prepare: { [weak self] in
                 self?.beginClosingChildren(saving: snapshot)
             },

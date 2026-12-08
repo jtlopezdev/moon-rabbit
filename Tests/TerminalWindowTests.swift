@@ -33,7 +33,7 @@ struct TerminalWindowTests {
         #expect(controller.window?.tab.title == exitTitle)
         #expect(transcript(controller).split(whereSeparator: \.isNewline).contains("received:ok"))
         #expect(controller.window?.isVisible == true)
-        #expect(controller.directoryForNewShell == nil)
+        #expect(controller.directoryForNewShell() == nil)
     }
 
     @Test
