@@ -19,7 +19,7 @@ enum MoonRabbit {
         let delegate = TerminalApplicationDelegate(launchPlan: LoginAccount.launchPlan()) {
             SwiftTermSession(frame: $0)
         }
-        let notificationCenter = AttentionNotificationCenter()
+        let notificationCenter = TerminalNotificationCenter()
         delegate.installNotifications(using: notificationCenter)
         notificationCenter.registerForSystemResponses()
         application.delegate = delegate
@@ -39,7 +39,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
     private let workspace: TerminalWorkspaceRestoration
     private var lifecycle = Lifecycle.launching
-    private var notifications: TerminalAttentionNotifications?
+    private var notifications: TerminalNotifications?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
     private(set) var controllers: [TerminalWindowController] = []
@@ -79,11 +79,11 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func installNotifications(
-        using center: AttentionNotificationCenter,
+        using center: TerminalNotificationCenter,
         isActive: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive }
     ) {
         guard notifications == nil else { return }
-        notifications = TerminalAttentionNotifications(center: center, isActive: isActive)
+        notifications = TerminalNotifications(center: center, isActive: isActive)
         center.openPane = { [weak self] id in
             guard let self, lifecycle == .running, closeConfirmation.pendingPrompt == nil else {
                 return
@@ -172,7 +172,7 @@ extension TerminalApplicationDelegate {
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
             isUnoccluded: directoryTitlePolling.isUnoccluded,
-            attentionChanged: { [weak self] pane in self?.notifications?.observe(pane) })
+            notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)
         }

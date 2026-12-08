@@ -4,6 +4,11 @@
 import AppKit
 import Darwin
 
+enum TerminalPaneNotification {
+    case attentionChanged
+    case requested(TerminalNotificationMessage)
+}
+
 @MainActor
 final class TerminalPane {
     private enum Title {
@@ -14,7 +19,7 @@ final class TerminalPane {
 
     let session: any TerminalSession
     let notificationID = UUID()
-    private let attentionChanged: ((TerminalPane) -> Void)?
+    private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
 
@@ -41,9 +46,15 @@ final class TerminalPane {
         return episodes
     }
 
-    init(session: any TerminalSession, attentionChanged: ((TerminalPane) -> Void)? = nil) {
+    init(
+        session: any TerminalSession,
+        notify: ((TerminalPane, TerminalPaneNotification) -> Void)? = nil
+    ) {
         self.session = session
-        self.attentionChanged = attentionChanged
+        self.notify = notify
+        session.onNotification = { [weak self] message in
+            if let self { self.notify?(self, .requested(message)) }
+        }
     }
 
     func prepare(_ plan: ShellLaunchPlan) {
@@ -55,13 +66,13 @@ final class TerminalPane {
         switch event {
         case .exited(let code):
             title = .shellEnded(.exited(code))
-            attentionChanged?(self)
+            notify?(self, .attentionChanged)
         case .launchFailed:
             title = .shellEnded(.launchFailed)
         case .titleChanged(let title):
             changeTitle(to: title)
         case .programStatusesChanged:
-            attentionChanged?(self)
+            notify?(self, .attentionChanged)
         case .directoryReported, .backgroundChanged:
             break
         }
@@ -100,8 +111,9 @@ final class TerminalPane {
     func close() {
         guard !session.isClosed else { return }
         session.onEvent = nil
+        session.onNotification = nil
         session.close()
-        attentionChanged?(self)
+        notify?(self, .attentionChanged)
     }
 }
 
