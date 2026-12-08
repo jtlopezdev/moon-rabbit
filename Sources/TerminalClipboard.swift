@@ -9,26 +9,33 @@ final class TerminalClipboard {
     private weak var terminal: SystemAppearanceTerminalView?
     private let pasteboard: NSPasteboard
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
+    private let foregroundJob: @Sendable () -> TerminalForegroundJob?
     private weak var sheet: NSWindow?
 
     init(
         terminal: SystemAppearanceTerminalView, pasteboard: NSPasteboard,
-        isTargetWindow: @escaping @MainActor (NSWindow) -> Bool
+        isTargetWindow: @escaping @MainActor (NSWindow) -> Bool,
+        foregroundJob: (@Sendable () -> TerminalForegroundJob?)? = nil
     ) {
+        let foregroundJob = foregroundJob ?? terminal.process.makeForegroundJobReader()
         self.terminal = terminal
         self.pasteboard = pasteboard
         self.isTargetWindow = isTargetWindow
+        self.foregroundJob = foregroundJob
         terminal.selectionPasteboard = pasteboard
         terminal.textPasteApproval = (
             requirements: TerminalPastePolicy.additionalApproval(for:),
             confirm: { [weak self] _, reply in
-                guard let self else { return reply(false) }
-                self.confirm("Paste this text?", button: "Paste", reply: reply)
+                guard let self, let target = self.currentTarget() else { return reply(false) }
+                self.confirm("Paste this text?", button: "Paste", to: target, reply: reply)
             }
         )
-        terminal.clipboardReadRequestHandler = { [weak self] _, reply in
-            guard let self else { return reply(nil) }
-            self.confirmRead(reply: reply)
+        terminal.clipboardReadRequestHandler = { [weak self] _ in
+            guard let target = foregroundJob() else { return nil }
+            return { [weak self] reply in
+                guard let self else { return reply(nil) }
+                self.confirmRead(from: target, reply: reply)
+            }
         }
         terminal.onClipboardWrite = { [weak self] content in
             self?.write(content)
@@ -37,6 +44,7 @@ final class TerminalClipboard {
 
     func deactivate() {
         terminal?.onClipboardWrite = nil
+        terminal?.clipboardReadRequestHandler = { _ in nil }
         terminal = nil
         guard let sheet else { return }
         self.sheet = nil
@@ -54,24 +62,30 @@ final class TerminalClipboard {
         pasteboard.setString(text, forType: .string)
     }
 
-    private func confirmRead(reply: @escaping @MainActor (Data?) -> Void) {
+    private func confirmRead(
+        from target: TerminalForegroundJob, reply: @escaping @MainActor (Data?) -> Void
+    ) {
         let changeCount = pasteboard.changeCount
-        confirm("Let this session read the clipboard?", button: "Allow Once") {
-            [pasteboard] approved in
+        confirm("Let this session read the clipboard?", button: "Allow Once", to: target) {
+            [weak self, pasteboard] approved in
             guard approved, pasteboard.changeCount == changeCount else {
                 reply(nil)
                 return
             }
-            reply(pasteboard.string(forType: .string)?.data(using: .utf8))
+            let data = pasteboard.string(forType: .string)?.data(using: .utf8)
+            guard pasteboard.changeCount == changeCount, self?.currentTarget() == target else {
+                return reply(nil)
+            }
+            reply(data)
         }
     }
 
     private func confirm(
-        _ message: String, button: String,
+        _ message: String, button: String, to target: TerminalForegroundJob,
         reply: @escaping @MainActor (Bool) -> Void
     ) {
         guard let window = terminal?.window, isTargetWindow(window), window.attachedSheet == nil,
-            let target = currentTarget()
+            currentTarget() == target
         else { return reply(false) }
         let alert = NSAlert()
         alert.messageText = message
@@ -87,11 +101,10 @@ final class TerminalClipboard {
     }
 
     private func currentTarget() -> TerminalForegroundJob? {
-        guard let terminal, let process = terminal.process,
-            process.running, let window = terminal.window,
+        guard let terminal, let window = terminal.window,
             isActive(terminal, in: window)
         else { return nil }
-        return process.foregroundJob()
+        return foregroundJob()
     }
 
     private func isActive(_ terminal: NSView, in window: NSWindow) -> Bool {

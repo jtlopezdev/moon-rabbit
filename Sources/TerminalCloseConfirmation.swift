@@ -3,17 +3,10 @@
 
 import AppKit
 
-enum TerminalClosePrompt: Equatable, Sendable {
-    case close
-    case closePane
-    case closeTab
-    case quit(Int)
-}
-
 @MainActor
 final class TerminalCloseConfirmation {
     typealias Reply = @MainActor (Bool) -> Void
-    typealias Presenter = @MainActor (TerminalClosePrompt, NSWindow, @escaping Reply) -> Void
+    typealias Presenter = @MainActor (TerminalClosePrompt, NSWindow?, @escaping Reply) -> Void
 
     private struct Request {
         let id = UUID()
@@ -28,8 +21,8 @@ final class TerminalCloseConfirmation {
         self.present = present
     }
 
-    func ask(_ prompt: TerminalClosePrompt, in window: NSWindow, reply: @escaping Reply) {
-        guard pending == nil, window.canPresentSheet else { return }
+    func ask(_ prompt: TerminalClosePrompt, in window: NSWindow?, reply: @escaping Reply) {
+        guard pending == nil, window?.canPresentSheet != false else { return }
         let request = Request(prompt: prompt)
         pending = request
         present(prompt, window) { [weak self] approved in
@@ -40,10 +33,22 @@ final class TerminalCloseConfirmation {
     }
 
     static func presentAlert(
-        _ prompt: TerminalClosePrompt, in window: NSWindow, reply: @escaping Reply
+        _ prompt: TerminalClosePrompt, in window: NSWindow?, reply: @escaping Reply
     ) {
-        makeAlert(for: prompt).beginSheetModal(for: window) { response in
-            reply(response == .alertSecondButtonReturn)
+        let alert = makeAlert(for: prompt)
+        if let window {
+            alert.beginSheetModal(for: window) { response in
+                reply(response == .alertSecondButtonReturn)
+            }
+        } else {
+            // Let applicationShouldTerminate return .terminateLater before
+            // running the alert or sending a decision back to AppKit.
+            RunLoop.main.perform(inModes: [.default, .modalPanel]) {
+                MainActor.assumeIsolated {
+                    alert.window.makeKeyAndOrderFront(nil)
+                    reply(alert.runModal() == .alertSecondButtonReturn)
+                }
+            }
         }
     }
 

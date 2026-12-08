@@ -34,6 +34,7 @@ enum MoonRabbit {
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private enum Lifecycle {
         case launching([URL])
+        case closingChildren(TerminalWorkspaceSnapshot?)
         case running, terminating
     }
 
@@ -42,7 +43,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let closeConfirmation: TerminalCloseConfirmation
     private let directoryTitlePolling: TerminalDirectoryTitlePolling
     private let workspace: TerminalWorkspaceRestoration
-    private let scrollbackExports = TerminalScrollbackExports()
+    private let termination: TerminalApplicationTermination
     private var lifecycle = Lifecycle.launching([])
     private var notifications: TerminalNotifications?
     private(set) var secureKeyboard: TerminalSecureKeyboard?
@@ -68,6 +69,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
             return session
         }
         self.closeConfirmation = closeConfirmation
+        termination = TerminalApplicationTermination(confirmation: closeConfirmation)
         self.directoryTitlePolling = directoryTitlePolling
         workspace = TerminalWorkspaceRestoration(defaults: defaults)
         themePreference = TerminalThemePreference(defaults: defaults)
@@ -90,12 +92,8 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         switch lifecycle {
         case .launching(let pendingURLs): lifecycle = .launching(pendingURLs + urls)
         case .running: openTerminalFolders(urls, from: launchPlan, open: openWindow)
-        case .terminating: break
+        case .closingChildren, .terminating: break
         }
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -143,33 +141,49 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        requestTermination { approved in sender.reply(toApplicationShouldTerminate: approved) }
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
-        guard case .running = lifecycle else { return }
+        let snapshot: TerminalWorkspaceSnapshot?
+        switch lifecycle {
+        case .running:
+            snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
+        case .closingChildren(let captured): snapshot = captured
+        case .launching, .terminating: return
+        }
         lifecycle = .terminating
         secureKeyboard?.stop()
-        workspace.save(in: NSApplication.shared, controllers: controllers)
+        workspace.save(snapshot)
         directoryTitlePolling.stop()
         notifications?.stop()
-        for controller in controllers {
-            controller.closeSession()
-        }
+        for controller in controllers { controller.closeSession() }
+    }
+
+    private func beginClosingChildren(saving snapshot: TerminalWorkspaceSnapshot?) {
+        guard case .running = lifecycle else { return }
+        lifecycle = .closingChildren(snapshot)
+        secureKeyboard?.suspend()
+        for controller in controllers { controller.closeSession() }
+    }
+
+    private func resumeAfterIncompleteQuit() {
+        guard case .closingChildren = lifecycle else { return }
+        lifecycle = .running
+        secureKeyboard?.refresh()
     }
 
     @objc func newWindow(_ sender: Any?) {
+        guard case .running = lifecycle else { return }
         openWindow(tabOf: nil, plan: launchPlan)
     }
 
     @objc func newWindowForTab(_ sender: Any?) {
+        guard case .running = lifecycle else { return }
         let source = activeController
         openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell))
     }
 
     @objc func splitPane(_ sender: NSMenuItem) {
-        guard let direction = sender.representedObject as? SplitDirection else { return }
+        guard case .running = lifecycle, let direction = sender.representedObject as? SplitDirection
+        else { return }
         activeController?.split(direction, plan: launchPlan, make: makeSession)
     }
 }
@@ -178,32 +192,17 @@ extension TerminalApplicationDelegate {
     func requestTermination(reply: @escaping TerminalCloseConfirmation.Reply)
         -> NSApplication.TerminateReply
     {
-        if let pending = pendingTerminationReply { return pending }
-        let count = controllers.reduce(0) { $0 + $1.protectedSessionCount }
-        guard count > 0 else {
-            return scrollbackExports.deferQuitIfWriting(reply) ? .terminateLater : .terminateNow
-        }
-        guard let window = availableSheetWindow else { return .terminateCancel }
-        let failedWrites = scrollbackExports.failedWriteCount
-        closeConfirmation.ask(.quit(count), in: window) { [scrollbackExports] approved in
-            let mayQuit = approved && scrollbackExports.failedWriteCount == failedWrites
-            if !mayQuit || !scrollbackExports.deferQuitIfWriting(reply) { reply(mayQuit) }
-        }
-        return .terminateLater
-    }
-
-    private var pendingTerminationReply: NSApplication.TerminateReply? {
-        if scrollbackExports.isDeferringQuit { return .terminateLater }
-        guard let prompt = closeConfirmation.pendingPrompt else { return nil }
-        if case .quit = prompt { return .terminateLater }
-        return .terminateCancel
-    }
-
-    var activeController: TerminalWindowController? {
-        let application = NSApplication.shared
-        let window =
-            application.keyWindow ?? application.mainWindow ?? application.orderedWindows.first
-        return window?.windowController as? TerminalWindowController
+        let snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
+        return termination.request(
+            protectedSessions: controllers.reduce(0) { $0 + $1.protectedSessionCount },
+            in: availableSheetWindow,
+            prepare: { [weak self] in
+                self?.beginClosingChildren(saving: snapshot)
+            },
+            reply: { [weak self] approved in
+                if !approved { self?.resumeAfterIncompleteQuit() }
+                reply(approved)
+            })
     }
 
     @discardableResult
@@ -223,7 +222,7 @@ extension TerminalApplicationDelegate {
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
             isUnoccluded: directoryTitlePolling.isUnoccluded,
             notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
-        (controller.window as? TerminalWindow)?.scrollbackExports = scrollbackExports
+        (controller.window as? TerminalWindow)?.scrollbackExports = termination.exports
         controller.terminalAttention = terminalAttention
         controller.onKeyboardFocusChanged = { [weak self] excluded in
             self?.secureKeyboard?.refresh(excluding: excluded)
@@ -231,6 +230,7 @@ extension TerminalApplicationDelegate {
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)
         }
+        controller.onChildTermination = { [weak termination] in termination?.track($0) }
         controllers.append(controller)
         if let source, let window = controller.window {
             source.window?.addTabbedWindow(window, ordered: .above)

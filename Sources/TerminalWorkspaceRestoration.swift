@@ -44,12 +44,18 @@ struct TerminalWorkspaceRestoration {
             snapshot: snapshot, defaultPlan: defaultPlan, availableDirectories: directories)
     }
 
-    func save(in application: NSApplication, controllers: [TerminalWindowController]) {
-        guard let window = workspaceWindow(in: application, controllers: controllers) else {
+    func snapshot(in application: NSApplication, controllers: [TerminalWindowController])
+        -> TerminalWorkspaceSnapshot?
+    {
+        workspaceWindow(in: application, controllers: controllers).map(snapshot)
+    }
+
+    func save(_ snapshot: TerminalWorkspaceSnapshot?) {
+        guard let snapshot else {
             defaults.removeObject(forKey: Self.key)
             return
         }
-        if let data = try? JSONEncoder().encode(snapshot(in: window)) {
+        if let data = try? JSONEncoder().encode(snapshot) {
             defaults.set(data, forKey: Self.key)
         }
     }
@@ -74,7 +80,7 @@ struct TerminalWorkspaceRestoration {
                 savedSplit(in: controller).map { (index, $0) }
             })
         return TerminalWorkspaceSnapshot(
-            directories: tabs.map { $0.terminalPanes.first?.session.shellDirectory() },
+            directories: tabs.map { $0.terminalPanes.first?.workspaceDirectory },
             selectedTab: selectedTab, customTabTitles: customTabTitles, splits: splits)
     }
 
@@ -85,7 +91,7 @@ struct TerminalWorkspaceRestoration {
             let secondary = controller.terminalPanes.dropFirst().first
         else { return nil }
         return .init(
-            direction: direction, directory: secondary.session.shellDirectory(),
+            direction: direction, directory: secondary.workspaceDirectory,
             selectsSecondary: controller.activePane === secondary)
     }
 

@@ -38,8 +38,6 @@ extension TerminalWindowTests {
         let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
         defer { app.close() }
         let first = try #require(app.delegate.controllers.first)
-        try await waitFor("idle shell foreground") { !first.requiresCloseConfirmation }
-        #expect(app.delegate.requestTermination { _ in } == .terminateNow)
         try await startForegroundJob(in: first)
         app.delegate.newWindow(nil)
         let second = try #require(app.delegate.controllers.last)
@@ -77,18 +75,6 @@ extension TerminalWindowTests {
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         try await waitFor("dismissed quit confirmation") { reply != nil }
         #expect(reply == false)
-        #expect(controller.terminal.process.running)
-    }
-
-    @Test
-    func quitPreservesTheSessionWhenThereIsNoVisibleSheetWindow() async throws {
-        let app = AppFixture(closeShell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await startForegroundJob(in: controller)
-        window.orderOut(nil)
-        #expect(app.delegate.requestTermination { _ in } == .terminateCancel)
         #expect(controller.terminal.process.running)
     }
 
@@ -186,11 +172,7 @@ extension TerminalWindowTests {
         staleReply(true)
         #expect(replies == [false])
         try presenter.takeReply()(true)
-        #expect(replies == [false, true])
-        let sessions = app.delegate.controllers
-        app.delegate.applicationWillTerminate(
-            Notification(name: NSApplication.willTerminateNotification, object: app.application))
-        try await waitFor("approved quit") { sessions.allSatisfy { !$0.terminal.process.running } }
+        try await waitFor("the approved quit after reaping") { replies == [false, true] }
     }
 
     private var closeShell: ShellLaunchPlan {

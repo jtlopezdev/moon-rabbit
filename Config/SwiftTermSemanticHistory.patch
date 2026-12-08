@@ -1,11 +1,21 @@
 diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
-index 9ee7671..8fb38a8 100644
+index 9ee7671..be8dfc1 100644
 --- a/Sources/SwiftTerm/Apple/AppleTerminalView.swift
 +++ b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
-@@ -4838,8 +4838,23 @@ extension TerminalView {
+@@ -4838,8 +4838,33 @@ extension TerminalView {
      public func scrollTo (row: Int, notifyAccessibility: Bool = true)
      {
 +        scrollTo(notifyAccessibility: notifyAccessibility) { _ in row }
++    }
++
++    /// Scrolls to the closest primary prompt above or below the viewport.
++    /// Resolves the row and updates the viewport under the same terminal lock
++    /// so incoming output cannot move or evict the prompt between them.
++    public func scrollToSemanticPrompt(searchingUpward: Bool) {
++        scrollTo(notifyAccessibility: true) { terminal in
++            guard !terminal.isDisplayBufferAlternate else { return nil }
++            return terminal.displayBuffer.semanticPromptRow(searchingUpward: searchingUpward)
++        }
 +    }
 +
 +    /// Scrolls to the newest retained OSC 133 command with a matching exit
@@ -28,14 +38,41 @@ index 9ee7671..8fb38a8 100644
 -        let didScroll = withTerminal { terminal in
              let displayBuffer = terminal.displayBuffer
              let maxScrollback = max(0, displayBuffer.lines.count - displayBuffer.rows)
-@@ -4855,4 +4870,5 @@ extension TerminalView {
+@@ -4855,4 +4880,5 @@ extension TerminalView {
              return true
          }
 +        guard let didScroll else { return }
          if didScroll {
              setAccessibilityNotificationForNextFrame(notifyAccessibility)
+diff --git a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
+index 97ff326..67e011a 100644
+--- a/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
++++ b/Sources/SwiftTerm/Apple/TerminalRenderOwner.swift
+@@ -473,21 +473,5 @@ final class TerminalRenderOwner: Sendable {
+         return terminal.terminalLock.withLock {
+             guard !terminal.isCurrentBufferAlternate else { return nil }
+-            let buffer = terminal.buffer
+-            let start = buffer.yDisp
+-            if searchingUpward {
+-                guard start > 0 else { return nil }
+-                for row in stride(from: start - 1, through: 0, by: -1) {
+-                    if buffer.semanticRowOpensPrompt(row) {
+-                        return row
+-                    }
+-                }
+-            } else if start + 1 < buffer.lines.count {
+-                for row in (start + 1)..<buffer.lines.count {
+-                    if buffer.semanticRowOpensPrompt(row) {
+-                        return row
+-                    }
+-                }
+-            }
+-            return nil
++            return terminal.buffer.semanticPromptRow(searchingUpward: searchingUpward)
+         }
+     }
 diff --git a/Sources/SwiftTerm/Buffer.swift b/Sources/SwiftTerm/Buffer.swift
-index 20e714f..e0aed16 100644
+index 20e714f..6391c8e 100644
 --- a/Sources/SwiftTerm/Buffer.swift
 +++ b/Sources/SwiftTerm/Buffer.swift
 @@ -391,4 +391,10 @@ public final class Buffer {
@@ -65,7 +102,7 @@ index 20e714f..e0aed16 100644
 +        }
      }
 
-@@ -492,4 +498,44 @@ public final class Buffer {
+@@ -492,4 +498,52 @@ public final class Buffer {
          semanticPromptStartLine = lines[row]
          semanticPromptStartRowCache = row
 +        semanticCommandPhase = .awaitingStart(shellID: nil, sawInput: false)
@@ -106,17 +143,25 @@ index 20e714f..e0aed16 100644
 +        clearSemanticPromptGroup()
 +    }
 +
++    /// Ends history tracking for a discarded opening cell. The terminal may
++    /// still use its clamped mark for click routing within the same group.
++    func discardSemanticCompletion(on line: BufferLine, ifOpeningColumnMatches matches: (Int) -> Bool) {
++        guard let origin = rawSemanticOrigin(), origin.line === line,
++              matches(origin.column) else { return }
++        semanticCommandPhase = .finished
++    }
++
 +    private static func semanticShellsAgree(_ first: String?, _ second: String?) -> Bool {
 +        first == nil || second == nil || first == second
      }
 
-@@ -513,4 +559,5 @@ public final class Buffer {
+@@ -513,4 +567,5 @@ public final class Buffer {
      func clearSemanticPromptGroup() {
          semanticPromptStartLine = nil
 +        semanticCommandPhase = .awaitingStart(shellID: nil, sawInput: false)
      }
 
-@@ -520,11 +567,6 @@ public final class Buffer {
+@@ -520,11 +575,6 @@ public final class Buffer {
      func rawSemanticOrigin() -> (line: BufferLine, kind: SemanticPromptKind, column: Int)? {
          guard let line = semanticPromptStartLine else { return nil }
 -        if let mark = line.semanticMarks.first(where: { $0.kind == .initial }) {
@@ -130,9 +175,19 @@ index 20e714f..e0aed16 100644
 +        return (line, mark.kind, mark.column)
      }
 
-@@ -661,4 +703,21 @@ public final class Buffer {
+@@ -661,4 +711,31 @@ public final class Buffer {
      }
 
++    /// Finds the closest prompt in the given direction from the viewport.
++    /// The caller holds the terminal lock.
++    func semanticPromptRow(searchingUpward: Bool) -> Int? {
++        if searchingUpward {
++            return stride(from: yDisp - 1, through: 0, by: -1).first(where: semanticRowOpensPrompt)
++        }
++        guard yDisp + 1 < lines.count else { return nil }
++        return ((yDisp + 1)..<lines.count).first(where: semanticRowOpensPrompt)
++    }
++
 +    /// Resolve the newest retained command whose recorded status matches.
 +    /// The caller holds the terminal lock.
 +    func lastSemanticCommandRow(matching matches: (UInt8) -> Bool) -> Int? {
@@ -152,7 +207,7 @@ index 20e714f..e0aed16 100644
 +
      /// The rows that hold the output of one OSC 133 command.
      ///
-@@ -996,5 +1055,5 @@ public final class Buffer {
+@@ -996,5 +1073,5 @@ public final class Buffer {
          semanticClickMode = .none
          semanticUsesSpecialCursorKeys = false
 -        semanticPromptStartLine = nil
@@ -160,7 +215,7 @@ index 20e714f..e0aed16 100644
          semanticGroupCounter = 0
          activeSemanticGroupID = 0
 diff --git a/Sources/SwiftTerm/BufferLine.swift b/Sources/SwiftTerm/BufferLine.swift
-index d9a3e83..91f48c0 100644
+index d9a3e83..af4a67d 100644
 --- a/Sources/SwiftTerm/BufferLine.swift
 +++ b/Sources/SwiftTerm/BufferLine.swift
 @@ -113,4 +113,6 @@ public final class BufferLine: CustomDebugStringConvertible {
@@ -188,43 +243,48 @@ index d9a3e83..91f48c0 100644
 +        semanticCommandCompletions.removeAll()
          guard !semanticMarksValue.isEmpty || semanticHardContinuationGroupValue != nil else {
              return
-@@ -810,9 +815,16 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -810,9 +815,25 @@ public final class BufferLine: CustomDebugStringConvertible {
      /// stays on the margin.
      func marksShift(from pos: Int, by delta: Int, rightMargin: Int) {
 -        guard delta != 0, !semanticMarks.isEmpty else { return }
 +        guard delta != 0 else { return }
-+        func shifted(_ column: Int) -> Int {
++        func shiftedCell(_ column: Int) -> Int? {
 +            guard column >= pos, column <= rightMargin else { return column }
-+            return min(max(column + delta, pos), rightMargin)
++            let destination = column + delta
++            guard destination >= pos, destination <= rightMargin else { return nil }
++            return destination
 +        }
-+        for index in semanticCommandCompletions.indices {
-+            semanticCommandCompletions[index].column = shifted(semanticCommandCompletions[index].column)
++        if !semanticCommandCompletions.isEmpty {
++            semanticCommandCompletions = semanticCommandCompletions.compactMap { completion in
++                guard let column = shiftedCell(completion.column) else { return nil }
++                var shifted = completion
++                shifted.column = column
++                return shifted
++            }
 +        }
 +        guard !semanticMarks.isEmpty else { return }
++        owningBuffer?.discardSemanticCompletion(on: self) { shiftedCell($0) == nil }
++        let clampedColumn = delta > 0 ? rightMargin : pos
          semanticMarks = semanticMarks.map { mark in
 -            guard mark.column >= pos, mark.column <= rightMargin else { return mark }
              var result = mark
 -            result.column = min(max(mark.column + delta, pos), rightMargin)
-+            result.column = shifted(mark.column)
++            result.column = shiftedCell(mark.column) ?? clampedColumn
              return result
          }
-@@ -822,9 +834,14 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -822,5 +843,11 @@ public final class BufferLine: CustomDebugStringConvertible {
      /// resizes. A zero-width line can hold no marks.
      func marksClampTo(width: Int) {
--        guard !semanticMarks.isEmpty else { return }
-         if width <= 0 {
-+            semanticCommandCompletions.removeAll()
-             semanticMarks.removeAll(keepingCapacity: true)
-             return
-         }
-+        for index in semanticCommandCompletions.indices {
-+            let column = semanticCommandCompletions[index].column
-+            semanticCommandCompletions[index].column = min(max(column, 0), width - 1)
++        // Reflow has already moved surviving cells. The remaining cells
++        // outside the new width are truncated, along with their completions.
++        if !semanticCommandCompletions.isEmpty {
++            semanticCommandCompletions.removeAll { $0.column >= width }
 +        }
-+        guard !semanticMarks.isEmpty else { return }
-         semanticMarks = semanticMarks.map { mark in
-             var result = mark
-@@ -840,7 +857,21 @@ public final class BufferLine: CustomDebugStringConvertible {
+         guard !semanticMarks.isEmpty else { return }
++        owningBuffer?.discardSemanticCompletion(on: self) { $0 >= width }
+         if width <= 0 {
+             semanticMarks.removeAll(keepingCapacity: true)
+@@ -840,7 +867,24 @@ public final class BufferLine: CustomDebugStringConvertible {
          semanticMarks.removeAll { $0.kind == kind }
          semanticMarks.append(SemanticMark(kind: kind, column: column, group: group))
 +        if kind == .initial || kind == .secondary {
@@ -239,14 +299,17 @@ index d9a3e83..91f48c0 100644
 +    }
 +
 +    func recordSemanticExitStatus(_ status: UInt8, group: UInt64) {
-+        guard let origin = semanticOpeningMark(for: group) else { return }
++        guard let origin = semanticOpeningMark(for: group),
++              !semanticCommandCompletions.contains(where: { $0.column == origin.column }) else { return }
++        // A cell holds one completion. A new prompt mark frees the cell if
++        // it starts a new command at the same position.
 +        semanticCommandCompletions.append(
 +            SemanticCommandCompletion(column: origin.column, group: group, exitStatus: status))
 +    }
 +
      /// Replaces the cells in the start to end range with the specified fill data.
      /// Cell erasure never touches the continuation epoch (R1: structural, not
-@@ -916,5 +947,12 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -916,5 +960,12 @@ public final class BufferLine: CustomDebugStringConvertible {
      func fill(with packed: PackedCell, atCol: Int, len: Int)
      {
 -        storage.fill(with: packed, in: atCol..<(atCol + len))
@@ -260,25 +323,25 @@ index d9a3e83..91f48c0 100644
 +        }
          noteWritten(from: atCol, upTo: atCol + len)
          bump()
-@@ -945,4 +983,5 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -945,4 +996,5 @@ public final class BufferLine: CustomDebugStringConvertible {
          wrapCause = line.wrapCause
          semanticMarks = line.semanticMarks
 +        semanticCommandCompletions = line.semanticCommandCompletions
          semanticHardContinuationGroup = line.semanticHardContinuationGroup
          bidiState = line.bidiState
-@@ -974,4 +1013,5 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -974,4 +1026,5 @@ public final class BufferLine: CustomDebugStringConvertible {
          renderMode = line.renderMode
          semanticMarks.removeAll(keepingCapacity: true)
 +        semanticCommandCompletions.removeAll()
          semanticHardContinuationGroup = nil
          images = nil
-@@ -1047,4 +1087,5 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -1047,4 +1100,5 @@ public final class BufferLine: CustomDebugStringConvertible {
          // mark's row is wherever its cells went: this moves marks, it never
          // authors them. Marks outside the copied range stay where they are.
 +        moveSemanticCommandCompletions(from: src, columns: srcCol..<(srcCol + len), to: dstCol)
          let moved = src.semanticMarks.filter { $0.column >= srcCol && $0.column < srcCol + len }
          // Snapshot the live origin before the marks move, so a same-kind
-@@ -1111,4 +1152,18 @@ public final class BufferLine: CustomDebugStringConvertible {
+@@ -1111,4 +1165,18 @@ public final class BufferLine: CustomDebugStringConvertible {
      }
 
 +    private func moveSemanticCommandCompletions(from src: BufferLine,

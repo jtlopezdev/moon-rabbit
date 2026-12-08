@@ -4,6 +4,15 @@
 import AppKit
 
 extension TerminalApplicationDelegate {
+    var activeController: TerminalWindowController? {
+        let application = NSApplication.shared
+        let window =
+            application.keyWindow ?? application.mainWindow ?? application.orderedWindows.first
+        return window?.windowController as? TerminalWindowController
+    }
+}
+
+extension TerminalApplicationDelegate {
     func makeMenu(windowMenu: NSMenu) -> NSMenu {
         let menu = NSMenu()
         let application = makeApplicationMenu()

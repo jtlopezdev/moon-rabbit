@@ -1,11 +1,31 @@
 import Foundation
-import SwiftTerm
 import Synchronization
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func clipboardRequestCapturesContextBeforeMainActorDelivery() async throws {
+        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
+        defer { _ = terminal.updateUiClosed() }
+        let source = try #require(terminal.terminal)
+        let trace = ClipboardCallbackTrace()
+        terminal.clipboardReadRequestHandler = { _ in
+            trace.record("prepared")
+            return { reply in
+                trace.record("delivered")
+                reply(nil)
+            }
+        }
+
+        #expect(terminal.clipboardReadRequest(source: source, selection: "p"))
+        #expect(trace.phases == ["prepared"])
+        await drainTerminalCallbacks()
+        #expect(trace.phases == ["prepared", "delivered"])
+    }
+
     @Test(arguments: TerminalHostCallback.allCases)
     func hostCallbackStackDepthStaysBounded(callback: TerminalHostCallback) async throws {
         let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
@@ -15,12 +35,16 @@ extension TerminalWindowTests {
         }
         let count = 128
         let depths = CallbackStackDepths()
-        callback.install(on: terminal, recording: depths)
+        let preparationDepths = CallbackStackDepths()
+        callback.install(on: terminal, recording: depths, preparing: preparationDepths)
         try await callback.deliver(count, through: terminal)
         await drainTerminalCallbacks()
 
         // PTY batch boundaries can change the parser's call path by a few frames.
         try depths.expectBoundedVariation(16, count: count)
+        if callback == .clipboardRead {
+            try preparationDepths.expectBoundedVariation(16, count: count)
+        }
     }
 
     @Test(arguments: [false, true])
@@ -29,14 +53,17 @@ extension TerminalWindowTests {
         defer { _ = terminal.updateUiClosed() }
         let count = 128
         let depths = CallbackStackDepths()
-        TerminalHostCallback.clipboardRead.install(on: terminal, recording: depths)
+        let preparationDepths = CallbackStackDepths()
+        TerminalHostCallback.clipboardRead.install(
+            on: terminal, recording: depths, preparing: preparationDepths)
 
         for _ in 0..<count {
             let callback = terminal.clipboardReadRequestHandler
             if reinstall { terminal.clipboardReadRequestHandler = callback }
-            callback?("p") { #expect($0 == nil) }
+            callback?("p")? { #expect($0 == nil) }
         }
         try depths.expectBoundedVariation(0, count: count)
+        try preparationDepths.expectBoundedVariation(0, count: count)
     }
 }
 
@@ -45,15 +72,19 @@ enum TerminalHostCallback: CaseIterable {
 
     @MainActor
     fileprivate func install(
-        on terminal: LocalProcessTerminalView, recording depths: CallbackStackDepths
+        on terminal: LocalProcessTerminalView, recording depths: CallbackStackDepths,
+        preparing preparationDepths: CallbackStackDepths
     ) {
         switch self {
         case .title, .status, .userInput:
             terminal.setHostEventReceiver(StackDepthReceiver(depths: depths))
         case .clipboardRead:
-            terminal.clipboardReadRequestHandler = { _, reply in
-                depths.record()
-                reply(nil)
+            terminal.clipboardReadRequestHandler = { _ in
+                preparationDepths.record()
+                return { reply in
+                    depths.record()
+                    reply(nil)
+                }
             }
         }
     }
@@ -102,6 +133,14 @@ private struct StackDepthReceiver: TerminalHostEventReceiver {
         depths.record()
         return false
     }
+}
+
+private final class ClipboardCallbackTrace: Sendable {
+    private let storage = Mutex<[String]>([])
+
+    var phases: [String] { storage.withLock { $0 } }
+
+    func record(_ phase: String) { storage.withLock { $0.append(phase) } }
 }
 
 private final class CallbackStackDepths: Sendable {
