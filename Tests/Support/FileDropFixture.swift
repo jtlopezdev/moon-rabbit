@@ -20,10 +20,19 @@ final class FilePromiseProviderFixture: NSObject, NSFilePromiseProviderDelegate 
 final class ScreenshotPromiseFixture: NSFilePromiseReceiver {
     private let receivedFile = Mutex<URL?>(nil)
     private let data: Data
+    private let name: String
+    private let failure: CocoaError?
+    private let reportedName: String?
     var file: URL? { receivedFile.withLock { $0 } }
 
-    init(data: Data = Data()) {
+    init(
+        data: Data = Data(), name: String = "Screenshot.png", failure: CocoaError? = nil,
+        reportedName: String? = nil
+    ) {
         self.data = data
+        self.name = name
+        self.failure = failure
+        self.reportedName = reportedName
         super.init()
     }
 
@@ -37,14 +46,38 @@ final class ScreenshotPromiseFixture: NSFilePromiseReceiver {
         atDestination destinationDir: URL, options: [AnyHashable: Any],
         operationQueue: OperationQueue, reader: @escaping (URL, (any Error)?) -> Void
     ) {
-        let file = destinationDir.appending(path: "Screenshot.png")
+        let file = destinationDir.appending(path: name)
         do {
             try data.write(to: file)
             receivedFile.withLock { $0 = file }
-            reader(file, nil)
+            let reported = destinationDir.appending(path: reportedName ?? name)
+            reader(failure == nil ? reported : destinationDir, failure)
         } catch {
             reader(file, error)
         }
+    }
+}
+
+final class DeferredScreenshotPromiseFixture: NSFilePromiseReceiver {
+    private(set) var destination: URL?
+    private var write: (() throws -> Void)?
+
+    override func receivePromisedFiles(
+        atDestination destinationDir: URL, options: [AnyHashable: Any],
+        operationQueue: OperationQueue, reader: @escaping (URL, (any Error)?) -> Void
+    ) {
+        destination = destinationDir
+        write = {
+            let file = destinationDir.appending(path: "Screenshot.png")
+            try Data([42]).write(to: file)
+            reader(file, nil)
+        }
+    }
+
+    func finishWriting() throws {
+        guard let write else { throw CocoaError(.fileWriteUnknown) }
+        self.write = nil
+        try write()
     }
 }
 

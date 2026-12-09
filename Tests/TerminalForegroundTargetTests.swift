@@ -1,3 +1,4 @@
+import Foundation
 import SwiftTerm
 import Testing
 
@@ -33,9 +34,13 @@ extension TerminalWindowTests {
 
         // File delivery is queued on the main actor while the shell changes jobs.
         try #require(terminal.receivePromisedFiles([promise]))
-        #expect(promise.file != nil)
+        let file = try #require(promise.file)
         try startNewForegroundTarget(in: terminal, shell: shell)
         try await verifyNewForegroundInput(in: terminal)
+        #expect(terminal.process.running)
+        try await waitFor("the discarded drop folder to be removed while the pane is open") {
+            !FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path)
+        }
     }
 
     private func readyForegroundTarget(in terminal: LocalProcessTerminalView) async throws -> Int32

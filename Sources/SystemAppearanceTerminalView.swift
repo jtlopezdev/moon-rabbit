@@ -114,8 +114,9 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
             guard let self, self.process.running,
                 self.process.foregroundJob() == target,
                 let text = TerminalFileDrop.pasteText(for: [file.path])
-            else { return }
+            else { return false }
             self.pasteText(text + " ")
+            return true
         }
     }
 

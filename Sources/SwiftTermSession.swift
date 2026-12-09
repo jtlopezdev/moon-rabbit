@@ -182,18 +182,8 @@ final class SwiftTermSession: TerminalSession {
         programAttention.close()
         let child = terminal.process.terminateWithEscalation()
         terminal.discardPromisedFiles()
-        closeTerminalUI()
+        terminal.updateUiClosed()
         return child.map { child in { @Sendable in child.isComplete } }
-    }
-
-    private func closeTerminalUI() {
-        guard !terminal.updateUiClosed() else { return }
-        // Keep the view alive until SwiftTerm can release any in-flight GPU work.
-        Task { [terminal] in
-            while (try? await Task.sleep(for: .milliseconds(100))) != nil {
-                if terminal.updateUiClosed() { return }
-            }
-        }
     }
 
     func foregroundActivity() -> TerminalForeground {
