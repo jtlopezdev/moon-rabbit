@@ -104,6 +104,8 @@ extension TerminalWindowTests {
         try app.press("t", keyCode: 17, in: window)
         let second = try #require(app.delegate.controllers.last)
         try #require(first !== second)
+        #expect(first.terminal.minimumContrastRatio >= CGFloat(TerminalContrast.textMinimum))
+        #expect(second.terminal.minimumContrastRatio == first.terminal.minimumContrastRatio)
         #expect(first.terminal.terminalContentSnapshot(region: .rows(0..<0))?.palette == initial)
         #expect(second.terminal.terminalContentSnapshot(region: .rows(0..<0))?.palette == initial)
     }

@@ -79,16 +79,20 @@ extension TerminalWindowTests {
         #expect(field.searchMenuTemplate?.item(withTitle: title)?.state == .off)
     }
 
-    @Test(arguments: [false, true])
-    func compactFindShowsFailuresAndClearsThemOnEdit(split: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func compactFindShowsFailuresAndClearsThemOnEdit(split: Bool, keyWindow: Bool) async throws {
         let app = AppFixture(shellFixture("printf 'q find-ready\\n'; IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         let terminal = split ? try app.splitRight(in: controller) : controller.terminal
-        try await waitFor("Find fixture output") {
-            terminal.visibleRowsText(0..<1) == ["q find-ready"]
+        var announcements: [String] = []
+        terminal.findBarProvider = {
+            TerminalFindControls(
+                windowIsKey: { _ in keyWindow },
+                announce: { _, text in announcements.append(text) })
         }
+        try await waitFor("Find output") { terminal.visibleRowsText(0..<1) == ["q find-ready"] }
         if split {
             window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
         }
@@ -100,6 +104,7 @@ extension TerminalWindowTests {
         #expect(!bar.showsMatchCount)
         try verifyFindFeedback(in: bar, editor: editor, app: app)
         #expect(terminal.getSelection() == "q")
+        #expect(announcements == (keyWindow ? ["Invalid regular expression", "No matches"] : []))
     }
 
     private func verifyFindFeedback(in bar: NSView, editor: NSTextView, app: AppFixture) throws {
@@ -111,6 +116,7 @@ extension TerminalWindowTests {
         for (key, code, expected) in edits {
             editor.selectAll(nil)
             try app.type(key, keyCode: UInt16(code), in: editor)
+            if key == "z" { try app.type("\r", keyCode: UInt16(kVK_Return), in: editor) }
             bar.window?.contentView?.layoutSubtreeIfNeeded()
             let labels = visibleFindFeedback(in: bar)
             #expect(labels.compactMap { $0.cell?.accessibilityValue() as? String } == expected)
