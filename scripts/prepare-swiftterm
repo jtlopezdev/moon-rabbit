@@ -6,22 +6,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 revision=$(cat Config/SwiftTermRevision)
-patches=(
-    "$PWD/Config/SwiftTermClipboard.patch"
-    "$PWD/Config/SwiftTermHostEvents.patch"
-    "$PWD/Config/SwiftTermProcessShutdown.patch"
-    "$PWD/Config/SwiftTermHostColors.patch"
-    "$PWD/Config/SwiftTermMetalShutdown.patch"
-    "$PWD/Config/SwiftTermSemanticHistory.patch"
-    "$PWD/Config/SwiftTermEffectiveBackground.patch"
-    "$PWD/Config/SwiftTermRelativeFileLinks.patch"
-    "$PWD/Config/SwiftTermLinkAlerts.patch"
-    "$PWD/Config/SwiftTermAccessibility.patch"
-    "$PWD/Config/SwiftTermClearScrollback.patch"
-    "$PWD/Config/SwiftTermScrollbackExport.patch"
-    "$PWD/Config/SwiftTermOSCPayloadLimits.patch"
-)
-stamp="$revision $(cat "${patches[@]}" | shasum -a 256 | awk '{print $1}')"
 destination="$PWD/.build/Dependencies/SwiftTerm"
 mkdir -p "$(dirname "$destination")"
 lock="$(dirname "$destination")/.prepare-lock"
@@ -33,7 +17,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [[ -f "$destination/.moon-rabbit-pin" ]] &&
-    [[ $(cat "$destination/.moon-rabbit-pin") == "$stamp" ]]; then
+    [[ $(cat "$destination/.moon-rabbit-pin") == "$revision" ]]; then
     exit 0
 fi
 
@@ -50,13 +34,11 @@ else
     else
         git init --quiet "$scratch/SwiftTerm"
         git -C "$scratch/SwiftTerm" fetch --quiet --no-tags --depth=1 \
-            https://github.com/migueldeicaza/SwiftTerm "$revision"
+            https://github.com/jtlopezdev/SwiftTerm.git "$revision"
     fi
     git -C "$scratch/SwiftTerm" checkout --quiet --detach "$revision"
 fi
-git -C "$scratch/SwiftTerm" apply --unidiff-zero --check "${patches[@]}"
-git -C "$scratch/SwiftTerm" apply --unidiff-zero "${patches[@]}"
-printf '%s\n' "$stamp" > "$scratch/SwiftTerm/.moon-rabbit-pin"
+printf '%s\n' "$revision" > "$scratch/SwiftTerm/.moon-rabbit-pin"
 if [[ -d "$destination" ]]; then
     mv "$destination" "$scratch/previous"
 fi
