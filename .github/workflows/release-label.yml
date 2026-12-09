@@ -1,0 +1,32 @@
+name: Release label
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-label:
+    name: Release classification
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - name: Require one release label
+        shell: bash
+        run: |
+          if ! jq -e '[.pull_request.labels[].name | select(startswith("release:"))] | length == 1' \
+            "$GITHUB_EVENT_PATH" > /dev/null; then
+            echo '::error::Add exactly one release label (release:patch, release:minor, release:breaking, or release:none).'
+            exit 1
+          fi
+      - name: Check the label against Release Drafter
+        uses: release-drafter/release-drafter/check-pr@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          config-name: release-drafter.yml@${{ github.sha }}

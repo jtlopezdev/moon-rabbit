@@ -1,0 +1,219 @@
+name: Signed macOS build
+
+on: workflow_dispatch
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  quality:
+    name: Verify Quality and resolve the release version
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      url: ${{ steps.quality.outputs.url }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Find a passing Quality run on main
+        id: quality
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Select main to build a signed download.'
+            exit 1
+          fi
+          quality_url=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow quality.yml \
+            --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 \
+            --json url --jq '.[0].url // empty')
+          if [[ -z "$quality_url" ]]; then
+            echo "::error::Wait for Quality to pass on main at $GITHUB_SHA, then run this workflow again."
+            exit 1
+          fi
+          printf 'url=%s\n' "$quality_url" >> "$GITHUB_OUTPUT"
+      - name: Find the highest published stable version
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            .[] | select(.draft == false and .prerelease == false) | .tag_name |
+            select(test("^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"))
+          ' | sort -V | tail -n 1)
+          if [[ -n "$tag" ]]; then
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$tag...$GITHUB_SHA" --jq .status)
+            if [[ "$status" != ahead ]]; then
+              echo "::error::The selected main commit must follow the latest published version $tag."
+              exit 1
+            fi
+          fi
+          printf 'version=%s\n' "${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Resolve the next version and release notes
+        if: steps.baseline.outputs.version != ''
+        id: draft
+        uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          config-name: release-drafter.yml@${{ github.sha }}
+          commitish: ${{ github.sha }}
+          filter-by-range: ${{ steps.baseline.outputs.version }}
+          dry-run: true
+      - name: Check the proposed release
+        if: steps.baseline.outputs.version != ''
+        id: version
+        env:
+          LABELS: ${{ steps.draft.outputs.labels }}
+          RELEASE_NOTES: ${{ steps.draft.outputs.body }}
+          VERSION: ${{ steps.draft.outputs.resolved_version }}
+        run: |
+          if grep -Fxq '## Unclassified changes' <<< "$RELEASE_NOTES"; then
+            printf '%s\n' "$RELEASE_NOTES" >> "$GITHUB_STEP_SUMMARY"
+            echo '::error::Classify the unclassified pull requests listed in the summary before building a release.'
+            exit 1
+          fi
+          if ! jq -e 'length > 0' <<< "$LABELS" > /dev/null || [[ -z "$VERSION" ]]; then
+            echo '::error::No changes are labeled for release since the last published version.'
+            exit 1
+          fi
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          printf '## Draft notes for v%s\n\n%s\n' "$VERSION" "$RELEASE_NOTES" >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    name: Build, sign, and notarize Moon Rabbit
+    needs: quality
+    environment: macos-signing
+    runs-on: macos-26
+    timeout-minutes: 85
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The signed build number comes from the full commit history.
+          fetch-depth: 0
+      - name: Build and check the Release app
+        id: checks
+        env:
+          MOON_RABBIT_RELEASE_VERSION: ${{ needs.quality.outputs.version }}
+        run: |
+          build=$(git rev-list --count HEAD)
+          MOON_RABBIT_RELEASE_BUILD_NUMBER="$build" \
+            bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
+      - name: Sign the checked app with Developer ID
+        env:
+          RELEASE_APP: ${{ steps.checks.outputs.release_app }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the macos-signing environment}"
+          : "${APPLE_CERTIFICATE_BASE64:?Set APPLE_CERTIFICATE_BASE64 in the macos-signing environment}"
+          : "${APPLE_CERTIFICATE_PASSWORD:?Set APPLE_CERTIFICATE_PASSWORD in the macos-signing environment}"
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/moon-rabbit-signing.XXXXXXXX")
+          keychain="$signing_dir/signing.keychain-db"
+          trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf -- "$signing_dir"' EXIT
+          keychain_password=$(openssl rand -hex 32)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$signing_dir/certificate.p12"
+          security import "$signing_dir/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          rm "$signing_dir/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk -v team="$APPLE_TEAM_ID" '
+            /"Developer ID Application: / && index($0, "(" team ")\"") { hash = $2; matches++ }
+            END { if (matches != 1) exit 1; print hash }
+          ') || { echo '::error::Import one valid Developer ID Application identity for APPLE_TEAM_ID.'; exit 1; }
+
+          codesign --force --sign "$identity" --keychain "$keychain" --timestamp --options runtime \
+            --entitlements Config/MoonRabbit-Release.entitlements "$RELEASE_APP"
+          codesign --verify --deep --strict --verbose=2 "$RELEASE_APP"
+      - name: Notarize the distribution ZIP and staple the app
+        env:
+          RELEASE_APP: ${{ steps.checks.outputs.release_app }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          : "${APPLE_ID:?Set APPLE_ID in the macos-signing environment}"
+          : "${APPLE_NOTARY_PASSWORD:?Set APPLE_NOTARY_PASSWORD in the macos-signing environment}"
+          notary_auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_NOTARY_PASSWORD")
+          archive="$RUNNER_TEMP/moon-rabbit-notary.zip"
+          bash scripts/package-app "$RELEASE_APP" "$archive"
+          submission=$(xcrun notarytool submit "$archive" "${notary_auth[@]}" --output-format json)
+          submission_id=$(jq -er '.id | strings' <<< "$submission")
+          printf 'Apple notarization submission %s\n' "$submission_id"
+          result=$(xcrun notarytool wait "$submission_id" "${notary_auth[@]}" --timeout 60m --output-format json)
+          log="$RUNNER_TEMP/notarization.json"
+          xcrun notarytool log "$submission_id" "${notary_auth[@]}" "$log"
+          if ! jq -e '.status == "Accepted"' <<< "$result" >/dev/null ||
+             ! jq -e '(.issues // []) | length == 0' "$log" >/dev/null; then
+            cat "$log"
+            echo '::error::Resolve Apple notarization issues before distributing the app.'
+            exit 1
+          fi
+          xcrun stapler staple "$RELEASE_APP"
+      - name: Package the app and verify the download
+        id: package
+        env:
+          RELEASE_APP: ${{ steps.checks.outputs.release_app }}
+          RELEASE_SYMBOLS: ${{ steps.checks.outputs.release_symbols }}
+          QUALITY_URL: ${{ needs.quality.outputs.url }}
+        run: |
+          info="$RELEASE_APP/Contents/Info.plist"
+          version=$(plutil -extract CFBundleShortVersionString raw -o - "$info")
+          build=$(plutil -extract CFBundleVersion raw -o - "$info")
+          package="$RUNNER_TEMP/moon-rabbit-$version-build-$build-arm64-run-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          bash scripts/package-app "$RELEASE_APP" "$package.zip"
+          bash scripts/package-symbols "$RELEASE_APP" "$RELEASE_SYMBOLS" "$package-symbols.zip"
+
+          verification_dir=$(mktemp -d "$RUNNER_TEMP/moon-rabbit-download.XXXXXXXX")
+          ditto -x -k "$package.zip" "$verification_dir"
+          downloaded_app="$verification_dir/Moon Rabbit.app"
+          codesign --verify --deep --strict --verbose=2 "$downloaded_app"
+          xcrun stapler validate "$downloaded_app"
+          syspolicy_check distribution "$downloaded_app"
+
+          checksum=$(shasum -a 256 "$package.zip" | awk '{print $1}')
+          printf 'app=%s\nsymbols=%s\n' "$package.zip" "$package-symbols.zip" >> "$GITHUB_OUTPUT"
+          {
+            printf 'Signed Moon Rabbit %s (build %s, arm64) from `%s`.\n\n' "$version" "$build" "$GITHUB_SHA"
+            printf 'SHA-256 of `%s` is `%s`.\n\n' "${package##*/}.zip" "$checksum"
+            printf '[Passing Quality run](%s)\n' "$QUALITY_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload matching debug symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.symbols }}
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+      - name: Upload the notarized download
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.app }}
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+      - name: Save Release check diagnostics
+        if: failure() && steps.checks.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-build-diagnostics-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .build/check.*/*.log
+            .build/check.*/Tests-Release.xcresult/
+            ${{ runner.temp }}/release.log
