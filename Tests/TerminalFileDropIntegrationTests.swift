@@ -36,11 +36,19 @@ extension TerminalFileDropTests {
         let retained = ScreenshotPromiseFixture()
         var deliveries: [URL] = []
 
-        try #require(promises.receive([discarded]) { deliveries.append($0) })
+        try #require(
+            promises.receive([discarded]) {
+                deliveries.append($0)
+                return true
+            })
         let discardedFile = try #require(discarded.file)
         try #require(FileManager.default.fileExists(atPath: discardedFile.path))
         promises.removeAll()
-        try #require(promises.receive([retained]) { deliveries.append($0) })
+        try #require(
+            promises.receive([retained]) {
+                deliveries.append($0)
+                return true
+            })
         let retainedFile = try #require(retained.file)
 
         try await waitFor("the discarded callback to finish and the current file to arrive") {
@@ -49,6 +57,36 @@ extension TerminalFileDropTests {
         }
         #expect(deliveries == [retainedFile])
         #expect(FileManager.default.fileExists(atPath: retainedFile.path))
+    }
+
+    @Test
+    @MainActor
+    func cleansPartialAndDeclinedFilesAlongsideAPastedFile() async throws {
+        let promises = TerminalFilePromises()
+        defer { promises.removeAll() }
+        let failed = ScreenshotPromiseFixture(
+            data: Data([1]), name: "Partial.png", failure: CocoaError(.fileWriteUnknown))
+        let declined = ScreenshotPromiseFixture(name: "Declined.png")
+        let accepted = ScreenshotPromiseFixture()
+        var deliveries: [URL] = []
+        try #require(
+            promises.receive([failed, declined, accepted]) { file in
+                deliveries.append(file)
+                guard file == accepted.file else { return false }
+                return (try? Data([2]).write(to: file, options: [.atomic])) != nil
+            })
+        let partialFile = try #require(failed.file)
+        let declinedFile = try #require(declined.file)
+        let acceptedFile = try #require(accepted.file)
+        try #require(FileManager.default.fileExists(atPath: partialFile.path))
+
+        try await waitFor("the partial and declined files to be removed") {
+            !FileManager.default.fileExists(atPath: partialFile.path)
+                && !FileManager.default.fileExists(atPath: declinedFile.path)
+        }
+        #expect(deliveries.count == 2)
+        #expect(Set(deliveries) == [declinedFile, acceptedFile])
+        #expect((try? Data(contentsOf: acceptedFile)) == Data([2]))
     }
 }
 
@@ -107,24 +145,41 @@ extension TerminalWindowTests {
         defer { app.close() }
         let terminal = try #require(
             app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
-        let promise = ScreenshotPromiseFixture()
+        let file = try await receiveScreenshotAndWaitForCleanup(in: terminal)
+        terminal.send(txt: "\r")
+        try await waitFor("the child to read the accepted screenshot") {
+            dropTranscript(terminal).contains("[promise-result:")
+        }
+        #expect(dropTranscript(terminal).contains("[promise-result:retained screenshot]"))
+        terminal.send(txt: "\r")
+        try await waitFor("the promised screenshot to be deleted after exit") {
+            !FileManager.default.fileExists(atPath: file.path)
+        }
+    }
+
+    private func receiveScreenshotAndWaitForCleanup(in terminal: SystemAppearanceTerminalView)
+        async throws -> URL
+    {
         try await waitFor("the screenshot drop fixture") {
             dropTranscript(terminal).contains("drop-ready")
         }
         #expect(
             Set(terminal.registeredDraggedTypes).isSuperset(of: TerminalFilePromises.draggedTypes))
-        try #require(terminal.receivePromisedFiles([promise]))
-        let file = try #require(promise.file)
-        try await waitForDropEcho("Screenshot.png", in: terminal)
-        terminal.send(txt: "\r")
-        try await waitFor("the child to receive the path") {
-            dropTranscript(terminal).contains("[promise-ok]")
+        let caseSensitive = try FileManager.default.temporaryDirectory
+            .resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            .volumeSupportsCaseSensitiveNames
+        let promise = ScreenshotPromiseFixture(
+            data: Data("retained screenshot".utf8),
+            name: caseSensitive == false ? "screenshot.png" : "Screenshot.png",
+            reportedName: "Screenshot.png")
+        let declined = ScreenshotPromiseFixture(name: "Declined\n.png")
+        try #require(terminal.receivePromisedFiles([promise, declined]))
+        let discarded = try #require(declined.file)
+        try #require(FileManager.default.fileExists(atPath: discarded.path))
+        try await waitFor("the drop to clean up its rejected file") {
+            !FileManager.default.fileExists(atPath: discarded.path)
         }
-        #expect(FileManager.default.fileExists(atPath: file.path))
-        terminal.send(txt: "\r")
-        try await waitFor("the promised screenshot to be deleted after exit") {
-            !FileManager.default.fileExists(atPath: file.path)
-        }
+        return try #require(promise.file)
     }
 
     @Test
@@ -136,14 +191,16 @@ extension TerminalWindowTests {
         try await waitFor("the screenshot drop fixture") {
             dropTranscript(terminal).contains("drop-ready")
         }
-        let promise = ScreenshotPromiseFixture()
+        let promise = DeferredScreenshotPromiseFixture()
         try #require(terminal.receivePromisedFiles([promise]))
-        let file = try #require(promise.file)
+        let folder = try #require(promise.destination)
 
         controller.closeSession()
         controller.closeSession()
+        try #require(FileManager.default.fileExists(atPath: folder.path))
+        try promise.finishWriting()
         try await waitFor("the pending screenshot to be discarded and the child to exit") {
-            !FileManager.default.fileExists(atPath: file.path) && !terminal.process.running
+            !FileManager.default.fileExists(atPath: folder.path) && !terminal.process.running
         }
         #expect(!dropTranscript(terminal).contains("Screenshot.png"))
     }
@@ -172,7 +229,9 @@ extension TerminalWindowTests {
             #"""
             printf 'drop-ready\n'
             IFS= read -r line || exit 1
-            if [ "${line##*/}" = "Screenshot.png' " ]; then printf '[promise-ok]\n'; fi
+            path=${line#\'}
+            path=${path%\' }
+            printf '[promise-result:%s]\n' "$(/bin/cat "$path" 2>/dev/null)"
             IFS= read -r finish
             """#)
     }
