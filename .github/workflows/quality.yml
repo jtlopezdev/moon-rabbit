@@ -31,14 +31,14 @@ jobs:
     name: Debug fixture
     runs-on: ubuntu-slim
     steps:
-      - name: Fail Debug on the first attempt
-        run: test "$GITHUB_RUN_ATTEMPT" -gt 1
+      - run: "true"
 
   release:
     name: Release fixture
     runs-on: ubuntu-slim
     steps:
-      - run: "true"
+      - name: Fail Release on the first attempt
+        run: test "$GITHUB_RUN_ATTEMPT" -gt 1
 
   quality:
     if: always()
