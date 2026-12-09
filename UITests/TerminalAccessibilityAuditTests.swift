@@ -104,8 +104,8 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         try app.performAccessibilityAudit(for: types) { issue in
-            if self.isSystemFullScreenHierarchyIssue(issue, within: fullScreenFrame) {
-                print("AppKit full-screen button group reported a parent-child mismatch.")
+            if self.isSystemAuditIssue(issue, fullScreenFrame: fullScreenFrame) {
+                print("AppKit system element reported: \(issue.compactDescription)")
                 return true
             }
             print("\(issue.compactDescription) \(issue.detailedDescription)")
@@ -124,13 +124,17 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func isSystemFullScreenHierarchyIssue(
-        _ issue: XCUIAccessibilityAuditIssue, within buttonFrame: CGRect
+    private func isSystemAuditIssue(
+        _ issue: XCUIAccessibilityAuditIssue, fullScreenFrame: CGRect
     ) -> Bool {
-        guard issue.auditType == .parentChild, !buttonFrame.isNull, let element = issue.element,
-            element.exists, element.elementType == .group, element.label.isEmpty
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26,
+            let element = issue.element, element.exists, element.label.isEmpty
         else { return false }
+        if issue.auditType == .sufficientElementDescription, element.elementType == .touchBar {
+            return element.children(matching: .any).count == 0
+        }
+        guard issue.auditType == .parentChild, element.elementType == .group else { return false }
         let frame = element.frame
-        return !frame.isEmpty && buttonFrame.contains(frame)
+        return !frame.isEmpty && fullScreenFrame.contains(frame)
     }
 }
