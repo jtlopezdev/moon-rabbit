@@ -68,7 +68,7 @@ Drop an image file or the floating macOS screenshot thumbnail into the pane to i
 
 ## Run locally
 
-To build from source, install the full version of Xcode, Git, and Python 3.10 or later.
+To build from source, install the full version of Xcode and Git.
 
 ```sh
 git clone https://github.com/jtlopezdev/moon-rabbit.git
@@ -82,6 +82,8 @@ In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open 
 If something goes wrong or you have an idea for Moon Rabbit, [open a GitHub issue](https://github.com/jtlopezdev/moon-rabbit/issues).
 
 ## Development checks
+
+Install Python 3.10 or later to run the full development check.
 
 ```sh
 make tools

@@ -38,7 +38,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Prepare tools
-        id: tools
         run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
       - name: Select Codex smoke test
         id: select
@@ -49,13 +48,16 @@ jobs:
         env:
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" != push && "$SMOKE_SELECTED" != true && "$SMOKE_SELECTED" != false ]]; then
+            echo '::error::Codex smoke selection did not return true or false.'
+            exit 1
+          fi
           arguments=()
           if [[ "$SMOKE_SELECTED" == true ]]; then
             arguments+=(--retain-debug-build)
           fi
           bash scripts/check "${arguments[@]}" 2>&1 | tee "$RUNNER_TEMP/quality.log"
       - name: Install pinned Codex CLI
-        id: install
         if: steps.select.outputs.smoke == 'true'
         working-directory: ${{ runner.temp }}
         run: |
@@ -84,19 +86,19 @@ jobs:
             exit 1
           fi
           rm -rf -- "$DEBUG_DERIVED_DATA"
-      - name: Require recorded test results
+      - name: Check test result handoff
         env:
           CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
           SMOKE_RESULTS: ${{ steps.smoke.outputs.test_results_dir }}
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
         run: |
-          python3 -B scripts/require_ci_test_results.py quality "$CHECK_RESULTS"
-          if [[ "$GITHUB_EVENT_NAME" != push && "$SMOKE_SELECTED" != true && "$SMOKE_SELECTED" != false ]]; then
-            echo '::error::Codex smoke selection did not return true or false.'
+          if [[ ! -d "$CHECK_RESULTS" ]]; then
+            echo '::error::Quality did not publish its verified test results directory.'
             exit 1
           fi
-          if [[ "$SMOKE_SELECTED" == true ]]; then
-            python3 -B scripts/require_ci_test_results.py smoke "$SMOKE_RESULTS"
+          if [[ "$SMOKE_SELECTED" == true && ! -d "$SMOKE_RESULTS" ]]; then
+            echo '::error::Codex smoke did not publish its verified test results directory.'
+            exit 1
           fi
       - name: Package preview
         id: package
@@ -125,11 +127,6 @@ jobs:
           archive: false
           retention-days: 7
           if-no-files-found: error
-      - name: Summarize results
-        if: always() && !cancelled()
-        env:
-          QUALITY_STEPS: ${{ toJSON(steps) }}
-        run: python3 -B scripts/quality_summary.py >> "$GITHUB_STEP_SUMMARY"
       - name: Save failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

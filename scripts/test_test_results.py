@@ -1,9 +1,15 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from contextlib import redirect_stderr
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from check_test_results import CODEX_SMOKE_TEST, verify_batch
+from check_test_results import CODEX_SMOKE_TEST, main, verify_batch
 
 
 NATIVE_TEST = "MoonRabbitTests/TerminalWindowTests/nativeAction()"
@@ -49,3 +55,36 @@ class TestResultChecks(unittest.TestCase):
             f"{NATIVE_TEST}: unexpected or duplicate test result",
             f"{POLICY_TEST}: unexpected or duplicate test result",
         ])
+
+    def test_command_requires_a_nonempty_selection_and_result_record(self):
+        cases = (
+            (None, "fixture", "test-selection"),
+            ("", "fixture", "No tests selected"),
+            (NATIVE_TEST, None, "Missing or empty test record"),
+            (NATIVE_TEST, "", "Missing or empty test record"),
+            (NATIVE_TEST, "fixture", None),
+        )
+        response = json.dumps(report((NATIVE_TEST, "Passed")))
+        for selection_text, info_text, error in cases:
+            with self.subTest(selection=selection_text, info=info_text), TemporaryDirectory() as temporary:
+                selection = Path(temporary) / "test-selection"
+                bundle = Path(temporary) / "Tests.xcresult"
+                bundle.mkdir()
+                if selection_text is not None:
+                    selection.write_text(selection_text, encoding="utf-8")
+                if info_text is not None:
+                    (bundle / "Info.plist").write_text(info_text, encoding="utf-8")
+                arguments = ["check_test_results.py", str(selection), str(bundle)]
+                diagnostics = StringIO()
+                with (
+                    patch("sys.argv", arguments),
+                    patch("check_test_results.subprocess.check_output", return_value=response) as xcresult,
+                    redirect_stderr(diagnostics),
+                ):
+                    self.assertEqual(main(), int(error is not None))
+                if error is None:
+                    xcresult.assert_called_once()
+                    self.assertEqual(diagnostics.getvalue(), "")
+                else:
+                    xcresult.assert_not_called()
+                    self.assertIn(error, diagnostics.getvalue())

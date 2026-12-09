@@ -40,9 +40,9 @@ sleep 3; printf '\033]99;;All tests passed\033\\'
 
 ## Codex smoke test
 
-Run `make test-codex` to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
+Run `make test-codex` with Python 3 available to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
 
-In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. CI reuses the Debug test build from the same Quality run for the smoke test. New commits cancel the previous run for the same pull request. The job summary reports test and coverage results, and failed runs keep available logs and test result bundles for seven days.
+In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. CI reuses the Debug test build from the same Quality run for the smoke test. New commits cancel the previous run for the same pull request. The job summary shows first-party coverage when the coverage check passes. Test results appear in the step logs, and failed runs keep available logs and test result bundles for seven days.
 
 ## Performance diagnostics
 
@@ -52,7 +52,7 @@ The probe runs optimized Release builds in base, head, head, base order, with ei
 
 The report includes the active renderer, grid size, median and p95 visible echo latency, app CPU use (including the probe), and PTY throughput. GitHub Actions records both commits and saves the individual samples. Repeat comparisons to measure variability.
 
-To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Xcode set to a toolchain that includes Swift 6.3 or later.
+To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Python 3 available and Xcode set to a toolchain that includes Swift 6.3 or later.
 
 ```sh
 python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/head/Moon Rabbit.app" results
