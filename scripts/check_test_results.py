@@ -47,6 +47,11 @@ def main():
     args = parser.parse_args()
     try:
         expected = args.selection.read_text(encoding="utf-8").splitlines()
+        if not expected:
+            raise ValueError(f"No tests selected in {args.selection}")
+        info = args.result_bundle / "Info.plist"
+        if not info.is_file() or info.stat().st_size == 0:
+            raise ValueError(f"Missing or empty test record {info}")
         result = subprocess.check_output(
             ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", args.result_bundle],
             text=True,

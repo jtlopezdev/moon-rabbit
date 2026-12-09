@@ -247,7 +247,11 @@ xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/cover
 debug_info="$derived_data/Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
 check_microphone_usage "$debug_info"
 check_folder_open_type "$debug_info"
-python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files"
+coverage_summary=$(python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files")
+printf '%s\n' "$coverage_summary"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '## Coverage\n\n%s\n' "$coverage_summary" >> "$GITHUB_STEP_SUMMARY"
+fi
 echo '==> Release build and bundle'
 # Apply the app's architecture to SwiftPM dependencies as well.
 check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
@@ -328,15 +332,17 @@ check_log "$results/release-tests.log" xcodebuild "${release_test_options[@]}" "
 python3 -B scripts/check_test_results.py "$release_test_selection" "$release_test_results"
 
 printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
-if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    printf 'release_app=%s\nrelease_symbols=%s\ntest_results_dir=%s\n' \
-        "$checked_app" "$checked_symbols" "$results" >> "$GITHUB_OUTPUT"
-fi
 if "$retain_debug_build"; then
     mv -- "$retained_spec" "$products/MoonRabbit-CodexSmoke.xctestrun"
     printf 'Retained Debug test build: %s\n' "$derived_data"
-    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-        printf 'debug_derived_data=%s\n' "$derived_data" >> "$GITHUB_OUTPUT"
-    fi
-    keep_derived_data=true
 fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    {
+        printf 'release_app=%s\nrelease_symbols=%s\ntest_results_dir=%s\n' \
+            "$checked_app" "$checked_symbols" "$results"
+        if "$retain_debug_build"; then
+            printf 'debug_derived_data=%s\n' "$derived_data"
+        fi
+    } >> "$GITHUB_OUTPUT"
+fi
+keep_derived_data="$retain_debug_build"

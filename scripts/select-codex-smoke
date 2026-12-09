@@ -9,7 +9,7 @@ if [[ "$1" == workflow_dispatch ]]; then
 elif git diff --quiet HEAD^1 HEAD -- \
     Sources/ Resources/ShellIntegration/ MoonRabbit.xcodeproj/ Config/ \
     scripts/check scripts/prepare-swiftterm scripts/test-codex scripts/select-codex-smoke \
-    scripts/check_test_results.py scripts/require_ci_test_results.py scripts/mock-codex-responses.py \
+    scripts/check_test_results.py scripts/mock-codex-responses.py \
     'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/ProgramTabBadgeTests.swift \
     Tests/Policy/ProgramAttentionTests.swift Tests/Policy/TerminalTabIndicatorTests.swift Tests/Support/ \
     .github/workflows/quality.yml; then

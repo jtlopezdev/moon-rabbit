@@ -52,7 +52,8 @@ class CodexSmokeSelectionTests(unittest.TestCase):
             "Tests/Policy/ProgramAttentionTests.swift",
             "Tests/Policy/TerminalTabIndicatorTests.swift",
             "scripts/check",
-            "scripts/require_ci_test_results.py",
+            "scripts/check_test_results.py",
+            ".github/workflows/quality.yml",
         ):
             with self.subTest(changed=changed):
                 self.assertEqual(self.selection(changed), "smoke=true\n")
