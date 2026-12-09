@@ -26,6 +26,8 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 Moon Rabbit pins an exact commit on its [SwiftTerm integration branch](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) in [Config/SwiftTermRevision](../Config/SwiftTermRevision). Put downstream changes in focused commits on that branch and keep published pins in its history. To adopt upstream changes, integrate them on the fork, update the pin, and run `make tools` and `make check`. Release archives include the pinned fork source and its license notices so the SwiftTerm checkout can be prepared offline.
 
+When a pull request changes the pin, include a link to the fork diff in the PR description. Use `https://github.com/jtlopezdev/SwiftTerm/compare/OLD_SHA...NEW_SHA` with the previous and proposed revisions from `Config/SwiftTermRevision`.
+
 Start upstream pull requests on separate branches from SwiftTerm’s `main`. When the integration branch adopts an upstream fix, check whether it now covers the downstream behavior before removing any duplicate implementation.
 
 ### Accessibility checks
