@@ -85,6 +85,9 @@ private final class SourceRuleVisitor: SyntaxVisitor {
         if node.body?.statements.isEmpty == true, node.attributes.contains(where: isTestAttribute) {
             report("A Swift Testing test needs a test body.", .emptySwiftTest, at: node)
         }
+        if node.returnsBlankAccessibleName {
+            report("Supply a nonblank accessibility name.", .emptyAccessibleName, at: node)
+        }
         return .visitChildren
     }
 
@@ -116,6 +119,14 @@ private final class SourceRuleVisitor: SyntaxVisitor {
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
         if isPolicy, readsAmbientValue(node) { reportEffect(at: node) }
+        if node.hasBlankAccessibleName {
+            report("Supply a nonblank accessibility name.", .emptyAccessibleName, at: node)
+        }
+        if node.hasInvalidAccessibilityAnnouncement {
+            report(
+                "Supply nonblank text under the accessibility announcement key.",
+                .invalidAccessibilityAnnouncement, at: node)
+        }
         return .visitChildren
     }
 
@@ -194,8 +205,10 @@ private final class SourceRuleVisitor: SyntaxVisitor {
 }
 
 private enum SourceRule: String {
+    case emptyAccessibleName = "empty_accessible_name"
     case emptySwiftTest = "empty_swift_test"
     case formatSuppression = "format_suppression"
+    case invalidAccessibilityAnnouncement = "invalid_accessibility_announcement"
     case policyEffect = "policy_effect"
     case policyImport = "policy_import"
     case policySharedMutation = "policy_shared_mutation"

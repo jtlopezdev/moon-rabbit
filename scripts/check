@@ -15,9 +15,14 @@ fail() {
 }
 
 retain_debug_build=false
+lint_only=false
 if [[ "$#" != 0 ]]; then
-    [[ "$#" == 1 && "$1" == --retain-debug-build ]] || fail "Usage: scripts/check [--retain-debug-build]"
-    retain_debug_build=true
+    [[ "$#" == 1 ]] || fail "Usage: scripts/check [--lint | --retain-debug-build]"
+    case "$1" in
+        --lint) lint_only=true ;;
+        --retain-debug-build) retain_debug_build=true ;;
+        *) fail "Usage: scripts/check [--lint | --retain-debug-build]" ;;
+    esac
 fi
 
 check_microphone_usage() {
@@ -70,8 +75,10 @@ compile_policy() {
 swift_executable="$(xcrun --find swift)"
 # Command Line Tools put SourceKit here. Full Xcode can use SwiftLint's standard discovery.
 swift_libraries="$(dirname "$swift_executable")/../lib"
-echo '==> Quality tooling'
-python3 -B -m unittest discover -s scripts -p 'test_*.py'
+if ! "$lint_only"; then
+    echo '==> Quality tooling'
+    python3 -B -m unittest discover -s scripts -p 'test_*.py'
+fi
 mkdir -p .build
 results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
 
@@ -152,7 +159,8 @@ source_rules="$results/swift-source-rules"
 check_log "$results/source-rules-build.log" xcrun swiftc -parse-as-library -swift-version 6 \
     -warnings-as-errors -module-cache-path "$results/SourceRulesModuleCache" \
     -I "$swift_syntax" -L "$swift_syntax" -Xlinker -rpath -Xlinker "$swift_syntax" \
-    scripts/quality/SwiftSourceRules.swift scripts/quality/SwiftSourceSyntax.swift -o "$source_rules"
+    scripts/quality/SwiftSourceRules.swift scripts/quality/SwiftSourceSyntax.swift \
+    scripts/quality/SwiftAccessibilityRules.swift -o "$source_rules"
 check_log "$results/source-rules-tests.log" python3 -B scripts/swift_source_rules_tests.py "$source_rules"
 check_log "$results/source-rules.log" "$source_rules" "$root" "${files[@]}"
 check_log "$results/format.log" format_lint "${files[@]}"
@@ -169,6 +177,11 @@ if compile_policy "${policy_files[@]}" "$results/BadPolicy.swift" > "$results/ba
 fi
 grep -Fq "cannot find type 'TerminalWindowController' in scope" "$results/bad-policy.log" ||
     fail "Policy compilation did not diagnose a dependency on the application boundary."
+
+if "$lint_only"; then
+    printf 'Source checks passed. Logs: %s\n' "$results"
+    exit 0
+fi
 
 xcodebuild -version >/dev/null || fail "Select full Xcode for app builds."
 bash scripts/prepare-swiftterm
@@ -308,7 +321,7 @@ checked_symbols="$results/Moon Rabbit.app.dSYM"
 mv "$release_app" "$checked_app"
 mv "$release_symbols" "$checked_symbols"
 
-echo '==> Optimized terminal host event tests'
+echo '==> Optimized terminal tests'
 release_test_selection="$results/release-test-selection"
 cat > "$release_test_selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/clipboardRequestCapturesContextBeforeMainActorDelivery()
@@ -316,6 +329,7 @@ MoonRabbitTests/TerminalWindowTests/hostCallbackStackDepthStaysBounded(callback:
 MoonRabbitTests/TerminalWindowTests/paneReceiverGetsTitleStatusAndEachInputInOrder()
 MoonRabbitTests/TerminalWindowTests/readingClipboardCallbackKeepsStackDepthStable(reinstall:)
 MoonRabbitTests/TerminalWindowTests/replacingTheReceiverReleasesItOutsideTheParserLock()
+MoonRabbitTests/TerminalWindowTests/terminalRendersStyledTextAtMinimumContrast(_:dark:)
 MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPublishingTheTitle()
 TESTS
 release_test_options=(
@@ -329,7 +343,7 @@ release_test_options=(
 check_log "$results/release-test-build.log" xcodebuild "${release_test_options[@]}" build-for-testing
 xcrun otool -l "$release_executable" > "$results/release-test-executable.txt"
 if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$results/release-test-executable.txt"; then
-    fail "The optimized terminal host event test app contains coverage instrumentation."
+    fail "The optimized terminal test app contains coverage instrumentation."
 fi
 release_tests=()
 while IFS= read -r identifier; do

@@ -24,9 +24,21 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 ### Accessibility checks
 
-`make test-policy` checks built-in light and dark theme colors against their default backgrounds. The minimum contrast is 4.5:1 for terminal text and 3:1 for badge icon and pane focus colors. `make check` also verifies accessibility focus through native tab activation, Find dismissal, and split pane closure.
+Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
 
-The Quality workflow publishes an ANSI contrast table for all 256 indexed foreground colors in each theme and appearance. The same table is saved as `.build/check.*/ansi-contrast.md`. It measures palette colors against the default background before renderer adjustments, and reports low-contrast colors for follow-up. [WCAG guidance for non-web software](https://www.w3.org/TR/wcag2ict-22/)
+| WCAG 2.2 criterion | Blocking check |
+| --- | --- |
+| 1.4.1 Use of Color | Needs Input and Result Ready have distinct icon shapes and accessible names in every theme. |
+| 1.4.3 Contrast (Minimum) | Resolved default themes retain their 7:1 text requirement. Terminal samples must reach 4.5:1 in Core Graphics pixels and Metal’s resolved colors. Tests cover standard ANSI, indexed, truecolor, dim, inverse, and default text in every theme and appearance in Debug and optimized Release builds. |
+| 1.4.4 Resize Text | Keyboard zoom reaches 200% and resizes the running shell. |
+| 1.4.11 Non-text Contrast | Theme badge and pane-focus colors must reach 3:1 against the theme background. |
+| 2.1.1 Keyboard, 2.1.2 No Keyboard Trap, 2.4.3 Focus Order, and 2.4.7 Focus Visible | Native actions exercise tab activation, pane focus, Find dismissal, and split pane closure. Tests query AppKit for the resulting accessible focus and check the position of the split focus indicator. |
+| 4.1.2 Name, Role, Value | The source checker rejects blank literal accessibility names. Tests verify AppKit names and roles, terminal text ranges, and focused elements. |
+| 4.1.3 Status Messages | The source checker rejects statically invalid announcement payloads. Find tests require announcements for invalid regular expressions and searches with no matches. |
+
+The Quality workflow publishes an ANSI contrast table for all 256 indexed foreground colors in each theme and appearance. The same table is saved as `.build/check.*/ansi-contrast.md`. It records which palette colors need renderer adjustment against each default background. [WCAG guidance for non-web software](https://www.w3.org/TR/wcag2ict-22/)
+
+Changes to screen-reader navigation or announcements, Braille output, Voice Control, or Switch Control also need a run with the affected assistive technology. Record the macOS version, task, and observed behavior in the review. [Apple’s accessibility testing guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
 
 ## Shell environment and program status
 
