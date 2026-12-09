@@ -4,7 +4,7 @@ Release a small set of user-facing changes when it is ready and you can watch fo
 
 ## Download a preview from GitHub Actions
 
-Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and both agent smoke tests pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
+Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and all three agent smoke tests pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
 
 The same run keeps a separate `moon-rabbit-preview-<commit>-<attempt>-symbols.zip` for seven days. It contains the Release dSYM and a `build-info.txt` record of the app’s source commit, executable UUID, and architecture. The packaging step checks that the executable and dSYM UUIDs match. When reading a macOS crash report, use the UUID for Moon Rabbit in **Binary Images** to select the symbols. Keep a copy of the symbols if you plan to support that preview beyond seven days.
 

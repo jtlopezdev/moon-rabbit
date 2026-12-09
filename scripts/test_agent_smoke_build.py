@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 
 SMOKE = Path(__file__).resolve().with_name("test-agent")
 CLAUDE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-claude-responses.py")))
+OPENCODE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-opencode-responses.py")))
 
 
 class AgentSmokeBuildTests(unittest.TestCase):
@@ -154,6 +155,16 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.assertFalse(self.arguments.exists())
         self.assertFalse(self.outputs.exists())
 
+    def test_opencode_requires_the_pinned_native_version(self):
+        directory, _, _, _ = self.retained_build()
+        self.stub("mock-opencode-responses.py", MOCK_MODEL, scripts=True)
+        self.environment["MOON_RABBIT_OPENCODE_BIN"] = "/usr/bin/true"
+        result = self.run_smoke("--reuse-debug-build", directory, agent="opencode")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Expected native OpenCode 2.4.6", result.stderr)
+        self.assertFalse(self.arguments.exists())
+        self.assertFalse(self.outputs.exists())
+
     def test_model_startup_failure_preserves_its_diagnostic(self):
         directory, _, _, _ = self.retained_build()
         self.stub("mock-codex-responses.py", 'raise RuntimeError("fixture could not bind")\n', scripts=True)
@@ -219,6 +230,41 @@ class ClaudeModelFixtureTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "did not release"),
         ):
             wait(gate)
+
+
+class OpenCodeModelFixtureTests(unittest.TestCase):
+    def test_fixture_only_accepts_the_expected_completed_question(self):
+        answer = (
+            'User has answered your questions: "Which fixture color should we use?"="Indigo". '
+            "You can now continue with the user's answers in mind."
+        )
+        choose_response = OPENCODE_MODEL["choose_response"]
+        tools = [{"type": "function", "function": {"name": "question"}}]
+        reply = {"role": "tool", "tool_call_id": "call_fixture_color", "content": answer}
+        self.assertEqual(
+            choose_response([reply], tools), ({"content": "Moon Rabbit fixture accepted Indigo."}, "stop"),
+        )
+        for rejected in (
+            {**reply, "tool_call_id": "other_question"},
+            {**reply, "is_error": True},
+            {**reply, "content": answer.replace('"Indigo"', '"Green"')},
+            {**reply, "content": answer + " The question was canceled."},
+        ):
+            with self.subTest(rejected=rejected), self.assertRaisesRegex(ValueError, "submit Indigo"):
+                choose_response([rejected], tools)
+
+    def test_fixture_sends_the_native_question_only_for_the_smoke_prompt(self):
+        choose_response = OPENCODE_MODEL["choose_response"]
+        tools = [{"type": "function", "function": {"name": "question"}}]
+        prompt = {"role": "user", "content": "Ask the fixture color question."}
+        response, reason = choose_response([prompt], tools)
+        self.assertEqual(reason, "tool_calls")
+        call, = response["tool_calls"]
+        self.assertEqual(call["function"]["name"], "question")
+        question, = json.loads(call["function"]["arguments"])["questions"]
+        self.assertEqual([option["label"] for option in question["options"]], ["Indigo", "Green"])
+        with self.assertRaisesRegex(ValueError, "terminal smoke prompt"):
+            choose_response([{**prompt, "content": "Unrelated prompt"}], tools)
 
 
 MOCK_MODEL = """\

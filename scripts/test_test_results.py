@@ -14,6 +14,7 @@ from check_test_results import CLAUDE_SMOKE_TEST, CODEX_SMOKE_TEST, main, verify
 
 NATIVE_TEST = "MoonRabbitTests/TerminalWindowTests/nativeAction()"
 POLICY_TEST = "MoonRabbitTests/PolicyTests/acceptsInput(mode:)"
+OPENCODE_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realOpenCodeQuestionLifecycleInZsh()"
 
 
 def report(*outcomes):
@@ -28,18 +29,15 @@ def report(*outcomes):
 
 class TestResultChecks(unittest.TestCase):
     def test_allows_only_the_dedicated_agent_smokes_to_skip_in_the_debug_batches(self):
-        actual = report(
-            (POLICY_TEST, "Skipped"), (CODEX_SMOKE_TEST, "Skipped"), (CLAUDE_SMOKE_TEST, "Skipped"),
-        )
+        tests = (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST, POLICY_TEST)
+        actual = report(*((test, "Skipped") for test in tests))
         self.assertEqual(
-            verify_batch(
-                {CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, POLICY_TEST}, actual, allow_agent_smoke_skips=True,
-            ),
+            verify_batch(tests, actual, allow_agent_smoke_skips=True),
             [f"{POLICY_TEST}: Skipped"],
         )
 
     def test_dedicated_agent_smokes_require_a_recorded_pass(self):
-        for test in (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST):
+        for test in (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST):
             with self.subTest(test=test):
                 self.assertEqual(verify_batch({test}, report((test, "Skipped"))), [f"{test}: Skipped"])
                 self.assertEqual(verify_batch({test}, report((test, "Passed"))), [])
