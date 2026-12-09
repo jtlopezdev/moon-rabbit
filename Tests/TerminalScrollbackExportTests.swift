@@ -124,7 +124,9 @@ extension TerminalWindowTests {
         RunLoop.main.add(timer, forMode: .modalPanel)
         defer { timer.invalidate() }
         try chooser.select(destination)
-        try await waitFor("the app-level export failure") { alert.labels != nil }
+        try await waitFor("the app-level export failure to close") {
+            alert.labels != nil && NSApplication.shared.modalWindow == nil
+        }
         #expect(alert.labels?.contains("Couldn’t Export Scrollback") == true)
     }
 
