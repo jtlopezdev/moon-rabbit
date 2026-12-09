@@ -7,6 +7,24 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func accessibilityPressOnNativeTabRestoresItsFocusedPane() async throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        let first = try #require(app.delegate.controllers.first)
+        let window = try #require(first.window)
+        let right = try app.splitRight(in: first)
+        let second = try openShortcutTab(after: window, in: app)
+        let secondWindow = try #require(second.window)
+        try #require(secondWindow.accessibilityFocusedUIElement as? NSView === second.terminal)
+
+        try await app.selectOtherNativeTab(window)
+        #expect(window.accessibilityFocusedUIElement as? NSView === right)
+
+        try await app.selectOtherNativeTab(secondWindow)
+        #expect(secondWindow.accessibilityFocusedUIElement as? NSView === second.terminal)
+    }
+
+    @Test
     func numberedTabShortcutsUseTheCurrentNativeTabOrder() async throws {
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
