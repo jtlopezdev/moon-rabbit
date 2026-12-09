@@ -18,15 +18,19 @@ concurrency:
   group: quality-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  PREVIEW_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.package_preview }}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  quality:
+  debug:
+    name: Debug, agent smokes, and preview
     runs-on: macos-26
     timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check preview source
         if: github.event_name == 'workflow_dispatch' && inputs.package_preview && github.ref != 'refs/heads/main'
@@ -43,7 +47,7 @@ jobs:
         id: select
         if: github.event_name != 'push'
         run: bash scripts/select-agent-smoke "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
-      - name: Check Moon Rabbit
+      - name: Run Debug checks or full preview checks
         id: checks
         env:
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
@@ -53,6 +57,14 @@ jobs:
             exit 1
           fi
           arguments=()
+          if [[ "$PREVIEW_REQUESTED" == true ]]; then
+            if [[ "$SMOKE_SELECTED" != true ]]; then
+              echo '::error::Preview checks require all agent smoke tests.'
+              exit 1
+            fi
+          else
+            arguments+=(--debug-only)
+          fi
           if [[ "$SMOKE_SELECTED" == true ]]; then
             arguments+=(--retain-debug-build)
           fi
@@ -175,7 +187,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quality-diagnostics-${{ github.run_attempt }}
+          name: quality-debug-diagnostics-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           path: |
@@ -194,3 +206,60 @@ jobs:
             ${{ runner.temp }}/codex-smoke.log
             ${{ runner.temp }}/claude-smoke.log
             ${{ runner.temp }}/opencode-smoke.log
+
+  release:
+    name: Release app and optimized tests
+    if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Release checks
+        id: checks
+        run: bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
+      - name: Check test result handoff
+        env:
+          CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
+        run: |
+          if [[ ! -d "$CHECK_RESULTS" ]]; then
+            echo '::error::Release did not publish its verified test results directory.'
+            exit 1
+          fi
+      - name: Save failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-release-diagnostics-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .build/check.*/*.log
+            .build/check.*/Tests-Release.xcresult/
+            ${{ runner.temp }}/release.log
+
+  quality:
+    if: always()
+    needs: [debug, release]
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require the expected job results
+        env:
+          DEBUG_RESULT: ${{ needs.debug.result }}
+          RELEASE_RESULT: ${{ needs.release.result }}
+        run: |
+          expected_release=success
+          if [[ "$PREVIEW_REQUESTED" == true ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo '::error::Select main to package a preview.'
+              exit 1
+            fi
+            expected_release=skipped
+          fi
+          if [[ "$DEBUG_RESULT" != success || "$RELEASE_RESULT" != "$expected_release" ]]; then
+            echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected success and $expected_release."
+            exit 1
+          fi
