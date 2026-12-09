@@ -10,45 +10,84 @@ The same run keeps a separate `moon-rabbit-preview-<commit>-<attempt>-symbols.zi
 
 For a suspected recurrence, compare the Moon Rabbit image’s UUID and architecture in **Binary Images** with the candidate executable. Use the matching build record to look up the crashed app’s source commit. After installing a candidate, quit and reopen Moon Rabbit and verify the running source revision in **Moon Rabbit > About Moon Rabbit**.
 
-The preview has an ad hoc development signature. With default settings, Gatekeeper blocks the first Finder launch when the browser quarantines the download. To try the same source locally, check out the commit in the filename in a clean worktree, run `make tools` and `make check`, and open the Release app at the path printed by the check. Use the signed rehearsal below to test installing a browser download. Send users the notarized download from GitHub Releases. [Apple’s Gatekeeper testing guide](https://help.apple.com/xcode/mac/current/en.lproj/dev1cc22a95c.html)
+The preview has an ad hoc development signature. Gatekeeper blocks a quarantined preview downloaded in a browser. Use the signed build workflow below to test or share a release candidate. [Apple’s Gatekeeper testing guide](https://help.apple.com/xcode/mac/current/en.lproj/dev1cc22a95c.html)
 
 ## Release identity
 
-The first public release is planned as `0.1.0` (build `1`) with the bundle identifier `io.github.jtlopezdev.moonrabbit`. Keep that identifier across releases and increment the build number for each build you distribute as a public release. Actions previews are identified by commit and run attempt. If the app launches without a saved theme of its own, it copies a valid saved theme from the earlier `local.moonrabbit.app` preview.
+The first public release uses the MoonRabbit app target’s `MARKETING_VERSION` of `0.1.0` and the GitHub tag `v0.1.0`. After the first release, the signing workflow uses Release Drafter to choose the next version for the selected `main` commit and passes that version to Xcode. Keep the bundle identifier `io.github.jtlopezdev.moonrabbit` across releases. If the app launches without a saved theme of its own, it copies a valid saved theme from the earlier `local.moonrabbit.app` preview.
+
+Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the complete history of the selected `main` commit. The build number increases as `main` advances, and rebuilding the same commit keeps its build number. The ZIP names include the workflow run and attempt to distinguish repeat builds. [Apple’s bundle version guide](https://developer.apple.com/help/glossary/build-string/) · [GitHub’s run variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
 
 **Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes, and `unknown` means the build had no Git revision. Packaging requires the app's stamped commit to match the clean checkout used for the source ZIP.
 
-## Rehearse a signed release locally
+## Classify pull requests while reviewing them
 
-1. Run `make tools` before opening `MoonRabbit.xcodeproj`. In the MoonRabbit app target, check the version and build number, select your Apple Developer team, and enable Hardened Runtime for Release. Review and merge any project changes needed for the release.
-2. Choose a reviewed commit on `main` with a passing Quality run for that exact SHA. Check out the full SHA in a clean worktree and run `make tools` there. Use `git rev-parse HEAD` and `git status --short` to verify the commit and confirm the worktree is clean. Record the SHA and the Quality run URL.
-3. Open the project from that checkout. Select the **MoonRabbit** scheme and choose **Product > Archive**. In Organizer, choose **Distribute App > Direct Distribution**, wait for notarization, and export the app. Use an Apple Developer ID Application signing identity. Follow Apple’s instructions if the export needs its notarization ticket stapled. Confirm the worktree is still clean and at the recorded SHA before packaging. [Apple’s direct distribution guide](https://help.apple.com/xcode/mac/current/en.lproj/dev033e997ca.html) · [Apple’s stapling instructions](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow#Staple-the-ticket-to-your-distribution)
-4. Package the exported `Moon Rabbit.app` from the same clean checkout used to build it. The ZIP includes the GPL text, third-party notices, and a `Source` folder with that commit, the pinned SwiftTerm fork source and license notices, and the build scripts. Create a GitHub release draft for the version tag, such as `v0.1.0`. With the GitHub CLI, use `gh release create --draft` and pass the full SHA via `--target` for a new tag. If the tag already exists, GitHub uses its current commit, so verify it against the recorded SHA. Attach the ZIP and record the SHA, Quality run URL, supported system, user-facing changes, and any known issues in the draft. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+Apply one release label before merging a PR. **Release classification** runs when a label changes and checks it against the Release Drafter configuration.
 
-```sh
-bash scripts/package-app "/path/to/export/Moon Rabbit.app" ".build/moon-rabbit-0.1.0-arm64.zip"
+| Label | Use it for |
+| --- | --- |
+| `release:patch` | A compatible fix, including a fix to the download or installation experience |
+| `release:minor` | A new user-facing capability that preserves existing workflows |
+| `release:breaking` | A change that breaks documented behavior, saved data compatibility, or supported macOS versions |
+| `release:none` | Internal work with no user-facing release change |
+
+Release Drafter takes the highest bump since the highest published stable version. On `0.x`, breaking changes bump the minor version and appear in their own section of the notes. When Moon Rabbit adopts a stable compatibility policy at `1.0.0`, change the breaking category to a major bump. [Release Drafter’s version resolver](https://github.com/release-drafter/release-drafter/blob/v7.11.0/README.md#version-resolver) · [SemVer 2.0.0](https://semver.org/)
+
+## Set up signing in GitHub Actions
+
+1. As the Apple Developer Program Account Holder, create a **Developer ID Application** certificate. In Keychain Access, select the certificate with its private key under **My Certificates** and use **File > Export Items** to save a password-protected `.p12`. [Apple’s Developer ID certificate guide](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+2. Generate an app-specific password for notarization with the same Apple Account. Find your Team ID in **Membership details** in your Apple Developer account. [Apple’s app-specific password guide](https://support.apple.com/en-us/102654)
+3. Open **Settings > Environments > macos-signing** in the repository and add the variable and secrets below. If you’re setting up another repository, create `macos-signing`, choose **Selected branches and tags** under **Deployment branches and tags**, and add `main` as a branch rule. [GitHub’s environment setup guide](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `APPLE_TEAM_ID` | Apple Developer Team ID |
+| Secret | `APPLE_CERTIFICATE_BASE64` | Base64-encoded `.p12` certificate and private key |
+| Secret | `APPLE_CERTIFICATE_PASSWORD` | Password chosen when exporting the `.p12` |
+| Secret | `APPLE_ID` | Email address of the Apple Account |
+| Secret | `APPLE_NOTARY_PASSWORD` | App-specific password for `notarytool` |
+
+To send the encoded `.p12` directly from your Mac to the environment secret, run this from the repository checkout with the GitHub CLI signed in.
+
+```bash
+base64 -i "/path/to/Developer ID Application.p12" | tr -d '\n' |
+    gh secret set APPLE_CERTIFICATE_BASE64 --env macos-signing
 ```
+
+## Build a signed release candidate
+
+1. Wait for Quality to pass on `main`. After the first release, the workflow stops before signing if the release range includes unclassified changes or has no changes labeled for release.
+2. Open **Actions > Signed macOS build > Run workflow** and select `main`. The workflow requires a passing Quality run for the selected commit. It signs the Release app with Hardened Runtime, submits the full distribution ZIP to Apple, staples the ticket to the app, then rebuilds the ZIP and checks the extracted app with the macOS distribution policy. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
+3. Download the app ZIP and the separate `-symbols.zip` from the run’s **Artifacts** section. Both are available for 30 days. The app ZIP includes the GPL text, third-party notices, and the matching app and SwiftTerm source. Keep the symbols ZIP for each release and record the version, build number, commit, Quality run, and app ZIP SHA-256 from the build summary.
+4. Create a GitHub release draft using the app’s version from the build summary, such as tag `v0.1.0` for app version `0.1.0`. Review the generated notes in the run summary and use them in the draft. Write the notes for the first release. For a new tag, pass the full build SHA to `gh release create --draft` with `--target`. For an existing tag, verify it against the build SHA. Attach the tested app ZIP and record the build number, SHA, Quality run URL, supported macOS version, and known issues. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
 
 ## Verify and publish the draft
 
-Download the final ZIP from the draft in a browser on a clean Apple silicon Mac or VM with Gatekeeper enabled. Use macOS 26, the minimum supported major version, when available. Extract the ZIP and confirm it includes `LICENSE`, `SwiftTerm-LICENSE.txt`, `LICENSES/`, and `Source/`. Verify the app’s signature and stapled ticket, and open it from Finder. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Test-your-distributed-product)
+Download the final ZIP from the draft in a browser on a clean Apple silicon Mac or VM with Gatekeeper enabled. Use macOS 26, the minimum supported major version, when available. Before extracting the download, compare its SHA-256 with the value in the workflow summary for that ZIP. If they differ, replace the draft asset with the ZIP from the verified run and check the download again.
+
+```sh
+shasum -a 256 "/path/to/moon-rabbit-release.zip"
+```
+
+Extract the verified ZIP and confirm it includes `LICENSE`, `SwiftTerm-LICENSE.txt`, `LICENSES/`, and `Source/`. Check that the app version matches the tag and the build number matches the workflow summary. Verify the app’s signature and stapled ticket, and open it from Finder. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Test-your-distributed-product)
 
 ```sh
 codesign --verify --deep --strict --verbose=2 "/path/to/Moon Rabbit.app"
 xcrun stapler validate "/path/to/Moon Rabbit.app"
+syspolicy_check distribution "/path/to/Moon Rabbit.app"
 ```
 
-Keep the Xcode archive for each published build so you can read its crash reports. Before publishing, compare the arm64 UUID from the downloaded app with the UUID in the archive’s `Moon Rabbit.app.dSYM`. They should match. [Apple’s debug symbol guide](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information)
+Before publishing, extract the symbols ZIP and compare the arm64 UUID from the downloaded app with the UUID in `Moon Rabbit.app.dSYM`. They should match. [Apple’s debug symbol guide](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information)
 
 ```sh
 xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app/Contents/MacOS/Moon Rabbit"
-xcrun dwarfdump --uuid "/path/to/Moon Rabbit.xcarchive/dSYMs/Moon Rabbit.app.dSYM"
+xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app.dSYM"
 ```
 
 - Open the shell, type a command, switch tabs, and open a split. Confirm that quitting with a running command shows the expected prompt.
 - Check actual microphone permission and voice input from a supported CLI on the first release and whenever the app’s signing or microphone permissions change.
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
-- For changes to agent integration, run the affected smoke test with `make test-codex` or `make test-claude` on the selected commit.
+- For changes to agent integration, run the affected smoke test with `make test-codex`, `make test-claude`, or `make test-opencode` on the selected commit.
 
 Before publishing, query the remote where you’ll publish, shown here as `origin`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
 
@@ -64,7 +103,7 @@ gh release view v0.1.0 --json targetCommitish --jq '.targetCommitish'
 
 If you rebuild from the same commit, replace the draft ZIP and test the new download. If the source commit changes, start with a passing Quality run for the new SHA and retarget or recreate the draft before attaching and testing the replacement ZIP. If the existing tag points to an older commit, use a new version and an unused tag.
 
-Enable immutable releases before the first public release. Publish the draft as Latest after the tag and ZIP checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
+Confirm immutable releases are enabled, then publish the draft as Latest after the tag and ZIP checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
 
 ## Recover from a bad release
 

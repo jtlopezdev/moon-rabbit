@@ -1,0 +1,25 @@
+tag-prefix: v
+tag-template: 'v$RESOLVED_VERSION'
+name-template: 'Moon Rabbit $RESOLVED_VERSION'
+change-template: '- $TITLE (#$NUMBER)'
+template: |
+  $CHANGES
+
+categories:
+  - type: pre-exclude
+    when:
+      label: 'release:none'
+  - title: Breaking changes
+    # While Moon Rabbit is at 0.x, breaking changes increase the minor version.
+    semver-increment: minor
+    when:
+      label: 'release:breaking'
+  - title: Features
+    semver-increment: minor
+    when:
+      label: 'release:minor'
+  - title: Fixes
+    semver-increment: patch
+    when:
+      label: 'release:patch'
+  - title: Unclassified changes

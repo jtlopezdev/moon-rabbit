@@ -260,9 +260,22 @@ check_release() {
     local release_app release_executable release_info release_version release_build
     local release_archs release_macos release_symbols activation_probe release_test_selection
     local release_test_options release_tests identifier release_test_results
+    local expected_version="${MOON_RABBIT_RELEASE_VERSION:-}"
+    local expected_build="${MOON_RABBIT_RELEASE_BUILD_NUMBER:-}"
+    local release_options=("${xcode_options[@]}")
+    local version_format='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+    if [[ -n "$expected_version" ]]; then
+        [[ "$expected_version" =~ $version_format ]] || fail "Expected a three-part release version."
+        release_options+=("MARKETING_VERSION=$expected_version")
+    fi
+    if [[ -n "$expected_build" ]]; then
+        [[ "$expected_build" =~ ^[1-9][0-9]*$ ]] || fail "Expected a positive integer release build number."
+        release_options+=("CURRENT_PROJECT_VERSION=$expected_build")
+    fi
+
     echo '==> Release build and bundle'
     # Apply the app's architecture to SwiftPM dependencies as well.
-    check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
+    check_log "$results/release.log" xcodebuild "${release_options[@]}" \
         -scheme MoonRabbit \
         -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
     release_app="$products/Release/Moon Rabbit.app"
@@ -276,8 +289,12 @@ check_release() {
         fail "Release must have a version string."
     release_build="$(plutil -extract CFBundleVersion raw -expect string -o - "$release_info")" ||
         fail "Release must have a build number string."
-    [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Release must use a three-part version."
+    [[ "$release_version" =~ $version_format ]] || fail "Release must use a three-part version."
     [[ "$release_build" =~ ^[1-9][0-9]*$ ]] || fail "Release must use a positive integer build number."
+    [[ -z "$expected_version" || "$release_version" == "$expected_version" ]] ||
+        fail "Release contains version $release_version. Expected version $expected_version."
+    [[ -z "$expected_build" || "$release_build" == "$expected_build" ]] ||
+        fail "Release contains build $release_build. Expected build $expected_build."
     [[ "$(plutil -extract LSApplicationCategoryType raw -o - "$release_info")" == public.app-category.utilities ]] ||
         fail "Release must use the Utilities app category."
     check_microphone_usage "$release_info"
@@ -318,7 +335,7 @@ MoonRabbitTests/TerminalWindowTests/terminalRendersStyledTextAtMinimumContrast(_
 MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPublishingTheTitle()
 TESTS
     release_test_options=(
-        "${xcode_options[@]}"
+        "${release_options[@]}"
         -scheme MoonRabbit
         -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
         -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
