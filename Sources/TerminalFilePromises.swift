@@ -83,12 +83,28 @@ private final class TerminalDropFolder {
     }
 
     func deliver(_ file: URL, onFile: @MainActor (URL) -> Bool) {
-        let destination = url.pathComponents
-        let path = file.standardizedFileURL.pathComponents
-        guard file.isFileURL, path.starts(with: destination),
-            let name = path.dropFirst(destination.count).first, onFile(file)
+        guard file.isFileURL, let name = stagedEntryName(for: file), onFile(file)
         else { return }
         pastedEntries.insert(name)
+    }
+
+    private func stagedEntryName(for file: URL) -> String? {
+        // The shell receives the original path, which may depend on a component removed by "..".
+        let components = file.pathComponents
+        guard !components.contains("..") else { return nil }
+        let path = components.filter { $0 != "." }
+        let destination = url.pathComponents
+        if path.starts(with: destination) {
+            return path.dropFirst(destination.count).first
+        }
+
+        // Resolve the path to the staging directory and keep the first entry below it.
+        var ancestor = URL(filePath: "/", directoryHint: .isDirectory)
+        for name in path.dropFirst() {
+            if ancestor.resolvingSymlinksInPath().pathComponents == destination { return name }
+            ancestor.append(component: name, directoryHint: .isDirectory)
+        }
+        return nil
     }
 
     func removeUnpastedFiles() {

@@ -60,24 +60,28 @@ final class ScreenshotPromiseFixture: NSFilePromiseReceiver {
 
 final class DeferredScreenshotPromiseFixture: NSFilePromiseReceiver {
     private(set) var destination: URL?
-    private var write: (() throws -> Void)?
+    private var reader: ((URL, (any Error)?) -> Void)?
 
     override func receivePromisedFiles(
         atDestination destinationDir: URL, options: [AnyHashable: Any],
         operationQueue: OperationQueue, reader: @escaping (URL, (any Error)?) -> Void
     ) {
         destination = destinationDir
-        write = {
-            let file = destinationDir.appending(path: "Screenshot.png")
-            try Data([42]).write(to: file)
-            reader(file, nil)
-        }
+        self.reader = reader
     }
 
     func finishWriting() throws {
-        guard let write else { throw CocoaError(.fileWriteUnknown) }
-        self.write = nil
-        try write()
+        try finishWriting { destination in
+            let file = destination.appending(path: "Screenshot.png")
+            try Data([42]).write(to: file)
+            return file
+        }
+    }
+
+    func finishWriting(_ write: (URL) throws -> URL) throws {
+        guard let destination, let reader else { throw CocoaError(.fileWriteUnknown) }
+        self.reader = nil
+        reader(try write(destination), nil)
     }
 }
 
