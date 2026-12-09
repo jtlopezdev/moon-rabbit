@@ -156,8 +156,9 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         for controller in controllers { controller.closeSession() }
     }
 
-    private func beginClosingChildren(saving snapshot: TerminalWorkspaceSnapshot?) {
+    private func beginClosingChildren() {
         guard case .running = lifecycle else { return }
+        let snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
         lifecycle = .closingChildren(snapshot)
         secureKeyboard?.suspend()
         for controller in controllers { controller.closeSession() }
@@ -191,13 +192,10 @@ extension TerminalApplicationDelegate {
     func requestTermination(reply: @escaping TerminalCloseConfirmation.Reply)
         -> NSApplication.TerminateReply
     {
-        let snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
-        return termination.request(
+        termination.request(
             protectedSessions: { [weak self] in protectedQuitPaneIDs(in: self?.controllers ?? []) },
             in: { [weak self] in self?.availableSheetWindow },
-            prepare: { [weak self] in
-                self?.beginClosingChildren(saving: snapshot)
-            },
+            prepare: { [weak self] in self?.beginClosingChildren() },
             reply: { [weak self] approved in
                 if !approved { self?.resumeAfterIncompleteQuit() }
                 reply(approved)

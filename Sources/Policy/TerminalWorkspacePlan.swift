@@ -12,10 +12,10 @@ struct TerminalWorkspaceSnapshot: Codable {
         case version, directories, selectedTab, customTabTitles, splits
     }
 
-    private struct SplitEntry: Decodable {
-        let value: Split?
+    private struct TabEntry<Value: Decodable>: Decodable {
+        let value: Value?
 
-        init(from decoder: any Decoder) { value = try? Split(from: decoder) }
+        init(from decoder: any Decoder) { value = try? Value(from: decoder) }
     }
 
     static let currentVersion = 1
@@ -48,15 +48,25 @@ struct TerminalWorkspaceSnapshot: Codable {
         let version = try fields.decode(Int.self, forKey: .version)
         let directories = try fields.decode([String?].self, forKey: .directories)
         let selectedTab = try fields.decode(Int.self, forKey: .selectedTab)
-        let titles = try fields.decodeIfPresent([Int: String].self, forKey: .customTabTitles)
-        let entries = (try? fields.decode([String: SplitEntry].self, forKey: .splits)) ?? [:]
-        let validSplits = Dictionary(
-            uniqueKeysWithValues: directories.indices.compactMap { index in
+        let titles = Self.tabEntries(
+            String.self, for: .customTabTitles, in: fields,
+            indices: directories.indices)
+        let splits = Self.tabEntries(
+            Split.self, for: .splits, in: fields, indices: directories.indices)
+        self.init(
+            directories: directories, selectedTab: selectedTab, customTabTitles: titles,
+            splits: splits, version: version)
+    }
+
+    private static func tabEntries<Value: Decodable>(
+        _: Value.Type, for key: CodingKeys, in fields: KeyedDecodingContainer<CodingKeys>,
+        indices: Range<Int>
+    ) -> [Int: Value] {
+        let entries = (try? fields.decode([String: TabEntry<Value>].self, forKey: key)) ?? [:]
+        return Dictionary(
+            uniqueKeysWithValues: indices.compactMap { index in
                 entries[String(index)]?.value.map { (index, $0) }
             })
-        self.init(
-            directories: directories, selectedTab: selectedTab, customTabTitles: titles ?? [:],
-            splits: validSplits, version: version)
     }
 }
 

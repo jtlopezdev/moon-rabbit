@@ -117,6 +117,32 @@ extension TerminalWindowTests {
         #expect(saved.directories == ["/private/etc"])
     }
 
+    @Test
+    func quitCapturesTheShellDirectoryAfterConfirmation() async throws {
+        let defaults = AppFixture.isolatedDefaults()
+        let presenter = ClosePresenterFixture()
+        let app = AppFixture(
+            workspaceShell, closeConfirmation: presenter.confirmation, defaults: defaults)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        try await changeWorkspaceDirectory(in: controller.terminal, to: "/private/var")
+        controller.terminal.send(txt: "block\n")
+        try await waitFor("the protected shell") { controller.needsInput }
+
+        var approved: Bool?
+        try #require(app.delegate.requestTermination { approved = $0 } == .terminateLater)
+        #expect(presenter.prompts == [.quit(1)])
+        try await changeWorkspaceDirectory(in: controller.terminal, to: "/private/etc")
+        try presenter.takeReply()(true)
+        runAppTerminationLoop { approved != nil }
+        try #require(approved == true)
+
+        app.delegate.applicationWillTerminate(.init(name: NSApplication.willTerminateNotification))
+        let data = try #require(defaults.data(forKey: "terminalWorkspace"))
+        let saved = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
+        #expect(saved.directories == ["/private/etc"])
+    }
+
     func quitWorkspace(_ app: AppFixture) throws {
         var approved: Bool?
         let decision = app.delegate.requestTermination { approved = $0 }

@@ -149,14 +149,17 @@ final class TerminalNotifications {
         let inBackground = !episodes.isEmpty && !isActive()
         for kind in TerminalTabIndicator.allCases {
             let previous = current[kind]
-            let episode = episodes[kind]
-            guard previous?.episode != episode else { continue }
-            cancel(previous?.delivery)
-            if let episode {
-                let delivery = inBackground ? enqueue(kind, episode: episode, for: pane) : nil
-                current[kind] = Observation(episode: episode, delivery: delivery)
-            } else {
+            switch AttentionNotificationChange.reconcile(
+                from: previous?.episode, to: episodes[kind], inBackground: inBackground)
+            {
+            case .unchanged: continue
+            case .clear:
+                cancel(previous?.delivery)
                 current[kind] = nil
+            case .observe(let episode, let deliver):
+                cancel(previous?.delivery)
+                let delivery = deliver ? enqueue(kind, episode: episode, for: pane) : nil
+                current[kind] = Observation(episode: episode, delivery: delivery)
             }
         }
         observations[id] = current.isEmpty ? nil : current
