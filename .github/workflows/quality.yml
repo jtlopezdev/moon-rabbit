@@ -31,14 +31,14 @@ jobs:
     name: Debug fixture
     runs-on: ubuntu-slim
     steps:
-      - run: "true"
+      - name: Keep this run active until superseded
+        run: sleep 45
 
   release:
     name: Release fixture
     runs-on: ubuntu-slim
     steps:
-      - name: Fail Release on the first attempt
-        run: test "$GITHUB_RUN_ATTEMPT" -gt 1
+      - run: "true"
 
   quality:
     if: always()
