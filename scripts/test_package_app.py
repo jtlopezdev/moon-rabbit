@@ -11,6 +11,7 @@ import unittest
 
 
 PACKAGER = Path(__file__).resolve().with_name("package-app")
+PREPARER = PACKAGER.with_name("prepare-swiftterm")
 
 
 class PackageAppTests(unittest.TestCase):
@@ -21,13 +22,16 @@ class PackageAppTests(unittest.TestCase):
         self.script = self.root / "scripts" / PACKAGER.name
         self.script.parent.mkdir(parents=True)
         shutil.copyfile(PACKAGER, self.script)
+        shutil.copyfile(PREPARER, self.script.with_name(PREPARER.name))
 
         swiftterm = self.root / ".build/Dependencies/SwiftTerm"
         self.swiftterm_license = self.write_file(swiftterm / "LICENSE")
+        self.fork_license = self.write_file(swiftterm / "LICENSE-MoonRabbit")
+        self.fork_notice = self.write_file(swiftterm / "MOON-RABBIT.md")
+        self.swiftterm_source = self.write_file(swiftterm / "Sources/SwiftTerm.swift")
         for path in (
             "Package.swift",
             "Plugins/Plugin.swift",
-            "Sources/SwiftTerm.swift",
             "scripts/regen_unicode_width_data.py",
             "swifterm-terminfo",
         ):
@@ -36,8 +40,8 @@ class PackageAppTests(unittest.TestCase):
 
         self.license = self.write_file(self.root / "LICENSE")
         self.notice = self.write_file(self.root / "LICENSES/Ghostty-MIT.txt")
-        self.patch = self.write_file(self.root / "Config/SwiftTermClipboard.patch")
         self.revision = self.root / "Config/SwiftTermRevision"
+        self.revision.parent.mkdir()
         self.revision.write_text(revision, encoding="utf-8")
         (self.root / ".gitignore").write_text("/.build/\n", encoding="utf-8")
         self.commit = self.commit_fixture(self.root)
@@ -91,13 +95,30 @@ class PackageAppTests(unittest.TestCase):
             ("LICENSE", self.license),
             ("LICENSES/Ghostty-MIT.txt", self.notice),
             ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
-            ("Source/Config/SwiftTermClipboard.patch", self.patch),
+            ("Source/Config/SwiftTermRevision", self.revision),
             ("Source/Vendor/SwiftTerm/LICENSE", self.swiftterm_license),
+            ("Source/Vendor/SwiftTerm/LICENSE-MoonRabbit", self.fork_license),
+            ("Source/Vendor/SwiftTerm/MOON-RABBIT.md", self.fork_notice),
+            ("Source/Vendor/SwiftTerm/Sources/SwiftTerm.swift", self.swiftterm_source),
             ("Source/Vendor/SwiftTermRevision", self.revision),
         ):
             with self.subTest(path=path):
                 self.assertEqual((extracted / path).read_bytes(), original.read_bytes())
-        self.assertTrue((extracted / "Source/Vendor/SwiftTerm/Sources/SwiftTerm.swift").is_file())
+
+        source = extracted / "Source"
+        prepared = subprocess.run(
+            ["/bin/bash", source / "scripts" / PREPARER.name],
+            env={**os.environ, "GIT_ALLOW_PROTOCOL": "file"},
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        dependency = source / ".build/Dependencies/SwiftTerm"
+        self.assertEqual(
+            (dependency / "Sources/SwiftTerm.swift").read_bytes(), self.swiftterm_source.read_bytes()
+        )
+        self.assertEqual(
+            (dependency / ".moon-rabbit-pin").read_text().strip(), self.revision.read_text().strip()
+        )
 
     def test_missing_notice_leaves_an_existing_archive_intact(self):
         self.swiftterm_license.unlink()
@@ -108,7 +129,7 @@ class PackageAppTests(unittest.TestCase):
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
     def test_dirty_checkout_leaves_an_existing_archive_intact(self):
-        self.patch.write_text("Uncommitted change\n", encoding="utf-8")
+        self.revision.write_text("Uncommitted change\n", encoding="utf-8")
         self.archive.write_bytes(b"existing archive")
         result = self.package()
         self.assertEqual(result.returncode, 1, result.stderr)
