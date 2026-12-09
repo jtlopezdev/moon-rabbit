@@ -4,7 +4,7 @@ Release a small set of user-facing changes when it is ready and you can watch fo
 
 ## Download a preview from GitHub Actions
 
-Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and the Codex smoke test pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
+Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and both agent smoke tests pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
 
 The same run keeps a separate `moon-rabbit-preview-<commit>-<attempt>-symbols.zip` for seven days. It contains the Release dSYM and a `build-info.txt` record of the app’s source commit, executable UUID, and architecture. The packaging step checks that the executable and dSYM UUIDs match. When reading a macOS crash report, use the UUID for Moon Rabbit in **Binary Images** to select the symbols. Keep a copy of the symbols if you plan to support that preview beyond seven days.
 
@@ -48,7 +48,7 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.xcarchive/dSYMs/Moon Rabbit.app.dSY
 - Open the shell, type a command, switch tabs, and open a split. Confirm that quitting with a running command shows the expected prompt.
 - Check actual microphone permission and voice input from a supported CLI on the first release and whenever the app’s signing or microphone permissions change.
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
-- For changes to Codex integration, run `make test-codex` on the selected commit.
+- For changes to agent integration, run the affected smoke test with `make test-codex` or `make test-claude` on the selected commit.
 
 Before publishing, query the remote where you’ll publish, shown here as `origin`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
 
