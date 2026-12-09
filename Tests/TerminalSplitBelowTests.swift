@@ -106,6 +106,7 @@ extension TerminalWindowTests {
             !closing.process.running && survivor.terminalDimensions == grid
         }
         #expect(window.firstResponder === survivor)
+        #expect(window.accessibilityFocusedUIElement as? NSView === survivor)
         #expect(survivor.process.shellPid == survivorPID)
         #expect(closing.window == nil)
         try await expectSplitGrid(survivor, marker: "survived")

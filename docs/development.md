@@ -22,6 +22,12 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
+### Accessibility checks
+
+`make test-policy` checks built-in light and dark theme colors against their default backgrounds. The minimum contrast is 4.5:1 for terminal text and 3:1 for badge icon and pane focus colors. `make check` also verifies accessibility focus through native tab activation, Find dismissal, and split pane closure.
+
+The Quality workflow publishes an ANSI contrast table for all 256 indexed foreground colors in each theme and appearance. The same table is saved as `.build/check.*/ansi-contrast.md`. It measures palette colors against the default background before renderer adjustments, and reports low-contrast colors for follow-up. [WCAG guidance for non-web software](https://www.w3.org/TR/wcag2ict-22/)
+
 ## Shell environment and program status
 
 New shells inherit the app’s SSH agent socket (`SSH_AUTH_SOCK`) and locale settings (`LANG` and `LC_*`). Moon Rabbit defaults `LANG` to `en_US.UTF-8` when it’s empty or unset, and supplies `TERM` and `COLORTERM`.

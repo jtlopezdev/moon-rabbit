@@ -160,6 +160,7 @@ jobs:
             .build/check.*/*.log
             .build/check.*/Tests-*.xcresult/
             .build/check.*/coverage.json
+            .build/check.*/ansi-contrast.md
             .build/codex-smoke.*/*.log
             .build/codex-smoke.*/Tests.xcresult/
             .build/claude-smoke.*/*.log

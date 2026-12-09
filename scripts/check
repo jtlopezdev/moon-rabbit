@@ -220,6 +220,8 @@ check_log "$results/test-list.log" xcodebuild "${debug_options[@]}" \
 python3 -B scripts/partition_tests.py "$results/test-list.json" "$results/test-batches"
 
 coverage_inputs=()
+ansi_contrast_report="$results/ansi-contrast.md"
+export TEST_RUNNER_MOON_RABBIT_ANSI_CONTRAST_REPORT="$ansi_contrast_report"
 for batch_file in "$results"/test-batches/*; do
     batch_name="${batch_file##*/}"
     tests=()
@@ -240,6 +242,13 @@ for batch_file in "$results"/test-batches/*; do
         fail "Expected one coverage report and archive for $batch_name."
     coverage_inputs+=("${reports[0]}" "${archives[0]}")
 done
+unset TEST_RUNNER_MOON_RABBIT_ANSI_CONTRAST_REPORT
+[[ -s "$ansi_contrast_report" ]] || fail "The terminal ANSI contrast test did not produce a report."
+cat "$ansi_contrast_report"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    cat "$ansi_contrast_report" >> "$GITHUB_STEP_SUMMARY"
+    printf '\n' >> "$GITHUB_STEP_SUMMARY"
+fi
 echo '==> Coverage and Debug bundle'
 xcrun xccov merge --outReport "$results/merged.xccovreport" \
     --outArchive "$results/merged.xccovarchive" "${coverage_inputs[@]}"

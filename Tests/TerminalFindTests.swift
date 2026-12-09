@@ -151,12 +151,14 @@ extension TerminalWindowTests {
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(window.firstResponder as? NSTextView)
+        #expect(!terminal.isAccessibilityFocused())
         editor.selectAll(nil)
         try app.type("q", keyCode: UInt16(kVK_ANSI_Q), in: editor)
         try await verifyFindNavigation(field: field, editor: editor, terminal: terminal, app: app)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
         #expect(bar.isHidden)
         #expect(window.firstResponder === terminal)
+        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
     }
 
     private func verifyFindNavigation(
