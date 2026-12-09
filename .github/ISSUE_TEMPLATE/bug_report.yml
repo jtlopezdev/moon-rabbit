@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a problem with Moon Rabbit.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bug reports are public. Remove secrets and personal information from terminal output or screenshots you share. [Report security vulnerabilities privately](https://github.com/jtlopezdev/moon-rabbit/security/advisories/new).
+  - type: input
+    id: moon-rabbit-version
+    attributes:
+      label: Moon Rabbit version
+      description: Open **Moon Rabbit > About Moon Rabbit**. Include the source revision if shown.
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      description: Open **Apple menu > About This Mac**.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Tell us what you did, what happened, and what you expected. Include the shell or terminal program if it matters.
+    validations:
+      required: true

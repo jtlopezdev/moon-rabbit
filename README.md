@@ -1,6 +1,6 @@
 # <img src="docs/images/moon-rabbit-icon.png" alt="" width="48" height="48"> Moon Rabbit
 
-Moon Rabbit is a familiar Mac terminal that opens your usual shell.
+Moon Rabbit is a native Mac terminal that opens your usual shell and gives you tabs and split panes. When a coding agent reports that it needs you or has finished a task, Moon Rabbit shows **Needs Input** or **Result Ready** on its tab or in the window title.
 
 ## Download
 
@@ -79,7 +79,9 @@ open MoonRabbit.xcodeproj
 
 In Xcode, select the **MoonRabbit** scheme and press **⌘R** to build and open the app.
 
-If something goes wrong or you have an idea for Moon Rabbit, [open a GitHub issue](https://github.com/jtlopezdev/moon-rabbit/issues).
+## Feedback
+
+[Report a bug or suggest an improvement](https://github.com/jtlopezdev/moon-rabbit/issues/new/choose). For a security vulnerability, see the [security policy](SECURITY.md).
 
 ## Development checks
 
