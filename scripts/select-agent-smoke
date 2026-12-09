@@ -10,6 +10,7 @@ elif git diff --quiet HEAD^1 HEAD -- \
     Sources/ Resources/ShellIntegration/ MoonRabbit.xcodeproj/ Config/ Makefile \
     scripts/check scripts/prepare-swiftterm scripts/test-agent scripts/select-agent-smoke \
     scripts/check_test_results.py scripts/mock-codex-responses.py scripts/mock-claude-responses.py \
+    scripts/mock-opencode-responses.py Tests/RealOpenCodeAttentionTests.swift \
     'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/RealClaudeAttentionTests.swift \
     Tests/ProgramTabBadgeTests.swift \
     Tests/Policy/ProgramAttentionTests.swift Tests/Policy/TerminalTabIndicatorTests.swift Tests/Support/ \
