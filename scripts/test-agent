@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 root="$(pwd -P)"
 
 usage() {
-    printf 'usage: scripts/test-agent codex|claude [--reuse-debug-build <retained DerivedData>]\n' >&2
+    printf 'usage: scripts/test-agent codex|claude|opencode [--reuse-debug-build <retained DerivedData>]\n' >&2
     exit 2
 }
 
@@ -25,6 +25,12 @@ case "$agent" in
         binary="${MOON_RABBIT_CLAUDE_BIN:-claude}"
         binary_override=MOON_RABBIT_CLAUDE_BIN
         derived_override="${MOON_RABBIT_CLAUDE_TEST_DERIVED_DATA:-}"
+        ;;
+    opencode)
+        name=OpenCode
+        binary="${MOON_RABBIT_OPENCODE_BIN:-opencode}"
+        binary_override=MOON_RABBIT_OPENCODE_BIN
+        derived_override="${MOON_RABBIT_OPENCODE_TEST_DERIVED_DATA:-}"
         ;;
     *) usage ;;
 esac
@@ -64,11 +70,16 @@ fi
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-$agent.XXXXXXXX")"
 scratch="$(cd "$scratch" && pwd -P)"
 server_pid=
+results=
 
 cleanup() {
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
         wait "$server_pid" 2>/dev/null || true
+    fi
+    opencode_log="$scratch/opencode/data/opencode/log/opencode.log"
+    if [[ "$agent" == opencode && -n "$results" && -f "$opencode_log" ]]; then
+        cp -- "$opencode_log" "$results/opencode.log" || true
     fi
     rm -rf -- "$scratch"
 }
@@ -106,11 +117,17 @@ import pathlib
 import sys
 
 scratch, binary, port, agent = sys.argv[1:]
+root = pathlib.Path(scratch)
 quote = lambda value: json.dumps(value, ensure_ascii=False)
+network = f'(allow network-outbound (remote ip "localhost:{port}"))'
+if agent == "opencode":
+    # Standalone mode starts a private server on an ephemeral loopback port.
+    network = """(allow network-outbound (remote ip "localhost:*"))
+(allow network-bind network-inbound (local ip "localhost:*"))"""
 profile = f"""(version 1)
 (allow default)
 (deny network*)
-(allow network-outbound (remote ip "localhost:{port}"))
+{network}
 (deny file-write*)
 (allow file-write* (subpath {quote(scratch)})
     (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))
@@ -118,7 +135,6 @@ profile = f"""(version 1)
 (allow process-exec (literal {quote(binary)}))
 """
 if agent == "claude":
-    root = pathlib.Path(scratch)
     workspace = str(root / "workspace")
     (root / "claude" / ".claude.json").write_text(json.dumps({
         "hasCompletedOnboarding": True,
@@ -128,6 +144,29 @@ if agent == "claude":
             "hasCompletedProjectOnboarding": True,
         }},
     }), encoding="utf-8")
+elif agent == "opencode":
+    config = root / "opencode" / "config" / "opencode"
+    config.mkdir(parents=True)
+    (config / "opencode.json").write_text(json.dumps({
+        "update": "disable",
+        "model": "fixture/color",
+        "small_model": "fixture/color",
+        "plugins": [
+            "-opencode.provider.lmstudio", "-opencode.provider.ollama", "-opencode.provider.vllm",
+        ],
+        "permissions": [
+            {"action": "*", "resource": "*", "effect": "deny"},
+            {"action": "question", "resource": "*", "effect": "allow"},
+        ],
+        "providers": {"fixture": {
+            "name": "Moon Rabbit fixture",
+            "env": ["MOON_RABBIT_FIXTURE_API_KEY"],
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": f"http://127.0.0.1:{port}/v1", "headerTimeout": 20000},
+            "models": {"color": {"name": "Fixture color", "tool_call": True}},
+        }},
+    }), encoding="utf-8")
+if agent in {"claude", "opencode"}:
     (root / "home").mkdir()
     profile += f"""(deny file-read-data (subpath {quote(str(pathlib.Path.home().resolve()))}))
 (allow file-read-data (literal {quote(binary)}) (subpath {quote(scratch)}))
@@ -156,7 +195,7 @@ if [[ "$agent" == codex ]]; then
         -c features.plugins=false -c features.apps=false -c features.shell_snapshot=false
         -c features.shell_snapshot_v2=false -c 'web_search="disabled"' -c 'notify=[]'
     )
-else
+elif [[ "$agent" == claude ]]; then
     launch_arguments+=(
         COLORTERM=truecolor LANG=en_US.UTF-8
         "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home"
@@ -175,6 +214,23 @@ else
         --model claude-sonnet-4-6 --setting-sources "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
         --tools AskUserQuestion
     )
+else
+    launch_arguments+=(
+        COLORTERM=truecolor LANG=en_US.UTF-8
+        "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home"
+        "XDG_CONFIG_HOME=$scratch/opencode/config" "XDG_DATA_HOME=$scratch/opencode/data"
+        "XDG_CACHE_HOME=$scratch/opencode/cache" "XDG_STATE_HOME=$scratch/opencode/state"
+        MOON_RABBIT_FIXTURE_API_KEY=moon-rabbit-test
+        OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_LSP=1
+        "${sandbox[@]}"
+    )
+    pinned_version=2.4.6
+    actual_version="$(cd "$scratch/workspace" && "${launch_arguments[@]}" --version)"
+    if [[ "$actual_version" != "opencode v$pinned_version" ]]; then
+        printf 'error: Expected native OpenCode %s, found %s.\n' "$pinned_version" "$actual_version" >&2
+        exit 1
+    fi
+    launch_arguments+=(--standalone)
 fi
 launcher="$scratch/launch-$agent"
 {

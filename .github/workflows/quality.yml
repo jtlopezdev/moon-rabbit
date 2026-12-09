@@ -90,6 +90,23 @@ jobs:
         env:
           DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
         run: bash scripts/test-agent claude --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/claude-smoke.log"
+      - name: Install pinned OpenCode CLI
+        if: steps.select.outputs.smoke == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=opencode-darwin-arm64.zip
+          curl --fail --location --silent --show-error --retry 2 --max-time 90 -o "$archive" \
+            "https://github.com/anomalyco/opencode/releases/download/v2.4.6/$archive"
+          echo "95a6c89aa5e6a73ba96ce74ac991c2a9069e15dee55b06abc3ef0b8c8bcc952e  $archive" | shasum -a 256 -c -
+          unzip -p "$archive" opencode > opencode-moon-rabbit-smoke
+          chmod +x opencode-moon-rabbit-smoke
+          echo "MOON_RABBIT_OPENCODE_BIN=$PWD/opencode-moon-rabbit-smoke" >> "$GITHUB_ENV"
+      - name: Exercise OpenCode in stock zsh
+        id: opencode_smoke
+        if: steps.select.outputs.smoke == 'true'
+        env:
+          DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
+        run: bash scripts/test-agent opencode --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/opencode-smoke.log"
       - name: Remove retained Debug test build
         if: always() && steps.checks.outputs.debug_derived_data != ''
         env:
@@ -108,6 +125,7 @@ jobs:
           CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
           CODEX_SMOKE_RESULTS: ${{ steps.codex_smoke.outputs.test_results_dir }}
           CLAUDE_SMOKE_RESULTS: ${{ steps.claude_smoke.outputs.test_results_dir }}
+          OPENCODE_SMOKE_RESULTS: ${{ steps.opencode_smoke.outputs.test_results_dir }}
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
         run: |
           if [[ ! -d "$CHECK_RESULTS" ]]; then
@@ -120,6 +138,10 @@ jobs:
           fi
           if [[ "$SMOKE_SELECTED" == true && ! -d "$CLAUDE_SMOKE_RESULTS" ]]; then
             echo '::error::Claude Code smoke did not publish its verified test results directory.'
+            exit 1
+          fi
+          if [[ "$SMOKE_SELECTED" == true && ! -d "$OPENCODE_SMOKE_RESULTS" ]]; then
+            echo '::error::OpenCode smoke did not publish its verified test results directory.'
             exit 1
           fi
       - name: Package preview
@@ -165,7 +187,10 @@ jobs:
             .build/codex-smoke.*/Tests.xcresult/
             .build/claude-smoke.*/*.log
             .build/claude-smoke.*/Tests.xcresult/
+            .build/opencode-smoke.*/*.log
+            .build/opencode-smoke.*/Tests.xcresult/
             ${{ runner.temp }}/tools.log
             ${{ runner.temp }}/quality.log
             ${{ runner.temp }}/codex-smoke.log
             ${{ runner.temp }}/claude-smoke.log
+            ${{ runner.temp }}/opencode-smoke.log

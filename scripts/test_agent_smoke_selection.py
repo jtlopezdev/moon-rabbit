@@ -65,8 +65,13 @@ class AgentSmokeSelectionTests(unittest.TestCase):
         self.assertEqual(self.selection("README.md"), "smoke=false\n")
         self.assertEqual(self.selection("README.md", "workflow_dispatch"), "smoke=true\n")
 
-    def test_claude_smoke_changes_select_the_agent_smokes(self):
-        for changed in ("Tests/RealClaudeAttentionTests.swift", "scripts/mock-claude-responses.py"):
+    def test_agent_specific_smoke_changes_select_the_agent_smokes(self):
+        for changed in (
+            "Tests/RealClaudeAttentionTests.swift",
+            "scripts/mock-claude-responses.py",
+            "Tests/RealOpenCodeAttentionTests.swift",
+            "scripts/mock-opencode-responses.py",
+        ):
             with self.subTest(changed=changed):
                 self.assertEqual(self.selection(changed), "smoke=true\n")
 
