@@ -3,6 +3,35 @@ import Testing
 
 @testable import MoonRabbit
 
+extension TerminalFileDropTests {
+    @Test
+    @MainActor
+    func rejectsPromisePathsThatTraverseAParentDirectory() async throws {
+        let promises = TerminalFilePromises()
+        defer { promises.removeAll() }
+        let receiver = DeferredScreenshotPromiseFixture()
+        var deliveries: [URL] = []
+        try #require(
+            promises.receive([receiver]) {
+                deliveries.append($0)
+                return true
+            })
+        let destination = try #require(receiver.destination)
+        let directory = destination.appending(path: "UnusedDirectory", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let screenshot = destination.appending(path: "Screenshot.png")
+        try Data("screenshot".utf8).write(to: screenshot)
+        let callback = URL(filePath: directory.path + "/../Screenshot.png")
+        try #require(FileManager.default.fileExists(atPath: callback.path))
+        try receiver.finishWriting { _ in callback }
+        try await waitFor("cleanup to remove the unused path component") {
+            !FileManager.default.fileExists(atPath: directory.path)
+        }
+        #expect(deliveries.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: screenshot.path))
+    }
+}
+
 extension TerminalWindowTests {
     @Test
     func promisedFileThroughADestinationAliasStaysReadable() async throws {

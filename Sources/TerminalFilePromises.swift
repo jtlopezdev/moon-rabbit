@@ -89,7 +89,10 @@ private final class TerminalDropFolder {
     }
 
     private func stagedEntryName(for file: URL) -> String? {
-        let path = file.standardizedFileURL.pathComponents
+        // The shell receives the original path, which may depend on a component removed by "..".
+        let components = file.pathComponents
+        guard !components.contains("..") else { return nil }
+        let path = components.filter { $0 != "." }
         let destination = url.pathComponents
         if path.starts(with: destination) {
             return path.dropFirst(destination.count).first
