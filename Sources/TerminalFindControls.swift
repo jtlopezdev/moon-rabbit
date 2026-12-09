@@ -32,6 +32,8 @@ extension TerminalApplicationDelegate {
 final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
     private let field = NSSearchField()
     private let feedback = NSTextField(labelWithString: "")
+    private let windowIsKey: @MainActor (NSWindow) -> Bool
+    private let announce: @MainActor (NSWindow, String) -> Void
     weak var findBarDelegate: TerminalFindBarDelegate?
     private(set) var options = SearchOptions()
 
@@ -40,7 +42,18 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         set { field.stringValue = newValue }
     }
 
-    init() {
+    init(
+        windowIsKey: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow },
+        announce: @escaping @MainActor (NSWindow, String) -> Void = { window, message in
+            NSAccessibility.post(
+                element: window, notification: .announcementRequested,
+                userInfo: [
+                    .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+                ])
+        }
+    ) {
+        self.windowIsKey = windowIsKey
+        self.announce = announce
         super.init(frame: .zero)
         material = .popover
         blendingMode = .withinWindow
@@ -99,6 +112,9 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         guard feedback.stringValue != message else { return }
         feedback.stringValue = message
         feedback.isHidden = message.isEmpty
+        if !message.isEmpty, let window, !isHiddenOrHasHiddenAncestor, windowIsKey(window) {
+            announce(window, message)
+        }
     }
 
     func focusSearchField() {

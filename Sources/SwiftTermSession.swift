@@ -78,6 +78,7 @@ final class SwiftTermSession: TerminalSession {
         terminal = SystemAppearanceTerminalView(
             frame: frame, font: TerminalFontPreference.systemFont,
             options: options)
+        terminal.minimumContrastRatio = 4.6  // Allow 8-bit rounding at 4.5:1.
         terminal.registerFileDrops()
         terminal.optionAsMetaSide = .left
         terminal.optionAsMetaKeyForFunctionalKeys = true
