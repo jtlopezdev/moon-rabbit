@@ -7,23 +7,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(pwd -P)"
 project="MoonRabbit.xcodeproj"
-swiftlint="$(scripts/install-swiftlint --path)"
 
 fail() {
     printf 'error: %s\n' "$*" >&2
     exit 1
 }
 
-retain_debug_build=false
-lint_only=false
-if [[ "$#" != 0 ]]; then
-    [[ "$#" == 1 ]] || fail "Usage: scripts/check [--lint | --retain-debug-build]"
-    case "$1" in
-        --lint) lint_only=true ;;
-        --retain-debug-build) retain_debug_build=true ;;
-        *) fail "Usage: scripts/check [--lint | --retain-debug-build]" ;;
-    esac
-fi
+usage() {
+    fail "Usage: scripts/check [--lint | --debug-only | --release-only] [--retain-debug-build]"
+}
 
 check_microphone_usage() {
     local description
@@ -70,27 +62,28 @@ compile_policy() {
         -warnings-as-errors -module-cache-path "$results/PolicyModuleCache" "$@"
 }
 
-[[ -x "$swiftlint" ]] || fail "SwiftLint is missing. Run make tools."
-[[ "$("$swiftlint" version)" == "${swiftlint##*-}" ]] || fail "Run make tools to install pinned SwiftLint."
-swift_executable="$(xcrun --find swift)"
-# Command Line Tools put SourceKit here. Full Xcode can use SwiftLint's standard discovery.
-swift_libraries="$(dirname "$swift_executable")/../lib"
-if ! "$lint_only"; then
-    echo '==> Quality tooling'
-    python3 -B -m unittest discover -s scripts -p 'test_*.py'
-fi
-mkdir -p .build
-results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
-
-cat > "$results/Good.swift" <<'SWIFT'
+check_sources() {
+    local swiftlint swift_executable swift_libraries swift_syntax source_rules
+    local files policy_files has_source has_tests path
+    swiftlint="$(scripts/install-swiftlint --path)"
+    [[ -x "$swiftlint" ]] || fail "SwiftLint is missing. Run make tools."
+    [[ "$("$swiftlint" version)" == "${swiftlint##*-}" ]] || fail "Run make tools to install pinned SwiftLint."
+    swift_executable="$(xcrun --find swift)"
+    # Command Line Tools put SourceKit here. Full Xcode can use SwiftLint's standard discovery.
+    swift_libraries="$(dirname "$swift_executable")/../lib"
+    if [[ "$phase" != lint ]]; then
+        echo '==> Quality tooling'
+        python3 -B -m unittest discover -s scripts -p 'test_*.py'
+    fi
+    cat > "$results/Good.swift" <<'SWIFT'
 import AppKit
 
 struct LaunchPlan {
     let executable: String
 }
 SWIFT
-printf 'struct BadFormat{let value:Int}\n' > "$results/BadFormat.swift"
-cat > "$results/BadLint.swift" <<'SWIFT'
+    printf 'struct BadFormat{let value:Int}\n' > "$results/BadFormat.swift"
+    cat > "$results/BadLint.swift" <<'SWIFT'
 func choose(_ input: Int) -> Int {
     if input == 1 { return 1 }
     if input == 2 { return 2 }
@@ -110,84 +103,285 @@ func storeCallback(for owner: AnyObject) -> () -> Void {
 }
 SWIFT
 
-check_log "$results/format-smoke.log" format_lint "$results/Good.swift"
-check_log "$results/lint-smoke.log" lint "$results/Good.swift"
-if format_lint "$results/BadFormat.swift" > "$results/bad-format.log" 2>&1; then
-    fail "The formatter accepted an invalid fixture."
-fi
-grep -Fq 'error: [Spacing]' "$results/bad-format.log" ||
-    fail "The formatter did not report a spacing violation as an error."
-if lint "$results/BadLint.swift" > "$results/bad-lint.log" 2>&1; then
-    fail "SwiftLint accepted an invalid fixture."
-fi
-for rule in cyclomatic_complexity force_unwrapping unowned_variable_capture; do
-    if ! grep -Eq "error: .*\($rule\)" "$results/bad-lint.log"; then
-        cat "$results/bad-lint.log" >&2
-        fail "SwiftLint did not report $rule as an error."
+    check_log "$results/format-smoke.log" format_lint "$results/Good.swift"
+    check_log "$results/lint-smoke.log" lint "$results/Good.swift"
+    if format_lint "$results/BadFormat.swift" > "$results/bad-format.log" 2>&1; then
+        fail "The formatter accepted an invalid fixture."
     fi
-done
-git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
-files=()
-policy_files=()
-has_source=false
-has_tests=false
-while IFS= read -r -d '' path; do
-    [[ -f "$path" ]] || continue
-    case "$path" in
-        Sources/*) has_source=true ;;
-        Tests/*) has_tests=true ;;
-        UITests/*) ;;
-        Package.swift|scripts/latency/*|scripts/quality/*) ;;
-        *) fail "Place first-party Swift files under Sources/, Tests/, UITests/, or scripts/, or in Package.swift: $path" ;;
+    grep -Fq 'error: [Spacing]' "$results/bad-format.log" ||
+        fail "The formatter did not report a spacing violation as an error."
+    if lint "$results/BadLint.swift" > "$results/bad-lint.log" 2>&1; then
+        fail "SwiftLint accepted an invalid fixture."
+    fi
+    for rule in cyclomatic_complexity force_unwrapping unowned_variable_capture; do
+        if ! grep -Eq "error: .*\($rule\)" "$results/bad-lint.log"; then
+            cat "$results/bad-lint.log" >&2
+            fail "SwiftLint did not report $rule as an error."
+        fi
+    done
+    git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
+    files=()
+    policy_files=()
+    has_source=false
+    has_tests=false
+    while IFS= read -r -d '' path; do
+        [[ -f "$path" ]] || continue
+        case "$path" in
+            Sources/*) has_source=true ;;
+            Tests/*) has_tests=true ;;
+            Package.swift|UITests/*|scripts/latency/*|scripts/quality/*) ;;
+            *) fail "Place first-party Swift files under Sources/, Tests/, UITests/, or scripts/, or in Package.swift: $path" ;;
+        esac
+        files+=("$root/$path")
+        if [[ "$path" == Sources/Policy/* ]]; then policy_files+=("$root/$path"); fi
+    done < "$results/swift-files"
+
+    if ! "$has_source" && ! "$has_tests" && [[ ! -e "$project" ]]; then
+        printf 'Foundation checks passed. App build and coverage begin with the first source.\n'
+        exit 0
+    fi
+
+    "$has_source" || fail "The Xcode project must include application source under Sources/."
+    "$has_tests" || fail "Application source requires tests under Tests/."
+    [[ -f "$project/xcshareddata/xcschemes/MoonRabbit.xcscheme" ]] ||
+        fail "Application source requires the shared MoonRabbit Xcode scheme."
+
+    echo '==> Format and lint'
+    swift_syntax="$swift_libraries/swift/host"
+    source_rules="$results/swift-source-rules"
+    check_log "$results/source-rules-build.log" xcrun swiftc -parse-as-library -swift-version 6 \
+        -warnings-as-errors -module-cache-path "$results/SourceRulesModuleCache" \
+        -I "$swift_syntax" -L "$swift_syntax" -Xlinker -rpath -Xlinker "$swift_syntax" \
+        scripts/quality/SwiftSourceRules.swift scripts/quality/SwiftSourceSyntax.swift \
+        scripts/quality/SwiftAccessibilityRules.swift -o "$source_rules"
+    check_log "$results/source-rules-tests.log" python3 -B scripts/swift_source_rules_tests.py "$source_rules"
+    check_log "$results/source-rules.log" "$source_rules" "$root" "${files[@]}"
+    check_log "$results/format.log" format_lint "${files[@]}"
+    check_log "$results/swiftlint.log" lint "${files[@]}"
+    check_log "$results/lint-exceptions.log" python3 -B scripts/check_lint_exceptions.py \
+        "$swiftlint" "${files[@]}"
+
+    echo '==> Compile policy independently'
+    check_log "$results/policy.log" compile_policy "${policy_files[@]}"
+    printf 'func misplacedDependency() -> TerminalWindowController? { nil }\n' \
+        > "$results/BadPolicy.swift"
+    if compile_policy "${policy_files[@]}" "$results/BadPolicy.swift" > "$results/bad-policy.log" 2>&1; then
+        fail "Policy compilation accepted an application boundary dependency."
+    fi
+    grep -Fq "cannot find type 'TerminalWindowController' in scope" "$results/bad-policy.log" ||
+        fail "Policy compilation did not diagnose a dependency on the application boundary."
+}
+
+check_debug() {
+    local debug_options debug_test_runs coverage_inputs ansi_contrast_report
+    local batch_file batch_name tests identifier coverage_dir reports archives debug_info coverage_summary
+    echo '==> Debug build and tests'
+    debug_options=(
+        "${xcode_options[@]}"
+        -scheme MoonRabbit
+        -destination "platform=macOS,arch=$(uname -m)" ONLY_ACTIVE_ARCH=YES
+        -configuration Debug -parallel-testing-enabled NO
+    )
+    check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
+    if "$retain_debug_build"; then
+        debug_test_runs=("$products"/MoonRabbit_*.xctestrun)
+        [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
+            fail "Expected exactly one Debug test run specification in $products."
+        # Release may overwrite the generated name. Restore the Debug copy after both test stages.
+        cp -- "${debug_test_runs[0]}" "$retained_spec"
+    fi
+    check_log "$results/test-list.log" xcodebuild "${debug_options[@]}" \
+        -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+        -test-enumeration-output-path "$results/test-list.json" test-without-building
+    python3 -B scripts/partition_tests.py "$results/test-list.json" "$results/test-batches"
+
+    coverage_inputs=()
+    ansi_contrast_report="$results/ansi-contrast.md"
+    export TEST_RUNNER_MOON_RABBIT_ANSI_CONTRAST_REPORT="$ansi_contrast_report"
+    for batch_file in "$results"/test-batches/*; do
+        batch_name="${batch_file##*/}"
+        tests=()
+        while IFS= read -r identifier; do
+            tests+=("-only-testing:$identifier")
+        done < "$batch_file"
+        check_log "$results/$batch_name.log" xcodebuild "${debug_options[@]}" "${tests[@]}" \
+            -resultBundlePath "$results/$batch_name.xcresult" test-without-building
+        python3 -B scripts/check_test_results.py --allow-agent-smoke-skips \
+            "$batch_file" "$results/$batch_name.xcresult"
+        coverage_dir="$results/$batch_name-coverage"
+        xcrun xcresulttool export coverage --path "$results/$batch_name.xcresult" \
+            --output-path "$coverage_dir"
+        reports=("$coverage_dir"/*_CoverageReport)
+        archives=("$coverage_dir"/*_CoverageArchive)
+        [[ "${#reports[@]}" == 1 && -e "${reports[0]}" &&
+            "${#archives[@]}" == 1 && -e "${archives[0]}" ]] ||
+            fail "Expected one coverage report and archive for $batch_name."
+        coverage_inputs+=("${reports[0]}" "${archives[0]}")
+    done
+    unset TEST_RUNNER_MOON_RABBIT_ANSI_CONTRAST_REPORT
+    [[ -s "$ansi_contrast_report" ]] || fail "The terminal ANSI contrast test did not produce a report."
+    cat "$ansi_contrast_report"
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        cat "$ansi_contrast_report" >> "$GITHUB_STEP_SUMMARY"
+        printf '\n' >> "$GITHUB_STEP_SUMMARY"
+    fi
+    echo '==> Coverage and Debug bundle'
+    xcrun xccov merge --outReport "$results/merged.xccovreport" \
+        --outArchive "$results/merged.xccovarchive" "${coverage_inputs[@]}"
+    xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/coverage.json"
+    debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
+    check_microphone_usage "$debug_info"
+    check_folder_open_type "$debug_info"
+    coverage_summary=$(python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files")
+    printf '%s\n' "$coverage_summary"
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '## Coverage\n\n%s\n' "$coverage_summary" >> "$GITHUB_STEP_SUMMARY"
+    fi
+}
+
+check_accessibility() {
+    local selection="$results/accessibility-test-selection"
+    local audit_results="$results/Tests-Accessibility.xcresult"
+    echo '==> macOS accessibility UI audits'
+    cat > "$selection" <<'TESTS'
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testSplitTerminalWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testFindFeedbackInSplitWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()
+TESTS
+    check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
+        -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \
+        -parallel-testing-enabled NO -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES \
+        -resultBundlePath "$audit_results" test
+    python3 -B scripts/check_test_results.py "$selection" "$audit_results"
+}
+
+check_release() {
+    local release_app release_executable release_info release_version release_build
+    local release_archs release_macos release_symbols activation_probe release_test_selection
+    local release_test_options release_tests identifier release_test_results
+    echo '==> Release build and bundle'
+    # Apply the app's architecture to SwiftPM dependencies as well.
+    check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
+        -scheme MoonRabbit \
+        -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
+    release_app="$products/Release/Moon Rabbit.app"
+    release_executable="$release_app/Contents/MacOS/Moon Rabbit"
+    release_info="$release_app/Contents/Info.plist"
+    [[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
+        fail "Release must display the name Moon Rabbit."
+    [[ "$(plutil -extract CFBundleIdentifier raw -o - "$release_info")" == io.github.jtlopezdev.moonrabbit ]] ||
+        fail "Release must use the Moon Rabbit bundle identifier."
+    release_version="$(plutil -extract CFBundleShortVersionString raw -expect string -o - "$release_info")" ||
+        fail "Release must have a version string."
+    release_build="$(plutil -extract CFBundleVersion raw -expect string -o - "$release_info")" ||
+        fail "Release must have a build number string."
+    [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Release must use a three-part version."
+    [[ "$release_build" =~ ^[1-9][0-9]*$ ]] || fail "Release must use a positive integer build number."
+    [[ "$(plutil -extract LSApplicationCategoryType raw -o - "$release_info")" == public.app-category.utilities ]] ||
+        fail "Release must use the Utilities app category."
+    check_microphone_usage "$release_info"
+    check_folder_open_type "$release_info"
+    [[ "$(plutil -extract CFBundleIconName raw -o - "$release_info")" == MoonRabbit &&
+        -s "$release_app/Contents/Resources/Assets.car" ]] ||
+        fail "Release must contain the compiled Moon Rabbit app icon."
+    release_archs="$(xcrun lipo -archs "$release_executable")"
+    [[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
+    release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
+    [[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
+    release_symbols="$release_app.dSYM"
+    [[ -s "$release_symbols/Contents/Resources/DWARF/Moon Rabbit" ]] ||
+        fail "The Release build must include a Moon Rabbit dSYM."
+
+    echo '==> Release startup'
+    check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py "$release_app"
+
+    echo '==> Release notification activation'
+    activation_probe="$results/notification-activation"
+    check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
+        -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
+        scripts/quality/NotificationActivation.swift -o "$activation_probe"
+    check_log "$results/notification-activation.log" "$activation_probe" "$release_info"
+
+    mv "$release_app" "$checked_app"
+    mv "$release_symbols" "$checked_symbols"
+
+    echo '==> Optimized terminal tests'
+    release_test_selection="$results/release-test-selection"
+    cat > "$release_test_selection" <<'TESTS'
+MoonRabbitTests/TerminalWindowTests/clipboardRequestCapturesContextBeforeMainActorDelivery()
+MoonRabbitTests/TerminalWindowTests/hostCallbackStackDepthStaysBounded(callback:)
+MoonRabbitTests/TerminalWindowTests/paneReceiverGetsTitleStatusAndEachInputInOrder()
+MoonRabbitTests/TerminalWindowTests/readingClipboardCallbackKeepsStackDepthStable(reinstall:)
+MoonRabbitTests/TerminalWindowTests/replacingTheReceiverReleasesItOutsideTheParserLock()
+MoonRabbitTests/TerminalWindowTests/terminalRendersStyledTextAtMinimumContrast(_:dark:)
+MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPublishingTheTitle()
+TESTS
+    release_test_options=(
+        "${xcode_options[@]}"
+        -scheme MoonRabbit
+        -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
+        -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
+        ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO ENABLE_TESTABILITY=YES
+        # Copy the pre-signed XCTest runtime into the test host without stripping it.
+        COPY_PHASE_STRIP=NO
+    )
+    check_log "$results/release-test-build.log" xcodebuild "${release_test_options[@]}" build-for-testing
+    xcrun otool -l "$release_executable" > "$results/release-test-executable.txt"
+    if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$results/release-test-executable.txt"; then
+        fail "The optimized terminal test app contains coverage instrumentation."
+    fi
+    release_tests=()
+    while IFS= read -r identifier; do
+        release_tests+=("-only-testing:$identifier")
+    done < "$release_test_selection"
+    release_test_results="$results/Tests-Release.xcresult"
+    check_log "$results/release-tests.log" xcodebuild "${release_test_options[@]}" "${release_tests[@]}" \
+        -resultBundlePath "$release_test_results" test-without-building
+    python3 -B scripts/check_test_results.py "$release_test_selection" "$release_test_results"
+
+    printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
+}
+
+phase=all
+retain_debug_build=false
+while (( $# > 0 )); do
+    case "$1" in
+        --lint|--debug-only|--release-only)
+            [[ "$phase" == all ]] || usage
+            phase="${1#--}"
+            ;;
+        --retain-debug-build)
+            ! "$retain_debug_build" || usage
+            retain_debug_build=true
+            ;;
+        *) usage ;;
     esac
-    files+=("$root/$path")
-    if [[ "$path" == Sources/Policy/* ]]; then policy_files+=("$root/$path"); fi
-done < "$results/swift-files"
-
-if ! "$has_source" && ! "$has_tests" && [[ ! -e "$project" ]]; then
-    printf 'Foundation checks passed. App build and coverage begin with the first source.\n'
-    exit 0
+    shift
+done
+if "$retain_debug_build" && [[ "$phase" != all && "$phase" != debug-only ]]; then
+    usage
 fi
 
-"$has_source" || fail "The Xcode project must include application source under Sources/."
-"$has_tests" || fail "Application source requires tests under Tests/."
-[[ -f "$project/xcshareddata/xcschemes/MoonRabbit.xcscheme" ]] ||
-    fail "Application source requires the shared MoonRabbit Xcode scheme."
+mkdir -p .build
+results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
 
-echo '==> Format and lint'
-swift_syntax="$swift_libraries/swift/host"
-source_rules="$results/swift-source-rules"
-check_log "$results/source-rules-build.log" xcrun swiftc -parse-as-library -swift-version 6 \
-    -warnings-as-errors -module-cache-path "$results/SourceRulesModuleCache" \
-    -I "$swift_syntax" -L "$swift_syntax" -Xlinker -rpath -Xlinker "$swift_syntax" \
-    scripts/quality/SwiftSourceRules.swift scripts/quality/SwiftSourceSyntax.swift \
-    scripts/quality/SwiftAccessibilityRules.swift -o "$source_rules"
-check_log "$results/source-rules-tests.log" python3 -B scripts/swift_source_rules_tests.py "$source_rules"
-check_log "$results/source-rules.log" "$source_rules" "$root" "${files[@]}"
-check_log "$results/format.log" format_lint "${files[@]}"
-check_log "$results/swiftlint.log" lint "${files[@]}"
-check_log "$results/lint-exceptions.log" python3 -B scripts/check_lint_exceptions.py \
-    "$swiftlint" "${files[@]}"
-
-echo '==> Compile policy independently'
-check_log "$results/policy.log" compile_policy "${policy_files[@]}"
-printf 'func misplacedDependency() -> TerminalWindowController? { nil }\n' \
-    > "$results/BadPolicy.swift"
-if compile_policy "${policy_files[@]}" "$results/BadPolicy.swift" > "$results/bad-policy.log" 2>&1; then
-    fail "Policy compilation accepted an application boundary dependency."
+if [[ "$phase" != release-only ]]; then
+    check_sources
 fi
-grep -Fq "cannot find type 'TerminalWindowController' in scope" "$results/bad-policy.log" ||
-    fail "Policy compilation did not diagnose a dependency on the application boundary."
-
-if "$lint_only"; then
+if [[ "$phase" == lint ]]; then
     printf 'Source checks passed. Logs: %s\n' "$results"
     exit 0
 fi
 
-xcodebuild -version >/dev/null || fail "Select full Xcode for app builds."
+xcodebuild -version || fail "Select full Xcode for app builds."
 bash scripts/prepare-swiftterm
 
 derived_data="$results/DerivedData"
+products="$derived_data/Build/Products"
+retained_spec="$results/MoonRabbit-AgentSmoke.xctestrun"
+checked_app="$results/Moon Rabbit.app"
+checked_symbols="$results/Moon Rabbit.app.dSYM"
 profile_dir="$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-profile.XXXXXXXX")"
 keep_derived_data=false
 cleanup() {
@@ -211,177 +405,25 @@ xcode_options=(
 )
 # Xcode also instruments the SwiftTerm generator. Its plugin sandbox can write to TMPDIR.
 export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
-echo '==> Debug build and tests'
-debug_options=(
-    "${xcode_options[@]}"
-    -scheme MoonRabbit
-    -destination "platform=macOS,arch=$(uname -m)" ONLY_ACTIVE_ARCH=YES
-    -configuration Debug -parallel-testing-enabled NO
-)
-check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
-if "$retain_debug_build"; then
-    products="$derived_data/Build/Products"
-    debug_test_runs=("$products"/MoonRabbit_*.xctestrun)
-    [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
-        fail "Expected exactly one Debug test run specification in $products."
-    # Release may overwrite the generated name. Restore the Debug copy after both test stages.
-    retained_spec="$results/MoonRabbit-AgentSmoke.xctestrun"
-    cp -- "${debug_test_runs[0]}" "$retained_spec"
-fi
-check_log "$results/test-list.log" xcodebuild "${debug_options[@]}" \
-    -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-    -test-enumeration-output-path "$results/test-list.json" test-without-building
-python3 -B scripts/partition_tests.py "$results/test-list.json" "$results/test-batches"
 
-coverage_inputs=()
-ansi_contrast_report="$results/ansi-contrast.md"
-export TEST_RUNNER_MOON_RABBIT_ANSI_CONTRAST_REPORT="$ansi_contrast_report"
-for batch_file in "$results"/test-batches/*; do
-    batch_name="${batch_file##*/}"
-    tests=()
-    while IFS= read -r identifier; do
-        tests+=("-only-testing:$identifier")
-    done < "$batch_file"
-    check_log "$results/$batch_name.log" xcodebuild "${debug_options[@]}" "${tests[@]}" \
-        -resultBundlePath "$results/$batch_name.xcresult" test-without-building
-    python3 -B scripts/check_test_results.py --allow-agent-smoke-skips \
-        "$batch_file" "$results/$batch_name.xcresult"
-    coverage_dir="$results/$batch_name-coverage"
-    xcrun xcresulttool export coverage --path "$results/$batch_name.xcresult" \
-        --output-path "$coverage_dir"
-    reports=("$coverage_dir"/*_CoverageReport)
-    archives=("$coverage_dir"/*_CoverageArchive)
-    [[ "${#reports[@]}" == 1 && -e "${reports[0]}" &&
-        "${#archives[@]}" == 1 && -e "${archives[0]}" ]] ||
-        fail "Expected one coverage report and archive for $batch_name."
-    coverage_inputs+=("${reports[0]}" "${archives[0]}")
-done
-unset TEST_RUNNER_MOON_RABBIT_ANSI_CONTRAST_REPORT
-[[ -s "$ansi_contrast_report" ]] || fail "The terminal ANSI contrast test did not produce a report."
-cat "$ansi_contrast_report"
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    cat "$ansi_contrast_report" >> "$GITHUB_STEP_SUMMARY"
-    printf '\n' >> "$GITHUB_STEP_SUMMARY"
+if [[ "$phase" != release-only ]]; then
+    check_debug
+    check_accessibility
 fi
-echo '==> Coverage and Debug bundle'
-xcrun xccov merge --outReport "$results/merged.xccovreport" \
-    --outArchive "$results/merged.xccovarchive" "${coverage_inputs[@]}"
-xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/coverage.json"
-debug_info="$derived_data/Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
-check_microphone_usage "$debug_info"
-check_folder_open_type "$debug_info"
-coverage_summary=$(python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files")
-printf '%s\n' "$coverage_summary"
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf '## Coverage\n\n%s\n' "$coverage_summary" >> "$GITHUB_STEP_SUMMARY"
+if [[ "$phase" != debug-only ]]; then
+    check_release
 fi
 
-echo '==> macOS accessibility UI audits'
-accessibility_selection="$results/accessibility-test-selection"
-cat > "$accessibility_selection" <<'TESTS'
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSplitTerminalWindow()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testFindFeedbackInSplitWindow()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()
-TESTS
-accessibility_results="$results/Tests-Accessibility.xcresult"
-check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
-    -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \
-    -parallel-testing-enabled NO -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES \
-    -resultBundlePath "$accessibility_results" test
-python3 -B scripts/check_test_results.py "$accessibility_selection" "$accessibility_results"
-
-echo '==> Release build and bundle'
-# Apply the app's architecture to SwiftPM dependencies as well.
-check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
-    -scheme MoonRabbit \
-    -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
-release_app="$derived_data/Build/Products/Release/Moon Rabbit.app"
-release_executable="$release_app/Contents/MacOS/Moon Rabbit"
-release_info="$release_app/Contents/Info.plist"
-[[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
-    fail "Release must display the name Moon Rabbit."
-[[ "$(plutil -extract CFBundleIdentifier raw -o - "$release_info")" == io.github.jtlopezdev.moonrabbit ]] ||
-    fail "Release must use the Moon Rabbit bundle identifier."
-release_version="$(plutil -extract CFBundleShortVersionString raw -expect string -o - "$release_info")" ||
-    fail "Release must have a version string."
-release_build="$(plutil -extract CFBundleVersion raw -expect string -o - "$release_info")" ||
-    fail "Release must have a build number string."
-[[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Release must use a three-part version."
-[[ "$release_build" =~ ^[1-9][0-9]*$ ]] || fail "Release must use a positive integer build number."
-[[ "$(plutil -extract LSApplicationCategoryType raw -o - "$release_info")" == public.app-category.utilities ]] ||
-    fail "Release must use the Utilities app category."
-check_microphone_usage "$release_info"
-check_folder_open_type "$release_info"
-[[ "$(plutil -extract CFBundleIconName raw -o - "$release_info")" == MoonRabbit &&
-    -s "$release_app/Contents/Resources/Assets.car" ]] ||
-    fail "Release must contain the compiled Moon Rabbit app icon."
-release_archs="$(xcrun lipo -archs "$release_executable")"
-[[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
-release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
-[[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
-release_symbols="$release_app.dSYM"
-[[ -s "$release_symbols/Contents/Resources/DWARF/Moon Rabbit" ]] ||
-    fail "The Release build must include a Moon Rabbit dSYM."
-
-echo '==> Release startup'
-check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py "$release_app"
-
-echo '==> Release notification activation'
-activation_probe="$results/notification-activation"
-check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
-    -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
-    scripts/quality/NotificationActivation.swift -o "$activation_probe"
-check_log "$results/notification-activation.log" "$activation_probe" "$release_info"
-
-checked_app="$results/Moon Rabbit.app"
-checked_symbols="$results/Moon Rabbit.app.dSYM"
-mv "$release_app" "$checked_app"
-mv "$release_symbols" "$checked_symbols"
-
-echo '==> Optimized terminal tests'
-release_test_selection="$results/release-test-selection"
-cat > "$release_test_selection" <<'TESTS'
-MoonRabbitTests/TerminalWindowTests/clipboardRequestCapturesContextBeforeMainActorDelivery()
-MoonRabbitTests/TerminalWindowTests/hostCallbackStackDepthStaysBounded(callback:)
-MoonRabbitTests/TerminalWindowTests/paneReceiverGetsTitleStatusAndEachInputInOrder()
-MoonRabbitTests/TerminalWindowTests/readingClipboardCallbackKeepsStackDepthStable(reinstall:)
-MoonRabbitTests/TerminalWindowTests/replacingTheReceiverReleasesItOutsideTheParserLock()
-MoonRabbitTests/TerminalWindowTests/terminalRendersStyledTextAtMinimumContrast(_:dark:)
-MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPublishingTheTitle()
-TESTS
-release_test_options=(
-    "${xcode_options[@]}"
-    -scheme MoonRabbit
-    -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
-    -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
-    ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO ENABLE_TESTABILITY=YES
-    # Copy the pre-signed XCTest runtime into the test host without stripping it.
-    COPY_PHASE_STRIP=NO
-)
-check_log "$results/release-test-build.log" xcodebuild "${release_test_options[@]}" build-for-testing
-xcrun otool -l "$release_executable" > "$results/release-test-executable.txt"
-if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$results/release-test-executable.txt"; then
-    fail "The optimized terminal test app contains coverage instrumentation."
-fi
-release_tests=()
-while IFS= read -r identifier; do
-    release_tests+=("-only-testing:$identifier")
-done < "$release_test_selection"
-release_test_results="$results/Tests-Release.xcresult"
-check_log "$results/release-tests.log" xcodebuild "${release_test_options[@]}" "${release_tests[@]}" \
-    -resultBundlePath "$release_test_results" test-without-building
-python3 -B scripts/check_test_results.py "$release_test_selection" "$release_test_results"
-
-printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 if "$retain_debug_build"; then
     mv -- "$retained_spec" "$products/MoonRabbit-AgentSmoke.xctestrun"
     printf 'Retained Debug test build: %s\n' "$derived_data"
 fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     {
-        printf 'release_app=%s\nrelease_symbols=%s\ntest_results_dir=%s\n' \
-            "$checked_app" "$checked_symbols" "$results"
+        if [[ "$phase" != debug-only ]]; then
+            printf 'release_app=%s\nrelease_symbols=%s\n' "$checked_app" "$checked_symbols"
+        fi
+        printf 'test_results_dir=%s\n' "$results"
         if "$retain_debug_build"; then
             printf 'debug_derived_data=%s\n' "$derived_data"
         fi

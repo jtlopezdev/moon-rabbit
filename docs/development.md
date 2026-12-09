@@ -26,7 +26,7 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
 
-Quality also runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. A focused stock `NSSearchField` reproduces an AppKit hierarchy warning, so the Find test audits the hierarchy with feedback still visible after focus moves to the opposite pane. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
+The Debug Quality job runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. A focused stock `NSSearchField` reproduces an AppKit hierarchy warning, so the Find test audits the hierarchy with feedback still visible after focus moves to the opposite pane. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
 
 | WCAG 2.2 criterion | Blocking check |
 | --- | --- |
@@ -60,7 +60,9 @@ sleep 3; printf '\033]99;;All tests passed\033\\'
 
 ## Agent smoke tests
 
-In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, SwiftTerm patches, build settings, or the smoke fixtures and harness. The tests share the Debug build from the same Quality run. New commits cancel the previous run for the same pull request. The job summary shows first-party coverage when the coverage check passes. Failed runs keep available logs and test result bundles for seven days.
+In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, SwiftTerm patches, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. That job and the Release job run in parallel for regular Quality runs. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
+
+New commits cancel the previous run for the same pull request. The Debug job summary shows first-party coverage when the coverage check passes. Failed jobs keep available logs and test result bundles for seven days.
 
 ### Codex
 
