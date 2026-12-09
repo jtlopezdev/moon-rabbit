@@ -1,0 +1,130 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import SwiftParser
+import SwiftSyntax
+
+private let accessibleNameSetters: Set<String> = [
+    "setAccessibilityDescription", "setAccessibilityLabel", "setAccessibilityTitle",
+]
+private let accessibleNameGetters: Set<String> = [
+    "accessibilityDescription", "accessibilityLabel", "accessibilityTitle",
+]
+private let accessibleNameArguments = [
+    "NSAccessibilityCustomAction": "name",
+    "NSAccessibilityCustomRotor": "label",
+    "NSImage": "accessibilityDescription",
+]
+private let otherAnnouncementKeys: Set<String> = ["priority", "uiElements"]
+
+extension FunctionDeclSyntax {
+    var returnsBlankAccessibleName: Bool {
+        guard accessibleNameGetters.contains(name.name),
+            modifiers.contains(where: { $0.name.text == "override" }),
+            signature.parameterClause.parameters.isEmpty,
+            let statements = body?.statements
+        else { return false }
+        if statements.count == 1, case .expr(let expression) = statements.first?.item {
+            return expression.isBlankAccessibilityString
+        }
+        return statements.contains { statement in
+            statement.item.as(ReturnStmtSyntax.self)?.expression?.isBlankAccessibilityString == true
+        }
+    }
+}
+
+extension FunctionCallExprSyntax {
+    var hasBlankAccessibleName: Bool {
+        let name = calledExpression.accessibilityMemberName
+        if let name, accessibleNameSetters.contains(name) {
+            return arguments.first?.expression.isBlankAccessibilityString == true
+        }
+        guard let type = calledExpression.accessibilityInitializerName,
+            let label = accessibleNameArguments[type]
+        else { return false }
+        return argument(labeled: label)?.isBlankAccessibilityString == true
+    }
+
+    var hasInvalidAccessibilityAnnouncement: Bool {
+        guard let member = calledExpression.as(MemberAccessExprSyntax.self),
+            member.declName.baseName.name == "post",
+            member.base?.appKitTypeName == "NSAccessibility",
+            argument(labeled: "notification")?.appKitMemberName(in: "NSAccessibility.Notification")
+                == "announcementRequested"
+        else { return false }
+        guard let info = argument(labeled: "userInfo"), !info.is(NilLiteralExprSyntax.self) else {
+            return true
+        }
+        guard let dictionary = info.as(DictionaryExprSyntax.self) else { return false }
+        return dictionary.hasMissingOrBlankAnnouncement
+    }
+
+    private func argument(labeled label: String) -> ExprSyntax? {
+        arguments.first { $0.label?.name == label }?.expression
+    }
+}
+
+extension DictionaryExprSyntax {
+    fileprivate var hasMissingOrBlankAnnouncement: Bool {
+        guard case .elements(let elements) = content else { return true }
+        if let announcement = elements.first(where: {
+            $0.key.appKitMemberName(in: "NSAccessibility.NotificationUserInfoKey") == "announcement"
+        }) {
+            return announcement.value.isInvalidAnnouncementText
+        }
+        // A computed key can be the announcement key.
+        return elements.allSatisfy { element in
+            guard
+                let name = element.key.appKitMemberName(
+                    in: "NSAccessibility.NotificationUserInfoKey")
+            else { return false }
+            return otherAnnouncementKeys.contains(name)
+        }
+    }
+}
+
+extension ExprSyntax {
+    fileprivate var accessibilityInitializerName: String? {
+        guard let member = self.as(MemberAccessExprSyntax.self),
+            member.declName.baseName.name == "init"
+        else { return appKitTypeName }
+        return member.base?.appKitTypeName
+    }
+
+    fileprivate var appKitTypeName: String? {
+        if let name = self.as(DeclReferenceExprSyntax.self)?.baseName.name { return name }
+        guard let member = self.as(MemberAccessExprSyntax.self),
+            member.base?.trimmedDescription == "AppKit"
+        else { return nil }
+        return member.declName.baseName.name
+    }
+
+    fileprivate func appKitMemberName(in type: String) -> String? {
+        guard let member = self.as(MemberAccessExprSyntax.self) else { return nil }
+        if let owner = member.base?.trimmedDescription, owner != type && owner != "AppKit.\(type)" {
+            return nil
+        }
+        return member.declName.baseName.name
+    }
+
+    fileprivate var accessibilityMemberName: String? {
+        self.as(MemberAccessExprSyntax.self)?.declName.baseName.name
+            ?? self.as(DeclReferenceExprSyntax.self)?.baseName.name
+    }
+
+    fileprivate var isBlankAccessibilityString: Bool {
+        self.as(StringLiteralExprSyntax.self)?.representedLiteralValue?
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+    }
+
+    fileprivate var isInvalidAnnouncementText: Bool {
+        switch kind {
+        case .arrayExpr, .booleanLiteralExpr, .dictionaryExpr, .floatLiteralExpr,
+            .integerLiteralExpr, .nilLiteralExpr:
+            return true
+        default:
+            return isBlankAccessibilityString
+        }
+    }
+}

@@ -221,6 +221,68 @@ nonisolated let constant = 1
         self.assertEqual(self.check("@Test func test() { exercise() }", policy=False).returncode, 0)
         self.assertEqual(self.check("func noop() {}", policy=False).returncode, 0)
 
+    def test_blank_accessible_names_are_rejected(self):
+        for expression in (
+            'control.setAccessibilityLabel("")',
+            r'control.cell?.setAccessibilityTitle(" \t\n")',
+            r'control.setAccessibilityDescription("\u{20}")',
+            'NSImage(systemSymbolName: "bell", accessibilityDescription: #"  "#)',
+            'AppKit.NSAccessibilityCustomAction(name: "", handler: action)',
+            'AppKit.NSAccessibilityCustomRotor.init(label: "", itemSearchDelegate: search)',
+            'override func accessibilityLabel() -> String? { "" }',
+            'override func accessibilityTitle() -> String? { return " " }',
+        ):
+            with self.subTest(expression=expression):
+                self.rejects(expression, "empty_accessible_name", policy=False)
+
+    def test_implicit_and_dynamic_accessible_names_are_allowed(self):
+        for expression in (
+            'control.setAccessibilityLabel(nil)',
+            'control.setAccessibilityLabel("Find")',
+            'control.setAccessibilityLabel(label)',
+            r'control.setAccessibilityLabel("\(label)")',
+            'NSImage(systemSymbolName: "bell", accessibilityDescription: nil)',
+            'Catalog.NSImage(accessibilityDescription: "")',
+            'NSAccessibilityCustomRotor(label: "Prompts", itemSearchDelegate: search)',
+            'NSButton(title: "", target: nil, action: nil)',
+            'override func accessibilityDescription() -> String? { nil }',
+            'func accessibilityTitle() -> String { "" }',
+        ):
+            with self.subTest(expression=expression):
+                self.assertEqual(self.check(expression, policy=False).returncode, 0)
+
+    def test_known_invalid_announcements_are_rejected(self):
+        for arguments in (
+            "",
+            ", userInfo: nil",
+            ", userInfo: [:]",
+            ", userInfo: [.priority: 50]",
+            ", userInfo: [.announcement: 42]",
+            r', userInfo: [.announcement: " \n "]',
+        ):
+            with self.subTest(arguments=arguments):
+                self.rejects(
+                    "NSAccessibility.post(element: window, notification: .announcementRequested"
+                    + arguments + ")", "invalid_accessibility_announcement", policy=False,
+                )
+
+    def test_valid_and_dynamic_announcement_payloads_are_allowed(self):
+        for call in (
+            "NSAccessibility.post(element: view, notification: .valueChanged)",
+            'AppKit.NSAccessibility.post(element: window, notification: .announcementRequested, '
+            'userInfo: [.announcement: "No matches"])',
+            "NSAccessibility.post(element: window, "
+            "notification: NSAccessibility.Notification.announcementRequested, "
+            'userInfo: [NSAccessibility.NotificationUserInfoKey.announcement: "No matches"])',
+            "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: info)",
+            "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [key: text])",
+            "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [keys.priority: text])",
+            "NSAccessibility.post(element: window, notification: names.announcementRequested)",
+            "other.post(element: window, notification: .announcementRequested)",
+        ):
+            with self.subTest(call=call):
+                self.assertEqual(self.check(call, policy=False).returncode, 0)
+
 
 if __name__ == "__main__":
     CHECKER = Path(sys.argv[1]).resolve()

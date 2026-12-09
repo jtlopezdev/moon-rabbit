@@ -17,6 +17,7 @@
 ## Quality decisions
 
 - Prefer compiler or lint checks for rules the tools can enforce reliably. Every enabled lint finding and every build warning is a blocker. Apply the same Swift lint rules to production and test code. Fix findings at their source. File-wide suppressions, baselines, warning suppressions, and threshold changes to land a feature are prohibited. A single-line lint exception requires a demonstrated false positive, an inline reason, and explicit review.
+- Treat accessibility failures as Quality blockers. Enforce rules through source checks when they can be decided from code. Use native integration tests for keyboard operation, accessible names and focus, status feedback, and rendered contrast. Use the [accessibility checks](docs/development.md#accessibility-checks) to identify which evidence a change needs.
 - Review the control flow of the whole operation. Splitting branches across helpers can lower a function’s cyclomatic complexity score while making its behavior harder to follow.
 - Test each meaningful policy outcome deterministically, including failures and boundary inputs. When changing session behavior, use a controlled child process to verify the affected launch, input, resize, exit, or cleanup behavior.
 - Check for unexpected side effects before later events or cleanup can hide them. For stack-growth regressions, measure stack depth across repeated deliveries. For compiler-sensitive regressions, exercise the normal entry point in an optimized Release build with the pinned CI toolchain.

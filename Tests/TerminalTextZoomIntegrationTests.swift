@@ -46,7 +46,7 @@ extension TerminalWindowTests {
         let initial = terminal.terminalDimensions
         try await expectChildGrid(terminal, marker: "initial")
 
-        try app.press("=", keyCode: 24, in: window)
+        try doubleTextSize(in: window, app: app, terminal: terminal)
         let enlarged = terminal.terminalDimensions
         #expect(enlarged.cols < initial.cols)
         try await expectChildGrid(terminal, marker: "enlarged")
@@ -55,6 +55,18 @@ extension TerminalWindowTests {
         try await expectChildGrid(terminal, marker: "restored")
         #expect(window.frame == frame)
         #expect(zoomTranscript(terminal).contains("zoom-ready"))
+    }
+
+    private func doubleTextSize(
+        in window: NSWindow, app: AppFixture, terminal: LocalProcessTerminalView
+    )
+        throws
+    {
+        let startingSize = terminal.font.pointSize
+        for _ in 0..<Int(startingSize) {
+            try app.press("=", keyCode: 24, in: window)
+        }
+        #expect(terminal.font.pointSize == startingSize * 2)
     }
 
     func expectChildGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws {

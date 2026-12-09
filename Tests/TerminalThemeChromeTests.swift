@@ -4,6 +4,20 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test(arguments: TerminalTheme.allCases)
+    func agentStatusesHaveDistinctShapesAndAccessibleNames(_ theme: TerminalTheme) throws {
+        let needsInput = TerminalTabBadge(.program(.needsInput), theme: theme)
+        let resultReady = TerminalTabBadge(.program(.resultReady), theme: theme)
+        #expect(needsInput.accessibilityLabel() == "Needs Input")
+        #expect(resultReady.accessibilityLabel() == "Result Ready")
+        let inputImage = try #require(needsInput.image)
+        let resultImage = try #require(resultReady.image)
+        #expect(inputImage.isTemplate && resultImage.isTemplate)
+        let inputShape = try #require(inputImage.tiffRepresentation)
+        let resultShape = try #require(resultImage.tiffRepresentation)
+        #expect(inputShape != resultShape)
+    }
+
     @Test(arguments: [TerminalTabIndicator.needsInput, .resultReady])
     func tabChangesItsPixelArtInPlace(_ indicator: TerminalTabIndicator) throws {
         let controller = TerminalWindowController()
@@ -168,7 +182,7 @@ extension TerminalWindowTests {
         #expect(right.minX - left.maxX == split.dividerThickness)
     }
 
-    private func bitmap(width: Int, height: Int, draw: () -> Void) throws -> NSBitmapImageRep {
+    func bitmap(width: Int, height: Int, draw: () -> Void) throws -> NSBitmapImageRep {
         let pixels = try #require(
             NSBitmapImageRep(
                 bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,

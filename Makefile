@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := check
-.PHONY: tools check test-codex test-claude test-opencode test-policy test-swiftterm
+.PHONY: tools lint check test-codex test-claude test-opencode test-policy test-swiftterm
 
 tools:
 	@./scripts/install-swiftlint
@@ -7,6 +7,9 @@ tools:
 
 check:
 	@./scripts/check
+
+lint:
+	@./scripts/check --lint
 
 test-codex:
 	@bash scripts/test-agent codex
