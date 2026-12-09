@@ -17,6 +17,60 @@ func alertButton(_ title: String, in view: NSView) -> NSButton? {
 }
 
 @MainActor
+func makeAgentSmokeApp(in directory: String) -> AppFixture {
+    let delegate = TerminalApplicationDelegate(
+        launchPlan: ShellLaunchPlan(
+            executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
+            directory: directory),
+        defaults: AppFixture.isolatedDefaults()
+    ) { SwiftTermSession(frame: $0) }
+    // Native tab selection models the user's view in the isolated test host.
+    delegate.terminalAttention = TerminalAttentionEnvironment(
+        isApplicationActive: { true },
+        keyWindow: { [weak delegate] in
+            let first = delegate?.controllers.first?.window
+            return first?.tabGroup?.selectedWindow ?? first
+        },
+        requestDockAttention: {
+            Issue.record("The active smoke fixture requested Dock attention")
+        })
+    let app = AppFixture(unlaunched: delegate)
+    app.finishLaunching()
+    return app
+}
+
+func agentSmokeShellCommand(_ launcher: String) -> String {
+    let quoted = "'" + launcher.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    return quoted + #"; printf 'Agent shell returned: %s\n' "$?""#
+}
+
+@MainActor
+func agentSmokeTranscript(_ controller: TerminalWindowController) -> String {
+    String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
+}
+
+@MainActor
+func waitForAgentSmoke(
+    _ description: String, in controller: TerminalWindowController, until condition: () -> Bool
+) async throws {
+    do {
+        try await waitFor(description, timeout: .seconds(20)) {
+            condition() || !controller.terminal.process.running
+        }
+        try #require(condition(), "Shell exited while waiting for \(description)")
+    } catch {
+        print("Program status records: \(controller.terminal.sessionStatuses)")
+        print(
+            "Native tab badge: \(controller.window?.tab.accessoryView?.accessibilityLabel() ?? "none")"
+        )
+        print(
+            "PTY output while waiting for \(description):\n\(agentSmokeTranscript(controller).suffix(2_000))"
+        )
+        throw error
+    }
+}
+
+@MainActor
 struct AppFixture {
     let application = NSApplication.shared
     let delegate: TerminalApplicationDelegate

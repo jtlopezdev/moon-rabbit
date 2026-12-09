@@ -38,11 +38,19 @@ sleep 3; printf '\033]777;notify;Build;All tests passed\007'
 sleep 3; printf '\033]99;;All tests passed\033\\'
 ```
 
-## Codex smoke test
+## Agent smoke tests
 
-Run `make test-codex` with Python 3 available to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
+In GitHub Actions, choose **Quality > Run workflow** to run both pinned agent smoke tests on demand. The workflow also runs both on pull requests that change application sources, shell integration, SwiftTerm patches, build settings, or the smoke fixtures and harness. The tests share the Debug build from the same Quality run. New commits cancel the previous run for the same pull request. The job summary shows first-party coverage when the coverage check passes. Failed runs keep available logs and test result bundles for seven days.
 
-In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. CI reuses the Debug test build from the same Quality run for the smoke test. New commits cancel the previous run for the same pull request. The job summary shows first-party coverage when the coverage check passes. Test results appear in the step logs, and failed runs keep available logs and test result bundles for seven days.
+### Codex
+
+Run `make test-codex` with Python 3 to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
+
+### Claude Code
+
+Run `make test-claude` with Python 3 and the native Claude Code 2.1.337 binary. Set `MOON_RABBIT_CLAUDE_BIN` if the pinned executable is outside your path. [Claude Code versioned installation](https://code.claude.com/docs/en/setup#install-a-specific-version)
+
+The test runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
 
 ## Performance diagnostics
 

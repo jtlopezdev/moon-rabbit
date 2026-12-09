@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from check_test_results import CODEX_SMOKE_TEST, main, verify_batch
+from check_test_results import CLAUDE_SMOKE_TEST, CODEX_SMOKE_TEST, main, verify_batch
 
 
 NATIVE_TEST = "MoonRabbitTests/TerminalWindowTests/nativeAction()"
@@ -27,14 +27,28 @@ def report(*outcomes):
 
 
 class TestResultChecks(unittest.TestCase):
-    def test_matches_selected_tests_and_allows_the_separate_codex_smoke_test(self):
-        actual = report((POLICY_TEST, "Passed"), (CODEX_SMOKE_TEST, "Skipped"))
-        self.assertEqual(verify_batch({CODEX_SMOKE_TEST, POLICY_TEST}, actual, allow_codex_skip=True), [])
+    def test_allows_only_the_dedicated_agent_smokes_to_skip_in_the_debug_batches(self):
+        actual = report(
+            (POLICY_TEST, "Skipped"), (CODEX_SMOKE_TEST, "Skipped"), (CLAUDE_SMOKE_TEST, "Skipped"),
+        )
+        self.assertEqual(
+            verify_batch(
+                {CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, POLICY_TEST}, actual, allow_agent_smoke_skips=True,
+            ),
+            [f"{POLICY_TEST}: Skipped"],
+        )
 
-    def test_dedicated_codex_run_requires_a_recorded_pass(self):
-        self.assertEqual(verify_batch({CODEX_SMOKE_TEST}, report((CODEX_SMOKE_TEST, "Skipped"))), [
-            f"{CODEX_SMOKE_TEST}: Skipped",
-        ])
+    def test_dedicated_agent_smokes_require_a_recorded_pass(self):
+        for test in (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST):
+            with self.subTest(test=test):
+                self.assertEqual(verify_batch({test}, report((test, "Skipped"))), [f"{test}: Skipped"])
+                self.assertEqual(verify_batch({test}, report((test, "Passed"))), [])
+
+    def test_debug_batches_require_a_record_even_for_an_optional_agent_smoke(self):
+        self.assertEqual(
+            verify_batch({CLAUDE_SMOKE_TEST}, report(), allow_agent_smoke_skips=True),
+            [f"{CLAUDE_SMOKE_TEST}: missing from the test result"],
+        )
 
     def test_successful_result_cannot_silently_omit_a_selected_test(self):
         actual = report((NATIVE_TEST, "Passed"))

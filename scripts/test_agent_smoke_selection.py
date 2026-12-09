@@ -9,10 +9,10 @@ import unittest
 from unittest.mock import patch
 
 
-SELECTOR = Path(__file__).resolve().with_name("select-codex-smoke")
+SELECTOR = Path(__file__).resolve().with_name("select-agent-smoke")
 
 
-class CodexSmokeSelectionTests(unittest.TestCase):
+class AgentSmokeSelectionTests(unittest.TestCase):
     def selection(self, changed, event="pull_request"):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -39,7 +39,7 @@ class CodexSmokeSelectionTests(unittest.TestCase):
                 ["bash", SELECTOR, event], cwd=directory, env=environment, text=True,
             )
 
-    def test_real_codex_smoke_covers_production_paths_and_its_fixtures(self):
+    def test_agent_smokes_cover_production_paths_and_fixtures(self):
         for changed in (
             "Sources/TerminalMenus.swift",
             "Sources/Policy/TerminalFileDrop.swift",
@@ -48,11 +48,14 @@ class CodexSmokeSelectionTests(unittest.TestCase):
             "Resources/ShellIntegration/zsh/.zshenv",
             "Config/SwiftTermRevision",
             "Config/MoonRabbit-Info.plist",
+            "Makefile",
             "Tests/Support/FileDropFixture.swift",
             "Tests/Policy/ProgramAttentionTests.swift",
             "Tests/Policy/TerminalTabIndicatorTests.swift",
             "scripts/check",
             "scripts/check_test_results.py",
+            "scripts/test-agent",
+            "scripts/select-agent-smoke",
             ".github/workflows/quality.yml",
         ):
             with self.subTest(changed=changed):
@@ -61,6 +64,11 @@ class CodexSmokeSelectionTests(unittest.TestCase):
     def test_documentation_only_pr_skips_smoke_and_manual_run_includes_it(self):
         self.assertEqual(self.selection("README.md"), "smoke=false\n")
         self.assertEqual(self.selection("README.md", "workflow_dispatch"), "smoke=true\n")
+
+    def test_claude_smoke_changes_select_the_agent_smokes(self):
+        for changed in ("Tests/RealClaudeAttentionTests.swift", "scripts/mock-claude-responses.py"):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.selection(changed), "smoke=true\n")
 
     def test_fixture_repositories_ignore_git_signing_and_template_hooks(self):
         with TemporaryDirectory() as temporary:

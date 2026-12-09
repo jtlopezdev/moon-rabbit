@@ -211,7 +211,7 @@ if "$retain_debug_build"; then
     [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
         fail "Expected exactly one Debug test run specification in $products."
     # Release may overwrite the generated name. Restore the Debug copy after both test stages.
-    retained_spec="$results/MoonRabbit-CodexSmoke.xctestrun"
+    retained_spec="$results/MoonRabbit-AgentSmoke.xctestrun"
     cp -- "${debug_test_runs[0]}" "$retained_spec"
 fi
 check_log "$results/test-list.log" xcodebuild "${debug_options[@]}" \
@@ -228,7 +228,7 @@ for batch_file in "$results"/test-batches/*; do
     done < "$batch_file"
     check_log "$results/$batch_name.log" xcodebuild "${debug_options[@]}" "${tests[@]}" \
         -resultBundlePath "$results/$batch_name.xcresult" test-without-building
-    python3 -B scripts/check_test_results.py --allow-codex-skip \
+    python3 -B scripts/check_test_results.py --allow-agent-smoke-skips \
         "$batch_file" "$results/$batch_name.xcresult"
     coverage_dir="$results/$batch_name-coverage"
     xcrun xcresulttool export coverage --path "$results/$batch_name.xcresult" \
@@ -333,7 +333,7 @@ python3 -B scripts/check_test_results.py "$release_test_selection" "$release_tes
 
 printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 if "$retain_debug_build"; then
-    mv -- "$retained_spec" "$products/MoonRabbit-CodexSmoke.xctestrun"
+    mv -- "$retained_spec" "$products/MoonRabbit-AgentSmoke.xctestrun"
     printf 'Retained Debug test build: %s\n' "$derived_data"
 fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

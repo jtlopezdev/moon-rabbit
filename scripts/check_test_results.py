@@ -10,8 +10,10 @@ import subprocess
 import sys
 
 
-# The dedicated smoke command requires this test to pass with a local Codex fixture.
+# Dedicated smoke commands require a recorded pass with their local fixtures.
 CODEX_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()"
+CLAUDE_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realClaudeQuestionLifecycleInZsh()"
+AGENT_SMOKE_TESTS = frozenset({CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST})
 
 
 def test_outcomes(nodes, bundle=None):
@@ -24,7 +26,7 @@ def test_outcomes(nodes, bundle=None):
             yield from test_outcomes(node.get("children", []), target)
 
 
-def verify_batch(expected, report, *, allow_codex_skip=False):
+def verify_batch(expected, report, *, allow_agent_smoke_skips=False):
     pending = set(expected)
     issues = []
     for test, outcome in test_outcomes(report["testNodes"]):
@@ -32,7 +34,7 @@ def verify_batch(expected, report, *, allow_codex_skip=False):
             issues.append(f"{test}: unexpected or duplicate test result")
             continue
         pending.remove(test)
-        if allow_codex_skip and (test, outcome) == (CODEX_SMOKE_TEST, "Skipped"):
+        if allow_agent_smoke_skips and test in AGENT_SMOKE_TESTS and outcome == "Skipped":
             continue
         if outcome != "Passed":
             issues.append(f"{test}: {outcome}")
@@ -43,7 +45,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selection", type=Path)
     parser.add_argument("result_bundle", type=Path)
-    parser.add_argument("--allow-codex-skip", action="store_true")
+    parser.add_argument("--allow-agent-smoke-skips", action="store_true")
     args = parser.parse_args()
     try:
         expected = args.selection.read_text(encoding="utf-8").splitlines()
@@ -56,7 +58,9 @@ def main():
             ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", args.result_bundle],
             text=True,
         )
-        issues = verify_batch(expected, json.loads(result), allow_codex_skip=args.allow_codex_skip)
+        issues = verify_batch(
+            expected, json.loads(result), allow_agent_smoke_skips=args.allow_agent_smoke_skips,
+        )
     except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         issues = [f"Invalid test results: {error}"]
     for issue in issues:

@@ -117,13 +117,15 @@ extension TerminalWindowTests {
         let windowWidth = second.frame.width
         let thirdController = try openChromeTab(from: second, in: app)
         let third = try #require(thirdController.window)
-        try await waitFor("the third tab to join the native window group") {
+        try await waitFor("the third tab to join the group with its shell in the foreground") {
             group.windows.count == 3 && group.selectedWindow === third
+                && thirdController.activePane.session.foregroundActivity() == .shell
         }
         #expect(third.tabGroup === group)
         #expect(third.frame.width == windowWidth)
 
         third.performClose(nil)
+        try #require(app.delegate.pendingClosePrompt == nil)
         try await waitFor("two native tabs to remain after closing the third") {
             group.windows.count == 2 && group.isTabBarVisible
         }

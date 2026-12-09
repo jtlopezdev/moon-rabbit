@@ -1,0 +1,222 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root="$(pwd -P)"
+
+usage() {
+    printf 'usage: scripts/test-agent codex|claude [--reuse-debug-build <retained DerivedData>]\n' >&2
+    exit 2
+}
+
+agent="${1:-}"
+case "$agent" in
+    codex)
+        name=Codex
+        binary="${MOON_RABBIT_CODEX_BIN:-codex}"
+        binary_override=MOON_RABBIT_CODEX_BIN
+        derived_override="${MOON_RABBIT_CODEX_TEST_DERIVED_DATA:-}"
+        ;;
+    claude)
+        name=Claude
+        binary="${MOON_RABBIT_CLAUDE_BIN:-claude}"
+        binary_override=MOON_RABBIT_CLAUDE_BIN
+        derived_override="${MOON_RABBIT_CLAUDE_TEST_DERIVED_DATA:-}"
+        ;;
+    *) usage ;;
+esac
+shift
+
+debug_test_run=
+if [[ "$#" == 0 ]]; then
+    bash scripts/prepare-swiftterm
+else
+    [[ "$#" == 2 && "$1" == --reuse-debug-build && -n "$2" ]] || usage
+    products="$2/Build/Products"
+    debug_test_run="$products/MoonRabbit-AgentSmoke.xctestrun"
+    contents="$products/Debug/Moon Rabbit.app/Contents"
+    host="$contents/MacOS/Moon Rabbit"
+    suite="$contents/PlugIns/MoonRabbitTests.xctest/Contents/MacOS/MoonRabbitTests"
+    for record in "$debug_test_run" "$host" "$suite"; do
+        if [[ ! -f "$record" || ! -s "$record" ]]; then
+            printf 'error: Missing retained Debug test record: %s\n' "$record" >&2
+            exit 1
+        fi
+    done
+    if [[ ! -x "$host" ]]; then
+        printf 'error: Retained Debug test host is not executable: %s\n' "$host" >&2
+        exit 1
+    fi
+fi
+test_identifier="MoonRabbitTests/TerminalWindowTests/real${name}QuestionLifecycleInZsh()"
+binary_path="$(command -v "$binary")" || {
+    printf 'error: %s CLI was not found. Set %s to its path.\n' "$name" "$binary_override" >&2
+    exit 1
+}
+binary_path="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$binary_path")"
+if [[ ! -f "$binary_path" || ! -x "$binary_path" ]]; then
+    printf 'error: %s CLI is not an executable file: %s\n' "$name" "$binary_path" >&2
+    exit 1
+fi
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-$agent.XXXXXXXX")"
+scratch="$(cd "$scratch" && pwd -P)"
+server_pid=
+
+cleanup() {
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null || true
+        wait "$server_pid" 2>/dev/null || true
+    fi
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p .build "$scratch/workspace" "$scratch/$agent" "$scratch/tmp"
+results="$(mktemp -d "$root/.build/$agent-smoke.XXXXXXXX")"
+python3 -B "scripts/mock-$agent-responses.py" "$scratch/port" > "$results/model.log" 2>&1 &
+server_pid=$!
+deadline=$((SECONDS + 20))
+while [[ ! -s "$scratch/port" ]] && kill -0 "$server_pid" 2>/dev/null && (( SECONDS < deadline )); do
+    sleep 0.05
+done
+if [[ ! -s "$scratch/port" ]]; then
+    printf 'error: The mock model did not start. See %s/model.log\n' "$results" >&2
+    if kill -0 "$server_pid" 2>/dev/null; then
+        printf 'The mock model was still running at the startup deadline.\n' >&2
+    else
+        status=0
+        wait "$server_pid" || status=$?
+        server_pid=
+        printf 'The mock model exited with status %s.\n' "$status" >&2
+    fi
+    cat "$results/model.log" >&2
+    exit 1
+fi
+port="$(cat "$scratch/port")"
+[[ "$port" =~ ^[0-9]+$ ]]
+
+python3 - "$scratch" "$binary_path" "$port" "$agent" <<'PY'
+import json
+import pathlib
+import sys
+
+scratch, binary, port, agent = sys.argv[1:]
+quote = lambda value: json.dumps(value, ensure_ascii=False)
+profile = f"""(version 1)
+(allow default)
+(deny network*)
+(allow network-outbound (remote ip "localhost:{port}"))
+(deny file-write*)
+(allow file-write* (subpath {quote(scratch)})
+    (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))
+(deny process-exec)
+(allow process-exec (literal {quote(binary)}))
+"""
+if agent == "claude":
+    root = pathlib.Path(scratch)
+    workspace = str(root / "workspace")
+    (root / "claude" / ".claude.json").write_text(json.dumps({
+        "hasCompletedOnboarding": True,
+        "theme": "dark",
+        "projects": {workspace: {
+            "hasTrustDialogAccepted": True,
+            "hasCompletedProjectOnboarding": True,
+        }},
+    }), encoding="utf-8")
+    (root / "home").mkdir()
+    profile += f"""(deny file-read-data (subpath {quote(str(pathlib.Path.home().resolve()))}))
+(allow file-read-data (literal {quote(binary)}) (subpath {quote(scratch)}))
+(deny mach-lookup (global-name "com.apple.cfprefsd.agent" "com.apple.cfprefsd.daemon"
+    "com.apple.securityd" "com.apple.SecurityServer"))
+"""
+pathlib.Path(scratch, "agent.sb").write_text(profile, encoding="utf-8")
+PY
+
+launch_arguments=(/usr/bin/env -i TERM=xterm-256color PATH=/usr/bin:/bin "TMPDIR=$scratch/tmp")
+sandbox=(/usr/bin/sandbox-exec -f "$scratch/agent.sb" "$binary_path")
+if [[ "$agent" == codex ]]; then
+    provider="model_providers.moon_rabbit_smoke={name=\"Moon Rabbit test\","
+    provider+="base_url=\"http://127.0.0.1:$port/v1\",wire_api=\"responses\","
+    provider+='experimental_bearer_token="moon-rabbit-test",requires_openai_auth=false,'
+    provider+='supports_websockets=false}'
+    launch_arguments+=(
+        "CODEX_HOME=$scratch/codex" "${sandbox[@]}"
+        --no-daemon --no-alt-screen -m gpt-5.4 -a never -s read-only
+        -c 'model_provider="moon_rabbit_smoke"' -c "$provider"
+        -c check_for_update_on_startup=false
+        -c 'cli_auth_credentials_store="ephemeral"' -c 'history.persistence="none"'
+        -c analytics.enabled=false -c feedback.enabled=false
+        -c "projects={\"$scratch/workspace\"={trust_level=\"trusted\"}}"
+        -c features.enable_request_compression=false -c features.codex_hooks=false
+        -c features.plugins=false -c features.apps=false -c features.shell_snapshot=false
+        -c features.shell_snapshot_v2=false -c 'web_search="disabled"' -c 'notify=[]'
+    )
+else
+    launch_arguments+=(
+        COLORTERM=truecolor LANG=en_US.UTF-8
+        "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home"
+        "CLAUDE_CONFIG_DIR=$scratch/claude" "CLAUDE_CODE_TMPDIR=$scratch/tmp"
+        "ANTHROPIC_BASE_URL=http://127.0.0.1:$port" ANTHROPIC_AUTH_TOKEN=moon-rabbit-test
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
+        "${sandbox[@]}"
+    )
+    pinned_version=2.1.337
+    actual_version="$(cd "$scratch/workspace" && "${launch_arguments[@]}" --version)"
+    if [[ "$actual_version" != "$pinned_version (Claude Code)" ]]; then
+        printf 'error: Expected native Claude Code %s, found %s.\n' "$pinned_version" "$actual_version" >&2
+        exit 1
+    fi
+    launch_arguments+=(
+        --model claude-sonnet-4-6 --setting-sources "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
+        --tools AskUserQuestion
+    )
+fi
+launcher="$scratch/launch-$agent"
+{
+    printf '#!/bin/bash\nexec'
+    printf ' %q' "${launch_arguments[@]}"
+    printf '\n'
+} > "$launcher"
+chmod +x "$launcher"
+
+agent_variable="$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]')"
+export "TEST_RUNNER_MOON_RABBIT_${agent_variable}_SMOKE_LAUNCHER=$launcher"
+export "TEST_RUNNER_MOON_RABBIT_${agent_variable}_SMOKE_DIRECTORY=$scratch/workspace"
+profile_dir="$scratch/profiles"
+mkdir "$profile_dir"
+export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
+
+if [[ -n "$debug_test_run" ]]; then
+    xcode_options=(-xctestrun "$debug_test_run")
+    test_action=test-without-building
+else
+    derived_data="${derived_override:-$results/DerivedData}"
+    xcode_options=(
+        -project MoonRabbit.xcodeproj -scheme MoonRabbit -configuration Debug
+        -derivedDataPath "$derived_data" -clonedSourcePackagesDirPath "$root/.build/SourcePackages"
+        -disableAutomaticPackageResolution
+        CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual ONLY_ACTIVE_ARCH=YES
+    )
+    test_action=test
+fi
+printf '%s smoke test logs: %s\n' "$name" "$results"
+xcodebuild "${xcode_options[@]}" \
+    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO \
+    "-only-testing:$test_identifier" \
+    -resultBundlePath "$results/Tests.xcresult" \
+    "$test_action" \
+    2>&1 | tee "$results/test.log"
+printf '%s\n' "$test_identifier" > "$results/test-selection"
+python3 -B scripts/check_test_results.py "$results/test-selection" "$results/Tests.xcresult"
+if [[ "$agent" == codex ]] && grep -Fq 'The canceled fixture question received an answer' "$results/model.log"; then
+    printf 'error: Codex submitted an answer to the canceled question. See %s/model.log\n' "$results" >&2
+    exit 1
+fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'test_results_dir=%s\n' "$results" >> "$GITHUB_OUTPUT"
+fi

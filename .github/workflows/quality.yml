@@ -39,17 +39,17 @@ jobs:
           fetch-depth: 2
       - name: Prepare tools
         run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
-      - name: Select Codex smoke test
+      - name: Select agent smoke tests
         id: select
         if: github.event_name != 'push'
-        run: bash scripts/select-codex-smoke "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
+        run: bash scripts/select-agent-smoke "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - name: Check Moon Rabbit
         id: checks
         env:
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" != push && "$SMOKE_SELECTED" != true && "$SMOKE_SELECTED" != false ]]; then
-            echo '::error::Codex smoke selection did not return true or false.'
+            echo '::error::Agent smoke selection did not return true or false.'
             exit 1
           fi
           arguments=()
@@ -68,11 +68,28 @@ jobs:
           tar -xzf "$archive" codex-aarch64-apple-darwin
           echo "MOON_RABBIT_CODEX_BIN=$PWD/codex-aarch64-apple-darwin" >> "$GITHUB_ENV"
       - name: Exercise Codex in stock zsh
-        id: smoke
+        id: codex_smoke
         if: steps.select.outputs.smoke == 'true'
         env:
           DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
-        run: bash scripts/test-codex --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+        run: bash scripts/test-agent codex --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/codex-smoke.log"
+      - name: Install pinned Claude Code
+        if: steps.select.outputs.smoke == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=claude-code-darwin-arm64-2.1.337.tgz
+          curl --fail --location --silent --show-error --retry 2 --max-time 90 -o "$archive" \
+            "https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/$archive"
+          echo "d5b8bd31f76cd5691b6f44fa313b6dcdd72031a98638be5cf7d8fe0cb6c17388  $archive" | shasum -a 256 -c -
+          tar -xOzf "$archive" package/claude > claude-moon-rabbit-smoke
+          chmod +x claude-moon-rabbit-smoke
+          echo "MOON_RABBIT_CLAUDE_BIN=$PWD/claude-moon-rabbit-smoke" >> "$GITHUB_ENV"
+      - name: Exercise Claude Code in stock zsh
+        id: claude_smoke
+        if: steps.select.outputs.smoke == 'true'
+        env:
+          DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
+        run: bash scripts/test-agent claude --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/claude-smoke.log"
       - name: Remove retained Debug test build
         if: always() && steps.checks.outputs.debug_derived_data != ''
         env:
@@ -89,15 +106,20 @@ jobs:
       - name: Check test result handoff
         env:
           CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
-          SMOKE_RESULTS: ${{ steps.smoke.outputs.test_results_dir }}
+          CODEX_SMOKE_RESULTS: ${{ steps.codex_smoke.outputs.test_results_dir }}
+          CLAUDE_SMOKE_RESULTS: ${{ steps.claude_smoke.outputs.test_results_dir }}
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
         run: |
           if [[ ! -d "$CHECK_RESULTS" ]]; then
             echo '::error::Quality did not publish its verified test results directory.'
             exit 1
           fi
-          if [[ "$SMOKE_SELECTED" == true && ! -d "$SMOKE_RESULTS" ]]; then
+          if [[ "$SMOKE_SELECTED" == true && ! -d "$CODEX_SMOKE_RESULTS" ]]; then
             echo '::error::Codex smoke did not publish its verified test results directory.'
+            exit 1
+          fi
+          if [[ "$SMOKE_SELECTED" == true && ! -d "$CLAUDE_SMOKE_RESULTS" ]]; then
+            echo '::error::Claude Code smoke did not publish its verified test results directory.'
             exit 1
           fi
       - name: Package preview
@@ -140,6 +162,9 @@ jobs:
             .build/check.*/coverage.json
             .build/codex-smoke.*/*.log
             .build/codex-smoke.*/Tests.xcresult/
+            .build/claude-smoke.*/*.log
+            .build/claude-smoke.*/Tests.xcresult/
             ${{ runner.temp }}/tools.log
             ${{ runner.temp }}/quality.log
-            ${{ runner.temp }}/smoke.log
+            ${{ runner.temp }}/codex-smoke.log
+            ${{ runner.temp }}/claude-smoke.log
