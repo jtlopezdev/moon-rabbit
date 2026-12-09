@@ -1,0 +1,140 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import XCTest
+
+final class TerminalAccessibilityAuditTests: XCTestCase {
+    @MainActor
+    func testTerminalWindow() throws {
+        let app = try launchFixture()
+        expectTerminalOutput("review target 314159", in: app)
+        try audit(app)
+    }
+
+    @MainActor
+    func testSplitTerminalWindow() throws {
+        let app = try launchFixture()
+        splitWindow(app)
+        try audit(app)
+    }
+
+    @MainActor
+    func testFindFeedbackInSplitWindow() throws {
+        let app = try launchFixture()
+        splitWindow(app)
+        narrowWindow(app.windows["Accessibility fixture"])
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields["Find in Terminal"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let leftPane = app.textViews.firstMatch
+        XCTAssertLessThan(leftPane.frame.maxX, search.frame.minX)
+        app.typeKey("z", modifierFlags: [])
+        XCTAssertEqual(search.value as? String, "z")
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        // AppKit exposes a transient field editor. Audit the complete tree after it resigns.
+        try audit(app, for: .all.subtracting([.parentChild, .sufficientElementDescription]))
+        app.typeKey("o", modifierFlags: [.command, .shift])
+        app.typeText("audit-focus\n")
+        expectTerminalOutput("fixture received audit-focus", in: app)
+        XCTAssertTrue((leftPane.value as? String)?.contains("fixture received audit-focus") == true)
+        XCTAssertTrue(search.exists)
+        XCTAssertEqual(search.value as? String, "z")
+        try audit(app)
+    }
+
+    @MainActor
+    func testTabWithNeedsInputBadge() throws {
+        let app = try launchFixture()
+        app.typeText("blocked\n")
+        expectTerminalOutput("input requested", in: app)
+        app.typeKey("t", modifierFlags: .command)
+        let tabs = app.tabGroups.firstMatch.tabs
+        let waitingTab = tabs.containing(.image, identifier: "Needs Input").firstMatch
+        XCTAssertTrue(waitingTab.waitForExistence(timeout: 5))
+        XCTAssertEqual(tabs.count, 2)
+        XCTAssertEqual((waitingTab.value as? NSNumber)?.boolValue, false)
+        XCTAssertEqual((tabs.element(boundBy: 1).value as? NSNumber)?.boolValue, true)
+        try audit(app)
+    }
+
+    @MainActor
+    private func launchFixture() throws -> XCUIApplication {
+        continueAfterFailure = false
+        let products = Bundle.main.bundleURL.deletingLastPathComponent()
+        let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
+        let fixture = try XCTUnwrap(
+            Bundle(url: fixtureURL), "Build the MoonRabbitAccessibility scheme.")
+        XCTAssertEqual(fixture.bundleIdentifier, "local.moonrabbit.accessibility")
+        let app = XCUIApplication(url: fixtureURL)
+        addTeardownBlock { @MainActor in app.terminate() }
+        app.launchArguments = [
+            "-terminalWorkspace", "", "-terminalTheme", "moonRabbit",
+            "-ApplePersistenceIgnoreState", "YES",
+        ]
+        app.launch()
+        XCTAssertTrue(app.windows["Accessibility fixture"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    private func splitWindow(_ app: XCUIApplication) {
+        app.typeKey("d", modifierFlags: .command)
+        XCTAssertTrue(app.textViews.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textViews.count, 2)
+    }
+
+    @MainActor
+    private func narrowWindow(_ window: XCUIElement) {
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.998, dy: 0.5))
+        let target = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        edge.click(forDuration: 0.1, thenDragTo: target)
+        XCTAssertLessThanOrEqual(window.frame.width, 270)
+    }
+
+    @MainActor
+    private func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
+        let output = NSPredicate(format: "value CONTAINS %@", text)
+        XCTAssertTrue(app.textViews.matching(output).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws
+    {
+        let fullScreenFrame = systemFullScreenButtonFrame(in: app)
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
+        try app.performAccessibilityAudit(for: types) { issue in
+            if self.isSystemAuditIssue(issue, fullScreenFrame: fullScreenFrame) {
+                print("AppKit system element reported: \(issue.compactDescription)")
+                return true
+            }
+            print("\(issue.compactDescription) \(issue.detailedDescription)")
+            if let element = issue.element, element.exists { print(element.debugDescription) }
+            return false
+        }
+    }
+
+    @MainActor
+    private func systemFullScreenButtonFrame(in app: XCUIApplication) -> CGRect {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 else {
+            return .null
+        }
+        let button = app.windows.firstMatch.buttons["_XCUI:FullScreenWindow"]
+        return button.exists ? button.frame : .null
+    }
+
+    @MainActor
+    private func isSystemAuditIssue(
+        _ issue: XCUIAccessibilityAuditIssue, fullScreenFrame: CGRect
+    ) -> Bool {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26,
+            let element = issue.element, element.exists, element.label.isEmpty
+        else { return false }
+        if issue.auditType == .sufficientElementDescription, element.elementType == .touchBar {
+            return element.children(matching: .any).count == 0
+        }
+        guard issue.auditType == .parentChild, element.elementType == .group else { return false }
+        let frame = element.frame
+        return !frame.isEmpty && fullScreenFrame.contains(frame)
+    }
+}

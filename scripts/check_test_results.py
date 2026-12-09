@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Verify that an AppKit test host records every selected test."""
+"""Verify that Xcode records every selected test."""
 
 import argparse
 import json
@@ -23,7 +23,7 @@ def test_outcomes(nodes, bundle=None):
         if kind == "Test Case":
             yield f"{bundle}/{node['nodeIdentifier']}", node["result"]
         else:
-            target = node["name"] if kind == "Unit test bundle" else bundle
+            target = node["name"] if kind in {"Unit test bundle", "UI test bundle"} else bundle
             yield from test_outcomes(node.get("children", []), target)
 
 

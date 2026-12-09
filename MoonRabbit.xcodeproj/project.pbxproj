@@ -12,11 +12,12 @@
 		100000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Quality.xcconfig; sourceTree = "<group>"; };
 		100000000000000000000018 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Moon Rabbit.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000019 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MoonRabbitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		10000000000000000000001A = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MoonRabbitUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000025 /* ShellIntegration */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/ShellIntegration; sourceTree = "<group>"; };
 
 		100000000000000000000020 /* Project files */ = {
 			isa = PBXGroup;
-			children = (100000000000000000000021, 100000000000000000000023, 100000000000000000000016, 100000000000000000000017, 100000000000000000000025, 100000000000000000000024);
+			children = (100000000000000000000021, 100000000000000000000023, 100000000000000000000026, 100000000000000000000016, 100000000000000000000017, 100000000000000000000025, 100000000000000000000024);
 			sourceTree = "<group>";
 		};
 		100000000000000000000021 /* Sources */ = {
@@ -31,8 +32,13 @@
 		};
 		100000000000000000000024 /* Products */ = {
 			isa = PBXGroup;
-			children = (100000000000000000000018, 100000000000000000000019);
+			children = (100000000000000000000018, 100000000000000000000019, 10000000000000000000001A);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		100000000000000000000026 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
 			sourceTree = "<group>";
 		};
 
@@ -55,6 +61,16 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		100000000000000000000033 /* App host dependency */ = {
+			isa = PBXTargetDependency;
+			target = 100000000000000000000041;
+		};
+		100000000000000000000036 /* UI test source phase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000037 /* UI test app dependency */ = {
 			isa = PBXTargetDependency;
 			target = 100000000000000000000041;
 		};
@@ -84,6 +100,7 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					100000000000000000000042 = {TestTargetID = 100000000000000000000041; };
+					100000000000000000000043 = {TestTargetID = 100000000000000000000041; };
 				};
 			};
 			buildConfigurationList = 100000000000000000000050;
@@ -95,7 +112,7 @@
 			productRefGroup = 100000000000000000000024;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (100000000000000000000041, 100000000000000000000042);
+			targets = (100000000000000000000041, 100000000000000000000042, 100000000000000000000043);
 		};
 		100000000000000000000041 /* Moon Rabbit */ = {
 			isa = PBXNativeTarget;
@@ -122,10 +139,23 @@
 			productReference = 100000000000000000000019;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		100000000000000000000043 /* MoonRabbitUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000059;
+			buildPhases = (100000000000000000000036);
+			buildRules = ();
+			dependencies = (100000000000000000000037);
+			fileSystemSynchronizedGroups = (100000000000000000000026);
+			name = MoonRabbitUITests;
+			productName = MoonRabbitUITests;
+			productReference = 10000000000000000000001A;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 
-		100000000000000000000050 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000053, 100000000000000000000054); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		100000000000000000000051 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000055, 100000000000000000000056); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000050 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000053, 100000000000000000000054, 100000000000000000000062); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000051 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000055, 100000000000000000000056, 100000000000000000000063); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		100000000000000000000052 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000057, 100000000000000000000058); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000059 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000064); defaultConfigurationIsVisible = 0; defaultConfigurationName = Accessibility; };
 		100000000000000000000053 /* Project Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 100000000000000000000017;
@@ -219,6 +249,45 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 100000000000000000000060;
 			productName = SwiftTerm;
+		};
+		100000000000000000000062 /* Project Accessibility */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000017;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Accessibility;
+		};
+		100000000000000000000063 /* Application Accessibility */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = MoonRabbit;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit Accessibility";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.accessibility;
+				PRODUCT_MODULE_NAME = MoonRabbit;
+				PRODUCT_NAME = "Moon Rabbit Accessibility";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = MOON_RABBIT_ACCESSIBILITY_TESTS;
+			};
+			name = Accessibility;
+		};
+		100000000000000000000064 /* UI Tests Accessibility */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COPY_PHASE_STRIP = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.accessibility.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = MoonRabbit;
+			};
+			name = Accessibility;
 		};
 	};
 	rootObject = 100000000000000000000040;

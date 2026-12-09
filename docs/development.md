@@ -26,6 +26,10 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
 
+The Debug Quality job runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
+
+The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button, and the description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
+
 | WCAG 2.2 criterion | Blocking check |
 | --- | --- |
 | 1.4.1 Use of Color | Needs Input and Result Ready have distinct icon shapes and accessible names in every theme. |
@@ -38,7 +42,7 @@ Run `make lint` while editing to check formatting, SwiftLint, Swift source rules
 
 The Quality workflow publishes an ANSI contrast table for all 256 indexed foreground colors in each theme and appearance. The same table is saved as `.build/check.*/ansi-contrast.md`. It records which palette colors need renderer adjustment against each default background. [WCAG guidance for non-web software](https://www.w3.org/TR/wcag2ict-22/)
 
-Changes to screen-reader navigation or announcements, Braille output, Voice Control, or Switch Control also need a run with the affected assistive technology. Record the macOS version, task, and observed behavior in the review. [Apple’s accessibility testing guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
+Changes to screen-reader navigation or announcements need the [VoiceOver evaluation](voiceover-evaluation.md). Changes to Braille output, Voice Control, or Switch Control also need a run with the affected assistive technology. Record the macOS version, task, and observed behavior in the review. [Apple’s accessibility testing guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
 
 ## Shell environment and program status
 

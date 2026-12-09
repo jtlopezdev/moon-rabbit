@@ -31,6 +31,7 @@ extension TerminalWindowTests {
     {
         let cell = try #require(field.cell as? NSSearchFieldCell)
         #expect(cell.accessibilityLabel() == "Find in Terminal")
+        #expect(cell.searchButtonCell?.accessibilityLabel() == "Find Options")
         let barFrame = bar.convert(bar.bounds, to: terminal)
         let fieldFrame = field.convert(field.bounds, to: terminal)
         let textFrame = field.convert(cell.searchTextRect(forBounds: field.bounds), to: terminal)

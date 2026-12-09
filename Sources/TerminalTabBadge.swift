@@ -12,6 +12,7 @@ final class TerminalTabBadge: NSImageView {
         applyTheme(theme)
         toolTip = content.label
         setAccessibilityElement(true)
+        setAccessibilityRole(.image)
         setAccessibilityLabel(content.label)
         widthAnchor.constraint(equalToConstant: 14).isActive = true
         heightAnchor.constraint(equalToConstant: 14).isActive = true
@@ -31,6 +32,7 @@ final class TerminalTabBadge: NSImageView {
             image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)
             contentTintColor = theme.accentColor
         }
+        image?.accessibilityDescription = content.label
     }
 
     private static func pixelImage(_ rows: [Substring]) -> NSImage {

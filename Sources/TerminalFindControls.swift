@@ -31,7 +31,7 @@ extension TerminalApplicationDelegate {
 @MainActor
 final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
     private let field = NSSearchField()
-    private let feedback = NSTextField(labelWithString: "")
+    private let feedback = TerminalFindFeedback(labelWithString: "")
     private let windowIsKey: @MainActor (NSWindow) -> Bool
     private let announce: @MainActor (NSWindow, String) -> Void
     weak var findBarDelegate: TerminalFindBarDelegate?
@@ -75,11 +75,16 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         field.action = #selector(searchFieldAction)
         field.sendsWholeSearchString = true
         field.searchMenuTemplate = makeMenu()
+        let options = (field.cell as? NSSearchFieldCell)?.searchButtonCell
+        options?.image?.accessibilityDescription = "Find Options"
+        options?.setAccessibilityLabel("Find Options")
     }
 
     private func installControls() {
-        feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        feedback.textColor = .secondaryLabelColor
+        feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+        feedback.textColor = .textColor
+        feedback.backgroundColor = .textBackgroundColor
+        feedback.drawsBackground = true
         feedback.maximumNumberOfLines = 0
         feedback.lineBreakMode = .byWordWrapping
         feedback.isHidden = true
@@ -184,4 +189,8 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
     @objc private func previous() { findBarDelegate?.findBar(self, findNext: false) }
     @objc private func next() { findBarDelegate?.findBar(self, findNext: true) }
     @objc private func dismiss() { findBarDelegate?.findBarClose(self) }
+}
+
+private final class TerminalFindFeedback: NSTextField {
+    override var allowsVibrancy: Bool { false }
 }
