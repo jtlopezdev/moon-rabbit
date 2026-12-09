@@ -58,8 +58,8 @@ base64 -i "/path/to/Developer ID Application.p12" | tr -d '\n' |
 
 1. Wait for Quality to pass on `main`. After the first release, the workflow stops before signing if the release range includes unclassified changes or has no changes labeled for release.
 2. Open **Actions > Signed macOS build > Run workflow** and select `main`. The workflow requires a passing Quality run for the selected commit. It signs the Release app with Hardened Runtime, submits the full distribution ZIP to Apple, staples the ticket to the app, then rebuilds the ZIP and checks the extracted app with the macOS distribution policy. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
-3. Download the app ZIP and the separate `-symbols.zip` from the run’s **Artifacts** section. Both are available for 30 days. The app ZIP includes the GPL text, third-party notices, and the matching app and SwiftTerm source. Keep the symbols ZIP for each release and record the version, build number, commit, Quality run, and app ZIP SHA-256 from the build summary.
-4. Create a GitHub release draft using the app’s version from the build summary, such as tag `v0.1.0` for app version `0.1.0`. Review the generated notes in the run summary and use them in the draft. Write the notes for the first release. For a new tag, pass the full build SHA to `gh release create --draft` with `--target`. For an existing tag, verify it against the build SHA. Attach the tested app ZIP and record the build number, SHA, Quality run URL, supported macOS version, and known issues. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+3. Open **Review the verified Moon Rabbit draft** in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches **Moon Rabbit for Apple silicon (.zip)** and **Debug symbols (.zip)** and verifies their GitHub SHA-256 digests. The app ZIP includes the GPL text, third-party notices, and the matching app and SwiftTerm source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+4. Review the draft notes and add any known issues. Rerun the draft job to upload missing files when the existing assets match the signed artifacts. The workflow stops on a conflicting draft, tag, or asset. Review any existing draft before superseding the candidate, then repeat the install checks with the replacement.
 
 ## Verify and publish the draft
 
@@ -101,7 +101,7 @@ If the query succeeds and shows no tag, verify that the draft’s target is the 
 gh release view v0.1.0 --json targetCommitish --jq '.targetCommitish'
 ```
 
-If you rebuild from the same commit, replace the draft ZIP and test the new download. If the source commit changes, start with a passing Quality run for the new SHA and retarget or recreate the draft before attaching and testing the replacement ZIP. If the existing tag points to an older commit, use a new version and an unused tag.
+If you rebuild, stage the replacement as a new candidate and test its download. A new source commit needs its own passing Quality run. If the existing tag points to an older commit, use a new version and an unused tag.
 
 Confirm immutable releases are enabled, then publish the draft as Latest after the tag and ZIP checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
 

@@ -1,0 +1,159 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+class ReleaseError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Asset:
+    path: Path
+    sha256: str
+    label: str
+
+    def verify_file(self):
+        checksum = hashlib.sha256()
+        with self.path.open("rb") as file:
+            for chunk in iter(lambda: file.read(1024 * 1024), b""):
+                checksum.update(chunk)
+        if checksum.hexdigest() != self.sha256:
+            raise ReleaseError(f"{self.path.name} does not match the signed build checksum.")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    version: str
+    commit: str
+    notes: str
+    app: Asset
+    symbols: Asset
+
+    @property
+    def tag(self):
+        return f"v{self.version}"
+
+    @property
+    def marker(self):
+        # Record the expected bytes before any uploads so an empty draft is safe to resume.
+        return f"<!-- moon-rabbit-release: {self.app.sha256} {self.symbols.sha256} -->"
+
+
+def gh(*args, input_text=None):
+    return subprocess.run(
+        ["gh", *args], check=True, text=True, input=input_text, stdout=subprocess.PIPE,
+    ).stdout
+
+
+def list_api(endpoint):
+    pages = json.loads(gh("api", "--paginate", "--slurp", endpoint))
+    return [item for page in pages for item in page]
+
+
+def verify_tag(repository, candidate):
+    tag_ref = f"refs/tags/{candidate.tag}"
+    references = list_api(f"{repository}/git/matching-refs/tags/{candidate.tag}?per_page=100")
+    target = next((ref["object"] for ref in references if ref["ref"] == tag_ref), None)
+    if target is None:
+        return
+    while target["type"] == "tag":
+        tag = json.loads(gh("api", f"{repository}/git/tags/{target['sha']}"))
+        target = tag["object"]
+    if target["type"] != "commit" or target["sha"] != candidate.commit:
+        raise ReleaseError(f"Tag {candidate.tag} points to a different commit.")
+
+
+def find_release(repository, tag):
+    # The get-by-tag endpoint is for published releases. An authenticated list includes drafts.
+    releases = list_api(f"{repository}/releases?per_page=100")
+    matches = [release for release in releases if release["tag_name"] == tag]
+    if len(matches) > 1:
+        raise ReleaseError(f"More than one GitHub release uses {tag}.")
+    return matches[0] if matches else None
+
+
+def missing_assets(release, candidate):
+    if not release["draft"] or release["prerelease"]:
+        raise ReleaseError(f"Release {candidate.tag} is not a stable draft.")
+    if release["target_commitish"] != candidate.commit:
+        raise ReleaseError(f"Draft {candidate.tag} targets a different commit.")
+    if candidate.marker not in (release["body"] or "").splitlines():
+        raise ReleaseError(f"Draft {candidate.tag} was created for a different build or outside this workflow.")
+
+    missing = {asset.path.name: asset for asset in (candidate.app, candidate.symbols)}
+    for uploaded in release["assets"]:
+        expected = missing.pop(uploaded["name"], None)
+        if expected is None:
+            raise ReleaseError(f"Draft {candidate.tag} has an unexpected asset named {uploaded['name']}.")
+        if uploaded["state"] != "uploaded" or uploaded["digest"] != f"sha256:{expected.sha256}":
+            raise ReleaseError(f"Draft asset {expected.path.name} does not match the signed build checksum.")
+    return list(missing.values())
+
+
+def stage_release(repo, candidate):
+    for asset in (candidate.app, candidate.symbols):
+        asset.verify_file()
+
+    repository = f"repos/{repo}"
+    verify_tag(repository, candidate)
+    release = find_release(repository, candidate.tag)
+    if release is None:
+        gh(
+            "release", "create", candidate.tag, "--repo", repo, "--draft",
+            "--target", candidate.commit, "--title", f"Moon Rabbit {candidate.version}",
+            "--notes-file", "-", input_text=f"{candidate.notes.rstrip()}\n\n{candidate.marker}\n",
+        )
+        release = find_release(repository, candidate.tag)
+        if release is None:
+            raise ReleaseError(f"Could not find draft {candidate.tag} after creating it.")
+
+    pending = missing_assets(release, candidate)
+    if pending:
+        files = [f"{asset.path}#{asset.label}" for asset in pending]
+        gh("release", "upload", candidate.tag, *files, "--repo", repo)
+        release = json.loads(gh("api", f"{repository}/releases/{release['id']}"))
+        if release["tag_name"] != candidate.tag or missing_assets(release, candidate):
+            raise ReleaseError(f"Draft {candidate.tag} does not contain the complete signed build.")
+    return release["html_url"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Stage a verified Moon Rabbit build as a GitHub release draft.")
+    for name in (
+        "repo", "commit", "version", "build", "minimum-macos", "quality-url", "run-url", "app-sha256", "symbols-sha256",
+    ):
+        parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--app", required=True, type=Path)
+    parser.add_argument("--symbols", required=True, type=Path)
+    args = parser.parse_args()
+    notes = sys.stdin.read().strip() or "First public release of Moon Rabbit."
+    notes += (
+        "\n\n## Download\n\n"
+        f"Requires Apple silicon and macOS {args.minimum_macos} or later. "
+        "Download **Moon Rabbit for Apple silicon (.zip)** from Assets.\n\n"
+        "## Build details\n\n"
+        f"- Build `{args.build}` from commit `{args.commit}`. "
+        f"[Quality checks]({args.quality_url}) · [Signed build]({args.run_url})\n"
+        f"- App ZIP SHA-256 `{args.app_sha256}`\n"
+    )
+    candidate = Candidate(
+        args.version, args.commit, notes,
+        Asset(args.app, args.app_sha256, "Moon Rabbit for Apple silicon (.zip)"),
+        Asset(args.symbols, args.symbols_sha256, "Debug symbols (.zip)"),
+    )
+    try:
+        print(stage_release(args.repo, candidate))
+    except (OSError, ReleaseError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()
