@@ -53,6 +53,7 @@ class CodexSmokeSelectionTests(unittest.TestCase):
             "Tests/Policy/TerminalTabIndicatorTests.swift",
             "scripts/check",
             "scripts/check_test_results.py",
+            "scripts/test-agent",
             ".github/workflows/quality.yml",
         ):
             with self.subTest(changed=changed):

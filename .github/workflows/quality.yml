@@ -72,7 +72,7 @@ jobs:
         if: steps.select.outputs.smoke == 'true'
         env:
           DEBUG_DERIVED_DATA: ${{ steps.checks.outputs.debug_derived_data }}
-        run: bash scripts/test-codex --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+        run: bash scripts/test-agent codex --reuse-debug-build "$DEBUG_DERIVED_DATA" 2>&1 | tee "$RUNNER_TEMP/smoke.log"
       - name: Remove retained Debug test build
         if: always() && steps.checks.outputs.debug_derived_data != ''
         env:

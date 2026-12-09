@@ -44,6 +44,12 @@ Run `make test-codex` with Python 3 available to check the Codex CLI in stock zs
 
 In GitHub Actions, choose **Quality > Run workflow** to include the pinned Codex smoke test on demand. The workflow also runs it on pull requests that change application sources, shell integration, SwiftTerm patches, project settings, or the smoke fixtures and harness. CI reuses the Debug test build from the same Quality run for the smoke test. New commits cancel the previous run for the same pull request. The job summary shows first-party coverage when the coverage check passes. Test results appear in the step logs, and failed runs keep available logs and test result bundles for seven days.
 
+## Claude Code smoke test
+
+Run `make test-claude` with Python 3 and the native Claude Code 2.1.337 binary. Set `MOON_RABBIT_CLAUDE_BIN` if the pinned executable is outside your path. [Claude Code versioned installation](https://code.claude.com/docs/en/setup#install-a-specific-version)
+
+This optional local check runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
+
 ## Performance diagnostics
 
 When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm revision or patches, or the session adapter also trigger a comparison.

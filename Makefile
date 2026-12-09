@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := check
-.PHONY: tools check test-codex test-policy test-swiftterm
+.PHONY: tools check test-codex test-claude test-policy test-swiftterm
 
 tools:
 	@./scripts/install-swiftlint
@@ -9,7 +9,10 @@ check:
 	@./scripts/check
 
 test-codex:
-	@./scripts/test-codex
+	@bash scripts/test-agent codex
+
+test-claude:
+	@bash scripts/test-agent claude
 
 test-policy:
 	@MOON_RABBIT_SWIFTTERM_PARSER=0 swift test --scratch-path .build/policy-tests \

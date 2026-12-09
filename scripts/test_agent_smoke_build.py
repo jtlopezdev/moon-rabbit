@@ -4,17 +4,20 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import signal
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 
-SMOKE = Path(__file__).resolve().with_name("test-codex")
+SMOKE = Path(__file__).resolve().with_name("test-agent")
+CLAUDE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-claude-responses.py")))
 
 
-class CodexSmokeBuildTests(unittest.TestCase):
+class AgentSmokeBuildTests(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -50,9 +53,9 @@ class CodexSmokeBuildTests(unittest.TestCase):
         path.write_text(body, encoding="utf-8")
         path.chmod(0o700)
 
-    def run_smoke(self, *arguments):
+    def run_smoke(self, *arguments, agent="codex"):
         with subprocess.Popen(
-            ["bash", self.scripts / SMOKE.name, *arguments], env=self.environment,
+            ["bash", self.scripts / SMOKE.name, agent, *arguments], env=self.environment,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
         ) as process:
             try:
@@ -70,7 +73,7 @@ class CodexSmokeBuildTests(unittest.TestCase):
     def retained_build(self):
         directory = self.root / "retained DerivedData"
         products = directory / "Build/Products"
-        spec = products / "MoonRabbit-CodexSmoke.xctestrun"
+        spec = products / "MoonRabbit-AgentSmoke.xctestrun"
         contents = products / "Debug/Moon Rabbit.app/Contents"
         host = contents / "MacOS/Moon Rabbit"
         tests = contents / "PlugIns/MoonRabbitTests.xctest/Contents/MacOS/MoonRabbitTests"
@@ -134,6 +137,61 @@ class CodexSmokeBuildTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertTrue(self.arguments.is_file())
         self.assertFalse(self.outputs.exists())
+
+    def test_unknown_agent_is_rejected_before_preparation(self):
+        result = self.run_smoke(agent="unknown")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(self.prepared.exists())
+        self.assertFalse(self.arguments.exists())
+
+    def test_missing_claude_binary_names_the_override(self):
+        directory, _, _, _ = self.retained_build()
+        self.environment["MOON_RABBIT_CLAUDE_BIN"] = str(self.root / "missing-claude")
+        result = self.run_smoke("--reuse-debug-build", directory, agent="claude")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("MOON_RABBIT_CLAUDE_BIN", result.stderr)
+        self.assertFalse(self.arguments.exists())
+        self.assertFalse(self.outputs.exists())
+
+
+class ClaudeModelFixtureTests(unittest.TestCase):
+    def test_claude_fixture_rejects_failed_or_wrong_answers(self):
+        tools = [{"name": "AskUserQuestion"}]
+        response_for = CLAUDE_MODEL["choose_response"]
+        answer_line = (
+            'Your questions have been answered: "Choose a fixture color."="Blue". '
+            "You can now continue with these answers in mind."
+        )
+        reply = {
+            "type": "tool_result", "tool_use_id": CLAUDE_MODEL["TOOL_USE_ID"],
+            "content": answer_line + "\n\n<system-reminder>Fixture metadata</system-reminder>",
+        }
+        self.assertEqual(
+            response_for([{"content": [reply]}], tools),
+            {"type": "text", "text": "Claude fixture accepted Blue."},
+        )
+        for rejected in (
+            {**reply, "is_error": True},
+            {**reply, "content": reply["content"].replace('"Blue"', '"Green"')},
+            {**reply, "content": answer_line + " Unrelated trailing text."},
+        ):
+            with self.subTest(rejected=rejected), self.assertRaisesRegex(ValueError, "submit Blue"):
+                response_for([{"content": [rejected]}], tools)
+
+    def test_question_gate_waits_for_release_and_times_out_without_it(self):
+        wait = CLAUDE_MODEL["wait_for_question_release"]
+        gate = Mock()
+        gate.is_file.side_effect = [False, True]
+        with patch("time.monotonic", side_effect=[0, 1]), patch("time.sleep") as sleep:
+            wait(gate)
+            sleep.assert_called_once()
+        gate.is_file.side_effect = None
+        gate.is_file.return_value = False
+        with (
+            patch("time.monotonic", side_effect=[0, 16]),
+            self.assertRaisesRegex(ValueError, "did not release"),
+        ):
+            wait(gate)
 
 
 MOCK_MODEL = """\
