@@ -8,14 +8,14 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     func testTerminalWindow() throws {
         let app = try launchFixture()
         expectTerminalOutput("review target 314159", in: app)
-        try app.performAccessibilityAudit()
+        try audit(app)
     }
 
     @MainActor
     func testSplitTerminalWindow() throws {
         let app = try launchFixture()
         splitWindow(app)
-        try app.performAccessibilityAudit()
+        try audit(app)
     }
 
     @MainActor
@@ -31,15 +31,15 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         app.typeKey("z", modifierFlags: [])
         XCTAssertEqual(search.value as? String, "z")
         XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
-        // A stock NSSearchField also trips the hierarchy audit while its field editor is active.
-        try app.performAccessibilityAudit(for: .all.subtracting(.parentChild))
+        // AppKit exposes a transient field editor. Audit the complete tree after it resigns.
+        try audit(app, for: .all.subtracting([.parentChild, .sufficientElementDescription]))
         app.typeKey("o", modifierFlags: [.command, .shift])
         app.typeText("audit-focus\n")
         expectTerminalOutput("fixture received audit-focus", in: app)
         XCTAssertTrue((leftPane.value as? String)?.contains("fixture received audit-focus") == true)
         XCTAssertTrue(search.exists)
         XCTAssertEqual(search.value as? String, "z")
-        try app.performAccessibilityAudit()
+        try audit(app)
     }
 
     @MainActor
@@ -54,7 +54,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         XCTAssertEqual(tabs.count, 2)
         XCTAssertEqual((waitingTab.value as? NSNumber)?.boolValue, false)
         XCTAssertEqual((tabs.element(boundBy: 1).value as? NSNumber)?.boolValue, true)
-        try app.performAccessibilityAudit()
+        try audit(app)
     }
 
     @MainActor
@@ -95,5 +95,42 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     private func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
         let output = NSPredicate(format: "value CONTAINS %@", text)
         XCTAssertTrue(app.textViews.matching(output).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws
+    {
+        let fullScreenFrame = systemFullScreenButtonFrame(in: app)
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
+        try app.performAccessibilityAudit(for: types) { issue in
+            if self.isSystemFullScreenHierarchyIssue(issue, within: fullScreenFrame) {
+                print("AppKit full-screen button group reported a parent-child mismatch.")
+                return true
+            }
+            print("\(issue.compactDescription) \(issue.detailedDescription)")
+            if let element = issue.element, element.exists { print(element.debugDescription) }
+            return false
+        }
+    }
+
+    @MainActor
+    private func systemFullScreenButtonFrame(in app: XCUIApplication) -> CGRect {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 else {
+            return .null
+        }
+        let button = app.windows.firstMatch.buttons["_XCUI:FullScreenWindow"]
+        return button.exists ? button.frame : .null
+    }
+
+    @MainActor
+    private func isSystemFullScreenHierarchyIssue(
+        _ issue: XCUIAccessibilityAuditIssue, within buttonFrame: CGRect
+    ) -> Bool {
+        guard issue.auditType == .parentChild, !buttonFrame.isNull, let element = issue.element,
+            element.exists, element.elementType == .group, element.label.isEmpty
+        else { return false }
+        let frame = element.frame
+        return !frame.isEmpty && buttonFrame.contains(frame)
     }
 }

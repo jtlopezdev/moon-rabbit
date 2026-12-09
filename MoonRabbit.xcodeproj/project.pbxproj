@@ -281,6 +281,7 @@
 		100000000000000000000064 /* UI Tests Accessibility */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				COPY_PHASE_STRIP = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.accessibility.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
