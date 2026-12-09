@@ -58,7 +58,8 @@ mkdir -p "$vendor"
 git -C "$root" archive "$source_commit" | tar -xf - -C "$source"
 revision=$(cat "$source/Config/SwiftTermRevision")
 git -C "$swiftterm" archive "$revision" \
-    LICENSE Package.swift Plugins Sources scripts/regen_unicode_width_data.py swifterm-terminfo |
+    LICENSE LICENSE-MoonRabbit MOON-RABBIT.md Package.swift Plugins Sources \
+    scripts/regen_unicode_width_data.py swifterm-terminfo |
     tar -xf - -C "$vendor"
 printf '%s\n' "$revision" > "$source/Vendor/SwiftTermRevision"
 

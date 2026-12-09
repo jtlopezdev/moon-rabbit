@@ -75,9 +75,12 @@ extension TerminalWindowTests {
 
     @Test
     func failedBackgroundReleaseRetriesWithoutAnotherFocusEvent() async throws {
+        try #require(NSApplication.shared.modalWindow == nil)
         let fixture = try SecureKeyboardFixture()
         defer { fixture.app.close() }
+        try #require(fixture.app.delegate.hasTerminalKeyboardFocus(excluding: nil))
         fixture.toggle()
+        try #require(fixture.calls == [.enable])
         fixture.result = -50
         fixture.setActive(false)
         #expect(fixture.calls == [.enable, .disable])

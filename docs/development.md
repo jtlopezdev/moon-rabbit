@@ -6,13 +6,13 @@ Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm f
 
 Find logs, test results, coverage, the successful Release app, and its dSYM under `.build/check.*/`. [Commands and coverage thresholds](../README.md#development-checks)
 
-For fast feedback, run `make test-policy` to test the Swift policy directly. Run `make test-swiftterm` for standalone parser and command-history tests against the pinned, patched SwiftTerm dependency. Both commands share their test files with the full suite and reuse local build caches.
+For fast feedback, run `make test-policy` to test the Swift policy directly. Run `make test-swiftterm` for standalone parser and command-history tests against the pinned SwiftTerm fork. Both commands share their test files with the full suite and reuse local build caches.
 
-`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout with the patches in [Config](../Config/). GitHub Actions uses Xcode 26.6.
+`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. GitHub Actions uses Xcode 26.6.
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. It launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. It also runs the terminal host event regressions in an optimized build with coverage disabled. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
-Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision, patches, and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
+Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
 | Automated gate | Requirement |
 | --- | --- |
@@ -21,6 +21,12 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 | Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. In policy it allows Swift, Foundation, and CoreGraphics imports, rejects writable global and type properties, and flags common reads of ambient clock, randomness, and platform state. |
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
+
+### SwiftTerm integration
+
+Moon Rabbit pins an exact commit on its [SwiftTerm integration branch](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) in [Config/SwiftTermRevision](../Config/SwiftTermRevision). Put downstream changes in focused commits on that branch and keep published pins in its history. To adopt upstream changes, integrate them on the fork, update the pin, and run `make tools` and `make check`. Release archives include the pinned fork source and its license notices so the SwiftTerm checkout can be prepared offline.
+
+Start upstream pull requests on separate branches from SwiftTerm’s `main`. When the integration branch adopts an upstream fix, check whether it now covers the downstream behavior before removing any duplicate implementation.
 
 ### Accessibility checks
 
@@ -62,7 +68,7 @@ sleep 3; printf '\033]99;;All tests passed\033\\'
 
 ## Agent smoke tests
 
-In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, SwiftTerm patches, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. That job and the Release job run in parallel for regular Quality runs. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
+In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. That job and the Release job run in parallel for regular Quality runs. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
 
 New commits cancel the previous run for the same pull request. The Debug job summary shows first-party coverage when the coverage check passes. Failed jobs keep available logs and test result bundles for seven days.
 
@@ -84,7 +90,7 @@ The test runs OpenCode in stock zsh with an isolated profile, its standalone ser
 
 ## Performance diagnostics
 
-When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm revision or patches, or the session adapter also trigger a comparison.
+When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm pin, or the session adapter also trigger a comparison.
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 
