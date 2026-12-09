@@ -61,6 +61,30 @@ struct TerminalSplitWorkspacePlanTests {
         #expect(snapshot.directoryCandidates == ["/one", "/two", "/side"])
     }
 
+    @Test(arguments: [
+        (#"{"0":42,"1":"Review"}"#, "Review" as String?),
+        ("false", nil),
+    ])
+    func malformedTabTitlesLeaveTheRestOfTheWorkspaceIntact(
+        titles: String, secondTitle: String?
+    ) throws {
+        let data = Data(
+            """
+            {"version":1,"directories":["/one","/two"],"selectedTab":1,
+            "customTabTitles":\(titles),
+            "splits":{"1":{"direction":"below","directory":"/side","selectsSecondary":true}}}
+            """.utf8)
+        let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
+        let plan = try #require(
+            TerminalWorkspacePlan(
+                snapshot: snapshot, defaultPlan: login,
+                availableDirectories: snapshot.directoryCandidates))
+
+        #expect(plan.tabs.map(\.launchPlan.directory) == ["/one", "/two"])
+        #expect(plan.tabs.map(\.customTitle) == [nil, secondTitle] && plan.selectedTab == 1)
+        #expect(plan.tabs[1].split?.launchPlan.directory == "/side")
+    }
+
     private var malformedSplitWorkspace: Data {
         Data(
             #"""
