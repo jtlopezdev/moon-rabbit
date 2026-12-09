@@ -4,9 +4,10 @@
 """Loopback Messages API fixture for the pinned Claude Code smoke test."""
 
 import argparse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 import time
 
 
@@ -120,9 +121,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port_file", type=Path)
     args = parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", 0), MessagesHandler) as server:
+    print("Starting the Claude Messages fixture on loopback", flush=True)
+    # HTTPServer resolves a hostname at bind time. This fixture only needs the numeric address.
+    with ThreadingTCPServer(("127.0.0.1", 0), MessagesHandler) as server:
+        server.daemon_threads = True
         server.question_gate = args.port_file.parent / "workspace" / "release-question"
-        args.port_file.write_text(f"{server.server_port}\n", encoding="ascii")
+        args.port_file.write_text(f"{server.server_address[1]}\n", encoding="ascii")
         server.serve_forever()
 
 

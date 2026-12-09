@@ -7,6 +7,7 @@ from pathlib import Path
 import runpy
 import shutil
 import signal
+from socketserver import TCPServer
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -153,8 +154,34 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.assertFalse(self.arguments.exists())
         self.assertFalse(self.outputs.exists())
 
+    def test_model_startup_failure_preserves_its_diagnostic(self):
+        directory, _, _, _ = self.retained_build()
+        self.stub("mock-codex-responses.py", 'raise RuntimeError("fixture could not bind")\n', scripts=True)
+        result = self.run_smoke("--reuse-debug-build", directory)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("fixture could not bind", result.stderr)
+        self.assertIn("The mock model exited with status 1.", result.stderr)
+        self.assertFalse(self.arguments.exists())
+
 
 class ClaudeModelFixtureTests(unittest.TestCase):
+    def test_loopback_startup_publishes_the_port_without_reverse_dns(self):
+        def bind(server):
+            self.assertEqual(server.server_address, ("127.0.0.1", 0))
+            server.server_address = ("127.0.0.1", 12345)
+
+        with TemporaryDirectory() as directory:
+            port = Path(directory) / "port"
+            with (
+                patch("sys.argv", ["mock-claude-responses.py", str(port)]),
+                patch("socket.getfqdn", side_effect=AssertionError("unexpected hostname lookup")),
+                patch.object(TCPServer, "server_bind", bind),
+                patch.object(TCPServer, "server_activate"),
+                patch.object(TCPServer, "serve_forever"),
+            ):
+                CLAUDE_MODEL["main"]()
+            self.assertEqual(port.read_text(), "12345\n")
+
     def test_claude_fixture_rejects_failed_or_wrong_answers(self):
         tools = [{"name": "AskUserQuestion"}]
         response_for = CLAUDE_MODEL["choose_response"]

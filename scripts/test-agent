@@ -80,13 +80,21 @@ mkdir -p .build "$scratch/workspace" "$scratch/$agent" "$scratch/tmp"
 results="$(mktemp -d "$root/.build/$agent-smoke.XXXXXXXX")"
 python3 -B "scripts/mock-$agent-responses.py" "$scratch/port" > "$results/model.log" 2>&1 &
 server_pid=$!
-for ((attempt = 0; attempt < 100; attempt++)); do
-    [[ -s "$scratch/port" ]] && break
-    kill -0 "$server_pid" 2>/dev/null || break
+deadline=$((SECONDS + 20))
+while [[ ! -s "$scratch/port" ]] && kill -0 "$server_pid" 2>/dev/null && (( SECONDS < deadline )); do
     sleep 0.05
 done
 if [[ ! -s "$scratch/port" ]]; then
     printf 'error: The mock model did not start. See %s/model.log\n' "$results" >&2
+    if kill -0 "$server_pid" 2>/dev/null; then
+        printf 'The mock model was still running at the startup deadline.\n' >&2
+    else
+        status=0
+        wait "$server_pid" || status=$?
+        server_pid=
+        printf 'The mock model exited with status %s.\n' "$status" >&2
+    fi
+    cat "$results/model.log" >&2
     exit 1
 fi
 port="$(cat "$scratch/port")"
