@@ -57,9 +57,12 @@
                 window.contentView = nil
                 window.close()
             }
+            terminal.usesMetalLayerSurface = true
             try terminal.setUseMetal(true)
             let frame = try PendingMetalFrame(terminal)
             terminal.feed(text: "frame to finish after close")
+            terminal.publishFrameViewState(try #require(terminal.captureFrameViewState()))
+            try #require(terminal.renderLoop).signal()
             try await waitFor("Metal to reach the gated completion handler") {
                 frame.receivedCompletion()
             }
