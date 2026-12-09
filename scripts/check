@@ -136,8 +136,9 @@ while IFS= read -r -d '' path; do
     case "$path" in
         Sources/*) has_source=true ;;
         Tests/*) has_tests=true ;;
+        UITests/*) ;;
         Package.swift|scripts/latency/*|scripts/quality/*) ;;
-        *) fail "Place first-party Swift files under Sources/, Tests/, or scripts/, or in Package.swift: $path" ;;
+        *) fail "Place first-party Swift files under Sources/, Tests/, UITests/, or scripts/, or in Package.swift: $path" ;;
     esac
     files+=("$root/$path")
     if [[ "$path" == Sources/Policy/* ]]; then policy_files+=("$root/$path"); fi
@@ -202,7 +203,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 xcode_options=(
     -project "$project"
-    -scheme MoonRabbit
     -derivedDataPath "$derived_data"
     -clonedSourcePackagesDirPath "$root/.build/SourcePackages"
     -disableAutomaticPackageResolution
@@ -214,6 +214,7 @@ export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
 echo '==> Debug build and tests'
 debug_options=(
     "${xcode_options[@]}"
+    -scheme MoonRabbit
     -destination "platform=macOS,arch=$(uname -m)" ONLY_ACTIVE_ARCH=YES
     -configuration Debug -parallel-testing-enabled NO
 )
@@ -274,9 +275,26 @@ printf '%s\n' "$coverage_summary"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf '## Coverage\n\n%s\n' "$coverage_summary" >> "$GITHUB_STEP_SUMMARY"
 fi
+
+echo '==> macOS accessibility UI audits'
+accessibility_selection="$results/accessibility-test-selection"
+cat > "$accessibility_selection" <<'TESTS'
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testSplitTerminalWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testFindFeedbackInSplitWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()
+TESTS
+accessibility_results="$results/Tests-Accessibility.xcresult"
+check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
+    -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \
+    -parallel-testing-enabled NO -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES \
+    -resultBundlePath "$accessibility_results" test
+python3 -B scripts/check_test_results.py "$accessibility_selection" "$accessibility_results"
+
 echo '==> Release build and bundle'
 # Apply the app's architecture to SwiftPM dependencies as well.
 check_log "$results/release.log" xcodebuild "${xcode_options[@]}" \
+    -scheme MoonRabbit \
     -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
 release_app="$derived_data/Build/Products/Release/Moon Rabbit.app"
 release_executable="$release_app/Contents/MacOS/Moon Rabbit"
@@ -334,6 +352,7 @@ MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPubl
 TESTS
 release_test_options=(
     "${xcode_options[@]}"
+    -scheme MoonRabbit
     -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
     -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
     ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO ENABLE_TESTABILITY=YES

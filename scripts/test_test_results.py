@@ -17,17 +17,28 @@ POLICY_TEST = "MoonRabbitTests/PolicyTests/acceptsInput(mode:)"
 OPENCODE_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realOpenCodeQuestionLifecycleInZsh()"
 
 
-def report(*outcomes):
+def report(*outcomes, bundle="MoonRabbitTests", kind="Unit test bundle"):
     cases = [
         {"nodeType": "Test Case", "nodeIdentifier": identifier.split("/", 1)[1], "result": outcome}
         for identifier, outcome in outcomes
     ]
-    return {"testNodes": [{"nodeType": "Unit test bundle", "name": "MoonRabbitTests", "children": [
+    return {"testNodes": [{"nodeType": kind, "name": bundle, "children": [
         {"nodeType": "Test Suite", "children": cases},
     ]}]}
 
 
 class TestResultChecks(unittest.TestCase):
+    def test_ui_audits_require_a_recorded_pass(self):
+        test = "MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()"
+        target = {"bundle": "MoonRabbitUITests", "kind": "UI test bundle"}
+        self.assertEqual(verify_batch({test}, report((test, "Passed"), **target)), [])
+        self.assertEqual(
+            verify_batch({test}, report((test, "Skipped"), **target)), [f"{test}: Skipped"],
+        )
+        self.assertEqual(
+            verify_batch({test}, report(**target)), [f"{test}: missing from the test result"],
+        )
+
     def test_allows_only_the_dedicated_agent_smokes_to_skip_in_the_debug_batches(self):
         tests = (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST, POLICY_TEST)
         actual = report(*((test, "Skipped") for test in tests))

@@ -79,7 +79,9 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
 
     private func installControls() {
         feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        feedback.textColor = .secondaryLabelColor
+        feedback.textColor = .labelColor
+        feedback.backgroundColor = .windowBackgroundColor
+        feedback.drawsBackground = true
         feedback.maximumNumberOfLines = 0
         feedback.lineBreakMode = .byWordWrapping
         feedback.isHidden = true
