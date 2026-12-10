@@ -35,7 +35,7 @@ class StageReleaseTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name)
-        app = self.asset(directory / "app.zip", b"notarized app", "App ZIP")
+        app = self.asset(directory / "app.dmg", b"notarized disk image", "App DMG")
         symbols = self.asset(directory / "app-symbols.zip", b"matching symbols", "Symbols ZIP")
         self.candidate = Candidate("0.1.1", COMMIT, "Release notes\n\n- A fix", app, symbols)
         mock_gh = patch("stage_release.gh")
@@ -76,7 +76,7 @@ class StageReleaseTests(unittest.TestCase):
         ))
         self.assertEqual(create.kwargs["input_text"], f"{self.candidate.notes}\n\n{self.candidate.marker}\n")
         self.assertEqual(upload.args, (
-            "release", "upload", "v0.1.1", f"{app.path}#App ZIP", f"{symbols.path}#Symbols ZIP", "--repo", REPO,
+            "release", "upload", "v0.1.1", f"{app.path}#App DMG", f"{symbols.path}#Symbols ZIP", "--repo", REPO,
         ))
         self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
 

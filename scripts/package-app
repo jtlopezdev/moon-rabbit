@@ -5,7 +5,7 @@
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
-    printf 'usage: bash scripts/package-app <Moon Rabbit.app> <output.zip>\n' >&2
+    printf 'usage: bash scripts/package-app <Moon Rabbit.app> <output.zip|output.dmg>\n' >&2
     exit 2
 fi
 
@@ -23,8 +23,8 @@ if [[ ! -s "$swiftterm/LICENSE" ]]; then
     printf 'error: SwiftTerm license is missing. Run make tools before packaging.\n' >&2
     exit 1
 fi
-if [[ "$output" != *.zip || -d "$output" ]]; then
-    printf 'error: Expected a ZIP file path at %s\n' "$output" >&2
+if [[ ( "$output" != *.zip && "$output" != *.dmg ) || -d "$output" ]]; then
+    printf 'error: Expected a ZIP or DMG file path at %s\n' "$output" >&2
     exit 1
 fi
 status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
@@ -66,6 +66,15 @@ printf '%s\n' "$revision" > "$source/Vendor/SwiftTermRevision"
 cp "$source/LICENSE" "$contents/LICENSE"
 cp "$vendor/LICENSE" "$contents/SwiftTerm-LICENSE.txt"
 cp -R "$source/LICENSES" "$contents/LICENSES"
-ditto -c -k --sequesterRsrc "$contents" "$staging/package.zip"
-mv -f -- "$staging/package.zip" "$output"
+archive="$staging/package.${output##*.}"
+if [[ "$output" == *.dmg ]]; then
+    ln -s /Applications "$contents/Applications"
+    support="$contents/Source and Licenses"
+    mkdir -m 755 "$support"
+    mv "$source" "$contents/LICENSE" "$contents/SwiftTerm-LICENSE.txt" "$contents/LICENSES" "$support/"
+    hdiutil create -quiet -srcfolder "$contents" -volname 'Moon Rabbit' -fs HFS+ -format UDZO "$archive"
+else
+    ditto -c -k --sequesterRsrc "$contents" "$archive"
+fi
+mv -f -- "$archive" "$output"
 printf 'Packaged %s\n' "$output"
