@@ -61,7 +61,9 @@ final class SwiftTermSession: TerminalSession {
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
     var programStatuses: [ProgramStatus] { isClosed ? [] : programAttention.programStatuses }
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] { programAttention.attentionEpisodes }
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] {
+        isClosed ? [:] : programAttention.attentionEpisodes
+    }
 
     init(
         frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
@@ -214,6 +216,7 @@ extension SwiftTermSession: LocalProcessTerminalViewDelegate {
     }
 
     func processFailedToStart(source: TerminalView, error: LocalProcessError) {
+        guard !isClosed else { return }
         clipboard.deactivate()
         onEvent?(.launchFailed)
     }
@@ -234,6 +237,7 @@ extension SwiftTermSession: LocalProcessTerminalViewDelegate {
     }
 
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        guard !isClosed else { return }
         // A report is a hint to sample the local shell.
         onEvent?(.directoryReported)
     }
