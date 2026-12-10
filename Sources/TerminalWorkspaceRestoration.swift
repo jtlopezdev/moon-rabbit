@@ -47,7 +47,9 @@ struct TerminalWorkspaceRestoration {
     func snapshot(in application: NSApplication, controllers: [TerminalWindowController])
         -> TerminalWorkspaceSnapshot?
     {
-        workspaceWindow(in: application, controllers: controllers).map(snapshot)
+        let selection = TerminalWindowSelection.read(in: application)
+        let controller = selection.frontController(in: controllers) ?? controllers.first
+        return controller?.window.map(snapshot)
     }
 
     func save(_ snapshot: TerminalWorkspaceSnapshot?) {
@@ -93,15 +95,5 @@ struct TerminalWorkspaceRestoration {
         return .init(
             direction: direction, directory: secondary.captureWorkspaceDirectory(),
             selectsSecondary: controller.activePane === secondary)
-    }
-
-    private func workspaceWindow(
-        in application: NSApplication, controllers: [TerminalWindowController]
-    ) -> NSWindow? {
-        let focused = [application.keyWindow, application.mainWindow].compactMap { $0 }
-        let ordered = focused + application.orderedWindows
-        let windows = ordered.lazy.map { $0.sheetParent ?? $0 }
-        return windows.first { window in controllers.contains { $0.window === window } }
-            ?? controllers.first?.window
     }
 }
