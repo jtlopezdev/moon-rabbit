@@ -105,6 +105,30 @@ If you rebuild, stage the replacement as a new candidate and test its download. 
 
 Confirm immutable releases are enabled, then publish the draft as Latest after the tag and DMG checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
 
+## Publish the update feed
+
+Signed builds read [`updates/appcast.xml`](../updates/appcast.xml) from `main`. The first Sparkle-enabled release is a manual download for users on 0.1.0. Subsequent releases appear in **Moon Rabbit > Check for Updates…** and in Sparkle’s background checks. [Sparkle publishing guide](https://sparkle-project.org/documentation/publishing/)
+
+Before publishing the first build with Sparkle, rehearse the upgrade between two Developer ID–signed, notarized builds using a test feed and key. Install the older build in `/Applications` on a clean Mac or VM and eject the DMG. Open the update from the app menu. Start a foreground command and confirm that canceling the quit prompt keeps it running. Quit with approval and verify that the new build opens with the expected tabs and fresh shells. [Sparkle testing guide](https://sparkle-project.org/documentation/#6-test-sparkle-out)
+
+From the release maintainer’s Mac, use Sparkle’s `generate_appcast` to sign the exact DMG published on GitHub. Its signing key is in the login Keychain under the account `io.github.jtlopezdev.moonrabbit`. Keep a secure backup of the key. Find the pinned tools under `.build/SourcePackages/artifacts/sparkle/Sparkle/bin` after Xcode resolves the packages. [Sparkle key management](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)
+
+```sh
+tag=v0.2.0
+stage=$(mktemp -d)
+gh release download "$tag" --pattern '*.dmg' --dir "$stage"
+.build/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast \
+    --account io.github.jtlopezdev.moonrabbit \
+    --maximum-deltas 0 --embed-release-notes \
+    --link "https://github.com/jtlopezdev/moon-rabbit/releases/tag/$tag" \
+    --download-url-prefix "https://github.com/jtlopezdev/moon-rabbit/releases/download/$tag/" \
+    "$stage"
+```
+
+To show release notes in the update dialog, place a Markdown file next to the DMG with the same base name before generating the feed. Verify that the generated entry references the published DMG and its build number. Submit the generated `appcast.xml` as a replacement for `updates/appcast.xml` in a PR labeled `release:none`. Merging that PR makes the update available.
+
 ## Recover from a bad release
 
 Retain the last known-good download. If a stable release breaks, flag it in the release notes and mark the previous version as Latest when it is safe to use. Publish a fix with a higher version and build number for people who already installed the affected release. [GitHub’s release editing guidance](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository#editing-a-release)
+
+Restore the last known-good appcast to withdraw the affected build from in-app updates until the fix is available.

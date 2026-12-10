@@ -115,6 +115,12 @@ static void observeStartup(unsigned attempt) {
     BOOL isolated = [NSUserDefaults.standardUserDefaults objectForKey:isolationKey] != nil;
     if (isolated && defaults.readWorkspace && application.isRunning && application.delegate != nil &&
         [application.mainMenu itemWithTitle:@"File"] != nil && hasTerminalWindow(application)) {
+        NSString *feed = [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
+        NSMenu *applicationMenu = application.mainMenu.itemArray.firstObject.submenu;
+        if (([applicationMenu itemWithTitle:@"Check for Updates…"] != nil) != (feed.length > 0)) {
+            fprintf(stderr, "Release startup did not match the update menu to the configured feed.\n");
+            exit(1);
+        }
         fprintf(stderr, "Release startup confirmed the app menu and terminal window.\n");
         [application terminate:nil];
     } else if (attempt == 100) {

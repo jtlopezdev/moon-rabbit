@@ -262,6 +262,7 @@ check_release() {
     local release_test_options release_tests identifier release_test_results
     local expected_version="${MOON_RABBIT_RELEASE_VERSION:-}"
     local expected_build="${MOON_RABBIT_RELEASE_BUILD_NUMBER:-}"
+    local update_feed="${MOON_RABBIT_UPDATE_FEED_URL:-}"
     local release_options=("${xcode_options[@]}")
     local version_format='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
     if [[ -n "$expected_version" ]]; then
@@ -272,6 +273,7 @@ check_release() {
         [[ "$expected_build" =~ ^[1-9][0-9]*$ ]] || fail "Expected a positive integer release build number."
         release_options+=("CURRENT_PROJECT_VERSION=$expected_build")
     fi
+    release_options+=("MOON_RABBIT_UPDATE_FEED_URL=$update_feed")
 
     echo '==> Release build and bundle'
     # Apply the app's architecture to SwiftPM dependencies as well.
@@ -281,6 +283,8 @@ check_release() {
     release_app="$products/Release/Moon Rabbit.app"
     release_executable="$release_app/Contents/MacOS/Moon Rabbit"
     release_info="$release_app/Contents/Info.plist"
+    [[ "$(plutil -extract SUFeedURL raw -expect string -o - "$release_info")" == "$update_feed" ]] ||
+        fail "The Release update feed must match the requested URL."
     [[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
         fail "Release must display the name Moon Rabbit."
     [[ "$(plutil -extract CFBundleIdentifier raw -o - "$release_info")" == io.github.jtlopezdev.moonrabbit ]] ||

@@ -1,6 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -37,6 +38,18 @@ class PackageAppTests(unittest.TestCase):
         ):
             self.write_file(swiftterm / path)
         revision = self.commit_fixture(swiftterm)
+
+        sparkle = self.root / ".build/SourcePackages/checkouts/Sparkle"
+        self.sparkle_license = self.write_file(sparkle / "LICENSE")
+        self.sparkle_source = self.write_file(sparkle / "Sparkle/SPUUpdater.m")
+        sparkle_revision = self.commit_fixture(sparkle)
+        lockfile = self.write_file(
+            self.root / "MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        )
+        lockfile.write_text(
+            json.dumps({"pins": [{"identity": "sparkle", "state": {"revision": sparkle_revision}}]}),
+            encoding="utf-8",
+        )
 
         self.license = self.write_file(self.root / "LICENSE")
         self.notice = self.write_file(self.root / "LICENSES/Ghostty-MIT.txt")
@@ -90,6 +103,7 @@ class PackageAppTests(unittest.TestCase):
         for path, original in (
             ("LICENSE", self.license),
             ("LICENSES/Ghostty-MIT.txt", self.notice),
+            ("LICENSES/Sparkle.txt", self.sparkle_license),
             ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
             ("Source/Config/SwiftTermRevision", self.revision),
             ("Source/Vendor/SwiftTerm/LICENSE", self.swiftterm_license),
@@ -97,6 +111,7 @@ class PackageAppTests(unittest.TestCase):
             ("Source/Vendor/SwiftTerm/MOON-RABBIT.md", self.fork_notice),
             ("Source/Vendor/SwiftTerm/Sources/SwiftTerm.swift", self.swiftterm_source),
             ("Source/Vendor/SwiftTermRevision", self.revision),
+            ("Source/Vendor/Sparkle/Sparkle/SPUUpdater.m", self.sparkle_source),
         ):
             with self.subTest(path=path):
                 self.assertEqual((support_folder / path).read_bytes(), original.read_bytes())
