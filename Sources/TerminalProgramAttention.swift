@@ -22,6 +22,7 @@ extension ProgramStatus {
 final class TerminalProgramAttention {
     private weak var terminal: LocalProcessTerminalView?
     private let reports: TerminalAttentionReports
+    private let wait: @MainActor () async throws -> Void
     private var task: Task<Void, Never>?
 
     var programStatuses: [ProgramStatus] { reports.programStatuses }
@@ -29,12 +30,19 @@ final class TerminalProgramAttention {
 
     init(
         terminal: LocalProcessTerminalView,
+        wait: @escaping @MainActor () async throws -> Void = {
+            // Stock zsh does not tell the terminal when it returns to its prompt.
+            try await Task.sleep(for: .milliseconds(250), tolerance: .milliseconds(50))
+        },
         foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?
     ) {
         self.terminal = terminal
+        self.wait = wait
         reports = TerminalAttentionReports(foregroundJob: foregroundJob)
         terminal.setHostEventReceiver(reports)
     }
+
+    deinit { task?.cancel() }
 
     func watch() {
         guard reports.shouldWatch else {
@@ -42,11 +50,13 @@ final class TerminalProgramAttention {
             return
         }
         guard task == nil else { return }
-        task = Task { [weak self] in
-            // Stock zsh does not tell the terminal when it returns to its prompt.
-            let interval: Duration = .milliseconds(250)
-            while (try? await Task.sleep(for: interval, tolerance: .milliseconds(50))) != nil {
-                guard self?.poll() == true else { return }
+        task = Task { [weak self, wait] in
+            defer {
+                // A stopped task may finish after a new watch has started.
+                if !Task.isCancelled { self?.task = nil }
+            }
+            while !Task.isCancelled, (try? await wait()) != nil {
+                guard !Task.isCancelled, self?.poll() == true else { return }
             }
         }
     }
@@ -71,9 +81,7 @@ final class TerminalProgramAttention {
                 reports.clear(revisions: revisions)
             }
         }
-        if !reports.jobs.isEmpty { return true }
-        stop()
-        return false
+        return !reports.jobs.isEmpty
     }
 }
 
