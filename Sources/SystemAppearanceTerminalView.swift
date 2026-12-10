@@ -11,48 +11,6 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     weak var links: TerminalLinks?
     var onClipboardWrite: (@MainActor (Data) -> Void)?
     var onLinkRequest: (@MainActor (TerminalLinkRequest) -> Bool)?
-    var chooseScrollbackDestination: ScrollbackDestinationChooser =
-        chooseScrollbackExportDestination
-
-    private var canHandleTerminalMenuAction: Bool {
-        window?.firstResponder === self && window?.attachedSheet == nil
-    }
-
-    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(clearTerminalScrollback(_:)) {
-            return canHandleTerminalMenuAction && canScroll
-        }
-        if item.action == #selector(useSelectionForFind(_:)) { return canUseSelectionForFind }
-        if item.action == #selector(exportTerminalScrollback(_:)) { return exportWindow != nil }
-        return super.validateUserInterfaceItem(item)
-    }
-
-    @objc func clearTerminalScrollback(_ sender: Any?) {
-        guard canHandleTerminalMenuAction else { return }
-        clearScrollback()
-    }
-
-    private var canUseSelectionForFind: Bool {
-        canHandleTerminalMenuAction && getSelection()?.isEmpty == false
-    }
-
-    @objc func useSelectionForFind(_ sender: NSMenuItem) {
-        guard canUseSelectionForFind else { return }
-        performFindPanelAction(sender)
-    }
-
-    private var exportWindow: TerminalWindow? {
-        guard canHandleTerminalMenuAction, let window = window as? TerminalWindow,
-            window.canPresentSheet, window.scrollbackExports != nil
-        else { return nil }
-        return window
-    }
-
-    @objc func exportTerminalScrollback(_ sender: Any?) {
-        guard let window = exportWindow else { return }
-        window.scrollbackExports?.present(
-            scrollbackExportData(), in: window, choose: chooseScrollbackDestination)
-    }
 
     override func clipboardCopy(source: TerminalView, content: Data) {
         onClipboardWrite?(content)

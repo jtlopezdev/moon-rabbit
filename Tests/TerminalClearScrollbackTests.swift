@@ -21,9 +21,9 @@ extension TerminalWindowTests {
         }
         try prepareHistoricalSelection(in: terminal)
         let item = try clearScrollbackItem(in: app)
-        let active = try #require(terminal as? SystemAppearanceTerminalView)
-        #expect(active.validateUserInterfaceItem(item))
-        try performClear(item, in: terminal, app: app)
+        item.menu?.update()
+        #expect(item.isEnabled)
+        try sendClear(item, in: app)
         expectClearedHistory(in: terminal)
         #expect(scrollbackText(sibling).contains("archive-marker"))
         #expect(terminal.process.running && controller.window?.firstResponder === terminal)
@@ -53,9 +53,9 @@ extension TerminalWindowTests {
             scrollbackText(terminal).contains("alternate marker") && !terminal.canScroll
         }
         let item = try clearScrollbackItem(in: app)
-        let active = try #require(terminal as? SystemAppearanceTerminalView)
-        #expect(!active.validateUserInterfaceItem(item))
-        try performClear(item, in: terminal, app: app)
+        item.menu?.update()
+        #expect(!item.isEnabled)
+        try sendClear(item, in: app)
         #expect(scrollbackText(terminal).contains("alternate marker"))
         #expect(
             String(decoding: terminal.getBufferAsData(kind: .normal), as: UTF8.self)
@@ -69,7 +69,7 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        let terminal = try #require(controller.terminal as? SystemAppearanceTerminalView)
+        let terminal = controller.terminal
         try await waitFor("the scrollback fixture to print its history") {
             scrollbackText(terminal).contains("live-tail") && terminal.canScroll
         }
@@ -78,8 +78,9 @@ extension TerminalWindowTests {
         alert.beginSheetModal(for: window, completionHandler: nil)
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
-        #expect(!terminal.validateUserInterfaceItem(item))
-        try performClear(item, in: terminal, app: app)
+        item.menu?.update()
+        #expect(!item.isEnabled)
+        try sendClear(item, in: app)
         #expect(scrollbackText(terminal).contains("archive-marker"))
     }
 
@@ -103,16 +104,14 @@ extension TerminalWindowTests {
     private func clearScrollbackItem(in app: AppFixture) throws -> NSMenuItem {
         let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
         let item = try #require(edit.item(withTitle: "Clear Scrollback"))
-        #expect(item.target == nil)
+        #expect(item.target === app.delegate)
         #expect(item.keyEquivalent == "k" && item.keyEquivalentModifierMask == .command)
         return item
     }
 
-    private func performClear(
-        _ item: NSMenuItem, in terminal: LocalProcessTerminalView, app: AppFixture
-    ) throws {
+    private func sendClear(_ item: NSMenuItem, in app: AppFixture) throws {
         let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: terminal, from: item))
+        try #require(app.application.sendAction(action, to: item.target, from: item))
     }
 
     private func scrollbackText(_ terminal: LocalProcessTerminalView) -> String {

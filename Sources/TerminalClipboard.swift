@@ -11,6 +11,7 @@ final class TerminalClipboard {
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
     private let foregroundJob: @Sendable () -> TerminalForegroundJob?
     private weak var sheet: NSWindow?
+    var isActivePane: (@MainActor () -> Bool)?
 
     init(
         terminal: SystemAppearanceTerminalView, pasteboard: NSPasteboard,
@@ -43,6 +44,7 @@ final class TerminalClipboard {
     }
 
     func deactivate() {
+        isActivePane = nil
         terminal?.onClipboardWrite = nil
         terminal?.clipboardReadRequestHandler = { _ in nil }
         terminal = nil
@@ -55,7 +57,7 @@ final class TerminalClipboard {
         guard let terminal, let process = terminal.process,
             process.running, process.shellPid > 0,
             let window = terminal.window, isTargetWindow(window),
-            focusedPane(in: window) === terminal,
+            isActivePane?() == true,
             let text = String(data: content, encoding: .utf8)
         else { return }
         pasteboard.clearContents()
@@ -101,17 +103,8 @@ final class TerminalClipboard {
     }
 
     private func currentTarget() -> TerminalForegroundJob? {
-        guard let terminal, let window = terminal.window,
-            isActive(terminal, in: window)
-        else { return nil }
+        // A standalone terminal can confirm reads. Only an owned active pane can write.
+        guard terminal?.window != nil, isActivePane?() != false else { return nil }
         return foregroundJob()
-    }
-
-    private func isActive(_ terminal: NSView, in window: NSWindow) -> Bool {
-        focusedPane(in: window).map { $0 === terminal } ?? true
-    }
-
-    private func focusedPane(in window: NSWindow) -> NSView? {
-        (window.windowController as? TerminalWindowController)?.terminalView
     }
 }

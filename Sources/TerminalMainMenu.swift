@@ -34,9 +34,11 @@ extension TerminalApplicationDelegate {
             withTitle: "Close", action: #selector(closeFromMenu(_:)), keyEquivalent: "w"
         ).target = self
         file.addItem(.separator())
-        let export = #selector(SystemAppearanceTerminalView.exportTerminalScrollback(_:))
-        file.addItem(withTitle: "Export Scrollback…", action: export, keyEquivalent: "s")
-            .keyEquivalentModifierMask = [.command, .shift]
+        let export = file.addItem(
+            withTitle: "Export Scrollback…", action: #selector(exportScrollback(_:)),
+            keyEquivalent: "s")
+        export.target = self
+        export.keyEquivalentModifierMask = [.command, .shift]
         return file
     }
 
@@ -56,8 +58,10 @@ extension TerminalApplicationDelegate {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(
             withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        let clear = #selector(SystemAppearanceTerminalView.clearTerminalScrollback(_:))
-        edit.addItem(withTitle: "Clear Scrollback", action: clear, keyEquivalent: "k")
+        edit.addItem(
+            withTitle: "Clear Scrollback", action: #selector(clearScrollback(_:)),
+            keyEquivalent: "k"
+        ).target = self
         edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
         return edit
     }
@@ -93,5 +97,30 @@ extension TerminalApplicationDelegate {
         case .window(let window): window.performClose(sender)
         case nil: break
         }
+    }
+}
+
+extension TerminalApplicationDelegate {
+    func makeFindMenu() -> NSMenu {
+        let menu = NSMenu(title: "Find")
+        addFindItem("Find…", action: .showFindPanel, key: "f", to: menu)
+        addFindItem("Find Next", action: .next, key: "g", to: menu)
+        addFindItem("Find Previous", action: .previous, key: "G", to: menu)
+        let selection = menu.addItem(
+            withTitle: "Use Selection for Find",
+            action: #selector(useSelectionForFind(_:)),
+            keyEquivalent: "e")
+        selection.target = self
+        selection.tag = Int(NSFindPanelAction.setFindString.rawValue)
+        return menu
+    }
+
+    private func addFindItem(
+        _ title: String, action: NSFindPanelAction, key: String, to menu: NSMenu
+    ) {
+        let item = menu.addItem(
+            withTitle: title, action: #selector(findInTerminal(_:)), keyEquivalent: key)
+        item.target = self
+        item.tag = Int(action.rawValue)
     }
 }

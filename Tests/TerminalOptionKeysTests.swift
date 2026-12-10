@@ -7,6 +7,21 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func optionMetaMenuWorksWithAnInjectedTerminalSession() throws {
+        let sessions = CompositionSessions()
+        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        defer { app.close() }
+        let session = try #require(sessions.created.first)
+        let view = try #require(app.application.mainMenu?.item(withTitle: "View")?.submenu)
+        let item = try #require(view.item(withTitle: "Option as Meta for Text"))
+        view.update()
+        #expect(item.isEnabled && item.state == .on)
+        view.performActionForItem(at: view.index(of: item))
+        view.update()
+        #expect(!session.optionAsMetaKey && item.state == .off)
+    }
+
+    @Test
     func optionKeysKeepMetaLayoutTextAndWordEditing() async throws {
         let app = AppFixture(optionFixture)
         defer { app.close() }

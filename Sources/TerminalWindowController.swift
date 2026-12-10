@@ -27,6 +27,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
     }
     var canPerformPaneCommands: Bool { paneActionWindow != nil && !activePane.session.isClosed }
+    var focusedCommandSession: (any TerminalSession)? {
+        guard canPerformPaneCommands, window?.firstResponder === terminalView else { return nil }
+        return activePane.session
+    }
     var canCloseFocusedPane: Bool { paneActionWindow != nil }
     var canSplit: Bool { panes.count == 1 && canPerformPaneCommands }
     var canFocusOtherPane: Bool { panes.count > 1 && paneActionWindow != nil }
@@ -186,6 +190,10 @@ extension TerminalWindowController {
     private func installAppearance(for pane: TerminalPane, theme: TerminalTheme) {
         pane.session.onEvent = { [weak self, weak pane] event in
             if let pane { self?.receive(event, from: pane) }
+        }
+        pane.session.isActivePane = { [weak self, weak pane] in
+            guard let pane else { return false }
+            return self?.activePane === pane
         }
         pane.session.installAppearance(theme: theme)
     }

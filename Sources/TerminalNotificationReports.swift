@@ -1,7 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
 import Synchronization
 
 final class TerminalNotificationReports: Sendable {
@@ -10,12 +9,12 @@ final class TerminalNotificationReports: Sendable {
         TerminalNotificationMessage.payloadLimit, KittyNotificationFragment.payloadPrefixLimit)
     private let kitty = Mutex(KittyNotificationAssembly())
 
-    func receive(_ event: TerminalOscEvent) -> TerminalNotificationMessage? {
-        guard event.code == 99 else {
-            return TerminalNotificationMessage.decode(code: event.code, payload: event.payload)
+    func receive(code: Int, payload: [UInt8]) -> TerminalNotificationMessage? {
+        guard code == 99 else {
+            return TerminalNotificationMessage.decode(code: code, payload: payload)
         }
         return kitty.withLock { state in
-            let result = state.receiving(event.payload)
+            let result = state.receiving(payload)
             state = result.state
             return result.message
         }

@@ -11,10 +11,10 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        let terminal = try #require(controller.terminal as? SystemAppearanceTerminalView)
         let item = try exportScrollbackItem(in: app)
-        #expect(terminal.validateUserInterfaceItem(item))
-        try sendExport(item, to: terminal, in: app)
+        item.menu?.update()
+        #expect(item.isEnabled)
+        try sendExport(item, in: app)
         try await waitFor("an Export Scrollback save panel on the terminal window") {
             window.attachedSheet is NSSavePanel
         }
@@ -22,10 +22,11 @@ extension TerminalWindowTests {
         defer { panel.cancel(nil) }
         #expect(panel.nameFieldStringValue == "Scrollback.txt")
         #expect(panel.allowedContentTypes == [.plainText])
-        #expect(!terminal.validateUserInterfaceItem(item))
+        item.menu?.update()
+        #expect(!item.isEnabled)
         let blocked = ExportDestinationProbe()
-        terminal.chooseScrollbackDestination = blocked.choose
-        try sendExport(item, to: terminal, in: app)
+        app.delegate.scrollbackExports.chooseDestination = blocked.choose
+        try sendExport(item, in: app)
         #expect(blocked.window == nil)
     }
 
@@ -147,11 +148,10 @@ extension TerminalWindowTests {
     func chooseExportDestination(on view: LocalProcessTerminalView, in app: AppFixture)
         throws -> ExportDestinationProbe
     {
-        let terminal = try #require(view as? SystemAppearanceTerminalView)
-        let window = try #require(terminal.window)
+        let window = try #require(view.window)
         let chooser = ExportDestinationProbe()
-        terminal.chooseScrollbackDestination = chooser.choose
-        try sendExport(exportScrollbackItem(in: app), to: terminal, in: app)
+        app.delegate.scrollbackExports.chooseDestination = chooser.choose
+        try sendExport(exportScrollbackItem(in: app), in: app)
         #expect(chooser.window === window)
         return chooser
     }
@@ -208,17 +208,15 @@ extension TerminalWindowTests {
     private func exportScrollbackItem(in app: AppFixture) throws -> NSMenuItem {
         let fileMenu = try #require(app.application.mainMenu?.item(withTitle: "File")?.submenu)
         let item = try #require(fileMenu.item(withTitle: "Export Scrollback…"))
-        #expect(item.target == nil)
+        #expect(item.target === app.delegate)
         #expect(item.keyEquivalent.lowercased() == "s")
         #expect(item.keyEquivalentModifierMask == [.command, .shift])
         return item
     }
 
-    private func sendExport(
-        _ item: NSMenuItem, to terminal: SystemAppearanceTerminalView, in app: AppFixture
-    ) throws {
+    private func sendExport(_ item: NSMenuItem, in app: AppFixture) throws {
         let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: terminal, from: item))
+        try #require(app.application.sendAction(action, to: item.target, from: item))
     }
 }
 

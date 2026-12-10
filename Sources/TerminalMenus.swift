@@ -99,13 +99,6 @@ extension TerminalApplicationDelegate {
 }
 
 extension TerminalApplicationDelegate: NSMenuItemValidation {
-    private var optionMetaTerminal: SystemAppearanceTerminalView? {
-        guard let controller = activeController, controller.canPerformPaneCommands else {
-            return nil
-        }
-        return controller.window?.firstResponder as? SystemAppearanceTerminalView
-    }
-
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(renameTab(_:)) { return tabRenameWindow != nil }
         if item.action == #selector(selectNumberedTab(_:)) { return numberedTab(for: item) != nil }
@@ -117,19 +110,11 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         switch item.action {
         case #selector(splitPane(_:)): return activeController?.canSplit == true
         case #selector(focusOtherPane(_:)): return activeController?.canFocusOtherPane == true
-        case #selector(toggleOptionAsMeta(_:)):
-            let terminal = optionMetaTerminal
-            item.state = terminal?.optionAsMetaKey == true ? .on : .off
-            return terminal != nil
         case #selector(findInTerminal(_:)), #selector(zoomTerminalText(_:)),
             #selector(navigateTerminalHistory(_:)):
             return activeController?.canPerformPaneCommands == true
-        default: return true
+        default: return validateFocusedTerminalCommand(item)
         }
-    }
-
-    @objc private func toggleOptionAsMeta(_ sender: NSMenuItem) {
-        optionMetaTerminal?.optionAsMetaKey.toggle()
     }
 }
 
