@@ -231,12 +231,25 @@ jobs:
   release:
     name: Release app and optimized tests
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: macos-26
+    runs-on: getmac-tahoe
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify pinned Xcode
+        run: |
+          developer_dir="$DEVELOPER_DIR"
+          if [[ ! -d "$developer_dir" ]]; then
+            developer_dir="$(env -u DEVELOPER_DIR xcode-select --print-path)"
+          fi
+          version="$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)"
+          printf '%s\n' "$version"
+          if [[ "$version" != $'Xcode 26.6\nBuild version 17F113' ]]; then
+            echo '::error::Release checks require Xcode 26.6 (17F113).'
+            exit 1
+          fi
+          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
       - name: Run Release checks
         id: checks
         run: bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
