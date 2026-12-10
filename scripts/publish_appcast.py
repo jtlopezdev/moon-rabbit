@@ -106,7 +106,7 @@ def verify_signature(dmg, signature):
     with (ROOT / "Config/MoonRabbit-Info.plist").open("rb") as info:
         public_key = plistlib.load(info)["SUPublicEDKey"]
     subprocess.run(
-        ["swift", ROOT / "scripts/verify-sparkle-signature.swift", public_key, signature, dmg], check=True,
+        ["swift", ROOT / "scripts/quality/VerifySparkleSignature.swift", public_key, signature, dmg], check=True,
     )
 
 
