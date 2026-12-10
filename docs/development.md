@@ -92,7 +92,7 @@ The test runs OpenCode in stock zsh with an isolated profile, its standalone ser
 
 ## Performance diagnostics
 
-When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm pin, or the session adapter also trigger a comparison.
+When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline. Changes to the benchmark, the SwiftTerm pin, or the session adapter also trigger a comparison. The workflow builds and measures both revisions in the same GetMac VM using Xcode 26.6. [GetMac runner image](https://getmac.io/docs/runner-images/workflow-labels)
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 
