@@ -5,6 +5,14 @@ struct AttentionEpisodes: Equatable, Sendable {
     private(set) var current: [TerminalTabIndicator: UInt64] = [:]
     private var revision: UInt64 = 0
 
+    static func visible(
+        _ episodes: [TerminalTabIndicator: UInt64], running: Bool
+    ) -> [TerminalTabIndicator: UInt64] {
+        var visible = episodes
+        if !running { visible[.needsInput] = nil }
+        return visible
+    }
+
     func observing(_ statuses: [ProgramStatus]) -> Self {
         var next = self
         next.observe(.needsInput, present: ProgramAttention.needsInput(for: statuses))

@@ -12,6 +12,13 @@ struct ShellLaunchPlanTests {
         #expect(plan.directory == "/home")
     }
 
+    @Test(arguments: [("/bin/zsh", "zsh"), ("utility", "utility"), ("/", "Shell"), ("", "Shell")])
+    func usesTheExecutableBasenameAsTheShellTitle(executable: String, expected: String) {
+        let plan = ShellLaunchPlan(
+            executable: executable, arguments: [], argumentZero: "fixture", directory: "/home")
+        #expect(plan.shellName == expected)
+    }
+
     @Test(arguments: [nil, "", "fish", "/"] as [String?])
     func fallsBackWhenTheAccountHasNoAbsoluteShell(shell: String?) {
         let plan = ShellLaunchPlan.login(shell: shell, homeDirectory: "/home")

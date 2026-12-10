@@ -10,6 +10,19 @@ struct TerminalTabIndicatorTests {
         #expect(terminalTabIndicator(needsInput: false, hasReadyResult: false) == nil)
     }
 
+    @Test(arguments: [
+        ([] as [TerminalTabIndicator], nil as TerminalTabIndicator?),
+        ([.needsInput], .needsInput),
+        ([.resultReady, .resultReady], .resultReady),
+        ([.resultReady, .needsInput], .needsInput),
+        ([.needsInput, .resultReady], .needsInput),
+    ])
+    func choosesAStatusAcrossPanes(
+        panes: [TerminalTabIndicator], expected: TerminalTabIndicator?
+    ) {
+        #expect(TerminalTabIndicator.across(panes) == expected)
+    }
+
     @Test(arguments: TerminalTheme.allCases)
     func eachThemeHasTwoDifferentFourteenPointMarks(_ theme: TerminalTheme) {
         let completed = theme.resultReadyPixels.rows

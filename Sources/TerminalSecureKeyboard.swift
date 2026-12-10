@@ -41,14 +41,21 @@ final class TerminalSecureKeyboard: NSObject, NSMenuItemValidation {
     }
 
     @objc private func toggle(_ item: NSMenuItem) {
-        requested = !requested && !held
+        requested = keyboardState.requestedAfterToggle
         refresh()
         item.state = menuState
     }
 
+    private var keyboardState: SecureKeyboardState {
+        SecureKeyboardState(requested: requested, held: held)
+    }
+
     private var menuState: NSControl.StateValue {
-        guard requested == held else { return .mixed }
-        return held ? .on : .off
+        switch keyboardState {
+        case .off: .off
+        case .on: .on
+        case .pending: .mixed
+        }
     }
 
     func refresh(excluding window: TerminalWindow? = nil) {

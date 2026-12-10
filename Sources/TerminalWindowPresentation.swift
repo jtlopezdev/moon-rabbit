@@ -22,9 +22,7 @@ extension TerminalWindowController {
 
     func updateTabBadge() {
         let indicators = terminalPanes.compactMap(\.tabIndicator)
-        let program = terminalTabIndicator(
-            needsInput: indicators.contains(.needsInput),
-            hasReadyResult: indicators.contains(.resultReady))
+        let program = TerminalTabIndicator.across(indicators)
         let badge = terminalTabBadge(
             program: program, hasUnreadBell: terminalPanes.contains(where: \.hasUnreadBell))
         terminalWindow?.setTabBadge(badge)

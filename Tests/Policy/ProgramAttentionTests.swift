@@ -4,6 +4,16 @@ import Testing
 
 struct ProgramAttentionTests {
     @Test
+    func acknowledgingStatusPreservesTitleAttention() {
+        let status = ProgramStatus(
+            id: "", state: .working, isAcknowledged: false, app: "codex", titleRequiresAction: true)
+        let acknowledged = status.acknowledged
+        #expect(acknowledged.isAcknowledged && acknowledged.needsInput)
+        #expect(acknowledged.id == status.id && acknowledged.state == status.state)
+        #expect(acknowledged.app == status.app)
+    }
+
+    @Test
     func recognizesExplicitBlocksAtAnyRecordDepth() {
         let blocked = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
         let root = ProgramStatus(id: "", state: .blocked, isAcknowledged: false)
