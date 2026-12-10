@@ -123,7 +123,8 @@ jobs:
           build=$(git rev-list --count HEAD)
           MOON_RABBIT_RELEASE_BUILD_NUMBER="$build" \
             bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
-      - name: Sign the checked app with Developer ID
+      - name: Sign the checked app and disk image with Developer ID
+        id: sign-dmg
         env:
           RELEASE_APP: ${{ steps.checks.outputs.release_app }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
@@ -133,17 +134,17 @@ jobs:
           : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in the macos-signing environment}"
           : "${APPLE_CERTIFICATE_BASE64:?Set APPLE_CERTIFICATE_BASE64 in the macos-signing environment}"
           : "${APPLE_CERTIFICATE_PASSWORD:?Set APPLE_CERTIFICATE_PASSWORD in the macos-signing environment}"
-          umask 077
           signing_dir=$(mktemp -d "$RUNNER_TEMP/moon-rabbit-signing.XXXXXXXX")
           keychain="$signing_dir/signing.keychain-db"
           trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf -- "$signing_dir"' EXIT
           keychain_password=$(openssl rand -hex 32)
           security create-keychain -p "$keychain_password" "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$signing_dir/certificate.p12"
+          (umask 077; printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$signing_dir/certificate.p12")
           security import "$signing_dir/certificate.p12" -k "$keychain" \
             -P "$APPLE_CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign
           rm "$signing_dir/certificate.p12"
+          unset APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
           security list-keychains -d user -s "$keychain"
           identity=$(security find-identity -v -p codesigning "$keychain" | awk -v team="$APPLE_TEAM_ID" '
@@ -154,9 +155,19 @@ jobs:
           codesign --force --sign "$identity" --keychain "$keychain" --timestamp --options runtime \
             --entitlements Config/MoonRabbit-Release.entitlements "$RELEASE_APP"
           codesign --verify --deep --strict --verbose=2 "$RELEASE_APP"
-      - name: Notarize the distribution ZIP and staple the app
+
+          info="$RELEASE_APP/Contents/Info.plist"
+          version=$(plutil -extract CFBundleShortVersionString raw -o - "$info")
+          build=$(plutil -extract CFBundleVersion raw -o - "$info")
+          bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$info")
+          dmg="$RUNNER_TEMP/moon-rabbit-$version-build-$build-arm64-run-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.dmg"
+          bash scripts/package-app "$RELEASE_APP" "$dmg"
+          codesign --sign "$identity" --keychain "$keychain" --timestamp --identifier "$bundle_id.dmg" "$dmg"
+          codesign --verify --strict --verbose=2 "$dmg"
+          printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
+      - name: Notarize and staple the disk image
         env:
-          RELEASE_APP: ${{ steps.checks.outputs.release_app }}
+          RELEASE_DMG: ${{ steps.sign-dmg.outputs.dmg }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
@@ -164,9 +175,7 @@ jobs:
           : "${APPLE_ID:?Set APPLE_ID in the macos-signing environment}"
           : "${APPLE_NOTARY_PASSWORD:?Set APPLE_NOTARY_PASSWORD in the macos-signing environment}"
           notary_auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_NOTARY_PASSWORD")
-          archive="$RUNNER_TEMP/moon-rabbit-notary.zip"
-          bash scripts/package-app "$RELEASE_APP" "$archive"
-          submission=$(xcrun notarytool submit "$archive" "${notary_auth[@]}" --output-format json)
+          submission=$(xcrun notarytool submit "$RELEASE_DMG" "${notary_auth[@]}" --output-format json)
           submission_id=$(jq -er '.id | strings' <<< "$submission")
           printf 'Apple notarization submission %s\n' "$submission_id"
           result=$(xcrun notarytool wait "$submission_id" "${notary_auth[@]}" --timeout 60m --output-format json)
@@ -178,40 +187,52 @@ jobs:
             echo '::error::Resolve Apple notarization issues before distributing the app.'
             exit 1
           fi
-          xcrun stapler staple "$RELEASE_APP"
-      - name: Package the app and verify the download
+          xcrun stapler staple "$RELEASE_DMG"
+      - name: Verify the disk image and package matching symbols
         id: package
         env:
-          RELEASE_APP: ${{ steps.checks.outputs.release_app }}
+          RELEASE_DMG: ${{ steps.sign-dmg.outputs.dmg }}
           RELEASE_SYMBOLS: ${{ steps.checks.outputs.release_symbols }}
           QUALITY_URL: ${{ needs.quality.outputs.url }}
         run: |
-          info="$RELEASE_APP/Contents/Info.plist"
+          hdiutil verify -quiet "$RELEASE_DMG"
+          codesign --verify --strict --verbose=2 "$RELEASE_DMG"
+          xcrun stapler validate "$RELEASE_DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$RELEASE_DMG"
+
+          mount_point=$(mktemp -d "$RUNNER_TEMP/moon-rabbit-dmg.XXXXXXXX")
+          hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount_point" "$RELEASE_DMG"
+          trap 'hdiutil detach "$mount_point" -quiet' EXIT
+          [[ $(readlink "$mount_point/Applications") == /Applications ]] || {
+            echo '::error::The disk image must have a shortcut to Applications.'
+            exit 1
+          }
+          for entry in LICENSE SwiftTerm-LICENSE.txt LICENSES Source; do
+            [[ -e "$mount_point/Source and Licenses/$entry" ]] || {
+              echo "::error::The disk image is missing Source and Licenses/$entry."
+              exit 1
+            }
+          done
+          mounted_app="$mount_point/Moon Rabbit.app"
+          codesign --verify --deep --strict --verbose=2 "$mounted_app"
+          info="$mounted_app/Contents/Info.plist"
           version=$(plutil -extract CFBundleShortVersionString raw -o - "$info")
           build=$(plutil -extract CFBundleVersion raw -o - "$info")
           minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - "$info")
-          package="$RUNNER_TEMP/moon-rabbit-$version-build-$build-arm64-run-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          bash scripts/package-app "$RELEASE_APP" "$package.zip"
-          bash scripts/package-symbols "$RELEASE_APP" "$RELEASE_SYMBOLS" "$package-symbols.zip"
+          symbols="${RELEASE_DMG%.dmg}-symbols.zip"
+          bash scripts/package-symbols "$mounted_app" "$RELEASE_SYMBOLS" "$symbols"
 
-          verification_dir=$(mktemp -d "$RUNNER_TEMP/moon-rabbit-download.XXXXXXXX")
-          ditto -x -k "$package.zip" "$verification_dir"
-          downloaded_app="$verification_dir/Moon Rabbit.app"
-          codesign --verify --deep --strict --verbose=2 "$downloaded_app"
-          xcrun stapler validate "$downloaded_app"
-          syspolicy_check distribution "$downloaded_app"
-
-          app_sha256=$(shasum -a 256 "$package.zip" | awk '{print $1}')
-          symbols_sha256=$(shasum -a 256 "$package-symbols.zip" | awk '{print $1}')
+          app_sha256=$(shasum -a 256 "$RELEASE_DMG" | awk '{print $1}')
+          symbols_sha256=$(shasum -a 256 "$symbols" | awk '{print $1}')
           {
             printf 'version=%s\nbuild=%s\nminimum_macos=%s\n' "$version" "$build" "$minimum_macos"
-            printf 'app=%s\napp_name=%s\napp_sha256=%s\n' "$package.zip" "${package##*/}.zip" "$app_sha256"
+            printf 'app=%s\napp_name=%s\napp_sha256=%s\n' "$RELEASE_DMG" "${RELEASE_DMG##*/}" "$app_sha256"
             printf 'symbols=%s\nsymbols_name=%s\nsymbols_sha256=%s\n' \
-              "$package-symbols.zip" "${package##*/}-symbols.zip" "$symbols_sha256"
+              "$symbols" "${symbols##*/}" "$symbols_sha256"
           } >> "$GITHUB_OUTPUT"
           {
             printf 'Signed Moon Rabbit %s (build %s, arm64) from `%s`.\n\n' "$version" "$build" "$GITHUB_SHA"
-            printf 'SHA-256 of `%s` is `%s`.\n\n' "${package##*/}.zip" "$app_sha256"
+            printf 'SHA-256 of `%s` is `%s`.\n\n' "${RELEASE_DMG##*/}" "$app_sha256"
             printf '[Passing Quality run](%s)\n' "$QUALITY_URL"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload matching debug symbols
@@ -259,7 +280,7 @@ jobs:
           path: ${{ runner.temp }}/release
           merge-multiple: true
           skip-decompress: true
-      - name: Upload the signed ZIP and matching symbols to a draft
+      - name: Upload the signed DMG and matching symbols to a draft
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.sign.outputs.version }}

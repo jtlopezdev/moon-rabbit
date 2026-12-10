@@ -16,9 +16,9 @@ The preview has an ad hoc development signature. Gatekeeper blocks a quarantined
 
 The first public release uses the MoonRabbit app target’s `MARKETING_VERSION` of `0.1.0` and the GitHub tag `v0.1.0`. After the first release, the signing workflow uses Release Drafter to choose the next version for the selected `main` commit and passes that version to Xcode. Keep the bundle identifier `io.github.jtlopezdev.moonrabbit` across releases. If the app launches without a saved theme of its own, it copies a valid saved theme from the earlier `local.moonrabbit.app` preview.
 
-Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the complete history of the selected `main` commit. The build number increases as `main` advances, and rebuilding the same commit keeps its build number. The ZIP names include the workflow run and attempt to distinguish repeat builds. [Apple’s bundle version guide](https://developer.apple.com/help/glossary/build-string/) · [GitHub’s run variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the complete history of the selected `main` commit. The build number increases as `main` advances, and rebuilding the same commit keeps its build number. Download filenames include the workflow run and attempt to distinguish repeat builds. [Apple’s bundle version guide](https://developer.apple.com/help/glossary/build-string/) · [GitHub’s run variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
 
-**Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes, and `unknown` means the build had no Git revision. Packaging requires the app's stamped commit to match the clean checkout used for the source ZIP.
+**Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes, and `unknown` means the build had no Git revision. Packaging requires the app's stamped commit to match the clean checkout used for the bundled source.
 
 ## Classify pull requests while reviewing them
 
@@ -57,24 +57,24 @@ base64 -i "/path/to/Developer ID Application.p12" | tr -d '\n' |
 ## Build a signed release candidate
 
 1. Wait for Quality to pass on `main`. After the first release, the workflow stops before signing if the release range includes unclassified changes or has no changes labeled for release.
-2. Open **Actions > Signed macOS build > Run workflow** and select `main`. The workflow requires a passing Quality run for the selected commit. It signs the Release app with Hardened Runtime, submits the full distribution ZIP to Apple, staples the ticket to the app, then rebuilds the ZIP and checks the extracted app with the macOS distribution policy. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
-3. Open **Review the verified Moon Rabbit draft** in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches **Moon Rabbit for Apple silicon (.zip)** and **Debug symbols (.zip)** and verifies their GitHub SHA-256 digests. The app ZIP includes the GPL text, third-party notices, and the matching app and SwiftTerm source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+2. Open **Actions > Signed macOS build > Run workflow** and select `main`. The workflow requires a passing Quality run for the selected commit. It signs the Release app with Hardened Runtime, packages and signs the disk image, then submits the DMG to Apple and staples the ticket to the DMG. It checks the disk image with Gatekeeper and mounts it read-only to verify the app and the Applications shortcut. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
+3. Open **Review the verified Moon Rabbit draft** in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches **Moon Rabbit for Apple silicon (.dmg)** and **Debug symbols (.zip)** and verifies their GitHub SHA-256 digests. The DMG’s **Source and Licenses** folder contains the GPL text, third-party notices, and the matching app and SwiftTerm source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
 4. Review the draft notes and add any known issues. Rerun the draft job to upload missing files when the existing assets match the signed artifacts. The workflow stops on a conflicting draft, tag, or asset. Review any existing draft before superseding the candidate, then repeat the install checks with the replacement.
 
 ## Verify and publish the draft
 
-Download the final ZIP from the draft in a browser on a clean Apple silicon Mac or VM with Gatekeeper enabled. Use macOS 26, the minimum supported major version, when available. Before extracting the download, compare its SHA-256 with the value in the workflow summary for that ZIP. If they differ, replace the draft asset with the ZIP from the verified run and check the download again.
+Download the final DMG from the draft in a browser with Gatekeeper enabled. Use a clean Apple silicon Mac or VM when available, preferably running macOS 26, the minimum supported major version. Before opening the disk image, compare its SHA-256 with the value in the workflow summary. If they differ, replace the draft asset with the DMG from the verified run and check the download again.
 
 ```sh
-shasum -a 256 "/path/to/moon-rabbit-release.zip"
+shasum -a 256 "/path/to/moon-rabbit-release.dmg"
+xcrun stapler validate "/path/to/moon-rabbit-release.dmg"
+spctl --assess --type open --context context:primary-signature --verbose=2 "/path/to/moon-rabbit-release.dmg"
 ```
 
-Extract the verified ZIP and confirm it includes `LICENSE`, `SwiftTerm-LICENSE.txt`, `LICENSES/`, and `Source/`. Check that the app version matches the tag and the build number matches the workflow summary. Verify the app’s signature and stapled ticket, and open it from Finder. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Test-your-distributed-product)
+Open the verified DMG in Finder and confirm **Source and Licenses** contains `LICENSE`, `SwiftTerm-LICENSE.txt`, `LICENSES/`, and `Source/`. Drag **Moon Rabbit.app** onto **Applications**, eject the image, and open the installed app from Finder. Check that the app version matches the tag and the build number matches the workflow summary. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Test-your-distributed-product)
 
 ```sh
-codesign --verify --deep --strict --verbose=2 "/path/to/Moon Rabbit.app"
-xcrun stapler validate "/path/to/Moon Rabbit.app"
-syspolicy_check distribution "/path/to/Moon Rabbit.app"
+codesign --verify --deep --strict --verbose=2 "/Applications/Moon Rabbit.app"
 ```
 
 Before publishing, extract the symbols ZIP and compare the arm64 UUID from the downloaded app with the UUID in `Moon Rabbit.app.dSYM`. They should match. [Apple’s debug symbol guide](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information)
@@ -89,21 +89,21 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app.dSYM"
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
 - For changes to agent integration, run the affected smoke test with `make test-codex`, `make test-claude`, or `make test-opencode` on the selected commit.
 
-Before publishing, query the remote where you’ll publish, shown here as `origin`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
+Before publishing, query the remote where you’ll publish, shown here as `origin`. Substitute the draft’s tag for `v0.1.1`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
 
 ```sh
-git ls-remote origin 'refs/tags/v0.1.0' 'refs/tags/v0.1.0^{}'
+git ls-remote origin 'refs/tags/v0.1.1' 'refs/tags/v0.1.1^{}'
 ```
 
 If the query succeeds and shows no tag, verify that the draft’s target is the full recorded SHA.
 
 ```sh
-gh release view v0.1.0 --json targetCommitish --jq '.targetCommitish'
+gh release view v0.1.1 --json targetCommitish --jq '.targetCommitish'
 ```
 
 If you rebuild, stage the replacement as a new candidate and test its download. A new source commit needs its own passing Quality run. If the existing tag points to an older commit, use a new version and an unused tag.
 
-Confirm immutable releases are enabled, then publish the draft as Latest after the tag and ZIP checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
+Confirm immutable releases are enabled, then publish the draft as Latest after the tag and DMG checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
 
 ## Recover from a bad release
 

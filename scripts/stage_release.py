@@ -138,15 +138,16 @@ def main():
     notes += (
         "\n\n## Download\n\n"
         f"Requires Apple silicon and macOS {args.minimum_macos} or later. "
-        "Download **Moon Rabbit for Apple silicon (.zip)** from Assets.\n\n"
+        "Download **Moon Rabbit for Apple silicon (.dmg)** from Assets. "
+        "Open the disk image and drag **Moon Rabbit.app** onto **Applications**.\n\n"
         "## Build details\n\n"
         f"- Build `{args.build}` from commit `{args.commit}`. "
         f"[Quality checks]({args.quality_url}) · [Signed build]({args.run_url})\n"
-        f"- App ZIP SHA-256 `{args.app_sha256}`\n"
+        f"- DMG SHA-256 `{args.app_sha256}`\n"
     )
     candidate = Candidate(
         args.version, args.commit, notes,
-        Asset(args.app, args.app_sha256, "Moon Rabbit for Apple silicon (.zip)"),
+        Asset(args.app, args.app_sha256, "Moon Rabbit for Apple silicon (.dmg)"),
         Asset(args.symbols, args.symbols_sha256, "Debug symbols (.zip)"),
     )
     try:
