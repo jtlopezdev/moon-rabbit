@@ -7,6 +7,12 @@ extension TerminalApplicationDelegate {
     var activeController: TerminalWindowController? {
         windowSelection().frontController(in: controllers)
     }
+
+    var canOpenTabFromMenu: Bool { canOpenTab(from: activeController) }
+
+    func canOpenTab(from source: TerminalWindowController?) -> Bool {
+        isRunning && pendingClosePrompt == nil && source?.window?.canRevealTerminalTab != false
+    }
 }
 
 extension TerminalApplicationDelegate {

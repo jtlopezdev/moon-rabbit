@@ -9,12 +9,12 @@ import unittest
 
 
 class SourceRuleTests(unittest.TestCase):
-    def check(self, source, *, directory="Sources/Policy"):
+    def check(self, source, *, directory="Sources/Policy", filename="Fixture.swift"):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             path = root / directory
             path.mkdir(parents=True)
-            fixture = path / "Fixture.swift"
+            fixture = path / filename
             fixture.write_text(source, encoding="utf-8")
             return subprocess.run(
                 [CHECKER, root, fixture], capture_output=True, text=True, timeout=10,
@@ -57,6 +57,37 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             with self.subTest(declaration=declaration):
                 self.rejects(declaration, "policy_import")
         self.assertEqual(self.check("import AppKit", directory="Tests").returncode, 0)
+
+    def test_app_dependency_imports_are_restricted_to_their_owners(self):
+        for directory, declaration in (
+            ("Sources", "import SwiftTerm"),
+            ("Sources/SwiftTermHelpers", "internal import SwiftTerm"),
+            ("Sources/Other", "@preconcurrency import class SwiftTerm.TerminalView"),
+            ("Sources", "import `Sparkle`"),
+            ("Sources/SwiftTerm", "#if os(macOS)\nimport Sparkle\n#endif"),
+        ):
+            with self.subTest(directory=directory, declaration=declaration):
+                self.rejects(declaration, "app_dependency_import", directory=directory)
+
+    def test_import_boundary_accepts_its_owners_and_test_targets(self):
+        for directory, filename, declaration in (
+            ("Sources/SwiftTerm", "Fixture.swift", "import SwiftTerm"),
+            ("Sources/SwiftTerm/Nested", "Fixture.swift", "import SwiftTerm"),
+            ("Sources", "TerminalUpdater.swift", "import Sparkle"),
+            ("Tests", "Fixture.swift", "import SwiftTerm\nimport Sparkle"),
+            ("UITests", "Fixture.swift", "import SwiftTerm"),
+            ("Sources", "Fixture.swift", 'import AppKit\nlet text = "import SwiftTerm"'),
+        ):
+            with self.subTest(directory=directory, filename=filename, declaration=declaration):
+                result = self.check(declaration, directory=directory, filename=filename)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_sparkle_owner_matches_the_full_relative_path(self):
+        result = self.check(
+            "import Sparkle", directory="Sources/Other", filename="TerminalUpdater.swift",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("(app_dependency_import)", result.stderr)
 
     def test_clock_randomness_and_platform_singletons_stay_at_the_boundary(self):
         for expression in (

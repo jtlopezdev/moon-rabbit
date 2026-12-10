@@ -32,7 +32,7 @@ The check fails when a new mutation survives or has no coverage, when a verdict 
 
 For an AppKit or session cleanup, start with the merged `coverage.json` from a successful `make check` at the revision being reviewed. Score a source declaration as `C + C² × (1 − f)³`, where `C` is cyclomatic complexity starting at one and `f` is its executable-line coverage fraction. Confirm the declaration and its uncovered lines in Xcode before acting. Generated functions and ambiguous coverage matches can skew a ranking. Inspect the behavior behind a high score and prioritize tests that establish an observable result. [CRAP formula](https://www.artima.com/weblogs/viewpost.jsp?thread=210575)
 
-For example, uncovered code in `SwiftTermSession.close()` points to a specific lifecycle case. A controlled fixture can verify that a terminal stops making Metal submissions when its session closes and still releases the view. [Session cleanup](../Sources/SwiftTermSession.swift)
+For example, uncovered code in `SwiftTermSession.close()` points to a specific lifecycle case. A controlled fixture can verify that a terminal stops making Metal submissions when its session closes and still releases the view. [Session cleanup](../Sources/SwiftTerm/SwiftTermSession.swift)
 
 ### SwiftTerm integration
 

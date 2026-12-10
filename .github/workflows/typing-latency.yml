@@ -11,7 +11,7 @@ on:
     paths:
       - '.github/workflows/typing-latency.yml'
       - 'scripts/latency/**'
-      - 'Sources/SwiftTermSession.swift'
+      - 'Sources/SwiftTerm/SwiftTermSession.swift'
       - 'Config/SwiftTerm*'
 
 permissions:
