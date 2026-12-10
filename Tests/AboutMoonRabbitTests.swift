@@ -5,7 +5,7 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
-    func aboutMoonRabbitShowsTheAppBuildRevision() throws {
+    func aboutMoonRabbitShowsPublicReleaseInformation() throws {
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let menus = try #require(app.application.mainMenu)
@@ -22,7 +22,32 @@ extension TerminalWindowTests {
         let revision = try String(contentsOf: resource, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let content = try #require(panel.contentView)
-        #expect(textValues(in: content).contains { $0.contains("Source revision \(revision)") })
+        let version = try #require(
+            Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+        let build = try #require(Bundle.main.infoDictionary?["CFBundleVersion"] as? String)
+        #expect(textValues(in: content).contains { $0.contains("\(version) (\(build))") })
+        try expectReleaseCredits(in: content, revision: revision)
+    }
+
+    private func expectReleaseCredits(in content: NSView, revision: String) throws {
+        let credits = try #require(textView(containing: "Source revision", in: content))
+        let link = try #require(
+            credits.accessibilityChildren()?.compactMap { $0 as? any NSAccessibilityProtocol }
+                .first { $0.accessibilityRole() == .link })
+        #expect(link.accessibilityLabel() == "Release Notes & Downloads")
+        #expect(
+            link.accessibilityURL()
+                == URL(string: "https://github.com/jtlopezdev/moon-rabbit/releases")
+        )
+        #expect(credits.string.contains("© 2026 James Lopez · GPL-3.0-or-later"))
+        #expect(credits.string.contains("Built with SwiftTerm"))
+        #expect(credits.string.hasSuffix("Source revision\n\(revision)"))
+        #expect(credits.isSelectable)
+    }
+
+    private func textView(containing text: String, in view: NSView) -> NSTextView? {
+        if let textView = view as? NSTextView, textView.string.contains(text) { return textView }
+        return view.subviews.lazy.compactMap { textView(containing: text, in: $0) }.first
     }
 
     @Test
