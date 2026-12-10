@@ -4,9 +4,9 @@ Moon Rabbit is a native Mac terminal that opens your usual shell and gives you t
 
 ## Download
 
-The first public build will be available on [GitHub Releases](https://github.com/jtlopezdev/moon-rabbit/releases).
+Download Moon Rabbit from [GitHub Releases](https://github.com/jtlopezdev/moon-rabbit/releases). Open the DMG and drag **Moon Rabbit.app** onto **Applications**. For a ZIP release, unzip it and move the app to **Applications**.
 
-You can [build it from source](#run-locally) today. Moon Rabbit requires a Mac with Apple silicon and macOS Tahoe 26 or later.
+You can also [build it from source](#run-locally). Moon Rabbit requires a Mac with Apple silicon and macOS Tahoe 26 or later.
 
 ![Moon Rabbit in dark mode, with a gold Result Ready star on Build, a pink Needs Input rabbit on Review, and side-by-side build and Git panes in Trail Notes.](docs/images/moon-rabbit-terminal.png)
 
@@ -100,4 +100,4 @@ For quality gates, the smoke test, and performance diagnostics, see the [develop
 
 Copyright (c) 2026 James Lopez. Moon Rabbit is licensed under the GNU General Public License, version 3 or any later version (`GPL-3.0-or-later`). See [LICENSE](LICENSE). This applies to the original Moon Rabbit code, tests, build scripts, SwiftTerm fork contributions, and project assets.
 
-Moon Rabbit includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) under the MIT license. The download ZIP includes the SwiftTerm license and [third-party notices](LICENSES/) for Ghostty, libsixel, and Unicode data used by SwiftTerm. The `Source` folder in the ZIP contains the source for that build. To build from it, open a terminal in `Source` and start with `make tools` in [Run locally](#run-locally).
+Moon Rabbit includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) under the MIT license. The download includes the SwiftTerm license and [third-party notices](LICENSES/) for Ghostty, libsixel, and Unicode data used by SwiftTerm. The `Source` folder contains the source for that build. In a DMG, find it inside **Source and Licenses**. To build from it, copy `Source` to a writable folder and start with `make tools` in [Run locally](#run-locally).

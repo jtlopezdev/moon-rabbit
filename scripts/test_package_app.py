@@ -75,23 +75,19 @@ class PackageAppTests(unittest.TestCase):
             "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
         return git("rev-parse", "HEAD")
 
-    def package(self):
+    def package(self, archive=None):
         return subprocess.run(
-            ["/bin/bash", self.script, self.app, self.archive],
-            capture_output=True, text=True, timeout=10,
+            ["/bin/bash", self.script, self.app, archive or self.archive],
+            capture_output=True, text=True, timeout=60,
         )
 
-    def test_zip_preserves_the_app_and_includes_notices_and_source(self):
-        result = self.package()
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-        extracted = self.archive.with_name("Unzipped")
-        subprocess.run(["ditto", "-x", "-k", self.archive, extracted], check=True, timeout=10)
-        executable = extracted / self.app.name / "Contents/MacOS/Moon Rabbit"
+    def assert_packaged_contents(self, app_folder, support_folder):
+        executable = app_folder / self.app.name / "Contents/MacOS/Moon Rabbit"
         self.assertTrue(os.access(executable, os.X_OK))
         self.assertEqual(executable.read_bytes(), self.executable.read_bytes())
+        packaged_revision = app_folder / self.app.name / "Contents/Resources" / self.build_revision.name
+        self.assertEqual(packaged_revision.read_bytes(), self.build_revision.read_bytes())
         for path, original in (
-            (f"{self.app.name}/Contents/Resources/{self.build_revision.name}", self.build_revision),
             ("LICENSE", self.license),
             ("LICENSES/Ghostty-MIT.txt", self.notice),
             ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
@@ -103,7 +99,15 @@ class PackageAppTests(unittest.TestCase):
             ("Source/Vendor/SwiftTermRevision", self.revision),
         ):
             with self.subTest(path=path):
-                self.assertEqual((extracted / path).read_bytes(), original.read_bytes())
+                self.assertEqual((support_folder / path).read_bytes(), original.read_bytes())
+
+    def test_zip_preserves_the_app_and_includes_notices_and_source(self):
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        extracted = self.archive.with_name("Unzipped")
+        subprocess.run(["ditto", "-x", "-k", self.archive, extracted], check=True, timeout=10)
+        self.assert_packaged_contents(extracted, extracted)
 
         source = extracted / "Source"
         prepared = subprocess.run(
@@ -119,6 +123,21 @@ class PackageAppTests(unittest.TestCase):
         self.assertEqual(
             (dependency / ".moon-rabbit-pin").read_text().strip(), self.revision.read_text().strip()
         )
+
+    def test_dmg_mounts_with_applications_shortcut_and_matching_source(self):
+        image = self.archive.with_name("Moon Rabbit.dmg")
+        result = self.package(image)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        mount_point = image.with_name("mounted")
+        mount_point.mkdir()
+        subprocess.run(
+            ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount_point, image],
+            check=True, timeout=45,
+        )
+        self.addCleanup(subprocess.run, ["hdiutil", "detach", "-quiet", mount_point], check=True, timeout=30)
+        self.assertEqual((mount_point / "Applications").readlink(), Path("/Applications"))
+        self.assert_packaged_contents(mount_point, mount_point / "Source and Licenses")
 
     def test_missing_notice_leaves_an_existing_archive_intact(self):
         self.swiftterm_license.unlink()
