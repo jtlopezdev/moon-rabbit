@@ -11,48 +11,37 @@ enum TerminalHistoryAction {
 }
 
 extension TerminalApplicationDelegate {
-    func makeEditMenu() -> NSMenu {
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(
-            withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        let clear = #selector(SystemAppearanceTerminalView.clearTerminalScrollback(_:))
-        edit.addItem(withTitle: "Clear Scrollback", action: clear, keyEquivalent: "k")
-        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
-        return edit
-    }
-
-    @objc func findInTerminal(_ sender: NSMenuItem) {
-        activeController?.findInTerminal(sender)
-    }
-
     func makeViewMenu() -> NSMenu {
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = makeThemeMenu()
         view.addItem(withTitle: "Terminal Font", action: nil, keyEquivalent: "").submenu =
             makeTerminalFontMenu()
         view.addItem(.separator())
-        let increase = #selector(increaseTextSize(_:))
-        view.addItem(withTitle: "Increase Text Size", action: increase, keyEquivalent: "+").target =
-            self
-        let alias = view.addItem(
-            withTitle: "Increase Text Size", action: increase, keyEquivalent: "=")
-        alias.target = self
-        alias.isHidden = true
-        alias.allowsKeyEquivalentWhenHidden = true
-        view.addItem(
-            withTitle: "Decrease Text Size", action: #selector(decreaseTextSize(_:)),
-            keyEquivalent: "-"
-        ).target = self
-        view.addItem(
-            withTitle: "Reset Text Size", action: #selector(resetTextSize(_:)), keyEquivalent: "0"
-        ).target = self
+        addZoomItems(to: view)
         view.addItem(.separator())
         addOptionMetaItem(to: view)
         view.addItem(.separator())
         addHistoryItems(to: view)
         return view
+    }
+
+    private func addZoomItems(to menu: NSMenu) {
+        let action = #selector(zoomTerminalText(_:))
+        let commands: [(title: String, key: String, zoom: TerminalTextZoom)] = [
+            ("Increase Text Size", "+", .increase),
+            ("Increase Text Size", "=", .increase),
+            ("Decrease Text Size", "-", .decrease),
+            ("Reset Text Size", "0", .reset),
+        ]
+        for (title, key, zoom) in commands {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.target = self
+            item.representedObject = zoom
+            if key == "=" {
+                item.isHidden = true
+                item.allowsKeyEquivalentWhenHidden = true
+            }
+        }
     }
 
     private func addOptionMetaItem(to menu: NSMenu) {
@@ -84,61 +73,59 @@ extension TerminalApplicationDelegate {
     }
 
     private func addHistoryItems(to menu: NSMenu) {
-        menu.addItem(
-            withTitle: "Previous Prompt", action: #selector(previousPrompt(_:)), keyEquivalent: ""
-        ).target = self
-        menu.addItem(
-            withTitle: "Next Prompt", action: #selector(nextPrompt(_:)), keyEquivalent: ""
-        ).target = self
-        menu.addItem(
-            withTitle: "Jump to Last Failed Command",
-            action: #selector(jumpToLastFailedCommand(_:)),
-            keyEquivalent: ""
-        ).target = self
-        menu.addItem(
-            withTitle: "Select Last Command Output", action: #selector(selectLastCommandOutput(_:)),
-            keyEquivalent: ""
-        ).target = self
+        let action = #selector(navigateTerminalHistory(_:))
+        let commands: [(String, TerminalHistoryAction)] = [
+            ("Previous Prompt", .previousPrompt),
+            ("Next Prompt", .nextPrompt),
+            ("Jump to Last Failed Command", .lastFailedCommand),
+            ("Select Last Command Output", .selectLastCommandOutput),
+        ]
+        for (title, command) in commands {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = command
+        }
     }
 
-    @objc private func increaseTextSize(_ sender: Any?) { activeController?.zoomText(.increase) }
-    @objc private func decreaseTextSize(_ sender: Any?) { activeController?.zoomText(.decrease) }
-    @objc private func resetTextSize(_ sender: Any?) { activeController?.zoomText(.reset) }
-
-    @objc private func previousPrompt(_ sender: Any?) {
-        activeController?.performHistoryAction(.previousPrompt)
+    @objc private func zoomTerminalText(_ item: NSMenuItem) {
+        guard let zoom = item.representedObject as? TerminalTextZoom else { return }
+        activeController?.zoomText(zoom)
     }
 
-    @objc private func nextPrompt(_ sender: Any?) {
-        activeController?.performHistoryAction(.nextPrompt)
-    }
-
-    @objc private func jumpToLastFailedCommand(_ sender: Any?) {
-        activeController?.performHistoryAction(.lastFailedCommand)
-    }
-
-    @objc private func selectLastCommandOutput(_ sender: Any?) {
-        activeController?.performHistoryAction(.selectLastCommandOutput)
+    @objc private func navigateTerminalHistory(_ item: NSMenuItem) {
+        guard let command = item.representedObject as? TerminalHistoryAction else { return }
+        activeController?.performHistoryAction(command)
     }
 }
 
 extension TerminalApplicationDelegate: NSMenuItemValidation {
     private var optionMetaTerminal: SystemAppearanceTerminalView? {
-        guard let window = activeController?.window, window.attachedSheet == nil else { return nil }
-        return window.firstResponder as? SystemAppearanceTerminalView
+        guard let controller = activeController, controller.canPerformPaneCommands else {
+            return nil
+        }
+        return controller.window?.firstResponder as? SystemAppearanceTerminalView
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(splitPane(_:)) { return activeController?.canSplit == true }
-        if item.action == #selector(focusOtherPane(_:)) {
-            return activeController?.canFocusOtherPane == true
-        }
         if item.action == #selector(renameTab(_:)) { return tabRenameWindow != nil }
         if item.action == #selector(selectNumberedTab(_:)) { return numberedTab(for: item) != nil }
-        guard item.action == #selector(toggleOptionAsMeta(_:)) else { return true }
-        let terminal = optionMetaTerminal
-        item.state = terminal?.optionAsMetaKey == true ? .on : .off
-        return terminal != nil
+        if item.action == #selector(closeFromMenu(_:)) { return canCloseFromMenu }
+        return validatePaneMenuItem(item)
+    }
+
+    private func validatePaneMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(splitPane(_:)): return activeController?.canSplit == true
+        case #selector(focusOtherPane(_:)): return activeController?.canFocusOtherPane == true
+        case #selector(toggleOptionAsMeta(_:)):
+            let terminal = optionMetaTerminal
+            item.state = terminal?.optionAsMetaKey == true ? .on : .off
+            return terminal != nil
+        case #selector(findInTerminal(_:)), #selector(zoomTerminalText(_:)),
+            #selector(navigateTerminalHistory(_:)):
+            return activeController?.canPerformPaneCommands == true
+        default: return true
+        }
     }
 
     @objc private func toggleOptionAsMeta(_ sender: NSMenuItem) {
@@ -215,7 +202,8 @@ extension TerminalApplicationDelegate {
     }
 
     private var tabRenameWindow: TerminalWindow? {
-        guard let window = activeController?.window as? TerminalWindow, window.canPresentSheet
+        guard let controller = activeController, controller.canPerformPaneCommands,
+            let window = controller.terminalWindow, window.canPresentSheet
         else { return nil }
         return window
     }

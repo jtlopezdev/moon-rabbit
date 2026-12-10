@@ -5,10 +5,7 @@ import AppKit
 
 extension TerminalApplicationDelegate {
     var activeController: TerminalWindowController? {
-        let application = NSApplication.shared
-        let window =
-            application.keyWindow ?? application.mainWindow ?? application.orderedWindows.first
-        return window?.windowController as? TerminalWindowController
+        windowSelection().frontController(in: controllers)
     }
 }
 
@@ -34,7 +31,7 @@ extension TerminalApplicationDelegate {
         ).target = self
         addSplitItems(to: file)
         file.addItem(
-            withTitle: "Close", action: #selector(closeFocusedPane(_:)), keyEquivalent: "w"
+            withTitle: "Close", action: #selector(closeFromMenu(_:)), keyEquivalent: "w"
         ).target = self
         file.addItem(.separator())
         let export = #selector(SystemAppearanceTerminalView.exportTerminalScrollback(_:))
@@ -53,7 +50,48 @@ extension TerminalApplicationDelegate {
         below.representedObject = SplitDirection.below
     }
 
-    @objc private func closeFocusedPane(_ sender: Any?) {
-        activeController?.closeFocusedPane()
+    private func makeEditMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(
+            withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let clear = #selector(SystemAppearanceTerminalView.clearTerminalScrollback(_:))
+        edit.addItem(withTitle: "Clear Scrollback", action: clear, keyEquivalent: "k")
+        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
+        return edit
+    }
+
+    @objc func findInTerminal(_ sender: NSMenuItem) {
+        activeController?.findInTerminal(sender)
+    }
+
+    private enum CloseMenuTarget {
+        case pane(TerminalWindowController)
+        case window(NSWindow)
+    }
+
+    private var closeMenuTarget: CloseMenuTarget? {
+        let selection = windowSelection()
+        let key = selection.key
+        guard
+            let window = key?.sheetParent ?? key
+                ?? selection.frontController(in: controllers)?.window
+        else { return nil }
+        if let controller = window.windowController as? TerminalWindowController {
+            return controller.canCloseFocusedPane ? .pane(controller) : nil
+        }
+        guard window.attachedSheet == nil, window.styleMask.contains(.closable) else { return nil }
+        return .window(window)
+    }
+
+    var canCloseFromMenu: Bool { closeMenuTarget != nil }
+
+    @objc func closeFromMenu(_ sender: Any?) {
+        switch closeMenuTarget {
+        case .pane(let controller): controller.closeFocusedPane()
+        case .window(let window): window.performClose(sender)
+        case nil: break
+        }
     }
 }

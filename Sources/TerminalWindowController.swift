@@ -26,9 +26,9 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private var paneActionWindow: NSWindow? {
         closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
     }
-    var canSplit: Bool {
-        panes.count == 1 && !activePane.session.isClosed && paneActionWindow != nil
-    }
+    var canPerformPaneCommands: Bool { paneActionWindow != nil && !activePane.session.isClosed }
+    var canCloseFocusedPane: Bool { paneActionWindow != nil }
+    var canSplit: Bool { panes.count == 1 && canPerformPaneCommands }
     var canFocusOtherPane: Bool { panes.count > 1 && paneActionWindow != nil }
 
     init(
@@ -99,7 +99,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         if let secondary, let split { secondary.session.launch(split.configuration.launchPlan) }
     }
 
-    func findInTerminal(_ sender: NSMenuItem) { activePane.session.find(sender) }
+    func findInTerminal(_ sender: NSMenuItem) {
+        guard canPerformPaneCommands else { return }
+        activePane.session.find(sender)
+    }
 
     func applyTheme(_ theme: TerminalTheme) {
         guard let window = terminalWindow, window.theme != theme else { return }
@@ -108,9 +111,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         updateBackground(for: activePane)
     }
 
-    func zoomText(_ zoom: TerminalTextZoom) { activePane.session.zoomText(zoom) }
+    func zoomText(_ zoom: TerminalTextZoom) {
+        guard canPerformPaneCommands else { return }
+        activePane.session.zoomText(zoom)
+    }
 
     func performHistoryAction(_ action: TerminalHistoryAction) {
+        guard canPerformPaneCommands else { return }
         activePane.session.performHistoryAction(action)
     }
 

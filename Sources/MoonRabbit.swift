@@ -52,9 +52,9 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     let themePreference: TerminalThemePreference
     let fontMenu: TerminalFontMenu
     var terminalAttention = TerminalAttentionEnvironment()
+    var windowSelection = { TerminalWindowSelection.read(in: .shared) }
     private(set) var controllers: [TerminalWindowController] = []
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
-
     init(
         launchPlan: ShellLaunchPlan,
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
