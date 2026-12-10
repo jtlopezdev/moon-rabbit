@@ -98,4 +98,4 @@ jobs:
           GH_TOKEN: ${{ steps.publisher.outputs.token }}
           PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
           PR_HEAD: ${{ steps.pr.outputs.pull-request-head-sha }}
-        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge --auto --match-head-commit "$PR_HEAD"
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$PR_HEAD"
