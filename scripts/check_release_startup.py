@@ -45,6 +45,8 @@ def exercise_startup(executable, probe, shell, directory):
         "CFFIXED_USER_HOME": str(directory),
         "TMPDIR": str(directory),
         "PATH": "/usr/bin:/bin",
+        # Release must launch the login shell even when the test script is set.
+        "MOON_RABBIT_ACCESSIBILITY_SCRIPT": ":",
         "MOON_RABBIT_STARTUP_SHELL": str(shell),
     }
     result = subprocess.run(
