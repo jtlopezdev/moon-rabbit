@@ -2,6 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Sparkle
+
+@MainActor
+func configuredUpdater() -> SPUStandardUpdaterController? {
+    guard let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
+        !feed.isEmpty
+    else { return nil }
+    return SPUStandardUpdaterController(
+        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+}
 
 func readBuildRevision() -> String {
     guard let url = Bundle.main.url(forResource: "MoonRabbitBuildRevision", withExtension: "txt"),
@@ -35,12 +45,24 @@ extension TerminalApplicationDelegate {
             withTitle: "About Moon Rabbit", action: #selector(showAboutMoonRabbit(_:)),
             keyEquivalent: ""
         ).target = self
+        if let updaterController {
+            application.addItem(
+                withTitle: "Check for Updates…",
+                action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+                keyEquivalent: ""
+            ).target = updaterController
+        }
         application.addItem(
             withTitle: "Enable Desktop Notifications…",
             action: #selector(enableDesktopNotifications(_:)),
             keyEquivalent: ""
         ).target = self
         if let secureKeyboard { application.addItem(secureKeyboard.makeMenuItem()) }
+        addApplicationCommands(to: application)
+        return application
+    }
+
+    private func addApplicationCommands(to application: NSMenu) {
         application.addItem(.separator())
         application.addItem(
             withTitle: "Hide Moon Rabbit", action: #selector(NSApplication.hide(_:)),
@@ -50,7 +72,6 @@ extension TerminalApplicationDelegate {
         application.addItem(
             withTitle: "Quit Moon Rabbit", action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
-        return application
     }
 
     @objc private func showAboutMoonRabbit(_ sender: Any?) {

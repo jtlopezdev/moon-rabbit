@@ -119,6 +119,7 @@ jobs:
         id: checks
         env:
           MOON_RABBIT_RELEASE_VERSION: ${{ needs.quality.outputs.version }}
+          MOON_RABBIT_UPDATE_FEED_URL: https://raw.githubusercontent.com/jtlopezdev/moon-rabbit/main/updates/appcast.xml
         run: |
           build=$(git rev-list --count HEAD)
           MOON_RABBIT_RELEASE_BUILD_NUMBER="$build" \
@@ -152,7 +153,14 @@ jobs:
             END { if (matches != 1) exit 1; print hash }
           ') || { echo '::error::Import one valid Developer ID Application identity for APPLE_TEAM_ID.'; exit 1; }
 
-          codesign --force --sign "$identity" --keychain "$keychain" --timestamp --options runtime \
+          # Re-sign Sparkle's helpers before sealing the framework and app.
+          framework="$RELEASE_APP/Contents/Frameworks/Sparkle.framework"
+          sparkle="$framework/Versions/Current"
+          signing=(--force --sign "$identity" --keychain "$keychain" --timestamp --options runtime)
+          codesign "${signing[@]}" --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
+          codesign "${signing[@]}" "$sparkle/XPCServices/Installer.xpc" "$sparkle/Autoupdate" "$sparkle/Updater.app"
+          codesign "${signing[@]}" "$framework"
+          codesign "${signing[@]}" \
             --entitlements Config/MoonRabbit-Release.entitlements "$RELEASE_APP"
           codesign --verify --deep --strict --verbose=2 "$RELEASE_APP"
 

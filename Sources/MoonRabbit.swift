@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Sparkle
 
 @main
 @MainActor
@@ -17,6 +18,7 @@ enum MoonRabbit {
         let delegate = TerminalApplicationDelegate(launchPlan: LoginAccount.launchPlan()) {
             SwiftTermSession(frame: $0)
         }
+        delegate.updaterController = configuredUpdater()
         let notificationCenter = TerminalNotificationCenter()
         delegate.installNotifications(using: notificationCenter)
         delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
@@ -44,6 +46,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let termination: TerminalApplicationTermination
     private var lifecycle = Lifecycle.launching([])
     private var notifications: TerminalNotifications?
+    var updaterController: SPUStandardUpdaterController?
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
