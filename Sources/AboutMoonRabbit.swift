@@ -22,6 +22,22 @@ func readBuildRevision() -> String {
     return stamp
 }
 
+private func aboutCredits(revision: String) -> NSAttributedString {
+    var releaseLink = AttributedString("Release Notes & Downloads")
+    releaseLink.link = URL(string: "https://github.com/jtlopezdev/moon-rabbit/releases")
+    let credits = AttributedString(
+        """
+
+
+        © 2026 James Lopez · GPL-3.0-or-later
+        Built with SwiftTerm
+
+        Source revision
+        \(revision)
+        """)
+    return NSAttributedString(releaseLink + credits)
+}
+
 extension TerminalApplicationDelegate {
     func makeApplicationMenu() -> NSMenu {
         let application = NSMenu()
@@ -59,7 +75,7 @@ extension TerminalApplicationDelegate {
     }
 
     @objc private func showAboutMoonRabbit(_ sender: Any?) {
-        let credits = NSAttributedString(string: "Source revision \(buildRevision)")
+        let credits = aboutCredits(revision: buildRevision)
         NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 
