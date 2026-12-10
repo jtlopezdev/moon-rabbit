@@ -8,7 +8,7 @@ Find logs, test results, coverage, the successful Release app, and its dSYM unde
 
 For fast feedback, run `make test-policy` to test the Swift policy directly. Run `make test-swiftterm` for standalone parser and command-history tests against the pinned SwiftTerm fork. Both commands share their test files with the full suite and reuse local build caches.
 
-`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. GitHub Actions uses Xcode 26.6.
+`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. App builds in GitHub Actions use Xcode 26.6.
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. It launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. It also runs the terminal host event regressions in an optimized build with coverage disabled. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
@@ -24,7 +24,7 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 ### Policy mutation testing
 
-Run `make test-policy-mutations` locally or run **Policy mutation** in GitHub Actions. Quality requires the mutation check on pull requests that change the policy sources, policy tests, or the mutation check itself. The standalone workflow runs every Monday on `main` and on demand. CI uses GetMac Tahoe with Xcode 26.6. The check mutates `Sources/Policy/` and runs the standalone Swift Testing suite. Results, mutant diffs, and test logs are saved under `.build/policy-mutation.*/`.
+Run `make test-policy-mutations` locally or run **Policy mutation** in GitHub Actions. Quality requires the mutation check on pull requests that change the policy sources, policy tests, or the mutation check itself. The standalone workflow runs every Monday on `main` and on demand. This job uses GetMac Tahoe’s default Xcode and accepts builds 26.6 (17F113) and 27.2 (27B52). The check mutates `Sources/Policy/` and runs the standalone Swift Testing suite. Results, mutant diffs, and test logs are saved under `.build/policy-mutation.*/`.
 
 The check fails when a new mutation survives or has no coverage, when a verdict has an integrity warning, or when the runner produces no valid score report. For a behavioral survivor, add the smallest deterministic test that demonstrates the broken contract. When a survivor is equivalent, record the reason in the review for any change to the [baseline](../Config/PolicyMutationBaseline.json). Remove an exemption when its mutation is caught or removed. Restore coverage if a previously covered mutation becomes uncovered. If an uncovered mutation is now reached and survives, review its behavior before recording the new verdict. [Runner verdicts and baseline behavior](https://github.com/ericodx/swift-mutation-testing/blob/v1.7.1/Docs/USAGE.MD#quality-gate)
 
