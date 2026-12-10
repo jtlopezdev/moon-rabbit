@@ -14,9 +14,9 @@ enum SwiftSourceRules {
             exit(2)
         }
 
-        let policyDirectory = URL(filePath: root).standardizedFileURL.path + "/Sources/Policy/"
+        let sourceDirectory = URL(filePath: root).standardizedFileURL.path + "/Sources/"
         let issues = try arguments.dropFirst().flatMap { path in
-            try diagnostics(for: URL(filePath: path).standardizedFileURL, under: policyDirectory)
+            try diagnostics(for: URL(filePath: path).standardizedFileURL, under: sourceDirectory)
         }
         for issue in issues {
             FileHandle.standardError.write(Data("\(issue)\n".utf8))
@@ -24,11 +24,11 @@ enum SwiftSourceRules {
         if !issues.isEmpty { exit(1) }
     }
 
-    private static func diagnostics(for file: URL, under policyDirectory: String) throws -> [String]
+    private static func diagnostics(for file: URL, under sourceDirectory: String) throws -> [String]
     {
         let source = Parser.parse(source: try String(contentsOf: file, encoding: .utf8))
         let visitor = SourceRuleVisitor(
-            file: file.path, source: source, isPolicy: file.path.hasPrefix(policyDirectory))
+            file: file.path, source: source, sourceDirectory: sourceDirectory)
         visitor.walk(source)
         return visitor.issues
     }
@@ -36,34 +36,18 @@ enum SwiftSourceRules {
 
 private final class SourceRuleVisitor: SyntaxVisitor {
     private static let policyModules: Set<String> = ["CoreGraphics", "Foundation", "Swift"]
-    private static let effectOwners: Set<String> = [
-        "FileManager", "NotificationCenter", "ProcessInfo", "UserDefaults",
-    ]
-    private static let ambientMembers: [String: Set<String>] = [
-        "Bundle": ["main"],
-        "Calendar": ["current", "autoupdatingCurrent"],
-        "ContinuousClock": ["now"],
-        "Date": ["now"],
-        "Locale": ["current", "autoupdatingCurrent"],
-        "SuspendingClock": ["now"],
-        "TimeZone": ["current", "autoupdatingCurrent"],
-    ]
-    private static let ambientConstructors: Set<String> = [
-        "Date", "SystemRandomNumberGenerator", "UUID",
-    ]
-    private static let randomMethods: Set<String> = [
-        "random", "randomElement", "shuffle", "shuffled",
-    ]
 
     private let file: String
     private let locations: SourceLocationConverter
+    private let isAppSource: Bool
     private let isPolicy: Bool
     private(set) var issues: [String] = []
 
-    init(file: String, source: SourceFileSyntax, isPolicy: Bool) {
+    init(file: String, source: SourceFileSyntax, sourceDirectory: String) {
         self.file = file
         locations = SourceLocationConverter(fileName: file, tree: source)
-        self.isPolicy = isPolicy
+        isAppSource = file.hasPrefix(sourceDirectory)
+        isPolicy = file.hasPrefix(sourceDirectory + "Policy/")
         super.init(viewMode: .sourceAccurate)
     }
 
@@ -92,11 +76,19 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, node.allowsSharedMutation {
-            report(
-                "Keep shared mutable state at its owning boundary.", .policySharedMutation, at: node
-            )
+        if isAppSource, node.allowsSharedMutation {
+            report("Give mutable app state an instance owner.", .sharedMutation, at: node)
         }
+        return .visitChildren
+    }
+
+    override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind {
+        checkPolicyReferenceType(at: node)
+        return .visitChildren
+    }
+
+    override func visit(_ node: ActorDeclSyntax) -> SyntaxVisitorContinueKind {
+        checkPolicyReferenceType(at: node)
         return .visitChildren
     }
 
@@ -111,14 +103,12 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, Self.effectOwners.contains(node.baseName.name) {
-            reportEffect(at: node)
-        }
+        if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
         return .visitChildren
     }
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, readsAmbientValue(node) { reportEffect(at: node) }
+        if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
         if node.hasBlankAccessibleName {
             report("Supply a nonblank accessibility name.", .emptyAccessibleName, at: node)
         }
@@ -131,36 +121,8 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, let owner = memberOwner(node),
-            Self.ambientMembers[owner]?.contains(node.declName.baseName.name) == true
-        {
-            reportEffect(at: node)
-        }
+        if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
         return .visitChildren
-    }
-
-    private func memberOwner(_ member: MemberAccessExprSyntax) -> String? {
-        if let base = member.base { return base.platformTypeName }
-        return ExprSyntax(member).explicitContextTypeName
-    }
-
-    private func readsAmbientValue(_ call: FunctionCallExprSyntax) -> Bool {
-        let name = call.calledExpression.platformTypeName ?? implicitInitializerType(call)
-        if let name, call.arguments.isEmpty, Self.ambientConstructors.contains(name) { return true }
-        if name == "Date", call.arguments.first?.label?.name == "timeIntervalSinceNow" {
-            return true
-        }
-        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
-            Self.randomMethods.contains(member.declName.baseName.name)
-        else { return false }
-        return !call.arguments.contains { $0.label?.text == "using" }
-    }
-
-    private func implicitInitializerType(_ call: FunctionCallExprSyntax) -> String? {
-        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
-            member.base == nil, member.declName.baseName.name == "init"
-        else { return nil }
-        return ExprSyntax(call).explicitContextTypeName
     }
 
     private func isTestAttribute(_ element: AttributeListSyntax.Element) -> Bool {
@@ -193,6 +155,10 @@ private final class SourceRuleVisitor: SyntaxVisitor {
             "Read platform state at the boundary and pass in the value.", .policyEffect, at: node)
     }
 
+    private func checkPolicyReferenceType(at node: some SyntaxProtocol) {
+        if isPolicy { report("Use value types for policy.", .policyReferenceType, at: node) }
+    }
+
     private func report(_ message: String, _ rule: SourceRule, at node: some SyntaxProtocol) {
         record(message, rule, at: node.positionAfterSkippingLeadingTrivia)
     }
@@ -211,6 +177,7 @@ private enum SourceRule: String {
     case invalidAccessibilityAnnouncement = "invalid_accessibility_announcement"
     case policyEffect = "policy_effect"
     case policyImport = "policy_import"
-    case policySharedMutation = "policy_shared_mutation"
+    case policyReferenceType = "policy_reference_type"
+    case sharedMutation = "shared_mutation"
     case uncheckedConcurrency = "unchecked_concurrency"
 }
