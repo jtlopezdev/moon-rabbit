@@ -1,0 +1,85 @@
+name: Publish Sparkle appcast
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Verify signing for the latest release without publishing a feed change
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Start publication from main
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # A release event runs on a tag. Only the workflow dispatched on main can access signing secrets.
+      - run: gh workflow run publish-appcast.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  publish:
+    name: Verify and publish the stable feed
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 12
+    environment: sparkle-publishing
+    concurrency:
+      group: stable-sparkle-feed
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate and verify the signed appcast
+        id: feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          options=()
+          if [[ "$VERIFY_ONLY" == true ]]; then options+=(--verify-only); fi
+          python3 -B scripts/publish_appcast.py "$GITHUB_REPOSITORY" "${options[@]}"
+      - name: Authenticate the feed publisher
+        if: steps.feed.outputs.changed == 'true'
+        id: publisher
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SPARKLE_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.SPARKLE_PUBLISHER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open the appcast pull request
+        if: steps.feed.outputs.changed == 'true'
+        id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.publisher.outputs.token }}
+          base: main
+          branch: automation/sparkle-feed
+          delete-branch: true
+          add-paths: updates/appcast.xml
+          sign-commits: true
+          commit-message: Publish the Moon Rabbit ${{ steps.feed.outputs.tag }} appcast
+          title: Publish the Moon Rabbit ${{ steps.feed.outputs.tag }} appcast
+          body: The official Sparkle generator signed the immutable release DMG and verified the signature against Moon Rabbit’s public update key.
+          labels: release:none
+      - name: Merge when required checks pass
+        if: steps.pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+          PR_HEAD: ${{ steps.pr.outputs.pull-request-head-sha }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge --auto --match-head-commit "$PR_HEAD"
