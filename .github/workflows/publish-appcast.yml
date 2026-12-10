@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: Verify signing for the latest release without publishing a feed change
+        description: Verify signing and publisher access without changing the feed
         type: boolean
         default: false
 
@@ -53,7 +53,7 @@ jobs:
           if [[ "$VERIFY_ONLY" == true ]]; then options+=(--verify-only); fi
           python3 -B scripts/publish_appcast.py "$GITHUB_REPOSITORY" "${options[@]}"
       - name: Authenticate the feed publisher
-        if: steps.feed.outputs.changed == 'true'
+        if: steps.feed.outputs.changed == 'true' || inputs.verify_only
         id: publisher
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -61,6 +61,13 @@ jobs:
           private-key: ${{ secrets.SPARKLE_PUBLISHER_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      - name: Verify repository-scoped publisher access
+        if: inputs.verify_only
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+        run: |
+          gh api installation/repositories | jq -e --arg repo "$GITHUB_REPOSITORY" \
+            '[.repositories[].full_name] == [$repo]'
       - name: Open the appcast pull request
         if: steps.feed.outputs.changed == 'true'
         id: pr
