@@ -6,6 +6,72 @@ import SwiftSyntax
 
 private let platformTypeModules: Set<String> = ["Foundation", "Swift", "_Concurrency"]
 
+enum PolicyEffects {
+    private static let effectOwners: Set<String> = [
+        "FileManager", "NotificationCenter", "ProcessInfo", "UserDefaults",
+    ]
+    private static let ambientMembers: [String: Set<String>] = [
+        "Bundle": ["main"],
+        "Calendar": ["current", "autoupdatingCurrent"],
+        "ContinuousClock": ["now"],
+        "Date": ["now"],
+        "FileHandle": ["standardInput", "standardOutput", "standardError"],
+        "Locale": ["current", "autoupdatingCurrent"],
+        "RunLoop": ["current", "main"],
+        "SuspendingClock": ["now"],
+        "TimeZone": ["current", "autoupdatingCurrent"],
+        "Timer": ["scheduledTimer"],
+    ]
+    private static let ambientConstructors: Set<String> = [
+        "Date", "SystemRandomNumberGenerator", "UUID",
+    ]
+    private static let effectfulConstructors: Set<String> = ["FileHandle", "Process", "Timer"]
+    private static let effectfulInitializerLabels: [String: Set<String>] = [
+        "Data": ["contentsOf"],
+        "Date": ["timeIntervalSinceNow"],
+        "String": ["contentsOf", "contentsOfFile"],
+    ]
+    private static let randomMethods: Set<String> = [
+        "random", "randomElement", "shuffle", "shuffled",
+    ]
+
+    static func readsPlatformState(_ reference: DeclReferenceExprSyntax) -> Bool {
+        effectOwners.contains(reference.baseName.name)
+    }
+
+    static func readsPlatformState(_ member: MemberAccessExprSyntax) -> Bool {
+        guard let owner = memberOwner(member) else { return false }
+        return ambientMembers[owner]?.contains(member.declName.baseName.name) == true
+    }
+
+    static func readsPlatformState(_ call: FunctionCallExprSyntax) -> Bool {
+        let name = call.calledExpression.platformTypeName ?? implicitInitializerType(call)
+        if let name, effectfulConstructors.contains(name) { return true }
+        if let name, call.arguments.isEmpty, ambientConstructors.contains(name) { return true }
+        if let name, let label = call.arguments.first?.label?.name,
+            effectfulInitializerLabels[name]?.contains(label) == true
+        {
+            return true
+        }
+        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
+            randomMethods.contains(member.declName.baseName.name)
+        else { return false }
+        return !call.arguments.contains { $0.label?.text == "using" }
+    }
+
+    private static func memberOwner(_ member: MemberAccessExprSyntax) -> String? {
+        if let base = member.base { return base.platformTypeName }
+        return ExprSyntax(member).explicitContextTypeName
+    }
+
+    private static func implicitInitializerType(_ call: FunctionCallExprSyntax) -> String? {
+        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
+            member.base == nil, member.declName.baseName.name == "init"
+        else { return nil }
+        return ExprSyntax(call).explicitContextTypeName
+    }
+}
+
 extension TokenSyntax {
     var name: String { text.trimmingCharacters(in: CharacterSet(charactersIn: "`")) }
 }
@@ -61,6 +127,9 @@ extension ExprSyntax {
     }
 
     var explicitContextTypeName: String? {
+        if let attempt = parent?.as(TryExprSyntax.self) {
+            return ExprSyntax(attempt).explicitContextTypeName
+        }
         if let initializer = parent?.as(InitializerClauseSyntax.self) {
             return initializer.declaredType?.apiName
         }
