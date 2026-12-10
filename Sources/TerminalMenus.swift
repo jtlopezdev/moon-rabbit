@@ -173,8 +173,8 @@ extension TerminalApplicationDelegate {
     }
 
     private func numberedTab(for item: NSMenuItem) -> TerminalWindow? {
-        guard let source = activeController?.window as? TerminalWindow, source.canRevealTerminalTab,
-            let group = source.tabGroup
+        guard pendingClosePrompt == nil, let source = activeController?.terminalWindow,
+            source.canRevealTerminalTab, let group = source.tabGroup
         else { return nil }
         let windows = group.windows
         guard let index = TerminalTabShortcut.index(for: item.tag, tabCount: windows.count),
