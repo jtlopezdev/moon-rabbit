@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from urllib.parse import urlencode
 
 
 class ReleaseError(Exception):
@@ -80,8 +81,21 @@ def find_release(repository, tag):
     return matches[0] if matches else None
 
 
+def create_draft(repository, candidate):
+    # The creation response has the release ID and upload URL before the draft appears in listings.
+    body = {
+        "tag_name": candidate.tag,
+        "target_commitish": candidate.commit,
+        "name": f"Moon Rabbit {candidate.version}",
+        "body": f"{candidate.notes.rstrip()}\n\n{candidate.marker}\n",
+        "draft": True,
+    }
+    response = gh("api", f"{repository}/releases", "--method", "POST", "--input", "-", input_text=json.dumps(body))
+    return json.loads(response)
+
+
 def missing_assets(release, candidate):
-    if not release["draft"] or release["prerelease"]:
+    if release["tag_name"] != candidate.tag or not release["draft"] or release["prerelease"]:
         raise ReleaseError(f"Release {candidate.tag} is not a stable draft.")
     if release["target_commitish"] != candidate.commit:
         raise ReleaseError(f"Draft {candidate.tag} targets a different commit.")
@@ -98,6 +112,16 @@ def missing_assets(release, candidate):
     return list(missing.values())
 
 
+def upload_assets(release, assets):
+    upload_url = release["upload_url"].removesuffix("{?name,label}")
+    for asset in assets:
+        query = urlencode({"name": asset.path.name, "label": asset.label})
+        gh(
+            "api", f"{upload_url}?{query}", "--method", "POST",
+            "--header", "Content-Type: application/octet-stream", "--input", str(asset.path),
+        )
+
+
 def stage_release(repo, candidate):
     for asset in (candidate.app, candidate.symbols):
         asset.verify_file()
@@ -106,21 +130,13 @@ def stage_release(repo, candidate):
     verify_tag(repository, candidate)
     release = find_release(repository, candidate.tag)
     if release is None:
-        gh(
-            "release", "create", candidate.tag, "--repo", repo, "--draft",
-            "--target", candidate.commit, "--title", f"Moon Rabbit {candidate.version}",
-            "--notes-file", "-", input_text=f"{candidate.notes.rstrip()}\n\n{candidate.marker}\n",
-        )
-        release = find_release(repository, candidate.tag)
-        if release is None:
-            raise ReleaseError(f"Could not find draft {candidate.tag} after creating it.")
+        release = create_draft(repository, candidate)
 
     pending = missing_assets(release, candidate)
     if pending:
-        files = [f"{asset.path}#{asset.label}" for asset in pending]
-        gh("release", "upload", candidate.tag, *files, "--repo", repo)
+        upload_assets(release, pending)
         release = json.loads(gh("api", f"{repository}/releases/{release['id']}"))
-        if release["tag_name"] != candidate.tag or missing_assets(release, candidate):
+        if missing_assets(release, candidate):
             raise ReleaseError(f"Draft {candidate.tag} does not contain the complete signed build.")
     return release["html_url"]
 
