@@ -14,12 +14,11 @@ extension TerminalWindowTests {
         let feed = try UpdateFeed(loopback: .any)
         defer { feed.listener.cancel() }
         try await waitFor("the loopback appcast to listen") { feed.listener.port != nil }
-        let updater = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: feed, userDriverDelegate: nil)
+        let updater = try #require(TerminalUpdater(feedURL: feed.url, delegate: feed))
         let delegate = TerminalApplicationDelegate(launchPlan: shellFixture("IFS= read -r line")) {
             SwiftTermSession(frame: $0)
         }
-        delegate.updaterController = updater
+        delegate.updater = updater
         let app = AppFixture(unlaunched: delegate)
         app.finishLaunching()
         defer { app.close() }
@@ -31,6 +30,15 @@ extension TerminalWindowTests {
         let offer = try #require(updateOffer(in: app.application))
         defer { alertButton("Remind Me Later", in: offer)?.performClick(nil) }
         #expect(textValues(in: offer).contains { $0.contains("99.9.9") })
+    }
+
+    @Test(arguments: [nil, ""] as [String?])
+    func checkForUpdatesIsUnavailableWithoutAFeed(feed: String?) throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        app.delegate.updater = TerminalUpdater(feedURL: feed)
+        let menu = app.delegate.makeApplicationMenu()
+        #expect(menu.item(withTitle: "Check for Updates…") == nil)
     }
 }
 
@@ -53,9 +61,11 @@ private final class UpdateFeed: NSObject, SPUUpdaterDelegate {
         listener.start(queue: .main)
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? {
+    var url: String? {
         listener.port.map { "http://localhost:\($0.rawValue)/appcast.xml" }
     }
+
+    func feedURLString(for updater: SPUUpdater) -> String? { url }
 
     nonisolated private static func serve(_ connection: NWConnection) {
         let xml = """

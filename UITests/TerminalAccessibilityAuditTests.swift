@@ -71,6 +71,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
             "-terminalWorkspace", "", "-terminalTheme", "moonRabbit",
             "-ApplePersistenceIgnoreState", "YES",
         ]
+        app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = accessibilityShellScript
         app.launch()
         XCTAssertTrue(app.windows["Accessibility fixture"].waitForExistence(timeout: 10))
         return app

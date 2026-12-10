@@ -6,7 +6,7 @@ import Testing
 struct LoginAccountTests {
     @Test
     func buildsALoginPlanForTheCurrentAccount() {
-        let plan = LoginAccount.launchPlan()
+        let plan = startupLaunchPlan()
         #expect(plan.directory == FileManager.default.homeDirectoryForCurrentUser.path)
         #expect(FileManager.default.isExecutableFile(atPath: plan.executable))
         #expect(plan.argumentZero == "-\(URL(filePath: plan.executable).lastPathComponent)")
@@ -32,7 +32,9 @@ struct LoginAccountTests {
         #expect(plan.argumentZero == "-\(link.lastPathComponent)")
     }
 
-    @Test(arguments: [nil, "sh", "/bin", "/bin/sh/moon-rabbit-missing-shell"] as [String?])
+    @Test(
+        arguments: [nil, "sh", "/bin", "/bin/sh/moon-rabbit-missing-shell", "/bin/sh\0suffix"]
+            as [String?])
     func usesTheSystemShellWhenTheConfiguredPathIsUnavailable(shell: String?) {
         let plan = LoginAccount.launchPlan(shell: shell, homeDirectory: "/home")
         #expect(plan == ShellLaunchPlan.login(shell: nil, homeDirectory: "/home"))
