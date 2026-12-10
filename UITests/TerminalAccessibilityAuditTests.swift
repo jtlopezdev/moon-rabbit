@@ -58,6 +58,31 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testTerminalCommandsWithTheAboutPanelKey() throws {
+        let app = try launchFixture()
+        let terminal = app.windows["Accessibility fixture"]
+        let about = openAboutPanel(in: app)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(about.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(terminal.exists)
+
+        _ = openAboutPanel(in: app)
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(terminal.searchFields["Find in Terminal"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func openAboutPanel(in app: XCUIApplication) -> XCUIElement {
+        let applicationMenu = app.menuBars.menuBarItems.element(boundBy: 1)
+        applicationMenu.click()
+        applicationMenu.menuItems["About Moon Rabbit"].click()
+        let about = app.dialogs.firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 5))
+        about.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).click()
+        return about
+    }
+
+    @MainActor
     private func launchFixture() throws -> XCUIApplication {
         continueAfterFailure = false
         let products = Bundle.main.bundleURL.deletingLastPathComponent()

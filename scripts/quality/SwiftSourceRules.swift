@@ -39,12 +39,14 @@ private final class SourceRuleVisitor: SyntaxVisitor {
 
     private let file: String
     private let locations: SourceLocationConverter
+    private let sourceDirectory: String
     private let isAppSource: Bool
     private let isPolicy: Bool
     private(set) var issues: [String] = []
 
     init(file: String, source: SourceFileSyntax, sourceDirectory: String) {
         self.file = file
+        self.sourceDirectory = sourceDirectory
         locations = SourceLocationConverter(fileName: file, tree: source)
         isAppSource = file.hasPrefix(sourceDirectory)
         isPolicy = file.hasPrefix(sourceDirectory + "Policy/")
@@ -52,10 +54,24 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, let module = node.path.first?.name.name, !Self.policyModules.contains(module) {
+        guard let module = node.path.first?.name.name else { return .visitChildren }
+        if isPolicy, !Self.policyModules.contains(module) {
             report("Pass data into policy from \(module) at the boundary.", .policyImport, at: node)
+        } else if isAppSource, let expectedOwner = misplacedImportOwner(of: module) {
+            report("Import \(module) only in \(expectedOwner).", .appDependencyImport, at: node)
         }
         return .visitChildren
+    }
+
+    private func misplacedImportOwner(of module: String) -> String? {
+        switch module {
+        case "SwiftTerm" where !file.hasPrefix(sourceDirectory + "SwiftTerm/"):
+            return "Sources/SwiftTerm/"
+        case "Sparkle" where file != sourceDirectory + "TerminalUpdater.swift":
+            return "Sources/TerminalUpdater.swift"
+        default:
+            return nil
+        }
     }
 
     override func visit(_ node: DeclModifierSyntax) -> SyntaxVisitorContinueKind {
@@ -171,6 +187,7 @@ private final class SourceRuleVisitor: SyntaxVisitor {
 }
 
 private enum SourceRule: String {
+    case appDependencyImport = "app_dependency_import"
     case emptyAccessibleName = "empty_accessible_name"
     case emptySwiftTest = "empty_swift_test"
     case formatSuppression = "format_suppression"

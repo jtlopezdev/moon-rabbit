@@ -54,6 +54,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     var terminalAttention = TerminalAttentionEnvironment()
     var windowSelection = { TerminalWindowSelection.read(in: .shared) }
     private(set) var controllers: [TerminalWindowController] = []
+    var isRunning: Bool { if case .running = lifecycle { true } else { false } }
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
     var scrollbackExports: TerminalScrollbackExports { termination.exports }
     init(
@@ -113,7 +114,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     func installSecureKeyboard(using driver: @escaping SecureKeyboardDriver) {
         guard secureKeyboard == nil else { return }
         secureKeyboard = TerminalSecureKeyboard(apply: driver) { [weak self] excluded in
-            guard let self, case .running = lifecycle else { return false }
+            guard let self, isRunning else { return false }
             return hasTerminalKeyboardFocus(excluding: excluded)
         }
     }
@@ -123,13 +124,13 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         notifications = TerminalNotifications(
             center: center, isActive: terminalAttention.isApplicationActive)
         center.openPane = { [weak self] id in
-            guard let self, case .running = lifecycle, closeConfirmation.pendingPrompt == nil else {
+            guard let self, isRunning, pendingClosePrompt == nil else {
                 return
             }
             openAttentionPane(id)
         }
         center.canPresentTerminalMessage = { [weak self] paneID, token in
-            guard let self, case .running = lifecycle else { return false }
+            guard let self, isRunning else { return false }
             return notifications?.canPresentMessage(in: terminalPane(id: paneID), token: token)
                 == true
         }
@@ -137,7 +138,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 
     @objc func enableDesktopNotifications(_ sender: Any?) {
         notifications?.requestPermission { [weak self] result in
-            guard let self, case .running = lifecycle, closeConfirmation.pendingPrompt == nil else {
+            guard let self, isRunning, pendingClosePrompt == nil else {
                 return
             }
             showNotificationPermissionResult(result, in: availableSheetWindow)
@@ -161,7 +162,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func beginClosingChildren() {
-        guard case .running = lifecycle else { return }
+        guard isRunning else { return }
         let snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
         lifecycle = .closingChildren(snapshot)
         secureKeyboard?.suspend()
@@ -175,19 +176,18 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func newWindow(_ sender: Any?) {
-        guard case .running = lifecycle else { return }
+        guard isRunning else { return }
         openWindow(tabOf: nil, plan: launchPlan)
     }
 
     @objc func newWindowForTab(_ sender: Any?) {
-        guard case .running = lifecycle else { return }
         let source = activeController
+        guard canOpenTab(from: source) else { return }
         openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell()))
     }
 
     @objc func splitPane(_ sender: NSMenuItem) {
-        guard case .running = lifecycle, let direction = sender.representedObject as? SplitDirection
-        else { return }
+        guard isRunning, let direction = sender.representedObject as? SplitDirection else { return }
         activeController?.split(direction, plan: launchPlan, make: makeSession)
     }
 }

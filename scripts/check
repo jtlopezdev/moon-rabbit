@@ -248,6 +248,7 @@ MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testSplitTerminalWindow()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testFindFeedbackInSplitWindow()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalCommandsWithTheAboutPanelKey()
 TESTS
     check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
         -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \

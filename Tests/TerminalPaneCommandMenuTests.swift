@@ -130,7 +130,7 @@ extension TerminalWindowTests {
         ]
     }
 
-    private func presentPaneCommandModal(
+    func presentPaneCommandModal(
         in window: NSWindow, presenter: ClosePresenterFixture, pendingClosePrompt: Bool
     ) throws -> NSWindow? {
         if pendingClosePrompt {

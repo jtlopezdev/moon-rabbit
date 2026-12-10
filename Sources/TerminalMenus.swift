@@ -100,6 +100,7 @@ extension TerminalApplicationDelegate {
 
 extension TerminalApplicationDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(newWindowForTab(_:)) { return canOpenTabFromMenu }
         if item.action == #selector(renameTab(_:)) { return tabRenameWindow != nil }
         if item.action == #selector(selectNumberedTab(_:)) { return numberedTab(for: item) != nil }
         if item.action == #selector(closeFromMenu(_:)) { return canCloseFromMenu }

@@ -43,7 +43,7 @@ class AgentSmokeSelectionTests(unittest.TestCase):
         for changed in (
             "Sources/TerminalMenus.swift",
             "Sources/Policy/TerminalFileDrop.swift",
-            "Sources/SystemAppearanceTerminalView.swift",
+            "Sources/SwiftTerm/SystemAppearanceTerminalView.swift",
             "Sources/TerminalFilePromises.swift",
             "Resources/ShellIntegration/zsh/.zshenv",
             "Config/SwiftTermRevision",
