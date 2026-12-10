@@ -23,6 +23,7 @@ protocol TerminalSession: AnyObject {
     var canClearScrollback: Bool { get }
     var hasTextSelection: Bool { get }
     var optionAsMetaKey: Bool { get set }
+    var isActivePane: (@MainActor () -> Bool)? { get set }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }
     // Publish programStatusesChanged after updating attentionEpisodes.
     var onEvent: ((TerminalSessionEvent) -> Void)? { get set }

@@ -31,6 +31,10 @@ final class SwiftTermSession: TerminalSession {
         get { terminal.optionAsMetaKey }
         set { terminal.optionAsMetaKey = newValue }
     }
+    var isActivePane: (@MainActor () -> Bool)? {
+        get { clipboard.isActivePane }
+        set { clipboard.isActivePane = newValue }
+    }
     var programStatuses: [ProgramStatus] { isClosed ? [] : programAttention.programStatuses }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
         isClosed ? [:] : programAttention.attentionEpisodes
@@ -95,32 +99,6 @@ final class SwiftTermSession: TerminalSession {
         if terminal.font != resized { terminal.font = resized }
     }
 
-    func find(_ sender: NSMenuItem) {
-        terminal.performFindPanelAction(sender)
-    }
-
-    func clearScrollback() { terminal.clearScrollback() }
-
-    func scrollbackExportData() -> Data { terminal.scrollbackExportData() }
-
-    func zoomText(_ zoom: TerminalTextZoom) {
-        let current = Int(terminal.font.pointSize)
-        let size = zoom.size(after: current)
-        guard size != current else { return }
-        terminal.font = terminal.font.withSize(CGFloat(size))
-    }
-
-    func performHistoryAction(_ action: TerminalHistoryAction) {
-        switch action {
-        case .previousPrompt, .nextPrompt:
-            terminal.scrollToSemanticPrompt(searchingUpward: action == .previousPrompt)
-        case .lastFailedCommand:
-            terminal.scrollToLastSemanticCommand(matching: TerminalHistory.isFailure)
-        case .selectLastCommandOutput:
-            terminal.selectSemanticCommandOutput()
-        }
-    }
-
     func launch(_ plan: ShellLaunchPlan) {
         guard canLaunch else { return }
         lifetime = .launched
@@ -138,7 +116,9 @@ final class SwiftTermSession: TerminalSession {
             codes: TerminalNotificationReports.codes,
             payloadPrefixLimit: TerminalNotificationReports.payloadPrefixLimit
         ) { [weak self] event in
-            guard let message = reports.receive(event) else { return }
+            guard let message = reports.receive(code: event.code, payload: event.payload) else {
+                return
+            }
             // SwiftTerm delivers copied events in order on its observer queue.
             DispatchQueue.main.async { [weak self] in
                 guard let self, !isClosed else { return }
@@ -173,6 +153,34 @@ final class SwiftTermSession: TerminalSession {
     }
 
     func shellDirectory() -> String? { terminal.process.shellDirectory() }
+}
+
+extension SwiftTermSession {
+    func find(_ sender: NSMenuItem) {
+        terminal.performFindPanelAction(sender)
+    }
+
+    func clearScrollback() { terminal.clearScrollback() }
+
+    func scrollbackExportData() -> Data { terminal.scrollbackExportData() }
+
+    func zoomText(_ zoom: TerminalTextZoom) {
+        let current = Int(terminal.font.pointSize)
+        let size = zoom.size(after: current)
+        guard size != current else { return }
+        terminal.font = terminal.font.withSize(CGFloat(size))
+    }
+
+    func performHistoryAction(_ action: TerminalHistoryAction) {
+        switch action {
+        case .previousPrompt, .nextPrompt:
+            terminal.scrollToSemanticPrompt(searchingUpward: action == .previousPrompt)
+        case .lastFailedCommand:
+            terminal.scrollToLastSemanticCommand(matching: TerminalHistory.isFailure)
+        case .selectLastCommandOutput:
+            terminal.selectSemanticCommandOutput()
+        }
+    }
 }
 
 extension SwiftTermSession: LocalProcessTerminalViewDelegate {

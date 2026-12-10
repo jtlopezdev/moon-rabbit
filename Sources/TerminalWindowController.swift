@@ -191,6 +191,10 @@ extension TerminalWindowController {
         pane.session.onEvent = { [weak self, weak pane] event in
             if let pane { self?.receive(event, from: pane) }
         }
+        pane.session.isActivePane = { [weak self, weak pane] in
+            guard let pane else { return false }
+            return self?.activePane === pane
+        }
         pane.session.installAppearance(theme: theme)
     }
 
