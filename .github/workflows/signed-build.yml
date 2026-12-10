@@ -106,6 +106,9 @@ jobs:
       app_name: ${{ steps.package.outputs.app_name }}
       app_sha256: ${{ steps.package.outputs.app_sha256 }}
       app_artifact: ${{ steps.upload-app.outputs.artifact-id }}
+      source_name: ${{ steps.package.outputs.source_name }}
+      source_sha256: ${{ steps.package.outputs.source_sha256 }}
+      source_artifact: ${{ steps.upload-source.outputs.artifact-id }}
       symbols_name: ${{ steps.package.outputs.symbols_name }}
       symbols_sha256: ${{ steps.package.outputs.symbols_sha256 }}
       symbols_artifact: ${{ steps.upload-symbols.outputs.artifact-id }}
@@ -196,7 +199,7 @@ jobs:
             exit 1
           fi
           xcrun stapler staple "$RELEASE_DMG"
-      - name: Verify the disk image and package matching symbols
+      - name: Verify and package release assets
         id: package
         env:
           RELEASE_DMG: ${{ steps.sign-dmg.outputs.dmg }}
@@ -215,9 +218,9 @@ jobs:
             echo '::error::The disk image must have a shortcut to Applications.'
             exit 1
           }
-          for entry in LICENSE SwiftTerm-LICENSE.txt LICENSES Source; do
-            [[ -e "$mount_point/Source and Licenses/$entry" ]] || {
-              echo "::error::The disk image is missing Source and Licenses/$entry."
+          for entry in LICENSE SwiftTerm-LICENSE.txt LICENSES; do
+            [[ -e "$mount_point/Licenses and Notices/$entry" ]] || {
+              echo "::error::The disk image is missing Licenses and Notices/$entry."
               exit 1
             }
           done
@@ -227,22 +230,35 @@ jobs:
           version=$(plutil -extract CFBundleShortVersionString raw -o - "$info")
           build=$(plutil -extract CFBundleVersion raw -o - "$info")
           minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - "$info")
+          source="${RELEASE_DMG%.dmg}-source.zip"
+          unzip -tq "$source"
           symbols="${RELEASE_DMG%.dmg}-symbols.zip"
           bash scripts/package-symbols "$mounted_app" "$RELEASE_SYMBOLS" "$symbols"
 
           app_sha256=$(shasum -a 256 "$RELEASE_DMG" | awk '{print $1}')
+          source_sha256=$(shasum -a 256 "$source" | awk '{print $1}')
           symbols_sha256=$(shasum -a 256 "$symbols" | awk '{print $1}')
           {
             printf 'version=%s\nbuild=%s\nminimum_macos=%s\n' "$version" "$build" "$minimum_macos"
             printf 'app=%s\napp_name=%s\napp_sha256=%s\n' "$RELEASE_DMG" "${RELEASE_DMG##*/}" "$app_sha256"
+            printf 'source=%s\nsource_name=%s\nsource_sha256=%s\n' "$source" "${source##*/}" "$source_sha256"
             printf 'symbols=%s\nsymbols_name=%s\nsymbols_sha256=%s\n' \
               "$symbols" "${symbols##*/}" "$symbols_sha256"
           } >> "$GITHUB_OUTPUT"
           {
             printf 'Signed Moon Rabbit %s (build %s, arm64) from `%s`.\n\n' "$version" "$build" "$GITHUB_SHA"
             printf 'SHA-256 of `%s` is `%s`.\n\n' "${RELEASE_DMG##*/}" "$app_sha256"
+            printf 'SHA-256 of `%s` is `%s`.\n\n' "${source##*/}" "$source_sha256"
             printf '[Passing Quality run](%s)\n' "$QUALITY_URL"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the matching source archive
+        id: upload-source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.source }}
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
       - name: Upload matching debug symbols
         id: upload-symbols
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -284,11 +300,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.sign.outputs.app_artifact }},${{ needs.sign.outputs.symbols_artifact }}
+          artifact-ids: ${{ needs.sign.outputs.app_artifact }},${{ needs.sign.outputs.source_artifact }},${{ needs.sign.outputs.symbols_artifact }}
           path: ${{ runner.temp }}/release
           merge-multiple: true
           skip-decompress: true
-      - name: Upload the signed DMG and matching symbols to a draft
+      - name: Upload the signed DMG, source, and symbols to a draft
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.sign.outputs.version }}
@@ -296,6 +312,8 @@ jobs:
           RELEASE_MINIMUM_MACOS: ${{ needs.sign.outputs.minimum_macos }}
           RELEASE_APP: ${{ runner.temp }}/release/${{ needs.sign.outputs.app_name }}
           RELEASE_APP_SHA256: ${{ needs.sign.outputs.app_sha256 }}
+          RELEASE_SOURCE: ${{ runner.temp }}/release/${{ needs.sign.outputs.source_name }}
+          RELEASE_SOURCE_SHA256: ${{ needs.sign.outputs.source_sha256 }}
           RELEASE_SYMBOLS: ${{ runner.temp }}/release/${{ needs.sign.outputs.symbols_name }}
           RELEASE_SYMBOLS_SHA256: ${{ needs.sign.outputs.symbols_sha256 }}
           RELEASE_NOTES: ${{ needs.quality.outputs.notes }}
@@ -305,6 +323,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
             --version "$RELEASE_VERSION" --build "$RELEASE_BUILD" --minimum-macos "$RELEASE_MINIMUM_MACOS" \
             --app "$RELEASE_APP" --app-sha256 "$RELEASE_APP_SHA256" \
+            --source "$RELEASE_SOURCE" --source-sha256 "$RELEASE_SOURCE_SHA256" \
             --symbols "$RELEASE_SYMBOLS" --symbols-sha256 "$RELEASE_SYMBOLS_SHA256" \
             --quality-url "$QUALITY_URL" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             <<< "$RELEASE_NOTES")

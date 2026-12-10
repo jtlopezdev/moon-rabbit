@@ -105,7 +105,7 @@ class PackageAppTests(unittest.TestCase):
             capture_output=True, text=True, timeout=60,
         )
 
-    def assert_packaged_contents(self, app_folder, support_folder):
+    def assert_packaged_contents(self, app_folder, licenses_folder, source_folder):
         executable = app_folder / self.app.name / "Contents/MacOS/Moon Rabbit"
         self.assertTrue(os.access(executable, os.X_OK))
         self.assertEqual(executable.read_bytes(), self.executable.read_bytes())
@@ -116,6 +116,10 @@ class PackageAppTests(unittest.TestCase):
             ("LICENSES/Ghostty-MIT.txt", self.notice),
             ("LICENSES/Sparkle.txt", self.sparkle_license),
             ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual((licenses_folder / path).read_bytes(), original.read_bytes())
+        for path, original in (
             ("Source/Config/SwiftTermRevision", self.revision),
             ("Source/Vendor/SwiftTerm/LICENSE", self.swiftterm_license),
             ("Source/Vendor/SwiftTerm/LICENSE-MoonRabbit", self.fork_license),
@@ -126,10 +130,12 @@ class PackageAppTests(unittest.TestCase):
             ("Source/Vendor/Sparkle/Tests/Resources/testappcast.xml", self.sparkle_test_feed),
         ):
             with self.subTest(path=path):
-                self.assertEqual((support_folder / path).read_bytes(), original.read_bytes())
+                self.assertEqual((source_folder / path).read_bytes(), original.read_bytes())
         for fixture in self.sparkle_binary_fixtures:
             with self.subTest(fixture=fixture):
-                self.assertFalse((support_folder / "Source/Vendor/Sparkle" / fixture).exists())
+                archived = source_folder / "Source/Vendor/Sparkle" / fixture
+                original = self.root / ".build/SourcePackages/checkouts/Sparkle" / fixture
+                self.assertEqual(archived.read_bytes(), original.read_bytes())
 
     def test_zip_preserves_the_app_and_includes_notices_and_source(self):
         result = self.package()
@@ -137,7 +143,7 @@ class PackageAppTests(unittest.TestCase):
 
         extracted = self.archive.with_name("Unzipped")
         subprocess.run(["ditto", "-x", "-k", self.archive, extracted], check=True, timeout=10)
-        self.assert_packaged_contents(extracted, extracted)
+        self.assert_packaged_contents(extracted, extracted, extracted)
 
         source = extracted / "Source"
         prepared = subprocess.run(
@@ -154,7 +160,7 @@ class PackageAppTests(unittest.TestCase):
             (dependency / ".moon-rabbit-pin").read_text().strip(), self.revision.read_text().strip()
         )
 
-    def test_dmg_mounts_with_applications_shortcut_and_matching_source(self):
+    def test_dmg_mounts_with_install_shortcut_and_separate_matching_source(self):
         image = self.archive.with_name("Moon Rabbit.dmg")
         result = self.package(image)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -167,7 +173,14 @@ class PackageAppTests(unittest.TestCase):
         )
         self.addCleanup(subprocess.run, ["hdiutil", "detach", "-quiet", mount_point], check=True, timeout=30)
         self.assertEqual((mount_point / "Applications").readlink(), Path("/Applications"))
-        self.assert_packaged_contents(mount_point, mount_point / "Source and Licenses")
+        self.assertEqual(
+            {entry.name for entry in mount_point.iterdir() if not entry.name.startswith(".")},
+            {"Applications", "Licenses and Notices", "Moon Rabbit.app"},
+        )
+        source_zip = image.with_name("Moon Rabbit-source.zip")
+        source_folder = image.with_name("Extracted source")
+        subprocess.run(["ditto", "-x", "-k", source_zip, source_folder], check=True, timeout=10)
+        self.assert_packaged_contents(mount_point, mount_point / "Licenses and Notices", source_folder)
 
     def test_missing_notice_leaves_an_existing_archive_intact(self):
         self.swiftterm_license.unlink()
