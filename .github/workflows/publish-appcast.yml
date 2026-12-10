@@ -3,6 +3,8 @@ name: Publish Sparkle appcast
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       verify_only:
@@ -15,16 +17,23 @@ permissions: {}
 jobs:
   dispatch:
     name: Start publication from main
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    if: github.event_name == 'push' || (github.event_name == 'release' && !github.event.release.prerelease)
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       actions: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       # A release event runs on a tag. Only the workflow dispatched on main can access signing secrets.
-      - run: gh workflow run publish-appcast.yml --repo "$GITHUB_REPOSITORY" --ref main
+      - run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            pending=$(gh pr list --repo "$GITHUB_REPOSITORY" --head automation/sparkle-feed \
+              --state open --json number --jq 'length')
+            if [[ "$pending" == 0 ]]; then exit 0; fi
+          fi
+          gh workflow run publish-appcast.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   publish:
     name: Verify and publish the stable feed
