@@ -10,3 +10,17 @@ enum SecureKeyboardAction {
         return shouldHold ? .enable : .disable
     }
 }
+
+enum SecureKeyboardState {
+    case off, on, pending
+
+    init(requested: Bool, held: Bool) {
+        if requested == held {
+            self = held ? .on : .off
+        } else {
+            self = .pending
+        }
+    }
+
+    var requestedAfterToggle: Bool { self == .off }
+}

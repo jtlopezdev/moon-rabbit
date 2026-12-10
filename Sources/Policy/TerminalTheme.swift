@@ -5,11 +5,12 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
     let rawValue: String
     let title: String
     let palette: TerminalThemePalette
-    let needsInputPixels: NeedsInputPixels
-    let resultReadyPixels: ResultReadyPixels
+    let needsInputPixels: TerminalBadgePixels
+    let resultReadyPixels: TerminalBadgePixels
 
     static let moonRabbit = Self(
-        "moonRabbit", "Moon Rabbit", badges: (.moonRabbit, ResultReadyPixels.moonRabbit),
+        "moonRabbit", "Moon Rabbit",
+        badges: (NeedsInputPixels.moonRabbit, ResultReadyPixels.moonRabbit),
         palette: .init(
             foreground: (light: 0x403555, dark: 0xf4eafa),
             background: (light: 0xf6f0fa, dark: 0x23263f),
@@ -17,7 +18,8 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
             accent: (light: 0x92652a, dark: 0xebc987)))
 
     static let mercuryMist = Self(
-        "mercuryMist", "Mercury Mist", badges: (.mercuryMist, ResultReadyPixels.mercuryMist),
+        "mercuryMist", "Mercury Mist",
+        badges: (NeedsInputPixels.mercuryMist, ResultReadyPixels.mercuryMist),
         palette: .init(
             foreground: (light: 0x203e54, dark: 0xdef4f6),
             background: (light: 0xeaf6f8, dark: 0x172c40),
@@ -26,7 +28,7 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
 
     static let marsAfterglow = Self(
         "marsAfterglow", "Mars Afterglow",
-        badges: (.marsAfterglow, ResultReadyPixels.marsAfterglow),
+        badges: (NeedsInputPixels.marsAfterglow, ResultReadyPixels.marsAfterglow),
         palette: .init(
             foreground: (light: 0x512e42, dark: 0xffe5da),
             background: (light: 0xfff0ed, dark: 0x352336),
@@ -35,7 +37,7 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
 
     static let jupiterClover = Self(
         "jupiterClover", "Jupiter Clover",
-        badges: (.jupiterClover, ResultReadyPixels.jupiterClover),
+        badges: (NeedsInputPixels.jupiterClover, ResultReadyPixels.jupiterClover),
         palette: .init(
             foreground: (light: 0x244138, dark: 0xe4f1dd),
             background: (light: 0xeff7ee, dark: 0x1e302e),
@@ -43,7 +45,8 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
             accent: (light: 0x386c4c, dark: 0xacd8a2)))
 
     static let venusRibbon = Self(
-        "venusRibbon", "Venus Ribbon", badges: (.venusRibbon, ResultReadyPixels.venusRibbon),
+        "venusRibbon", "Venus Ribbon",
+        badges: (NeedsInputPixels.venusRibbon, ResultReadyPixels.venusRibbon),
         palette: .init(
             foreground: (light: 0x4e3731, dark: 0xffedcd),
             background: (light: 0xfff2df, dark: 0x292942),
@@ -54,7 +57,7 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
 
     private init(
         _ rawValue: String, _ title: String,
-        badges: (needsInput: NeedsInputPixels, resultReady: ResultReadyPixels),
+        badges: (needsInput: TerminalBadgePixels, resultReady: TerminalBadgePixels),
         palette: TerminalThemePalette
     ) {
         self.rawValue = rawValue

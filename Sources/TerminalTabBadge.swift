@@ -14,8 +14,9 @@ final class TerminalTabBadge: NSImageView {
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel(content.label)
-        widthAnchor.constraint(equalToConstant: 14).isActive = true
-        heightAnchor.constraint(equalToConstant: 14).isActive = true
+        let dimension = CGFloat(TerminalBadgePixels.dimension)
+        widthAnchor.constraint(equalToConstant: dimension).isActive = true
+        heightAnchor.constraint(equalToConstant: dimension).isActive = true
     }
 
     required init?(coder: NSCoder) { nil }
@@ -36,7 +37,8 @@ final class TerminalTabBadge: NSImageView {
     }
 
     private static func pixelImage(_ rows: [Substring]) -> NSImage {
-        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: true) { _ in
+        let dimension = CGFloat(TerminalBadgePixels.dimension)
+        let image = NSImage(size: NSSize(width: dimension, height: dimension), flipped: true) { _ in
             NSColor.black.setFill()
             for (y, row) in rows.enumerated() {
                 for (x, pixel) in row.utf8.enumerated() where pixel == UInt8(ascii: "#") {

@@ -5,6 +5,12 @@ enum TerminalTabIndicator: CaseIterable, Hashable, Sendable {
     case needsInput
     case resultReady
 
+    static func across(_ indicators: [Self]) -> Self? {
+        terminalTabIndicator(
+            needsInput: indicators.contains(.needsInput),
+            hasReadyResult: indicators.contains(.resultReady))
+    }
+
     var label: String {
         switch self {
         case .needsInput: "Needs Input"

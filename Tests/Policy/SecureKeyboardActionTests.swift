@@ -4,6 +4,20 @@ import Testing
 
 struct SecureKeyboardActionTests {
     @Test(arguments: [
+        (false, false, true, SecureKeyboardState.off),
+        (true, true, false, .on),
+        (false, true, false, .pending),
+        (true, false, false, .pending),
+    ])
+    func menuRepresentsBothTheUserRequestAndSystemHold(
+        requested: Bool, held: Bool, toggled: Bool, state: SecureKeyboardState
+    ) {
+        let snapshot = SecureKeyboardState(requested: requested, held: held)
+        #expect(snapshot == state)
+        #expect(snapshot.requestedAfterToggle == toggled)
+    }
+
+    @Test(arguments: [
         (false, false, false, nil as SecureKeyboardAction?),
         (false, true, false, nil),
         (true, false, false, nil),

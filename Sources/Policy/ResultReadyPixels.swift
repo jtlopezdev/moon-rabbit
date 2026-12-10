@@ -1,14 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-struct ResultReadyPixels {
-    let rows: [Substring]
-
-    private init(_ grid: String) {
-        rows = grid.split(separator: "\n")
-    }
-
-    static let moonRabbit = Self(
+enum ResultReadyPixels {
+    static let moonRabbit = TerminalBadgePixels(
         """
         ..............
         ..............
@@ -26,7 +20,7 @@ struct ResultReadyPixels {
         ..............
         """)
 
-    static let mercuryMist = Self(
+    static let mercuryMist = TerminalBadgePixels(
         """
         ..............
         ..............
@@ -44,7 +38,7 @@ struct ResultReadyPixels {
         ..............
         """)
 
-    static let marsAfterglow = Self(
+    static let marsAfterglow = TerminalBadgePixels(
         """
         ..............
         ..............
@@ -62,7 +56,7 @@ struct ResultReadyPixels {
         ..............
         """)
 
-    static let jupiterClover = Self(
+    static let jupiterClover = TerminalBadgePixels(
         """
         ..............
         ..............
@@ -80,7 +74,7 @@ struct ResultReadyPixels {
         ..............
         """)
 
-    static let venusRibbon = Self(
+    static let venusRibbon = TerminalBadgePixels(
         """
         ..............
         ..............

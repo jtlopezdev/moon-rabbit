@@ -8,6 +8,8 @@ struct ShellLaunchPlan: Equatable {
     let directory: String
     let environment: [String: String]
 
+    var shellName: String { executable.split(separator: "/").last.map(String.init) ?? "Shell" }
+
     init(
         executable: String, arguments: [String], argumentZero: String, directory: String,
         environment: [String: String] = [:]

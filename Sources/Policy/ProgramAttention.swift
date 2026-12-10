@@ -31,7 +31,11 @@ struct ProgramStatus: Equatable, Sendable {
     var canUseCodexTitle: Bool { isActiveCodexRoot && state == .working }
     var tracksForegroundJob: Bool { state == .blocked || canUseCodexTitle }
 
-    var acknowledged: Self { Self(id: id, state: state, isAcknowledged: true, app: app) }
+    var acknowledged: Self {
+        Self(
+            id: id, state: state, isAcknowledged: true, app: app,
+            titleRequiresAction: titleRequiresAction)
+    }
 
     func consideringCodexTitle(requiresAction: Bool) -> Self {
         // Codex can ask an asynchronous question and continue reporting working.

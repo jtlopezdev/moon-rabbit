@@ -48,9 +48,7 @@ final class TerminalPane {
 
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
         guard !session.isClosed else { return [:] }
-        var episodes = session.attentionEpisodes
-        if !session.isRunning { episodes[.needsInput] = nil }
-        return episodes
+        return AttentionEpisodes.visible(session.attentionEpisodes, running: session.isRunning)
     }
 
     init(
@@ -65,7 +63,7 @@ final class TerminalPane {
     }
 
     func prepare(_ plan: ShellLaunchPlan) {
-        shellName = plan.executable.split(separator: "/").last.map(String.init) ?? "Shell"
+        shellName = plan.shellName
         lastKnownDirectory = plan.directory
         title = .directory
     }
