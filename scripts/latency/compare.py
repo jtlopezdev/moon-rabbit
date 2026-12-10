@@ -11,12 +11,15 @@ import platform
 import shlex
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 
 
 HERE = Path(__file__).resolve().parent
 RELEASE_ARCHITECTURE = "arm64"
+COMPARISON_ORDER = ("base", "head", "head", "base")
+MINIMUM_SLOWDOWN_MS = 10.0
 
 
 def measure(app, probe, directory):
@@ -52,27 +55,105 @@ def measure(app, probe, directory):
     return json.loads(samples.read_text()) | json.loads(traffic.read_text())
 
 
+def p95(samples):
+    ordered = sorted(samples)
+    return ordered[math.ceil(0.95 * len(ordered)) - 1]
+
+
 def summarize(label, runs):
-    renderers = {run["renderer"] for run in runs}
-    if len(renderers) != 1:
-        raise RuntimeError(f"The {label} build changed renderers between runs.")
-    renderer = renderers.pop()
-    samples = sorted(t for run in runs for t in run["samples_ms"])
+    renderer = runs[0]["renderer"]
+    samples = [sample for run in runs for sample in run["samples_ms"]]
     elapsed = sum(run["seconds"] for run in runs)
     mib_s = sum(run["bytes"] for run in runs) / (1024 ** 2 * elapsed)
     cpu = statistics.mean(run["cpu_percent"] for run in runs)
     return (f"| {label} | {renderer} | {len(samples)} | {statistics.median(samples):.1f} | "
-            f"{samples[math.ceil(0.95 * len(samples)) - 1]:.1f} | {cpu:.1f} | {mib_s:.3f} |")
+            f"{p95(samples):.1f} | {cpu:.1f} | {mib_s:.3f} |")
 
 
-def main():
+def collect_runs(apps, probe, directory, order):
+    directory.mkdir(exist_ok=True)
+    runs = {label: [] for label in apps}
+    for n, label in enumerate(order, 1):
+        runs[label].append(measure(apps[label], probe, directory / f"{n}-{label}"))
+    return runs
+
+
+def validate_runs(runs):
+    measurements = [run for group in runs.values() for run in group]
+    grids = {(run["columns"], run["rows"]) for run in measurements}
+    if len(grids) != 1 or any(run["bytes"] <= 0 or run["seconds"] <= 0 for run in measurements):
+        raise RuntimeError("All runs must sustain output at the same terminal dimensions.")
+    for label, group in runs.items():
+        if len({run["renderer"] for run in group}) != 1:
+            raise RuntimeError(f"The {label} build changed renderers between runs.")
+    return grids.pop()
+
+
+def compare(title, apps, probe, directory, previous_runs):
+    runs = collect_runs(apps, probe, directory, COMPARISON_ORDER)
+    cols, rows = validate_runs({
+        label: previous_runs.get(label, []) + group for label, group in runs.items()
+    })
+    report = [f"## {title}", "", f"macOS {platform.mac_ver()[0]}, "
+              f"{RELEASE_ARCHITECTURE}, {cols} columns × {rows} rows. Two runs per build.", "",
+              "| Build | Renderer | Samples | Median ms | p95 ms | App CPU % | PTY MiB/s |",
+              "|---|---|---:|---:|---:|---:|---:|", *(summarize(k, v) for k, v in runs.items())]
+    print("\n".join(report))
+    return runs
+
+
+def report_paired_deltas(runs):
+    # Pair adjacent runs in opposite orders to reduce the effect of runner drift.
+    deltas = tuple(
+        p95(head["samples_ms"]) - p95(base["samples_ms"])
+        for base, head in zip(runs["base"], runs["head"], strict=True)
+    )
+    print("\nPaired p95 changes (head minus base): " + ", ".join(f"{delta:+.1f} ms" for delta in deltas))
+    return deltas
+
+
+def check_regression(apps, probe, output):
+    calibration = collect_runs({"base": apps["base"]}, probe, output / "calibration", ("base",) * 4)
+    validate_runs(calibration)
+    baseline_p95s = [p95(run["samples_ms"]) for run in calibration["base"]]
+    spread = max(baseline_p95s) - min(baseline_p95s)
+    threshold = max(MINIMUM_SLOWDOWN_MS, spread)
+    print("## Baseline calibration\n")
+    print("Baseline-only p95s: " + ", ".join(f"{value:.1f} ms" for value in baseline_p95s))
+    print(f"\nObserved spread: {spread:.1f} ms. Slowdown threshold: {threshold:.1f} ms.\n")
+
+    first = compare("Initial comparison", apps, probe, output / "initial", calibration)
+    deltas = report_paired_deltas(first)
+    if max(deltas) <= threshold:
+        print("\n**Verdict: No slowdown detected.**")
+        return 0
+
+    print("\nA pair exceeded the threshold. Repeating the comparison.\n")
+    previous = {**first, "base": calibration["base"] + first["base"]}
+    repeat = compare("Confirmation comparison", apps, probe, output / "confirmation", previous)
+    repeated_deltas = report_paired_deltas(repeat)
+    if min(deltas + repeated_deltas) > threshold:
+        print("\n**Verdict: Confirmed slowdown.** All four pairs exceeded the threshold.")
+        return 1
+
+    print("\n**Verdict: Inconclusive.** The slowdown did not reproduce in all four pairs.")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print("::warning::Typing latency was inconclusive. See the job summary for the paired results.",
+              file=sys.stderr)
+    return 0
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("head", type=Path)
     parser.add_argument("output", type=Path)
-    args = parser.parse_args()
+    parser.add_argument("--check-regression", action="store_true",
+                        help="Calibrate on the base build and fail on a confirmed p95 slowdown.")
+    args = parser.parse_args(argv)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    apps = {"base": args.base.resolve(), "head": args.head.resolve()}
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         startup = directory / "StartProbe.o"
@@ -83,19 +164,11 @@ def main():
         subprocess.run(["xcrun", "swiftc", "-target", target, "-swift-version", "6", "-O",
                         "-warnings-as-errors", "-module-cache-path", directory / "ModuleCache",
                         "-emit-library", HERE / "WindowProbe.swift", startup, "-o", probe], check=True)
-        runs = {"base": [], "head": []}
-        for n, label in enumerate(("base", "head", "head", "base"), 1):
-            runs[label].append(measure(getattr(args, label).resolve(), probe, output / f"{n}-{label}"))
-    grids = {(r["columns"], r["rows"]) for group in runs.values() for r in group}
-    if len(grids) != 1 or any(r["bytes"] <= 0 for group in runs.values() for r in group):
-        raise RuntimeError("The two builds must sustain output at the same terminal dimensions.")
-    cols, rows = grids.pop()
-    report = ["## Typing under sustained output", "", f"macOS {platform.mac_ver()[0]}, "
-              f"{RELEASE_ARCHITECTURE}, {cols} columns × {rows} rows. Two runs per build.", "",
-              "| Build | Renderer | Samples | Median ms | p95 ms | App CPU % | PTY MiB/s |",
-              "|---|---|---:|---:|---:|---:|---:|", *(summarize(k, v) for k, v in runs.items())]
-    print("\n".join(report))
+        if args.check_regression:
+            return check_regression(apps, probe, output)
+        compare("Typing under sustained output", apps, probe, output, {})
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
