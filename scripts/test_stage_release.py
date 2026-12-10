@@ -37,8 +37,9 @@ class StageReleaseTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name)
         app = self.asset(directory / "app.dmg", b"notarized disk image", "App DMG")
+        source = self.asset(directory / "app-source.zip", b"matching source", "Source ZIP")
         symbols = self.asset(directory / "app-symbols.zip", b"matching symbols", "Symbols ZIP")
-        self.candidate = Candidate("0.1.1", COMMIT, "Release notes\n\n- A fix", app, symbols)
+        self.candidate = Candidate("0.1.1", COMMIT, "Release notes\n\n- A fix", app, source, symbols)
         mock_gh = patch("stage_release.gh")
         self.gh = mock_gh.start()
         self.addCleanup(mock_gh.stop)
@@ -70,14 +71,14 @@ class StageReleaseTests(unittest.TestCase):
             "--header", "Content-Type: application/octet-stream", "--input", str(asset.path),
         )
 
-    def test_creates_unpublished_draft_and_verifies_both_assets(self):
-        app, symbols = self.candidate.app, self.candidate.symbols
+    def test_creates_unpublished_draft_and_verifies_all_assets(self):
+        app, source, symbols = self.candidate.assets
         draft = self.draft()
-        completed = self.draft(uploaded(app), uploaded(symbols))
-        self.gh.side_effect = [pages(), pages(), json.dumps(draft), "", "", json.dumps(completed)]
+        completed = self.draft(uploaded(app), uploaded(source), uploaded(symbols))
+        self.gh.side_effect = [pages(), pages(), json.dumps(draft), "", "", "", json.dumps(completed)]
 
         self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
-        create, upload_app, upload_symbols = self.writes()
+        create, upload_app, upload_source, upload_symbols = self.writes()
         self.assertEqual(create.args, ("api", f"repos/{REPO}/releases", "--method", "POST", "--input", "-"))
         self.assertEqual(json.loads(create.kwargs["input_text"]), {
             "tag_name": "v0.1.1",
@@ -87,23 +88,26 @@ class StageReleaseTests(unittest.TestCase):
             "draft": True,
         })
         self.assertEqual(upload_app.args, self.upload_arguments(app, "App+DMG"))
+        self.assertEqual(upload_source.args, self.upload_arguments(source, "Source+ZIP"))
         self.assertEqual(upload_symbols.args, self.upload_arguments(symbols, "Symbols+ZIP"))
         self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
 
-    def test_resumes_partial_upload_without_replacing_the_existing_asset_or_notes(self):
-        app, symbols = self.candidate.app, self.candidate.symbols
+    def test_resumes_missing_source_without_replacing_other_assets_or_notes(self):
+        app, source, symbols = self.candidate.assets
+        partial = self.draft(uploaded(app), uploaded(symbols))
+        complete = self.draft(uploaded(app), uploaded(source), uploaded(symbols))
         self.gh.side_effect = [
-            pages(), pages(self.draft(uploaded(app))), "", json.dumps(self.draft(uploaded(app), uploaded(symbols))),
+            pages(), pages(partial), "", json.dumps(complete),
         ]
 
         self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
         upload, = self.writes()
-        self.assertEqual(upload.args, self.upload_arguments(symbols, "Symbols+ZIP"))
+        self.assertEqual(upload.args, self.upload_arguments(source, "Source+ZIP"))
 
     def test_reuses_matching_draft_without_writes_and_accepts_matching_annotated_tag(self):
         ref = {"ref": "refs/tags/v0.1.1", "object": {"type": "tag", "sha": "tag-id"}}
         annotated = {"object": {"type": "commit", "sha": COMMIT}}
-        draft = self.draft(uploaded(self.candidate.app), uploaded(self.candidate.symbols))
+        draft = self.draft(*(uploaded(asset) for asset in self.candidate.assets))
         self.gh.side_effect = [pages(ref), json.dumps(annotated), pages(draft)]
 
         self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
@@ -142,16 +146,17 @@ class StageReleaseTests(unittest.TestCase):
         self.assertEqual(self.writes(), [])
 
     def test_checks_uploaded_digests_before_reporting_success(self):
-        app, symbols = self.candidate.app, self.candidate.symbols
-        corrupt = self.draft(uploaded(app), uploaded(symbols, digest="sha256:different"))
-        self.gh.side_effect = [pages(), pages(self.draft()), "", "", json.dumps(corrupt)]
+        app, source, symbols = self.candidate.assets
+        partial = self.draft(uploaded(app), uploaded(symbols))
+        corrupt = self.draft(uploaded(app), uploaded(source, digest="sha256:different"), uploaded(symbols))
+        self.gh.side_effect = [pages(), pages(partial), "", json.dumps(corrupt)]
 
         with self.assertRaisesRegex(ReleaseError, "does not match"):
             stage_release(REPO, self.candidate)
-        self.assertEqual(len(self.writes()), 2)
+        self.assertEqual(len(self.writes()), 1)
 
     def test_verifies_local_bytes_before_accessing_github(self):
-        self.candidate.symbols.path.write_bytes(b"wrong symbols")
+        self.candidate.source.path.write_bytes(b"wrong source")
         with self.assertRaisesRegex(ReleaseError, "does not match"):
             stage_release(REPO, self.candidate)
         self.gh.assert_not_called()

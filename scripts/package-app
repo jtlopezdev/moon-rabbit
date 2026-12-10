@@ -6,6 +6,7 @@ set -euo pipefail
 
 if [[ $# != 2 ]]; then
     printf 'usage: bash scripts/package-app <Moon Rabbit.app> <output.zip|output.dmg>\n' >&2
+    printf 'A DMG also produces <output>-source.zip beside it.\n' >&2
     exit 2
 fi
 
@@ -25,6 +26,11 @@ if [[ ! -s "$swiftterm/LICENSE" ]]; then
 fi
 if [[ ( "$output" != *.zip && "$output" != *.dmg ) || -d "$output" ]]; then
     printf 'error: Expected a ZIP or DMG file path at %s\n' "$output" >&2
+    exit 1
+fi
+source_output="${output%.dmg}-source.zip"
+if [[ "$output" == *.dmg && -d "$source_output" ]]; then
+    printf 'error: Expected a source ZIP file path at %s\n' "$source_output" >&2
     exit 1
 fi
 status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
@@ -75,16 +81,7 @@ print(next(pin["state"]["revision"] for pin in pins if pin["identity"] == "spark
 PY
 )
 mkdir -p "$source/Vendor/Sparkle"
-# Sparkle ships intentionally unsigned and malformed archives for its own tests.
-# Apple's notary service scans them when they are included in the DMG.
-git -C "$sparkle" archive "$sparkle_revision" -- . \
-    ':(exclude,glob)Tests/Resources/**/*.aar' \
-    ':(exclude,glob)Tests/Resources/**/*.dmg' \
-    ':(exclude,glob)Tests/Resources/**/*.pkg' \
-    ':(exclude,glob)Tests/Resources/**/*.tar' \
-    ':(exclude,glob)Tests/Resources/**/*.tar.*' \
-    ':(exclude,glob)Tests/Resources/**/*.zip' |
-    tar -xf - -C "$source/Vendor/Sparkle"
+git -C "$sparkle" archive "$sparkle_revision" | tar -xf - -C "$source/Vendor/Sparkle"
 
 cp "$source/LICENSE" "$contents/LICENSE"
 cp "$vendor/LICENSE" "$contents/SwiftTerm-LICENSE.txt"
@@ -93,10 +90,14 @@ cp "$source/Vendor/Sparkle/LICENSE" "$contents/LICENSES/Sparkle.txt"
 archive="$staging/package.${output##*.}"
 if [[ "$output" == *.dmg ]]; then
     ln -s /Applications "$contents/Applications"
-    support="$contents/Source and Licenses"
-    mkdir -m 755 "$support"
-    mv "$source" "$contents/LICENSE" "$contents/SwiftTerm-LICENSE.txt" "$contents/LICENSES" "$support/"
+    licenses="$contents/Licenses and Notices"
+    mkdir -m 755 "$licenses"
+    mv "$contents/LICENSE" "$contents/SwiftTerm-LICENSE.txt" "$contents/LICENSES" "$licenses/"
+    # The separate source archive may contain upstream binary test fixtures.
+    mv "$source" "$staging/Source"
+    ditto -c -k --sequesterRsrc --keepParent "$staging/Source" "$staging/source.zip"
     hdiutil create -quiet -srcfolder "$contents" -volname 'Moon Rabbit' -fs HFS+ -format UDZO "$archive"
+    mv -f -- "$staging/source.zip" "$source_output"
 else
     ditto -c -k --sequesterRsrc "$contents" "$archive"
 fi

@@ -36,7 +36,12 @@ class Candidate:
     commit: str
     notes: str
     app: Asset
+    source: Asset
     symbols: Asset
+
+    @property
+    def assets(self):
+        return self.app, self.source, self.symbols
 
     @property
     def tag(self):
@@ -45,7 +50,8 @@ class Candidate:
     @property
     def marker(self):
         # Record the expected bytes before any uploads so an empty draft is safe to resume.
-        return f"<!-- moon-rabbit-release: {self.app.sha256} {self.symbols.sha256} -->"
+        checksums = " ".join(asset.sha256 for asset in self.assets)
+        return f"<!-- moon-rabbit-release: {checksums} -->"
 
 
 def gh(*args, input_text=None):
@@ -102,7 +108,7 @@ def missing_assets(release, candidate):
     if candidate.marker not in (release["body"] or "").splitlines():
         raise ReleaseError(f"Draft {candidate.tag} was created for a different build or outside this workflow.")
 
-    missing = {asset.path.name: asset for asset in (candidate.app, candidate.symbols)}
+    missing = {asset.path.name: asset for asset in candidate.assets}
     for uploaded in release["assets"]:
         expected = missing.pop(uploaded["name"], None)
         if expected is None:
@@ -123,7 +129,7 @@ def upload_assets(release, assets):
 
 
 def stage_release(repo, candidate):
-    for asset in (candidate.app, candidate.symbols):
+    for asset in candidate.assets:
         asset.verify_file()
 
     repository = f"repos/{repo}"
@@ -144,10 +150,12 @@ def stage_release(repo, candidate):
 def main():
     parser = argparse.ArgumentParser(description="Stage a verified Moon Rabbit build as a GitHub release draft.")
     for name in (
-        "repo", "commit", "version", "build", "minimum-macos", "quality-url", "run-url", "app-sha256", "symbols-sha256",
+        "repo", "commit", "version", "build", "minimum-macos", "quality-url", "run-url",
+        "app-sha256", "source-sha256", "symbols-sha256",
     ):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--app", required=True, type=Path)
+    parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--symbols", required=True, type=Path)
     args = parser.parse_args()
     notes = sys.stdin.read().strip() or "First public release of Moon Rabbit."
@@ -155,15 +163,18 @@ def main():
         "\n\n## Download\n\n"
         f"Requires Apple silicon and macOS {args.minimum_macos} or later. "
         "Download **Moon Rabbit for Apple silicon (.dmg)** from Assets. "
-        "Open the disk image and drag **Moon Rabbit.app** onto **Applications**.\n\n"
+        "Open the disk image and drag **Moon Rabbit.app** onto **Applications**. "
+        "The matching source and build scripts are in **Source code and dependencies (.zip)**.\n\n"
         "## Build details\n\n"
         f"- Build `{args.build}` from commit `{args.commit}`. "
         f"[Quality checks]({args.quality_url}) · [Signed build]({args.run_url})\n"
         f"- DMG SHA-256 `{args.app_sha256}`\n"
+        f"- Source ZIP SHA-256 `{args.source_sha256}`\n"
     )
     candidate = Candidate(
         args.version, args.commit, notes,
         Asset(args.app, args.app_sha256, "Moon Rabbit for Apple silicon (.dmg)"),
+        Asset(args.source, args.source_sha256, "Source code and dependencies (.zip)"),
         Asset(args.symbols, args.symbols_sha256, "Debug symbols (.zip)"),
     )
     try:
