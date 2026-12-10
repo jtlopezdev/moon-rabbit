@@ -39,6 +39,7 @@ class ReleaseStartupTests(unittest.TestCase):
         self.assertEqual(environment["HOME"], str(directory))
         self.assertEqual(environment["CFFIXED_USER_HOME"], str(directory))
         self.assertEqual(environment["MOON_RABBIT_STARTUP_SHELL"], str(directory / "fixture-shell"))
+        self.assertEqual(environment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"], ":")
         self.assertNotIn("MOON_RABBIT_TEST_HOST", environment)
         self.assertNotIn("DYLD_INSERT_LIBRARIES", environment)
 
