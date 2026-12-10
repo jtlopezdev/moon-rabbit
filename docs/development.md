@@ -24,9 +24,9 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 ### Policy mutation testing
 
-Run `make test-policy-mutations` locally or run **Policy mutation** in GitHub Actions. The workflow also runs every Monday on `main` and on pull requests that change the mutation check, its build configuration, or its baseline. The pinned runner mutates `Sources/Policy/` and runs the standalone Swift Testing suite. Results, mutant diffs, and test logs are saved under `.build/policy-mutation.*/`.
+Run `make test-policy-mutations` locally or run **Policy mutation** in GitHub Actions. Quality requires the mutation check on pull requests that change the policy sources, policy tests, or the mutation check itself. The standalone workflow runs every Monday on `main` and on demand. CI uses GetMac Tahoe with Xcode 26.6. The check mutates `Sources/Policy/` and runs the standalone Swift Testing suite. Results, mutant diffs, and test logs are saved under `.build/policy-mutation.*/`.
 
-The check fails when a new mutation survives or has no coverage, when a verdict has an integrity warning, or when the run produces no score. For a behavioral survivor, add the smallest deterministic test that demonstrates the broken contract. When a survivor is equivalent, record the reason in the review for any change to the [baseline](../Config/PolicyMutationBaseline.json). Review baseline changes alongside the source or test changes that explain them. [Runner verdicts and baseline behavior](https://github.com/ericodx/swift-mutation-testing/blob/v1.7.1/Docs/USAGE.MD#quality-gate)
+The check fails when a new mutation survives or has no coverage, when a verdict has an integrity warning, or when the runner produces no valid score report. For a behavioral survivor, add the smallest deterministic test that demonstrates the broken contract. When a survivor is equivalent, record the reason in the review for any change to the [baseline](../Config/PolicyMutationBaseline.json). Remove an exemption when its mutation is caught or removed so a future regression fails the gate. [Runner verdicts and baseline behavior](https://github.com/ericodx/swift-mutation-testing/blob/v1.7.1/Docs/USAGE.MD#quality-gate)
 
 ### Prioritizing coverage cleanup
 

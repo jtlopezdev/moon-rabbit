@@ -1,0 +1,17 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+# A pull_request checkout is GitHub's proposed merge. Its first parent is the PR base.
+if git diff --quiet --no-renames HEAD^1 HEAD -- \
+    Sources/Policy/ Tests/Policy/ Package.swift Makefile Config/PolicyMutationBaseline.json \
+    scripts/select-policy-mutations scripts/test-policy-mutations scripts/check_policy_mutations.py \
+    .github/workflows/policy-mutation.yml .github/workflows/quality.yml; then
+    printf 'mutation=false\n'
+else
+    status=$?
+    [[ "$status" == 1 ]] || exit "$status"
+    printf 'mutation=true\n'
+fi
