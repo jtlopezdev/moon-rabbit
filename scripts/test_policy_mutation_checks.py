@@ -12,7 +12,12 @@ from check_policy_mutations import verify
 
 SCRIPTS = Path(__file__).resolve().parent
 VERSION = "1.7.1"
-BASELINE = {"undetected": [{"file": "Sources/Policy/Fixture.swift", "line": 13, "fingerprint": "exempt"}]}
+
+
+def baseline(status="survived"):
+    return {"undetected": [
+        {"file": "Sources/Policy/Fixture.swift", "line": 13, "fingerprint": "exempt", "status": status},
+    ]}
 
 
 def report(**outcomes):
@@ -32,14 +37,23 @@ def report(**outcomes):
 
 class MutationResultVerificationTests(unittest.TestCase):
     def test_keeps_a_live_exemption(self):
-        for status in ("Survived", "NoCoverage"):
+        for recorded, status in (("survived", "Survived"), ("noCoverage", "NoCoverage")):
             with self.subTest(status=status):
-                self.assertEqual(verify(report(exempt=status), BASELINE, VERSION), [])
+                self.assertEqual(verify(report(exempt=status), baseline(recorded), VERSION), [])
+
+    def test_requires_review_when_an_exemption_changes_coverage(self):
+        for recorded, before, after in (
+            ("survived", "Survived", "NoCoverage"), ("noCoverage", "NoCoverage", "Survived"),
+        ):
+            with self.subTest(recorded=recorded):
+                issues = verify(report(exempt=after), baseline(recorded), VERSION)
+                self.assertEqual(len(issues), 1)
+                self.assertIn(f"changed verdict from {before} to {after}", issues[0])
 
     def test_requires_removal_of_a_caught_or_missing_exemption(self):
         for results in (report(exempt="Killed"), report(another="Killed")):
             with self.subTest(results=results):
-                issues = verify(results, BASELINE, VERSION)
+                issues = verify(results, baseline(), VERSION)
                 self.assertEqual(len(issues), 1)
                 self.assertIn("Sources/Policy/Fixture.swift:13", issues[0])
                 self.assertIn("no longer undetected", issues[0])
@@ -47,11 +61,11 @@ class MutationResultVerificationTests(unittest.TestCase):
     def test_refuses_an_empty_result_or_an_unscored_result(self):
         for results in (report(), report(exempt="CompileError")):
             with self.subTest(results=results), self.assertRaisesRegex(ValueError, "no scored mutants"):
-                verify(results, BASELINE, VERSION)
+                verify(results, baseline(), VERSION)
 
     def test_refuses_wrong_tool_version_and_missing_report(self):
         with self.assertRaisesRegex(ValueError, "tool version"):
-            verify(report(exempt="Survived"), BASELINE, "0.0.0")
+            verify(report(exempt="Survived"), baseline(), "0.0.0")
         with TemporaryDirectory() as temporary:
             missing = Path(temporary) / "report.json"
             result = subprocess.run(

@@ -9,7 +9,8 @@ from pathlib import Path
 import sys
 
 
-UNDETECTED = {"Survived", "NoCoverage"}
+BASELINE_STATUSES = {"survived": "Survived", "noCoverage": "NoCoverage"}
+UNDETECTED = set(BASELINE_STATUSES.values())
 SCORED = UNDETECTED | {"Killed", "Timeout"}
 
 
@@ -26,12 +27,20 @@ def verify(report, baseline, tool_version):
 
     issues = []
     for entry in baseline["undetected"]:
-        statuses = outcomes.get(entry["fingerprint"])
-        if not statuses or not statuses <= UNDETECTED:
-            outcome = ", ".join(sorted(statuses)) if statuses else "absent from the report"
+        fingerprint = entry["fingerprint"]
+        expected = BASELINE_STATUSES[entry["status"]]
+        statuses = outcomes.get(fingerprint)
+        if statuses == {expected}:
+            continue
+        location = f"{entry['file']}:{entry['line']}: baseline entry {fingerprint}"
+        outcome = ", ".join(sorted(statuses)) if statuses else "absent from the report"
+        if statuses and statuses <= UNDETECTED:
             issues.append(
-                f"{entry['file']}:{entry['line']}: baseline entry {entry['fingerprint']} "
-                f"is no longer undetected ({outcome}). Resolve the verdict or remove the entry."
+                f"{location} changed verdict from {expected} to {outcome}. Review the coverage change."
+            )
+        else:
+            issues.append(
+                f"{location} is no longer undetected ({outcome}). Resolve the verdict or remove the entry."
             )
     return issues
 
