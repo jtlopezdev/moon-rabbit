@@ -96,7 +96,9 @@ When investigating performance, use **Actions > Typing latency > Run workflow** 
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 
-The report includes the active renderer, grid size, median and p95 visible echo latency, app CPU use (including the probe), and PTY throughput. GitHub Actions records both commits and saves the individual samples. Repeat comparisons to measure variability.
+The report includes the active renderer, grid size, median and p95 visible echo latency, app CPU use (including the probe), and PTY throughput. GitHub Actions records both commits and keeps the individual samples for seven days.
+
+On GitHub Actions, four runs of the base build measure the runner's p95 variability. The threshold is the larger of 10 ms and the spread of those four p95s. The job compares the two adjacent base/head pairs and repeats the comparison once if either pair exceeds the threshold. All four pairs must exceed the threshold to fail the check. A slowdown that fails to repeat consistently is marked inconclusive in the job summary and emits a warning. The calibration and repeat use the Release apps built at the start of the job.
 
 To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Python 3 available and Xcode set to a toolchain that includes Swift 6.3 or later.
 
@@ -104,4 +106,4 @@ To compare two local ad hoc Release builds, run this from a logged-in Mac deskto
 python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/head/Moon Rabbit.app" results
 ```
 
-Use a new results directory and leave the benchmark windows visible and undisturbed for all four runs.
+Use a new results directory and leave the benchmark windows visible and undisturbed for all four runs. Add `--check-regression` to apply the same check as CI.

@@ -59,10 +59,10 @@ jobs:
               fi
             )
           done
-      - name: Compare keypress to captured echo
+      - name: Check for a repeatable typing slowdown
         shell: bash
         run: |
-          python3 head/scripts/latency/compare.py \
+          python3 -u head/scripts/latency/compare.py --check-regression \
             "$RUNNER_TEMP/base/Build/Products/Release/Moon Rabbit.app" \
             "$RUNNER_TEMP/head/Build/Products/Release/Moon Rabbit.app" latency-results | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save samples
