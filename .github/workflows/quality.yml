@@ -27,6 +27,27 @@ defaults:
     shell: bash
 
 jobs:
+  policy_changes:
+    name: Select policy mutation checks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    outputs:
+      selected: ${{ steps.select.outputs.mutation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: select
+        run: bash scripts/select-policy-mutations >> "$GITHUB_OUTPUT"
+
+  policy_mutation:
+    name: Policy mutation
+    needs: policy_changes
+    if: needs.policy_changes.outputs.selected == 'true'
+    uses: ./.github/workflows/policy-mutation.yml
+
   debug:
     name: Debug, agent smokes, and preview
     runs-on: macos-26
@@ -241,7 +262,7 @@ jobs:
 
   quality:
     if: always()
-    needs: [debug, release]
+    needs: [debug, release, policy_changes, policy_mutation]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -250,6 +271,9 @@ jobs:
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
           RELEASE_RESULT: ${{ needs.release.result }}
+          POLICY_SELECTION_RESULT: ${{ needs.policy_changes.result }}
+          POLICY_SELECTED: ${{ needs.policy_changes.outputs.selected }}
+          POLICY_MUTATION_RESULT: ${{ needs.policy_mutation.result }}
         run: |
           expected_release=success
           if [[ "$PREVIEW_REQUESTED" == true ]]; then
@@ -261,5 +285,19 @@ jobs:
           fi
           if [[ "$DEBUG_RESULT" != success || "$RELEASE_RESULT" != "$expected_release" ]]; then
             echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected success and $expected_release."
+            exit 1
+          fi
+          expected_mutation=skipped
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if [[ "$POLICY_SELECTION_RESULT" != success || ( "$POLICY_SELECTED" != true && "$POLICY_SELECTED" != false ) ]]; then
+              echo '::error::Policy mutation selection did not return true or false.'
+              exit 1
+            fi
+            if [[ "$POLICY_SELECTED" == true ]]; then
+              expected_mutation=success
+            fi
+          fi
+          if [[ "$POLICY_MUTATION_RESULT" != "$expected_mutation" ]]; then
+            echo "::error::Policy mutation finished as $POLICY_MUTATION_RESULT. Expected $expected_mutation."
             exit 1
           fi

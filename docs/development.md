@@ -22,6 +22,18 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
+### Policy mutation testing
+
+Run `make test-policy-mutations` locally or run **Policy mutation** in GitHub Actions. Quality requires the mutation check on pull requests that change the policy sources, policy tests, or the mutation check itself. The standalone workflow runs every Monday on `main` and on demand. CI uses GetMac Tahoe with Xcode 26.6. The check mutates `Sources/Policy/` and runs the standalone Swift Testing suite. Results, mutant diffs, and test logs are saved under `.build/policy-mutation.*/`.
+
+The check fails when a new mutation survives or has no coverage, when a verdict has an integrity warning, or when the runner produces no valid score report. For a behavioral survivor, add the smallest deterministic test that demonstrates the broken contract. When a survivor is equivalent, record the reason in the review for any change to the [baseline](../Config/PolicyMutationBaseline.json). Remove an exemption when its mutation is caught or removed. Restore coverage if a previously covered mutation becomes uncovered. If an uncovered mutation is now reached and survives, review its behavior before recording the new verdict. [Runner verdicts and baseline behavior](https://github.com/ericodx/swift-mutation-testing/blob/v1.7.1/Docs/USAGE.MD#quality-gate)
+
+### Prioritizing coverage cleanup
+
+For an AppKit or session cleanup, start with the merged `coverage.json` from a successful `make check` at the revision being reviewed. Score a source declaration as `C + C² × (1 − f)³`, where `C` is cyclomatic complexity starting at one and `f` is its executable-line coverage fraction. Confirm the declaration and its uncovered lines in Xcode before acting. Generated functions and ambiguous coverage matches can skew a ranking. Inspect the behavior behind a high score and prioritize tests that establish an observable result. [CRAP formula](https://www.artima.com/weblogs/viewpost.jsp?thread=210575)
+
+For example, uncovered code in `SwiftTermSession.closeTerminalUI()` points to a specific lifecycle case. A controlled fixture could verify that the terminal view stays alive while GPU cleanup is pending and can be released after cleanup succeeds. [Session cleanup](../Sources/SwiftTermSession.swift)
+
 ### SwiftTerm integration
 
 Moon Rabbit pins an exact commit on its [SwiftTerm integration branch](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) in [Config/SwiftTermRevision](../Config/SwiftTermRevision). Put downstream changes in focused commits on that branch and keep published pins in its history. To adopt upstream changes, integrate them on the fork, update the pin, and run `make tools` and `make check`. Release archives include the pinned fork source and its license notices so the SwiftTerm checkout can be prepared offline.

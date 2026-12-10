@@ -1,0 +1,41 @@
+name: Policy mutation
+
+on:
+  schedule:
+    - cron: '23 13 * * 1'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: policy-mutation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    runs-on: getmac-tahoe
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Xcode 26.6
+        shell: bash
+        run: |
+          version=$(xcodebuild -version)
+          printf '%s\n' "$version"
+          [[ "$version" == $'Xcode 26.6\nBuild version 17F113' ]]
+      - name: Check policy mutations
+        id: mutation
+        run: make test-policy-mutations
+      - name: Save mutation results
+        if: always() && steps.mutation.outputs.results != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: policy-mutation-${{ github.run_attempt }}
+          path: ${{ steps.mutation.outputs.results }}
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: error

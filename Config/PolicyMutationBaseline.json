@@ -1,0 +1,16 @@
+{
+  "createdAt" : "2026-12-10T05:21:16Z",
+  "formatVersion" : 1,
+  "scope" : {
+    "excludePatterns" : [],
+    "operators" : [
+      "LogicalOperatorReplacement",
+      "NegateConditional",
+      "SwapTernary"
+    ],
+    "sourcesPath" : "Sources/Policy"
+  },
+  "score" : 100,
+  "toolVersion" : "1.7.1",
+  "undetected" : []
+}

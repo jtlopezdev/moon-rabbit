@@ -1,0 +1,79 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
+version=1.7.1
+archive_sha256=5799deec1cfc2f99a40e0cefde6285a5671f780b1de65439ed4eec2585f493e7
+binary_sha256=6519952ea54942c30139ec5dbc279efdfcb831a32e628fdd9bfbb92120b6abda
+tool_dir="$root/.build/tools"
+tool="$tool_dir/swift-mutation-testing-$version"
+mkdir -p "$tool_dir"
+
+results=$(mktemp -d "$root/.build/policy-mutation.XXXXXXXX")
+printf 'Mutation results: %s\n' "$results"
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-policy-mutation.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+verify_sha256() {
+    printf '%s  %s\n' "$1" "$2" | shasum -a 256 --check --status
+}
+
+if [[ ! -x "$tool" ]] || ! verify_sha256 "$binary_sha256" "$tool"; then
+    archive="$scratch/swift-mutation-testing.tar.gz"
+    curl --fail --silent --show-error --location --retry 2 \
+        "https://github.com/ericodx/swift-mutation-testing/releases/download/v$version/swift-mutation-testing-v$version-macos.tar.gz" \
+        --output "$archive"
+    if ! verify_sha256 "$archive_sha256" "$archive"; then
+        printf 'error: Swift Mutation Testing archive checksum does not match\n' >&2
+        exit 1
+    fi
+    tar -xzf "$archive" -C "$scratch" swift-mutation-testing
+    if ! verify_sha256 "$binary_sha256" "$scratch/swift-mutation-testing"; then
+        printf 'error: Swift Mutation Testing executable checksum does not match\n' >&2
+        exit 1
+    fi
+    mv -f "$scratch/swift-mutation-testing" "$tool"
+fi
+
+project="$scratch/package"
+mkdir -p "$project/Sources" "$project/Tests" "$scratch/tmp"
+# The full checkout also has an Xcode project. Give the runner only the standalone Swift package.
+cp Package.swift Config/PolicyMutationBaseline.json "$project/"
+cp -R Sources/Policy "$project/Sources/"
+cp -R Tests/Policy "$project/Tests/"
+
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'results=%s\n' "$results" >> "$GITHUB_OUTPUT"
+fi
+
+status=0
+(
+    cd "$project"
+    TMPDIR="$scratch/tmp" MOON_RABBIT_SWIFTTERM_PARSER=0 "$tool" run \
+        --sources-path Sources/Policy --target MoonRabbitPolicyTests --operator-tier default \
+        --baseline PolicyMutationBaseline.json --max-new-survivors 0 --max-integrity-warnings 0 \
+        --min-score 0 --concurrency 2 --timing --keep-logs "$results/mutants" \
+        --output "$results/report.json" --markdown-output "$results/report.md"
+) 2>&1 | tee "$results/run.log" || status=$?
+
+if [[ "$status" == 0 ]]; then
+    python3 -B scripts/check_policy_mutations.py "$results/report.json" \
+        "$project/PolicyMutationBaseline.json" "$version" > "$results/verification.log" 2>&1 || status=$?
+    cat "$results/verification.log"
+fi
+
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    if [[ -s "$results/report.md" ]]; then
+        cat "$results/report.md" >> "$GITHUB_STEP_SUMMARY"
+    fi
+    if [[ -s "$results/verification.log" ]]; then
+        printf '\n## Mutation result verification\n\n' >> "$GITHUB_STEP_SUMMARY"
+        cat "$results/verification.log" >> "$GITHUB_STEP_SUMMARY"
+    fi
+fi
+exit "$status"
