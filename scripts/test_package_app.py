@@ -42,6 +42,17 @@ class PackageAppTests(unittest.TestCase):
         sparkle = self.root / ".build/SourcePackages/checkouts/Sparkle"
         self.sparkle_license = self.write_file(sparkle / "LICENSE")
         self.sparkle_source = self.write_file(sparkle / "Sparkle/SPUUpdater.m")
+        self.sparkle_test_feed = self.write_file(sparkle / "Tests/Resources/testappcast.xml")
+        self.sparkle_binary_fixtures = (
+            "Tests/Resources/SparkleTestCodeSignApp.aar",
+            "Tests/Resources/SparkleTestCodeSignApp.dmg",
+            "Tests/Resources/SparkleTestCodeSignApp.tar",
+            "Tests/Resources/SparkleTestCodeSignApp.tar.gz",
+            "Tests/Resources/nested/SparkleTestCodeSignApp.zip",
+            "Tests/Resources/test.pkg",
+        )
+        for fixture in self.sparkle_binary_fixtures:
+            self.write_file(sparkle / fixture)
         sparkle_revision = self.commit_fixture(sparkle)
         lockfile = self.write_file(
             self.root / "MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
@@ -112,9 +123,13 @@ class PackageAppTests(unittest.TestCase):
             ("Source/Vendor/SwiftTerm/Sources/SwiftTerm.swift", self.swiftterm_source),
             ("Source/Vendor/SwiftTermRevision", self.revision),
             ("Source/Vendor/Sparkle/Sparkle/SPUUpdater.m", self.sparkle_source),
+            ("Source/Vendor/Sparkle/Tests/Resources/testappcast.xml", self.sparkle_test_feed),
         ):
             with self.subTest(path=path):
                 self.assertEqual((support_folder / path).read_bytes(), original.read_bytes())
+        for fixture in self.sparkle_binary_fixtures:
+            with self.subTest(fixture=fixture):
+                self.assertFalse((support_folder / "Source/Vendor/Sparkle" / fixture).exists())
 
     def test_zip_preserves_the_app_and_includes_notices_and_source(self):
         result = self.package()

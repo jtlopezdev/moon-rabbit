@@ -75,7 +75,16 @@ print(next(pin["state"]["revision"] for pin in pins if pin["identity"] == "spark
 PY
 )
 mkdir -p "$source/Vendor/Sparkle"
-git -C "$sparkle" archive "$sparkle_revision" | tar -xf - -C "$source/Vendor/Sparkle"
+# Sparkle ships intentionally unsigned and malformed archives for its own tests.
+# Apple's notary service scans them when they are included in the DMG.
+git -C "$sparkle" archive "$sparkle_revision" -- . \
+    ':(exclude,glob)Tests/Resources/**/*.aar' \
+    ':(exclude,glob)Tests/Resources/**/*.dmg' \
+    ':(exclude,glob)Tests/Resources/**/*.pkg' \
+    ':(exclude,glob)Tests/Resources/**/*.tar' \
+    ':(exclude,glob)Tests/Resources/**/*.tar.*' \
+    ':(exclude,glob)Tests/Resources/**/*.zip' |
+    tar -xf - -C "$source/Vendor/Sparkle"
 
 cp "$source/LICENSE" "$contents/LICENSE"
 cp "$vendor/LICENSE" "$contents/SwiftTerm-LICENSE.txt"
