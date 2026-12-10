@@ -21,12 +21,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify Xcode 26.6
+      - name: Verify supported Xcode
         shell: bash
         run: |
           version=$(xcodebuild -version)
           printf '%s\n' "$version"
-          [[ "$version" == $'Xcode 26.6\nBuild version 17F113' ]]
+          case "$version" in
+            $'Xcode 26.6\nBuild version 17F113'|$'Xcode 27.2\nBuild version 27B52') ;;
+            *)
+              echo '::error::Policy mutation requires Xcode 26.6 (17F113) or 27.2 (27B52).'
+              exit 1
+              ;;
+          esac
       - name: Check policy mutations
         id: mutation
         run: make test-policy-mutations
