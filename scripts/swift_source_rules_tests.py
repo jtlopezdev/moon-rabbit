@@ -9,19 +9,19 @@ import unittest
 
 
 class SourceRuleTests(unittest.TestCase):
-    def check(self, source, *, policy=True):
+    def check(self, source, *, directory="Sources/Policy"):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            directory = root / ("Sources/Policy" if policy else "Tests")
-            directory.mkdir(parents=True)
-            fixture = directory / "Fixture.swift"
+            path = root / directory
+            path.mkdir(parents=True)
+            fixture = path / "Fixture.swift"
             fixture.write_text(source, encoding="utf-8")
             return subprocess.run(
                 [CHECKER, root, fixture], capture_output=True, text=True, timeout=10,
             )
 
-    def rejects(self, source, rule, *, policy=True):
-        result = self.check(source, policy=policy)
+    def rejects(self, source, rule, *, directory="Sources/Policy"):
+        result = self.check(source, directory=directory)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(f"({rule})", result.stderr)
 
@@ -56,7 +56,7 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
         ):
             with self.subTest(declaration=declaration):
                 self.rejects(declaration, "policy_import")
-        self.assertEqual(self.check("import AppKit", policy=False).returncode, 0)
+        self.assertEqual(self.check("import AppKit", directory="Tests").returncode, 0)
 
     def test_clock_randomness_and_platform_singletons_stay_at_the_boundary(self):
         for expression in (
@@ -74,7 +74,7 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
         ):
             with self.subTest(expression=expression):
                 self.rejects(f"let value = {expression}", "policy_effect")
-        self.assertEqual(self.check("let value = Date()", policy=False).returncode, 0)
+        self.assertEqual(self.check("let value = Date()", directory="Tests").returncode, 0)
 
     def test_implicit_platform_values_with_an_explicit_type_stay_at_the_boundary(self):
         for declaration in (
@@ -100,7 +100,7 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
         ):
             with self.subTest(declaration=declaration):
                 self.rejects(declaration, "policy_effect")
-        self.assertEqual(self.check("let clock: Date = .now", policy=False).returncode, 0)
+        self.assertEqual(self.check("let clock: Date = .now", directory="Tests").returncode, 0)
 
     def test_explicit_context_keeps_unrelated_members_and_explicit_inputs_available(self):
         result = self.check("""
@@ -142,7 +142,7 @@ let date = Catalog.Date.init(timeIntervalSinceNow: 0)
 """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_shared_mutable_storage_stays_at_the_boundary(self):
+    def test_shared_mutable_storage_is_rejected_in_app_sources(self):
         for declaration in (
             "private var counter = 0",
             "@MainActor private var counter = 0",
@@ -153,12 +153,73 @@ let date = Catalog.Date.init(timeIntervalSinceNow: 0)
             "enum Counter { static var value = 0 { didSet {} } }",
             "class Counter { class var value: Int { get { 0 } set {} } }",
         ):
+            for directory in ("Sources", "Sources/Policy", "Sources/Helpers"):
+                with self.subTest(declaration=declaration, directory=directory):
+                    self.rejects(declaration, "shared_mutation", directory=directory)
+
+    def test_shared_mutation_rule_is_scoped_to_app_sources(self):
+        for directory in ("Tests", "scripts/quality", "SourcesElsewhere"):
+            with self.subTest(directory=directory):
+                result = self.check("private var counter = 0", directory=directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reference_type_declarations_stay_out_of_policy(self):
+        for declaration in (
+            "final class Configuration {}",
+            "actor Cache {}",
+            "enum Wrapper { final class Configuration {} }",
+            "#if os(macOS)\nactor Cache {}\n#endif",
+        ):
             with self.subTest(declaration=declaration):
-                self.rejects(declaration, "policy_shared_mutation")
-        self.assertEqual(
-            self.check("@MainActor enum Counter { static var value = 0 }", policy=False).returncode,
-            0,
-        )
+                self.rejects(declaration, "policy_reference_type")
+                result = self.check(declaration, directory="Sources")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_data_and_string_file_loads_stay_at_the_boundary(self):
+        for declaration in (
+            "let data = try Data(contentsOf: url)",
+            "let data = try Foundation.Data.init(contentsOf: url, options: .mappedIfSafe)",
+            "let value = try String(contentsOf: url, encoding: .utf8)",
+            "let value = try Swift.String.init(contentsOfFile: path, encoding: .utf8)",
+            "let text: String? = try .init(contentsOf: url, encoding: .utf8)",
+        ):
+            with self.subTest(declaration=declaration):
+                self.rejects(declaration, "policy_effect")
+                result = self.check(declaration, directory="Sources")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_file_load_rule_allows_value_construction_and_domain_types(self):
+        result = self.check("""
+let data = Data(bytes)
+let text = String(decoding: bytes, as: UTF8.self)
+let url = URL(fileURLWithPath: path)
+let value = Catalog.Data(contentsOf: bytes)
+let other: Catalog.String = .init(contentsOf: text)
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_foundation_effect_owners_stay_at_the_boundary(self):
+        for declaration in (
+            "let process = Process()",
+            "let file = try Foundation.FileHandle(forReadingFrom: url)",
+            "let file: FileHandle = .standardInput",
+            "let timer = Timer(timeInterval: delay, repeats: false, block: callback)",
+            "let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false, block: callback)",
+            "let loop = Foundation.RunLoop.current",
+        ):
+            with self.subTest(declaration=declaration):
+                self.rejects(declaration, "policy_effect")
+                result = self.check(declaration, directory="Sources")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_foundation_effect_rule_allows_qualified_domain_types(self):
+        result = self.check("""
+let process = Model.Process()
+let timer = Model.Timer.scheduledTimer(duration: delay)
+let file = Model.FileHandle.standardInput
+let loop = Model.RunLoop.current
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_policy_allows_immutable_shared_values_and_value_updates(self):
         result = self.check("""
@@ -191,7 +252,7 @@ struct Counter {
             "nonisolated(/* trivia */unsafe) var sharedState = 0",
         ):
             with self.subTest(declaration=declaration):
-                self.rejects(declaration, "unchecked_concurrency", policy=False)
+                self.rejects(declaration, "unchecked_concurrency", directory="Tests")
 
     def test_formatter_suppressions_are_rejected(self):
         for directive in (
@@ -200,7 +261,7 @@ struct Counter {
             "// swift-format-ignore: NoBlockComments",
         ):
             with self.subTest(directive=directive):
-                self.rejects(directive + "\nstruct Fixture {}", "format_suppression", policy=False)
+                self.rejects(directive + "\nstruct Fixture {}", "format_suppression", directory="Tests")
 
     def test_comments_and_string_literals_that_are_not_directives_pass(self):
         result = self.check(r'''
@@ -216,10 +277,10 @@ nonisolated let constant = 1
             with self.subTest(attribute=attribute):
                 self.rejects(
                     f"{attribute} func emptyTest() {{ /* nothing */ }}",
-                    "empty_swift_test", policy=False,
+                    "empty_swift_test", directory="Tests",
                 )
-        self.assertEqual(self.check("@Test func test() { exercise() }", policy=False).returncode, 0)
-        self.assertEqual(self.check("func noop() {}", policy=False).returncode, 0)
+        self.assertEqual(self.check("@Test func test() { exercise() }", directory="Tests").returncode, 0)
+        self.assertEqual(self.check("func noop() {}", directory="Tests").returncode, 0)
 
     def test_blank_accessible_names_are_rejected(self):
         for expression in (
@@ -233,7 +294,7 @@ nonisolated let constant = 1
             'override func accessibilityTitle() -> String? { return " " }',
         ):
             with self.subTest(expression=expression):
-                self.rejects(expression, "empty_accessible_name", policy=False)
+                self.rejects(expression, "empty_accessible_name", directory="Tests")
 
     def test_implicit_and_dynamic_accessible_names_are_allowed(self):
         for expression in (
@@ -249,7 +310,7 @@ nonisolated let constant = 1
             'func accessibilityTitle() -> String { "" }',
         ):
             with self.subTest(expression=expression):
-                self.assertEqual(self.check(expression, policy=False).returncode, 0)
+                self.assertEqual(self.check(expression, directory="Tests").returncode, 0)
 
     def test_known_invalid_announcements_are_rejected(self):
         for arguments in (
@@ -263,7 +324,7 @@ nonisolated let constant = 1
             with self.subTest(arguments=arguments):
                 self.rejects(
                     "NSAccessibility.post(element: window, notification: .announcementRequested"
-                    + arguments + ")", "invalid_accessibility_announcement", policy=False,
+                    + arguments + ")", "invalid_accessibility_announcement", directory="Tests",
                 )
 
     def test_valid_and_dynamic_announcement_payloads_are_allowed(self):
@@ -281,7 +342,7 @@ nonisolated let constant = 1
             "other.post(element: window, notification: .announcementRequested)",
         ):
             with self.subTest(call=call):
-                self.assertEqual(self.check(call, policy=False).returncode, 0)
+                self.assertEqual(self.check(call, directory="Tests").returncode, 0)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 | --- | --- |
 | Compiler and build | Swift 6 isolation, warnings as errors, and a check for warnings in the Xcode log. An independent policy type check enables strict memory safety. |
 | SwiftLint limits | Cyclomatic complexity ≤ 5 (including switch cases), function body ≤ 25 lines, closure body ≤ 15, type body ≤ 150, file ≤ 250, parameters ≤ 5 |
-| Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. In policy it allows Swift, Foundation, and CoreGraphics imports, rejects writable global and type properties, and flags common reads of ambient clock, randomness, and platform state. |
+| Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. Under `Sources/`, it rejects writable global and type properties. In policy it allows Swift, Foundation, and CoreGraphics imports, rejects class and actor declarations, and flags common reads of the clock, randomness, file contents, and other platform state. |
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
@@ -32,7 +32,7 @@ The check fails when a new mutation survives or has no coverage, when a verdict 
 
 For an AppKit or session cleanup, start with the merged `coverage.json` from a successful `make check` at the revision being reviewed. Score a source declaration as `C + C² × (1 − f)³`, where `C` is cyclomatic complexity starting at one and `f` is its executable-line coverage fraction. Confirm the declaration and its uncovered lines in Xcode before acting. Generated functions and ambiguous coverage matches can skew a ranking. Inspect the behavior behind a high score and prioritize tests that establish an observable result. [CRAP formula](https://www.artima.com/weblogs/viewpost.jsp?thread=210575)
 
-For example, uncovered code in `SwiftTermSession.closeTerminalUI()` points to a specific lifecycle case. A controlled fixture could verify that the terminal view stays alive while GPU cleanup is pending and can be released after cleanup succeeds. [Session cleanup](../Sources/SwiftTermSession.swift)
+For example, uncovered code in `SwiftTermSession.close()` points to a specific lifecycle case. A controlled fixture can verify that a terminal stops making Metal submissions when its session closes and still releases the view. [Session cleanup](../Sources/SwiftTermSession.swift)
 
 ### SwiftTerm integration
 
