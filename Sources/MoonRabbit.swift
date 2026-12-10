@@ -55,6 +55,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     var windowSelection = { TerminalWindowSelection.read(in: .shared) }
     private(set) var controllers: [TerminalWindowController] = []
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
+    var scrollbackExports: TerminalScrollbackExports { termination.exports }
     init(
         launchPlan: ShellLaunchPlan,
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
@@ -222,7 +223,6 @@ extension TerminalApplicationDelegate {
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
             isUnoccluded: directoryTitlePolling.isUnoccluded,
             notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
-        (controller.window as? TerminalWindow)?.scrollbackExports = termination.exports
         controller.terminalAttention = terminalAttention
         controller.onKeyboardFocusChanged = { [weak self] excluded in
             self?.secureKeyboard?.refresh(excluding: excluded)

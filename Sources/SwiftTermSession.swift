@@ -4,41 +4,6 @@
 import AppKit
 import SwiftTerm
 
-enum TerminalSessionEvent {
-    case exited(Int32?)
-    case launchFailed
-    case titleChanged(String)
-    case directoryReported
-    case programStatusesChanged
-    case backgroundChanged
-    case bell
-}
-
-@MainActor
-protocol TerminalSession: AnyObject {
-    var view: NSView { get }
-    var backgroundColor: NSColor { get }
-    var isRunning: Bool { get }
-    var canLaunch: Bool { get }
-    var isClosed: Bool { get }
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }
-    // Publish programStatusesChanged after updating attentionEpisodes.
-    var onEvent: ((TerminalSessionEvent) -> Void)? { get set }
-    var onNotification: ((TerminalNotificationMessage) -> Void)? { get set }
-
-    func installAppearance(theme: TerminalTheme)
-    func applyTheme(_ theme: TerminalTheme)
-    func applyFont(_ font: NSFont)
-    func find(_ sender: NSMenuItem)
-    func zoomText(_ zoom: TerminalTextZoom)
-    func performHistoryAction(_ action: TerminalHistoryAction)
-    func launch(_ plan: ShellLaunchPlan)
-    // Each pane launches once. Natural exit leaves its contents available until close.
-    @discardableResult func close() -> TerminalChildReaped?
-    func shellDirectory() -> String?
-    func foregroundActivity() -> TerminalForeground
-}
-
 @MainActor
 final class SwiftTermSession: TerminalSession {
     private enum Lifetime {
@@ -60,6 +25,12 @@ final class SwiftTermSession: TerminalSession {
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
+    var canClearScrollback: Bool { terminal.canScroll }
+    var hasTextSelection: Bool { terminal.getSelection()?.isEmpty == false }
+    var optionAsMetaKey: Bool {
+        get { terminal.optionAsMetaKey }
+        set { terminal.optionAsMetaKey = newValue }
+    }
     var programStatuses: [ProgramStatus] { isClosed ? [] : programAttention.programStatuses }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
         isClosed ? [:] : programAttention.attentionEpisodes
@@ -127,6 +98,10 @@ final class SwiftTermSession: TerminalSession {
     func find(_ sender: NSMenuItem) {
         terminal.performFindPanelAction(sender)
     }
+
+    func clearScrollback() { terminal.clearScrollback() }
+
+    func scrollbackExportData() -> Data { terminal.scrollbackExportData() }
 
     func zoomText(_ zoom: TerminalTextZoom) {
         let current = Int(terminal.font.pointSize)

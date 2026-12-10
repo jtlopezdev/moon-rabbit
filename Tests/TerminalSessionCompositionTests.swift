@@ -164,6 +164,9 @@ final class CompositionSession: TerminalSession {
     private(set) var launchPlan: ShellLaunchPlan?
     private var didExit = false
     private(set) var isClosed = false
+    var optionAsMetaKey = true
+    var canClearScrollback = false
+    var hasTextSelection = false
     var latestProgramStatuses: [ProgramStatus] = [] {
         didSet { episodes = episodes.observing(latestProgramStatuses) }
     }
@@ -194,6 +197,8 @@ final class CompositionSession: TerminalSession {
         onEvent?(.backgroundChanged)
     }
     func find(_ sender: NSMenuItem) {}
+    func clearScrollback() {}
+    func scrollbackExportData() -> Data { Data() }
     func zoomText(_ zoom: TerminalTextZoom) {}
     func applyFont(_ font: NSFont) {}
     func performHistoryAction(_ action: TerminalHistoryAction) {}

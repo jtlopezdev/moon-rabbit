@@ -25,3 +25,10 @@ private func directoryForOpenRequest(_ path: String) -> String? {
     defer { free(resolved) }
     return String(validatingCString: resolved).flatMap { isUsableLocalDirectory($0) ? $0 : nil }
 }
+
+func isUsableLocalDirectory(_ path: String) -> Bool {
+    guard path.hasPrefix("/"), !path.utf8.contains(0) else { return false }
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        && isDirectory.boolValue && access(path, X_OK) == 0
+}

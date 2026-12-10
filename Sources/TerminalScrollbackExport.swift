@@ -17,10 +17,11 @@ final class TerminalScrollbackExports {
     private var writesInProgress = 0
     private var quitReply: TerminalCloseConfirmation.Reply?
     private(set) var failedWriteCount: UInt64 = 0
+    var chooseDestination: ScrollbackDestinationChooser = chooseScrollbackExportDestination
     var isDeferringQuit: Bool { quitReply != nil }
 
-    func present(_ snapshot: Data, in window: NSWindow, choose: ScrollbackDestinationChooser) {
-        choose(window) { [self, weak window] destination in
+    func present(_ snapshot: Data, in window: NSWindow) {
+        chooseDestination(window) { [self, weak window] destination in
             guard let destination else { return }
             writesInProgress += 1
             writeScrollbackFile(snapshot, to: destination, on: fileWrites) {

@@ -18,7 +18,6 @@ final class TerminalWindow: NSWindow {
     }
     var onFirstResponderChanged: ((NSResponder?) -> Void)?
     var onReveal: (() -> Void)?
-    weak var scrollbackExports: TerminalScrollbackExports?
     var onTabSelected: (() -> Void)?
     private weak var observedTabGroup: NSWindowTabGroup?
     private var tabSelectionObservation: NSKeyValueObservation?

@@ -20,9 +20,9 @@ extension TerminalWindowTests {
         try await selectFindRange(0..<5, in: original, board: board)
         try await selectFindRange(6..<10, in: split, board: board)
         let item = try useSelectionForFindItem(in: app)
-        let active = try #require(split as? SystemAppearanceTerminalView)
-        #expect(active.validateUserInterfaceItem(item))
-        try sendUseSelectionForFind(item, to: active, in: app)
+        item.menu?.update()
+        #expect(item.isEnabled)
+        try sendUseSelectionForFind(item, in: app)
 
         let editor = try #require(window.firstResponder as? NSTextView)
         #expect(editor.string == "beta")
@@ -39,14 +39,14 @@ extension TerminalWindowTests {
             app.close()
             board.releaseGlobally()
         }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let terminal = try #require(controller.terminal as? SystemAppearanceTerminalView)
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let window = try #require(terminal.window)
         terminal.findPasteboard = board
         try #require(board.setString("prior search", forType: .string))
         let item = try useSelectionForFindItem(in: app)
-        #expect(!terminal.validateUserInterfaceItem(item))
-        try sendUseSelectionForFind(item, to: terminal, in: app)
+        item.menu?.update()
+        #expect(!item.isEnabled)
+        try sendUseSelectionForFind(item, in: app)
         #expect(board.string(forType: .string) == "prior search")
 
         try await selectFindRange(0..<5, in: terminal, board: board)
@@ -54,8 +54,9 @@ extension TerminalWindowTests {
         alert.beginSheetModal(for: window, completionHandler: nil)
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
-        #expect(!terminal.validateUserInterfaceItem(item))
-        try sendUseSelectionForFind(item, to: terminal, in: app)
+        item.menu?.update()
+        #expect(!item.isEnabled)
+        try sendUseSelectionForFind(item, in: app)
         #expect(board.string(forType: .string) == "prior search")
         #expect(!terminal.subviews.contains { $0 is any TerminalFindBar })
     }
@@ -80,15 +81,13 @@ extension TerminalWindowTests {
         let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
         let find = try #require(edit.item(withTitle: "Find")?.submenu)
         let item = try #require(find.item(withTitle: "Use Selection for Find"))
-        #expect(item.target == nil)
+        #expect(item.target === app.delegate)
         #expect(item.keyEquivalent == "e" && item.keyEquivalentModifierMask == .command)
         return item
     }
 
-    private func sendUseSelectionForFind(
-        _ item: NSMenuItem, to terminal: SystemAppearanceTerminalView, in app: AppFixture
-    ) throws {
+    private func sendUseSelectionForFind(_ item: NSMenuItem, in app: AppFixture) throws {
         let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: terminal, from: item))
+        try #require(app.application.sendAction(action, to: item.target, from: item))
     }
 }

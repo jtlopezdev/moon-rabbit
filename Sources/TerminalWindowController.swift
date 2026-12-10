@@ -27,6 +27,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
     }
     var canPerformPaneCommands: Bool { paneActionWindow != nil && !activePane.session.isClosed }
+    var focusedCommandSession: (any TerminalSession)? {
+        guard canPerformPaneCommands, window?.firstResponder === terminalView else { return nil }
+        return activePane.session
+    }
     var canCloseFocusedPane: Bool { paneActionWindow != nil }
     var canSplit: Bool { panes.count == 1 && canPerformPaneCommands }
     var canFocusOtherPane: Bool { panes.count > 1 && paneActionWindow != nil }

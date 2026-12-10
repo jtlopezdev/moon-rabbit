@@ -15,10 +15,10 @@ extension TerminalWindowTests {
         let window = try #require(app.delegate.controllers.first?.window)
         let exports = TerminalScrollbackExports()
         let destination = directory.appending(path: "transcript.txt")
-        let choose: ScrollbackDestinationChooser = { _, reply in reply(destination) }
+        exports.chooseDestination = { _, reply in reply(destination) }
         let newer = Data("latest transcript".utf8)
-        exports.present(Data(repeating: 120, count: 16_000_000), in: window, choose: choose)
-        exports.present(newer, in: window, choose: choose)
+        exports.present(Data(repeating: 120, count: 16_000_000), in: window)
+        exports.present(newer, in: window)
         var succeeded: Bool?
         #expect(exports.deferQuitIfWriting { succeeded = $0 })
         try await waitFor("both writes to the same file") { succeeded != nil }
