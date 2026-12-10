@@ -3,20 +3,31 @@
 
 import AppKit
 
-extension TerminalApplicationDelegate: NSMenuDelegate {
-    func makeTerminalFontMenu() -> NSMenu {
-        let menu = NSMenu(title: "Terminal Font")
+@MainActor
+final class TerminalFontMenu: NSObject, NSMenuDelegate {
+    private let menu = NSMenu(title: "Terminal Font")
+    private let preference: TerminalFontPreference
+    private var onSelection: ((NSFont) -> Void)?
+
+    init(preference: TerminalFontPreference) {
+        self.preference = preference
+        super.init()
         menu.delegate = self
+    }
+
+    func makeMenu(onSelection: @escaping (NSFont) -> Void) -> NSMenu {
+        self.onSelection = onSelection
         return menu
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let selected = fontPreference.selected.choice
+        guard menu === self.menu else { return }
+        let selected = preference.selected.choice
         let families = NSFontManager.shared.availableFontFamilies.sorted {
             $0.localizedStandardCompare($1) == .orderedAscending
         }
         let installed = families.map { TerminalFontChoice(family: $0) }.filter {
-            fontPreference.font(for: $0) != nil
+            preference.font(for: $0) != nil
         }
         menu.removeAllItems()
         addFont(.system, selected: selected, to: menu)
@@ -37,8 +48,18 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
 
     @objc private func chooseFont(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? TerminalFontChoice,
-            let font = fontPreference.select(choice)
+            let font = preference.select(choice)
         else { return }
-        for pane in controllers.flatMap(\.terminalPanes) { pane.session.applyFont(font) }
+        onSelection?(font)
+    }
+}
+
+extension TerminalApplicationDelegate {
+    func makeTerminalFontMenu() -> NSMenu {
+        fontMenu.makeMenu { [weak self] font in
+            for pane in self?.controllers.flatMap(\.terminalPanes) ?? [] {
+                pane.session.applyFont(font)
+            }
+        }
     }
 }

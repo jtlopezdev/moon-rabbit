@@ -6,6 +6,18 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func fontMenuDelegateDoesNotRewriteAnUnrelatedMenu() throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        let fontMenu = try terminalFontMenu(in: app)
+        let unrelated = NSMenu(title: "Unrelated")
+        unrelated.addItem(withTitle: "Original", action: nil, keyEquivalent: "")
+        unrelated.delegate = fontMenu.delegate
+        try #require(unrelated.delegate?.menuNeedsUpdate?(unrelated) != nil)
+        #expect(unrelated.items.map(\.title) == ["Original"])
+    }
+
+    @Test
     func changingTheTerminalFontKeepsBothSplitShellsAliveAndPreservesTheirZoom() async throws {
         let app = AppFixture(fontSelectionShell)
         defer { app.close() }

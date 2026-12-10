@@ -50,7 +50,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
-    let fontPreference: TerminalFontPreference
+    let fontMenu: TerminalFontMenu
     var terminalAttention = TerminalAttentionEnvironment()
     private(set) var controllers: [TerminalWindowController] = []
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
@@ -64,7 +64,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     ) {
         self.launchPlan = launchPlan
         let fontPreference = TerminalFontPreference(defaults: defaults)
-        self.fontPreference = fontPreference
+        fontMenu = TerminalFontMenu(preference: fontPreference)
         self.makeSession = { frame in
             let session = makeSession(frame)
             session.applyFont(fontPreference.selected.font)
