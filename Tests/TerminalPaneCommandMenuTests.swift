@@ -97,12 +97,7 @@ extension TerminalWindowTests {
         }
 
         try expectCommandsBlocked(items, in: app.application, terminal: terminal)
-        if let modal {
-            window.endSheet(modal)
-            try await waitFor("the sheet to close") { window.attachedSheet == nil }
-        } else {
-            try presenter.takeReply()(false)
-        }
+        try await dismissPaneCommandModal(modal, from: window, presenter: presenter)
         try expectCommandsAvailable(items, terminal: terminal)
     }
 
@@ -144,6 +139,17 @@ extension TerminalWindowTests {
         alert.beginSheetModal(for: window, completionHandler: nil)
         let sheet = try #require(window.attachedSheet)
         return sheet
+    }
+
+    func dismissPaneCommandModal(
+        _ sheet: NSWindow?, from window: NSWindow, presenter: ClosePresenterFixture
+    ) async throws {
+        if let sheet {
+            window.endSheet(sheet)
+            try await waitFor("the sheet to close") { window.attachedSheet == nil }
+        } else {
+            try presenter.takeReply()(false)
+        }
     }
 
     private func expectCommandsBlocked(

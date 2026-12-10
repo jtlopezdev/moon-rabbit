@@ -2,35 +2,118 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func everyDelegateMenuActionHasAnExplicitModalExpectation() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+    @Test(arguments: [false, true], [false, true])
+    func everyDelegateMenuActionHasAnExplicitModalExpectation(
+        pendingClosePrompt: Bool, hasSplit: Bool
+    ) async throws {
+        let presenter = ClosePresenterFixture()
+        let app = AppFixture(menuInventoryShell, closeConfirmation: presenter.confirmation)
         defer { app.close() }
-        let window = try #require(app.delegate.controllers.first?.window)
+        let window = try await prepareMenuInventory(in: app, hasSplit: hasSplit)
         let menu = try #require(app.application.mainMenu)
+        let items = menuItems(in: menu).filter { $0.target === app.delegate }
         let expectations = modalMenuExpectations
-        let delegateItems = menuItems(in: menu).filter { $0.target === app.delegate }
-        expectClassifiedActions(delegateItems, expectations: expectations)
+        expectClassifiedActions(items, expectations: expectations)
+        try expectMenuAvailability(items, in: app) { selector, item in
+            self.availableBeforeModal(selector, item: item, hasSplit: hasSplit)
+        }
 
-        let alert = NSAlert()
-        alert.beginSheetModal(for: window, completionHandler: nil)
-        let sheet = try #require(window.attachedSheet)
-        defer { window.endSheet(sheet) }
+        let sheet = try presentPaneCommandModal(
+            in: window, presenter: presenter, pendingClosePrompt: pendingClosePrompt)
+        defer { if let sheet, window.attachedSheet === sheet { window.endSheet(sheet) } }
+        try expectMenuAvailability(items, in: app) { selector, _ in
+            expectations[selector]
+        }
+        try expectNumberedTabActionBlocked(items, from: window, in: app)
+        try await dismissPaneCommandModal(sheet, from: window, presenter: presenter)
+        try expectMenuAvailability(items, in: app) { selector, item in
+            self.availableBeforeModal(selector, item: item, hasSplit: hasSplit)
+        }
+    }
+
+    private var menuInventoryShell: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            i=0
+            while [ "$i" -lt 100 ]; do
+                printf 'history %s\n' "$i"
+                i=$((i + 1))
+            done
+            printf 'modal menu ready\n'
+            IFS= read -r line
+            """#)
+    }
+
+    private func prepareMenuInventory(in app: AppFixture, hasSplit: Bool) async throws -> NSWindow {
+        let firstWindow = try #require(app.delegate.controllers.first?.window)
+        selectMenuSource(firstWindow, in: app)
+        try app.press("t", keyCode: 17, in: firstWindow)
+        let current = try #require(app.delegate.controllers.last)
+        let window = try #require(current.window)
+        try #require(window !== firstWindow && window.tabGroup?.selectedWindow === window)
+        selectMenuSource(window, in: app)
+        let terminal = try hasSplit ? app.splitRight(in: current) : current.terminal
+        try #require(window.makeFirstResponder(terminal))
+        try await waitFor("the focused child to create scrollback and selectable text") {
+            terminal.canScroll
+                && terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+                    .contains("modal menu ready")
+        }
+        terminal.selectAll(nil)
+        try #require(terminal.getSelection()?.contains("modal menu ready") == true)
+        return window
+    }
+
+    private func selectMenuSource(_ window: NSWindow, in app: AppFixture) {
         app.delegate.windowSelection = {
-            TerminalWindowSelection(key: sheet, main: window, ordered: [window])
+            TerminalWindowSelection(
+                key: window.attachedSheet ?? window, main: window, ordered: [window])
         }
-        for item in delegateItems {
+    }
+
+    private func availableBeforeModal(_ selector: String, item: NSMenuItem, hasSplit: Bool) -> Bool
+    {
+        switch selector {
+        case "splitPane:": !hasSplit
+        case "focusOtherPane:": hasSplit
+        case "selectNumberedTab:": [1, 2, 9].contains(item.tag)
+        default: true
+        }
+    }
+
+    private func expectMenuAvailability(
+        _ items: [NSMenuItem], in app: AppFixture,
+        enabled: (String, NSMenuItem) -> Bool?
+    ) throws {
+        for item in items {
             let selector = NSStringFromSelector(try #require(item.action))
-            guard let enabled = expectations[selector] else { continue }
+            guard let expected = enabled(selector, item) else { continue }
             item.menu?.update()
-            #expect(app.delegate.validateMenuItem(item) == enabled, "\(selector) (\(item.title))")
-            if !item.isHidden { #expect(item.isEnabled == enabled, "\(selector) (\(item.title))") }
+            #expect(app.delegate.validateMenuItem(item) == expected, "\(selector) (\(item.title))")
+            if !item.isHidden { #expect(item.isEnabled == expected, "\(selector) (\(item.title))") }
         }
+    }
+
+    private func expectNumberedTabActionBlocked(
+        _ items: [NSMenuItem], from window: NSWindow, in app: AppFixture
+    ) throws {
+        let group = try #require(window.tabGroup)
+        try #require(group.selectedWindow === window)
+        let destinationIndex = try #require(group.windows.firstIndex { $0 !== window })
+        let item = try #require(
+            items.first {
+                $0.action.map(NSStringFromSelector) == "selectNumberedTab:"
+                    && $0.tag == destinationIndex + 1
+            })
+        let action = try #require(item.action)
+        try #require(app.application.sendAction(action, to: item.target, from: item))
+        #expect(group.selectedWindow === window)
     }
 
     private func expectClassifiedActions(
@@ -88,12 +171,7 @@ extension TerminalWindowTests {
 
         try expectNewTabBlocked(newTab, in: app)
         #expect(sessions.created.count == 1)
-        if let sheet {
-            window.endSheet(sheet)
-            try await waitFor("the sheet to close") { window.attachedSheet == nil }
-        } else {
-            try presenter.takeReply()(false)
-        }
+        try await dismissPaneCommandModal(sheet, from: window, presenter: presenter)
         try app.press("t", keyCode: 17, in: window)
         let tab = try #require(app.delegate.controllers.last?.window)
         #expect(tab !== window && window.tabGroup?.selectedWindow === tab)
@@ -102,10 +180,7 @@ extension TerminalWindowTests {
 
     private func configureNewTabTest(in app: AppFixture) throws -> (NSWindow, NSMenuItem) {
         let window = try #require(app.delegate.controllers.first?.window)
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(
-                key: window.attachedSheet ?? window, main: window, ordered: [window])
-        }
+        selectMenuSource(window, in: app)
         let menu = try #require(app.application.mainMenu)
         let item = try #require(
             menuItems(in: menu).first {
