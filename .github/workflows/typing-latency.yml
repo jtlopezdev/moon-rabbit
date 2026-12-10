@@ -7,6 +7,10 @@ on:
         description: Base commit or branch to compare with the selected ref
         required: true
         default: main
+      trial_getmac:
+        description: Run the window capture probe on GetMac
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/typing-latency.yml'
@@ -23,7 +27,7 @@ concurrency:
 
 jobs:
   compare:
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.trial_getmac && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -38,6 +42,11 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || inputs.baseline }}
           path: base
           persist-credentials: false
+      - name: Verify GetMac toolchain
+        if: github.event_name == 'workflow_dispatch' && inputs.trial_getmac
+        working-directory: head
+        shell: bash
+        run: bash scripts/check-getmac
       - name: Build both Release apps
         shell: bash
         run: |

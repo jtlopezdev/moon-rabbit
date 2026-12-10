@@ -10,6 +10,10 @@ on:
         description: Upload a preview ZIP from main
         type: boolean
         default: false
+      trial_getmac:
+        description: Run checks on GetMac (GitHub still builds previews)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +33,7 @@ defaults:
 jobs:
   debug:
     name: Debug, agent smokes, and preview
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.trial_getmac && !inputs.package_preview && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - name: Check preview source
@@ -41,6 +45,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Verify GetMac toolchain
+        if: github.event_name == 'workflow_dispatch' && inputs.trial_getmac && !inputs.package_preview
+        run: bash scripts/check-getmac
       - name: Prepare tools
         run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
       - name: Select agent smoke tests
@@ -210,12 +217,15 @@ jobs:
   release:
     name: Release app and optimized tests
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.trial_getmac && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify GetMac toolchain
+        if: github.event_name == 'workflow_dispatch' && inputs.trial_getmac
+        run: bash scripts/check-getmac
       - name: Run Release checks
         id: checks
         run: bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
@@ -240,6 +250,7 @@ jobs:
             ${{ runner.temp }}/release.log
 
   quality:
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.trial_getmac && !inputs.package_preview && 'GetMac Quality trial' || 'quality' }}
     if: always()
     needs: [debug, release]
     runs-on: ubuntu-slim

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+developer_dir="$DEVELOPER_DIR"
+if [[ ! -d "$developer_dir" ]]; then
+    developer_dir="$(env -u DEVELOPER_DIR xcode-select --print-path)"
+fi
+
+sw_vers
+printf 'Console user: %s\n' "$(stat -f '%Su' /dev/console)"
+toolchain="$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)"
+printf '%s\n' "$toolchain"
+if [[ "$toolchain" != $'Xcode 26.6\nBuild version 17F113' ]]; then
+    echo '::error::The GetMac trial requires Xcode 26.6 (17F113).'
+    exit 1
+fi
+
+printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"

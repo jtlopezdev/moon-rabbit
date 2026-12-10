@@ -90,6 +90,10 @@ Run `make test-opencode` with Python 3 and the native OpenCode 2.4.6 binary. Set
 
 The test runs OpenCode in stock zsh with an isolated profile, its standalone server, and a mock model on loopback. It checks the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering the question, returning to idle, and clearing program status on exit to zsh. The test prints its log directory under `.build/`.
 
+## GetMac runner trial
+
+To trial the GetMac runner, connect the repository to GetMac and select the GetMac option when manually running **Quality** or **Typing latency**. Use the same branch and, for typing latency, the same baseline on both providers. The Quality trial exercises the native accessibility audits. The typing probe verifies that the runner can open and capture Moon Rabbit's window with ScreenCaptureKit. Automated checks and preview packaging use GitHub-hosted runners.
+
 ## Performance diagnostics
 
 When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline on the same Apple silicon runner. Changes to the benchmark, the SwiftTerm pin, or the session adapter also trigger a comparison.
