@@ -15,6 +15,7 @@ REPO = "fixture/moon-rabbit"
 COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
 DRAFT_URL = "https://github.com/fixture/moon-rabbit/releases/tag/untagged-fixture"
+UPLOAD_URL = "https://uploads.github.com/repos/fixture/moon-rabbit/releases/12/assets"
 
 
 def pages(*items):
@@ -55,29 +56,38 @@ class StageReleaseTests(unittest.TestCase):
             "target_commitish": COMMIT,
             "body": f"Edited notes\n\n{self.candidate.marker}\n",
             "html_url": DRAFT_URL,
+            "upload_url": UPLOAD_URL + "{?name,label}",
             "assets": list(assets),
             **changes,
         }
 
     def writes(self):
-        return [call for call in self.gh.call_args_list if call.args[:1] == ("release",)]
+        return [call for call in self.gh.call_args_list if call.args[2:4] == ("--method", "POST")]
+
+    def upload_arguments(self, asset, encoded_label):
+        return (
+            "api", f"{UPLOAD_URL}?name={asset.path.name}&label={encoded_label}", "--method", "POST",
+            "--header", "Content-Type: application/octet-stream", "--input", str(asset.path),
+        )
 
     def test_creates_unpublished_draft_and_verifies_both_assets(self):
         app, symbols = self.candidate.app, self.candidate.symbols
         draft = self.draft()
         completed = self.draft(uploaded(app), uploaded(symbols))
-        self.gh.side_effect = [pages(), pages(), DRAFT_URL, pages(draft), "", json.dumps(completed)]
+        self.gh.side_effect = [pages(), pages(), json.dumps(draft), "", "", json.dumps(completed)]
 
         self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
-        create, upload = self.writes()
-        self.assertEqual(create.args, (
-            "release", "create", "v0.1.1", "--repo", REPO, "--draft", "--target", COMMIT,
-            "--title", "Moon Rabbit 0.1.1", "--notes-file", "-",
-        ))
-        self.assertEqual(create.kwargs["input_text"], f"{self.candidate.notes}\n\n{self.candidate.marker}\n")
-        self.assertEqual(upload.args, (
-            "release", "upload", "v0.1.1", f"{app.path}#App DMG", f"{symbols.path}#Symbols ZIP", "--repo", REPO,
-        ))
+        create, upload_app, upload_symbols = self.writes()
+        self.assertEqual(create.args, ("api", f"repos/{REPO}/releases", "--method", "POST", "--input", "-"))
+        self.assertEqual(json.loads(create.kwargs["input_text"]), {
+            "tag_name": "v0.1.1",
+            "target_commitish": COMMIT,
+            "name": "Moon Rabbit 0.1.1",
+            "body": f"{self.candidate.notes}\n\n{self.candidate.marker}\n",
+            "draft": True,
+        })
+        self.assertEqual(upload_app.args, self.upload_arguments(app, "App+DMG"))
+        self.assertEqual(upload_symbols.args, self.upload_arguments(symbols, "Symbols+ZIP"))
         self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
 
     def test_resumes_partial_upload_without_replacing_the_existing_asset_or_notes(self):
@@ -88,7 +98,7 @@ class StageReleaseTests(unittest.TestCase):
 
         self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
         upload, = self.writes()
-        self.assertEqual(upload.args, ("release", "upload", "v0.1.1", f"{symbols.path}#Symbols ZIP", "--repo", REPO))
+        self.assertEqual(upload.args, self.upload_arguments(symbols, "Symbols+ZIP"))
 
     def test_reuses_matching_draft_without_writes_and_accepts_matching_annotated_tag(self):
         ref = {"ref": "refs/tags/v0.1.1", "object": {"type": "tag", "sha": "tag-id"}}
@@ -134,11 +144,11 @@ class StageReleaseTests(unittest.TestCase):
     def test_checks_uploaded_digests_before_reporting_success(self):
         app, symbols = self.candidate.app, self.candidate.symbols
         corrupt = self.draft(uploaded(app), uploaded(symbols, digest="sha256:different"))
-        self.gh.side_effect = [pages(), pages(self.draft()), "", json.dumps(corrupt)]
+        self.gh.side_effect = [pages(), pages(self.draft()), "", "", json.dumps(corrupt)]
 
         with self.assertRaisesRegex(ReleaseError, "does not match"):
             stage_release(REPO, self.candidate)
-        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(len(self.writes()), 2)
 
     def test_verifies_local_bytes_before_accessing_github(self):
         self.candidate.symbols.path.write_bytes(b"wrong symbols")
