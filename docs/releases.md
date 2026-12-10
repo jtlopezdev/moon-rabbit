@@ -109,9 +109,15 @@ Confirm immutable releases are enabled, then publish the draft as Latest after t
 
 Signed builds read [`updates/appcast.xml`](../updates/appcast.xml) from `main`. The first Sparkle-enabled release is a manual download for users on 0.1.0. Subsequent releases appear in **Moon Rabbit > Check for Updates…** and in Sparkle’s background checks. [Sparkle publishing guide](https://sparkle-project.org/documentation/publishing/)
 
+Publishing a stable GitHub release starts **Publish Sparkle appcast**. The workflow verifies the immutable release DMG, uses the pinned Sparkle tools to sign the download, and verifies the signature against Moon Rabbit’s embedded update key. It opens a PR labeled `release:none` and enables auto-merge after the required checks pass. If `main` advances while the PR is open, the workflow updates the PR against the new commit. GitHub serves the update once the PR merges. For a retry, choose **Actions > Publish Sparkle appcast > Run workflow** on `main`. Select **Verify signing and publisher access without changing the feed** to check the setup.
+
+Set up a `sparkle-publishing` environment restricted to the `main` branch. Add `SPARKLE_ED_PRIVATE_KEY` as an environment secret using the existing Sparkle signing key. Enable GitHub auto-merge and install a private GitHub App on this repository with **Contents** and **Pull requests** set to **Read and write**. Set `SPARKLE_PUBLISHER_CLIENT_ID` as an environment variable and `SPARKLE_PUBLISHER_PRIVATE_KEY` as an environment secret. The GitHub App lets feed PRs trigger checks automatically. [GitHub App tokens](https://github.com/actions/create-github-app-token) · [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+### Local testing and recovery
+
 Before publishing the first build with Sparkle, rehearse the upgrade between two Developer ID–signed, notarized builds using a test feed and key. Install the older build in `/Applications` on a clean Mac or VM and eject the DMG. Open the update from the app menu. Start a foreground command and confirm that canceling the quit prompt keeps it running. Quit with approval and verify that the new build opens with the expected tabs and fresh shells. [Sparkle testing guide](https://sparkle-project.org/documentation/#6-test-sparkle-out)
 
-From the release maintainer’s Mac, use Sparkle’s `generate_appcast` to sign the exact DMG published on GitHub. Its signing key is in the login Keychain under the account `io.github.jtlopezdev.moonrabbit`. Keep a secure backup of the key. Find the pinned tools under `.build/SourcePackages/artifacts/sparkle/Sparkle/bin` after Xcode resolves the packages. [Sparkle key management](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)
+For local recovery, use Sparkle’s `generate_appcast` to sign the exact DMG published on GitHub. The signing key is in the maintainer’s login Keychain under the account `io.github.jtlopezdev.moonrabbit`. Keep a secure backup of the key. Find the pinned tools under `.build/SourcePackages/artifacts/sparkle/Sparkle/bin` after Xcode resolves the packages. [Sparkle key management](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)
 
 ```sh
 tag=v0.2.0
