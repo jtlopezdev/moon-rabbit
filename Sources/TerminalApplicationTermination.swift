@@ -6,6 +6,13 @@ import AppKit
 typealias TerminalChildReaped = @Sendable () -> Bool
 
 extension TerminalApplicationDelegate {
+    var availableSheetWindow: NSWindow? {
+        if let window = activeController?.window, window.canPresentSheet {
+            return window
+        }
+        return controllers.lazy.compactMap(\.window).first(where: \.canPresentSheet)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }

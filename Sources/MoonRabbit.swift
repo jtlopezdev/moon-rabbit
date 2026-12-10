@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import Sparkle
 
 @main
 @MainActor
@@ -15,10 +14,11 @@ enum MoonRabbit {
             return
         }
         TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
-        let delegate = TerminalApplicationDelegate(launchPlan: LoginAccount.launchPlan()) {
+        let delegate = TerminalApplicationDelegate(launchPlan: startupLaunchPlan()) {
             SwiftTermSession(frame: $0)
         }
-        delegate.updaterController = configuredUpdater()
+        delegate.updater = TerminalUpdater(
+            feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
         let notificationCenter = TerminalNotificationCenter()
         delegate.installNotifications(using: notificationCenter)
         delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
@@ -46,7 +46,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let termination: TerminalApplicationTermination
     private var lifecycle = Lifecycle.launching([])
     private var notifications: TerminalNotifications?
-    var updaterController: SPUStandardUpdaterController?
+    var updater: TerminalUpdater?
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference
