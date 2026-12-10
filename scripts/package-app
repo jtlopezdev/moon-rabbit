@@ -63,9 +63,24 @@ git -C "$swiftterm" archive "$revision" \
     tar -xf - -C "$vendor"
 printf '%s\n' "$revision" > "$source/Vendor/SwiftTermRevision"
 
+sparkle="$root/.build/SourcePackages/checkouts/Sparkle"
+lockfile="$source/MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+sparkle_revision=$(python3 - "$lockfile" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as lockfile:
+    pins = json.load(lockfile)["pins"]
+print(next(pin["state"]["revision"] for pin in pins if pin["identity"] == "sparkle"))
+PY
+)
+mkdir -p "$source/Vendor/Sparkle"
+git -C "$sparkle" archive "$sparkle_revision" | tar -xf - -C "$source/Vendor/Sparkle"
+
 cp "$source/LICENSE" "$contents/LICENSE"
 cp "$vendor/LICENSE" "$contents/SwiftTerm-LICENSE.txt"
 cp -R "$source/LICENSES" "$contents/LICENSES"
+cp "$source/Vendor/Sparkle/LICENSE" "$contents/LICENSES/Sparkle.txt"
 archive="$staging/package.${output##*.}"
 if [[ "$output" == *.dmg ]]; then
     ln -s /Applications "$contents/Applications"

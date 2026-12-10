@@ -20,5 +20,15 @@
 	<!-- Notification Center can activate another copy of the app by path. -->
 	<key>LSMultipleInstancesProhibited</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>$(MOON_RABBIT_UPDATE_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>ZY8NyqWJvspWmeLEBs0jVpA7NPZ6ogepM2ZiMAqYoXg=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>
