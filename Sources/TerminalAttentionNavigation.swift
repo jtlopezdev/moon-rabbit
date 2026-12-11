@@ -4,8 +4,13 @@
 import AppKit
 
 extension TerminalApplicationDelegate {
+    var canJumpToNextNeedsInput: Bool {
+        if case .quit = pendingClosePrompt { return false }
+        return true
+    }
+
     @objc func jumpToNextNeedsInput(_ sender: Any?) {
-        if case .quit = pendingClosePrompt { return }
+        guard canJumpToNextNeedsInput else { return }
         let panes = controllersInTabOrder.flatMap {
             controller -> [(view: NSView, needsInput: Bool, window: NSWindow)] in
             guard let window = controller.window else { return [] }
