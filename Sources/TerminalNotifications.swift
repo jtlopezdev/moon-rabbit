@@ -178,7 +178,7 @@ final class TerminalNotifications {
     private func enqueue(_ kind: TerminalTabIndicator, episode: UInt64, for pane: TerminalPane)
         -> Delivery
     {
-        let notice = TerminalNotice(paneID: pane.notificationID, title: kind.label, body: "")
+        let notice = pane.attentionNotice(for: kind)
         let generation = activation
         return enqueue(
             notice,

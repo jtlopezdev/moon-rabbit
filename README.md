@@ -18,7 +18,7 @@ Run a coding agent in one pane and keep another open for your shell commands. Wh
 
 **Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In the default theme, a rabbit tab badge means **Needs Input** and a star means **Result Ready**.
 
-Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission. Moon Rabbit can send a notification for a new **Needs Input** or **Result Ready** status when the app is in the background. Terminal programs can also send alerts when their pane is out of view. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.
+The Dock badge counts panes that need input. Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission for alerts. When the app is in the background, Moon Rabbit can send a notification with the tab or folder name for a new **Needs Input** or **Result Ready** status. Terminal programs can also send alerts when their pane is out of view. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.
 
 Drop an image file or the floating macOS screenshot thumbnail into the pane to insert its path. If your agent recognizes dropped images as attachments, wait for the attachment to appear before sending your prompt.
 

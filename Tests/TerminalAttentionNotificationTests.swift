@@ -42,14 +42,16 @@ extension TerminalWindowTests {
 
     @Test
     func attentionClickSelectsItsNativeTabAndPane() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
+        let app = AppFixture(ProgramBadgeFixture.shell.startingIn("/private/var"))
         defer { app.close() }
         let probe = NotificationProbe()
         let center = probe.install(in: app)
         let first = try #require(app.delegate.controllers.first)
         let window = try #require(first.window)
         let original = first.terminal
-        _ = try app.splitRight(in: first)
+        let companion = try app.splitRight(in: first)
+        companion.send(txt: "codex-answer\n")
+        try await waitFor("the companion pane title") { window.title == "Fixture answered" }
         try app.press("t", keyCode: 17, in: window)
         let other = try #require(app.delegate.controllers.last?.window)
         let group = try #require(window.tabGroup)
@@ -74,8 +76,21 @@ extension TerminalWindowTests {
         #expect(request.content.userInfo.count == 1)
         let source = TerminalNotice.terminalMessageSource(in: request.content.userInfo)
         #expect(center.presentationOptions(for: source).isEmpty)
-        #expect(
-            request.content.body.isEmpty && request.content.sound == nil && request.trigger == nil)
+        #expect(request.content.body == "var · Left pane")
+        #expect(request.content.sound == nil && request.trigger == nil)
+    }
+
+    @Test
+    func backgroundAttentionPrefersTheCustomTabName() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let probe = NotificationProbe()
+        probe.install(in: app)
+        let controller = try #require(app.delegate.controllers.first)
+        controller.terminalWindow?.setCustomTabTitle("Release notes")
+        controller.terminal.send(txt: "done\n")
+        try await waitFor("a named result notification") { probe.posted.count == 1 }
+        #expect(probe.posted.first?.content.body == "Release notes")
     }
 
     @Test

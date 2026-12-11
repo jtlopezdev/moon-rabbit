@@ -9,6 +9,13 @@ enum SplitDirection: String, Codable {
 
     var usesVerticalDivider: Bool { self == .right }
 
+    func panePositionLabel(isPrimary: Bool) -> String {
+        switch self {
+        case .right: isPrimary ? "Left pane" : "Right pane"
+        case .below: isPrimary ? "Top pane" : "Bottom pane"
+        }
+    }
+
     func centeredDivider(in size: CGSize, thickness: CGFloat) -> CGFloat {
         let extent = usesVerticalDivider ? size.width : size.height
         return max(0, extent - thickness) / 2

@@ -20,6 +20,10 @@ extension TerminalWindowController {
         }
     }
 
+    func splitPositionLabel(of pane: TerminalPane) -> String? {
+        terminalWindow?.splitDirection?.panePositionLabel(isPrimary: terminalPanes.first === pane)
+    }
+
     func updateTabBadge() {
         let indicators = terminalPanes.compactMap(\.tabIndicator)
         let program = TerminalTabIndicator.across(indicators)
