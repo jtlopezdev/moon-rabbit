@@ -208,24 +208,28 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.assertFalse(self.arguments.exists())
 
 
-class ClaudeModelFixtureTests(unittest.TestCase):
+class ModelStartupTests(unittest.TestCase):
     def test_loopback_startup_publishes_the_port_without_reverse_dns(self):
         def bind(server):
             self.assertEqual(server.server_address, ("127.0.0.1", 0))
             server.server_address = ("127.0.0.1", 12345)
 
-        with TemporaryDirectory() as directory:
-            port = Path(directory) / "port"
-            with (
-                patch("sys.argv", ["mock-claude-responses.py", str(port)]),
-                patch("socket.getfqdn", side_effect=AssertionError("unexpected hostname lookup")),
-                patch.object(TCPServer, "server_bind", bind),
-                patch.object(TCPServer, "server_activate"),
-                patch.object(TCPServer, "serve_forever"),
-            ):
-                CLAUDE_MODEL["main"]()
-            self.assertEqual(port.read_text(), "12345\n")
+        for agent in ("codex", "claude", "opencode"):
+            fixture = SMOKE.with_name(f"mock-{agent}-responses.py")
+            with self.subTest(agent=agent), TemporaryDirectory() as directory:
+                port = Path(directory) / "port"
+                with (
+                    patch("sys.argv", [str(fixture), str(port)]),
+                    patch("socket.getfqdn", side_effect=AssertionError("unexpected hostname lookup")),
+                    patch.object(TCPServer, "server_bind", bind),
+                    patch.object(TCPServer, "server_activate"),
+                    patch.object(TCPServer, "serve_forever"),
+                ):
+                    runpy.run_path(str(fixture), run_name="__main__")
+                self.assertEqual(port.read_text(), "12345\n")
 
+
+class ClaudeModelFixtureTests(unittest.TestCase):
     def test_claude_fixture_rejects_failed_or_wrong_answers(self):
         tools = [{"name": "AskUserQuestion"}]
         response_for = CLAUDE_MODEL["choose_response"]
