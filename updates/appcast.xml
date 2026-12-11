@@ -3,18 +3,27 @@
     <channel>
         <title>Moon Rabbit</title>
         <item>
-            <title>0.2.1</title>
-            <pubDate>Thu, 10 Dec 2026 21:47:16 +0000</pubDate>
-            <link>https://github.com/jtlopezdev/moon-rabbit/releases/tag/v0.2.1</link>
-            <sparkle:version>246</sparkle:version>
-            <sparkle:shortVersionString>0.2.1</sparkle:shortVersionString>
+            <title>0.3.0</title>
+            <pubDate>Fri, 11 Dec 2026 04:51:22 +0000</pubDate>
+            <link>https://github.com/jtlopezdev/moon-rabbit/releases/tag/v0.3.0</link>
+            <sparkle:version>260</sparkle:version>
+            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[## Fixes
+            <description sparkle:format="markdown"><![CDATA[## Features
 
-- Ignore late terminal events after session close (#96)
-- Route terminal commands around auxiliary windows and modal sheets (#97)
-- Isolate updater and accessibility fixtures at startup (#99)
+- Restore all terminal windows and their arrangement (#118)
+- Restore native split divider proportions (#117)
+- Add a native pane switcher and keep local folder context (#116)
+- Add keyboard shortcuts for shell prompt navigation (#115)
+- Identify notifying panes and badge blocked terminals (#114)
+
+## Fixes
+
+- Disable Needs Input navigation during quit confirmation (#113)
+- Pin SwiftTerm with the PTY coalescing fix (#112)
+- Block numbered tab selection during close confirmation (#111)
+- Enforce dependency imports and terminal modal menu behavior (#106)
 
 ## Download
 
@@ -22,13 +31,13 @@ Requires Apple silicon and macOS 26.0 or later. Download **Moon Rabbit for Apple
 
 ## Build details
 
-- Build `246` from commit `78a574ff7c4d4a2fbe0a1275f747007301e14894`. [Quality checks](https://github.com/jtlopezdev/moon-rabbit/actions/runs/48620503743) · [Signed build](https://github.com/jtlopezdev/moon-rabbit/actions/runs/48633958804)
-- DMG SHA-256 `69aff0debfea651e85895a49a91da813290ee0414a1d60d7b26ed7ebe44d8ad6`
-- Source ZIP SHA-256 `26eb0133e9e5f5187733d4546b64eecaf438ade9e02884bfe9f36140bbfeb5a2`
+- Build `260` from commit `1ce70da52dc176752a37f3cc69864b4e441cbae1`. [Quality checks](https://github.com/jtlopezdev/moon-rabbit/actions/runs/48708798689) · [Signed build](https://github.com/jtlopezdev/moon-rabbit/actions/runs/48714544936)
+- DMG SHA-256 `c7b74b24589822333572a1bca235e8ba246ec1bc7069142738a4e2144b7b51e8`
+- Source ZIP SHA-256 `9156ccf982c6e3cceb192acd91a333433a7e2d0f0aee74654346744196ae4fa1`
 
-<!-- moon-rabbit-release: 69aff0debfea651e85895a49a91da813290ee0414a1d60d7b26ed7ebe44d8ad6 26eb0133e9e5f5187733d4546b64eecaf438ade9e02884bfe9f36140bbfeb5a2 836b0043c11e00ba87486cfba8d0db03db07983af3b42681c7448b15b0a65f37 -->
+<!-- moon-rabbit-release: c7b74b24589822333572a1bca235e8ba246ec1bc7069142738a4e2144b7b51e8 9156ccf982c6e3cceb192acd91a333433a7e2d0f0aee74654346744196ae4fa1 5f7a1fbfaf3eeadaa27fe3941f0b1d5077efa18059dc10c75171c6e0408ee659 -->
 ]]></description>
-            <enclosure url="https://github.com/jtlopezdev/moon-rabbit/releases/download/v0.2.1/moon-rabbit-0.2.1-build-246-arm64-run-9-3.dmg" length="7396274" type="application/octet-stream" sparkle:edSignature="yecfLvW9BsJZAHeKK2PfJUB98g4ofaTXGy3HZvahTj6LNUGuAnkwAGGvtXlCzP6Xk9A87cJvBzNmy6YGvQYNAg=="/>
+            <enclosure url="https://github.com/jtlopezdev/moon-rabbit/releases/download/v0.3.0/moon-rabbit-0.3.0-build-260-arm64-run-10-1.dmg" length="7470524" type="application/octet-stream" sparkle:edSignature="KWNEp1luhEIn0clRjeScvSL7G3kZVOdjYENxWt+BOPOYL7KCQhIxY+4DwAHOt+eD4BXMiq4SMpR0muRh8zf1Cg=="/>
         </item>
     </channel>
 </rss>
