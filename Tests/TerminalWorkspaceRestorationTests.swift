@@ -223,6 +223,7 @@ extension TerminalWindowTests {
         shellFixture(
             #"""
             /bin/stty -echo || exit 1
+            printf 'initial-grid:%s\n' "$(/bin/stty size)"
             printf 'started:%s\n' "$PWD"
             while IFS= read -r directory; do
                 if [ "$directory" = block ]; then

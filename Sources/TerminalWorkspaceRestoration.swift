@@ -14,23 +14,22 @@ struct TerminalWorkspaceRestoration {
 
     func reopen(
         from defaultPlan: ShellLaunchPlan,
-        open: (TerminalWindowController?, TerminalWorkspacePlan.Tab) -> TerminalWindowController
+        make: (TerminalWindowController?) -> TerminalWindowController,
+        open: (TerminalWindowController, TerminalWorkspacePlan.Tab) -> Void
     ) {
         guard let plan = restorePlan(from: defaultPlan) else {
-            _ = open(
-                nil,
-                TerminalWorkspacePlan.Tab(launchPlan: defaultPlan, customTitle: nil, split: nil))
+            open(make(nil), .init(launchPlan: defaultPlan, customTitle: nil, split: nil))
             return
         }
-        var previous: TerminalWindowController?
-        var selectedWindow: NSWindow?
-        for (index, tab) in plan.tabs.enumerated() {
-            let controller = open(previous, tab)
-            (controller.window as? TerminalWindow)?.setCustomTabTitle(tab.customTitle)
-            previous = controller
-            if index == plan.selectedTab { selectedWindow = controller.window }
+        // AppKit takes room for the tab bar from the pane area. Attach every tab
+        // before laying out splits and giving the first terminal grids to the shells.
+        var controllers: [TerminalWindowController] = []
+        for _ in plan.tabs { controllers.append(make(controllers.last)) }
+        for (controller, tab) in zip(controllers, plan.tabs) {
+            open(controller, tab)
+            controller.terminalWindow?.setCustomTabTitle(tab.customTitle)
         }
-        selectedWindow?.revealTerminalTab()
+        controllers[plan.selectedTab].window?.revealTerminalTab()
     }
 
     private func restorePlan(from defaultPlan: ShellLaunchPlan) -> TerminalWorkspacePlan? {
@@ -89,11 +88,12 @@ struct TerminalWorkspaceRestoration {
     private func savedSplit(in controller: TerminalWindowController) -> TerminalWorkspaceSnapshot
         .Split?
     {
-        guard let direction = controller.terminalWindow?.splitDirection,
+        guard let window = controller.terminalWindow, let direction = window.splitDirection,
             let secondary = controller.terminalPanes.dropFirst().first
         else { return nil }
         return .init(
             direction: direction, directory: secondary.captureWorkspaceDirectory(),
-            selectsSecondary: controller.activePane === secondary)
+            selectsSecondary: controller.activePane === secondary,
+            dividerFraction: window.splitDividerFraction)
     }
 }

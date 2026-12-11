@@ -98,7 +98,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             tab.watchTabSelection()
         }
         let focused = split?.configuration.selectsSecondary == true ? secondary ?? primary : primary
-        layout(focusing: focused)
+        layout(focusing: focused, dividerFraction: split?.configuration.dividerFraction)
         primary.session.launch(plan)
         if let secondary, let split { secondary.session.launch(split.configuration.launchPlan) }
     }
@@ -181,9 +181,11 @@ extension TerminalWindowController {
         applyActivePanePresentation()
     }
 
-    private func layout(focusing pane: TerminalPane) {
+    private func layout(focusing pane: TerminalPane, dividerFraction: Double? = nil) {
         window?.makeFirstResponder(pane.view)
-        window?.contentView?.layoutSubtreeIfNeeded()
+        let minimumSizes = dividerFraction == nil ? [] : panes.map(\.session.minimumViewportSize)
+        terminalWindow?.layoutTerminalPanes(
+            dividerFraction: dividerFraction, minimumViewportSizes: minimumSizes)
         applyActivePanePresentation()
     }
 

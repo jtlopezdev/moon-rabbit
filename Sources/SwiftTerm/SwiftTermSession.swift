@@ -21,6 +21,17 @@ final class SwiftTermSession: TerminalSession {
     var onNotification: ((TerminalNotificationMessage) -> Void)?
 
     var view: NSView { terminal }
+    var minimumViewportSize: CGSize {
+        let grid = terminal.terminalDimensions
+        let optimal = terminal.getOptimalFrameSize().size
+        // SwiftTerm reserves layout width for the regular legacy scroller.
+        let scroller =
+            terminal.scrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        let columnWidth = (optimal.width - scroller) / CGFloat(grid.cols)
+        let rowHeight = optimal.height / CGFloat(grid.rows)
+        return CGSize(width: ceil(scroller + 2 * columnWidth), height: ceil(rowHeight))
+    }
     var backgroundColor: NSColor { terminal.effectiveBackgroundColor }
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }

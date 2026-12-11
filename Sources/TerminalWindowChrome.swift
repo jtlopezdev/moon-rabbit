@@ -42,6 +42,15 @@ final class TerminalTitlebar: NSView {
 }
 
 final class TerminalPaneChrome: NSView {
+    private static let horizontalInset: CGFloat = 14
+    private static let verticalInset: CGFloat = 11
+
+    static func minimumPaneExtent(for direction: SplitDirection, viewportExtent: CGFloat) -> CGFloat
+    {
+        let inset = direction.usesVerticalDivider ? horizontalInset : verticalInset
+        return 2 * inset + max(1, viewportExtent)
+    }
+
     private let terminal: NSView
 
     init(terminal: NSView) {
@@ -55,7 +64,8 @@ final class TerminalPaneChrome: NSView {
     override func layout() {
         super.layout()
         let frame = bounds.insetBy(
-            dx: min(14, bounds.width / 2), dy: min(11, bounds.height / 2))
+            dx: min(Self.horizontalInset, bounds.width / 2),
+            dy: min(Self.verticalInset, bounds.height / 2))
         if terminal.frame != frame { terminal.frame = frame }
     }
 }

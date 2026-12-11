@@ -3,36 +3,6 @@
 
 import AppKit
 
-@main
-@MainActor
-enum MoonRabbit {
-    static func main() {
-        let application = NSApplication.shared
-        NSWindow.allowsAutomaticWindowTabbing = false
-        if ProcessInfo.processInfo.environment["MOON_RABBIT_TEST_HOST"] == "1" {
-            application.run()
-            return
-        }
-        #if MOON_RABBIT_ACCESSIBILITY_TESTS
-            if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
-        #endif
-        TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
-        let delegate = TerminalApplicationDelegate(launchPlan: startupLaunchPlan()) {
-            SwiftTermSession(frame: $0)
-        }
-        delegate.updater = TerminalUpdater(
-            feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
-        let notificationCenter = TerminalNotificationCenter()
-        delegate.installNotifications(using: notificationCenter)
-        delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
-        notificationCenter.registerForSystemResponses()
-        application.delegate = delegate
-        withExtendedLifetime(delegate) {
-            application.run()
-        }
-    }
-}
-
 @MainActor
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private enum Lifecycle {
@@ -91,7 +61,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         application.mainMenu = makeMenu(windowMenu: windowMenu)
         application.windowsMenu = windowMenu
         if !openTerminalFolders(pendingURLs, from: launchPlan, open: openWindow) {
-            workspace.reopen(from: launchPlan, open: openTerminalTab)
+            workspace.reopen(from: launchPlan, make: makeTerminalTab, open: openTerminalTab)
         }
         application.activate()
     }
@@ -206,14 +176,14 @@ extension TerminalApplicationDelegate {
     private func openWindow(
         tabOf source: TerminalWindowController?, plan: ShellLaunchPlan
     ) -> TerminalWindowController {
-        openTerminalTab(
-            tabOf: source,
-            startup: TerminalWorkspacePlan.Tab(launchPlan: plan, customTitle: nil, split: nil))
+        let controller = makeTerminalTab(tabOf: source)
+        openTerminalTab(controller, startup: .init(launchPlan: plan, customTitle: nil, split: nil))
+        return controller
     }
 
-    private func openTerminalTab(
-        tabOf source: TerminalWindowController?, startup: TerminalWorkspacePlan.Tab
-    ) -> TerminalWindowController {
+    private func makeTerminalTab(tabOf source: TerminalWindowController?)
+        -> TerminalWindowController
+    {
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
@@ -232,12 +202,17 @@ extension TerminalApplicationDelegate {
         if let source, let window = controller.window {
             source.window?.addTabbedWindow(window, ordered: .above)
         }
+        return controller
+    }
+
+    private func openTerminalTab(
+        _ controller: TerminalWindowController, startup: TerminalWorkspacePlan.Tab
+    ) {
         controller.open(startup.launchPlan, restoring: startup.split.map { ($0, makeSession) })
         directoryTitlePolling.start { [weak self] in
             guard let self else { return }
             for controller in controllers { controller.refreshVisibleDirectoryTitle() }
         }
-        return controller
     }
 
     private func removeController(_ controller: TerminalWindowController) {

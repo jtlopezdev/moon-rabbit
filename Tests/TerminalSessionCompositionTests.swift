@@ -161,6 +161,7 @@ final class CompositionSessions {
 final class CompositionSession: TerminalSession {
     private var episodes = AttentionEpisodes()
     let view: NSView
+    let minimumViewportSize = CGSize.zero
     private(set) var launchPlan: ShellLaunchPlan?
     private var didExit = false
     private(set) var isClosed = false

@@ -6,6 +6,17 @@ struct TerminalWorkspaceSnapshot: Codable {
         let direction: SplitDirection
         let directory: String?
         let selectsSecondary: Bool
+        let dividerFraction: Double?
+
+        init(
+            direction: SplitDirection, directory: String?, selectsSecondary: Bool,
+            dividerFraction: Double? = nil
+        ) {
+            self.direction = direction
+            self.directory = directory
+            self.selectsSecondary = selectsSecondary
+            self.dividerFraction = SplitDividerGeometry.validFraction(dividerFraction)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -70,11 +81,27 @@ struct TerminalWorkspaceSnapshot: Codable {
     }
 }
 
+extension TerminalWorkspaceSnapshot.Split {
+    private enum CodingKeys: String, CodingKey {
+        case direction, directory, selectsSecondary, dividerFraction
+    }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            direction: try fields.decode(SplitDirection.self, forKey: .direction),
+            directory: try fields.decodeIfPresent(String.self, forKey: .directory),
+            selectsSecondary: try fields.decode(Bool.self, forKey: .selectsSecondary),
+            dividerFraction: try? fields.decode(Double.self, forKey: .dividerFraction))
+    }
+}
+
 struct TerminalWorkspacePlan {
     struct Split {
         let direction: SplitDirection
         let launchPlan: ShellLaunchPlan
         let selectsSecondary: Bool
+        let dividerFraction: Double?
     }
 
     struct Tab {
@@ -100,7 +127,8 @@ struct TerminalWorkspacePlan {
             let split = snapshot.splits?[index].map { saved in
                 Split(
                     direction: saved.direction, launchPlan: launchPlan(in: saved.directory),
-                    selectsSecondary: saved.selectsSecondary)
+                    selectsSecondary: saved.selectsSecondary,
+                    dividerFraction: saved.dividerFraction)
             }
             return Tab(
                 launchPlan: launchPlan(in: directory),

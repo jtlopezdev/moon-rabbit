@@ -16,6 +16,7 @@ enum TerminalSessionEvent {
 @MainActor
 protocol TerminalSession: AnyObject {
     var view: NSView { get }
+    var minimumViewportSize: CGSize { get }
     var backgroundColor: NSColor { get }
     var isRunning: Bool { get }
     var canLaunch: Bool { get }
