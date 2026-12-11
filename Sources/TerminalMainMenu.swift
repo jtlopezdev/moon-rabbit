@@ -5,13 +5,17 @@ import AppKit
 
 extension TerminalApplicationDelegate {
     var activeController: TerminalWindowController? {
-        windowSelection().frontController(in: controllers)
+        let selection = windowSelection()
+        if let panel = panePicker?.window, selection.key === panel { return nil }
+        return selection.frontController(in: controllers)
     }
 
     var canOpenTabFromMenu: Bool { canOpenTab(from: activeController) }
 
     func canOpenTab(from source: TerminalWindowController?) -> Bool {
-        isRunning && pendingClosePrompt == nil && source?.window?.canRevealTerminalTab != false
+        if let panel = panePicker?.window, windowSelection().key === panel { return false }
+        return isRunning && pendingClosePrompt == nil
+            && source?.window?.canRevealTerminalTab != false
     }
 }
 

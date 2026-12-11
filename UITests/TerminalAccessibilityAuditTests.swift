@@ -83,7 +83,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture() throws -> XCUIApplication {
+    private func launchFixture(pickerOnly: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
@@ -97,8 +97,11 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
             "-ApplePersistenceIgnoreState", "YES",
         ]
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = accessibilityShellScript
+        if pickerOnly { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
         app.launch()
-        XCTAssertTrue(app.windows["Accessibility fixture"].waitForExistence(timeout: 10))
+        if !pickerOnly {
+            XCTAssertTrue(app.windows["Accessibility fixture"].waitForExistence(timeout: 10))
+        }
         return app
     }
 
@@ -162,5 +165,73 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         guard issue.auditType == .parentChild, element.elementType == .group else { return false }
         let frame = element.frame
         return !frame.isEmpty && fullScreenFrame.contains(frame)
+    }
+}
+
+extension TerminalAccessibilityAuditTests {
+    @MainActor
+    func testSwitchPaneSearchMovesKeyboardFocusToExactPane() throws {
+        let app = try launchFixture()
+        app.typeText("blocked\n")
+        expectTerminalOutput("input requested", in: app)
+        splitWindow(app)
+        app.typeKey("n", modifierFlags: .command)
+
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = app.searchFields["Search panes"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Needs Input"].exists)
+        app.typeText("Left pane")
+        XCTAssertEqual(search.value as? String, "Left pane")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        app.typeText("picker-routing\n")
+        expectTerminalOutput("fixture received picker-routing", in: app)
+        let leftPane = app.textViews.firstMatch
+        XCTAssertTrue(
+            (leftPane.value as? String)?.contains("fixture received picker-routing") == true)
+    }
+
+    @MainActor
+    func testSwitchPaneEscapeReturnsToInvokingPane() throws {
+        let app = try launchFixture()
+        splitWindow(app)
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = app.searchFields["Search panes"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        app.typeText("no matching pane")
+        XCTAssertTrue(app.staticTexts["No matching panes"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        app.typeText("picker-cancel\n")
+        expectTerminalOutput("fixture received picker-cancel", in: app)
+        let rightPane = app.textViews.element(boundBy: 1)
+        XCTAssertTrue(
+            (rightPane.value as? String)?.contains("fixture received picker-cancel") == true)
+    }
+
+    @MainActor
+    func testSwitchPaneAccessibility() throws {
+        let app = try launchFixture(pickerOnly: true)
+        XCTAssertTrue(app.searchFields["Search panes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Needs Input"].exists)
+        XCTAssertTrue(app.staticTexts["Result Ready"].exists)
+        try audit(app)
+    }
+
+    @MainActor
+    func testSwitchPaneEscapeReturnsToFindField() throws {
+        let app = try launchFixture()
+        app.typeKey("f", modifierFlags: .command)
+        let find = app.searchFields["Find in Terminal"]
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        app.typeText("31415")
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = app.searchFields["Search panes"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        app.typeText("9")
+        XCTAssertEqual(find.value as? String, "314159")
     }
 }

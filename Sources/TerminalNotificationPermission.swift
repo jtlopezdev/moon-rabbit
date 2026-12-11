@@ -3,6 +3,15 @@
 
 import AppKit
 
+extension TerminalApplicationDelegate {
+    @objc func enableDesktopNotifications(_ sender: Any?) {
+        notifications?.requestPermission { [weak self] result in
+            guard let self, isRunning, pendingClosePrompt == nil else { return }
+            showNotificationPermissionResult(result, in: availableSheetWindow)
+        }
+    }
+}
+
 @MainActor
 func showNotificationPermissionResult(_ result: Result<Bool, any Error>, in window: NSWindow?) {
     let content: (title: String, detail: String)

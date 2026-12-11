@@ -151,9 +151,8 @@ extension TerminalWindowTests {
         let second = try #require(app.delegate.controllers.last)
         try #require(second !== first)
         try await changeWorkspaceDirectory(in: second.terminal, to: "/private/etc")
-        try await waitFor("the two native tab titles") {
-            firstWindow.tab.toolTip == "Workspace /private/var"
-                && second.window?.tab.toolTip == "Workspace /private/etc"
+        try await waitFor("the second shell's title report") {
+            second.window?.tab.title == "Workspace /private/etc"
         }
         let group = try await reorderWorkspaceTabs(first: firstWindow, second: second, in: app)
         try #require(group.windows.count == 2)

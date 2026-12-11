@@ -1,0 +1,53 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+extension TerminalApplicationDelegate {
+    var canShowPanePicker: Bool {
+        isRunning && canJumpToNextNeedsInput && !controllers.isEmpty
+    }
+
+    @objc func showPanePicker(_ sender: Any?) {
+        guard canShowPanePicker, panePicker?.isOpen != true else { return }
+        if panePicker == nil {
+            panePicker = TerminalPanePicker { [weak self] id in self?.revealPickedPane(id) == true }
+        }
+        for controller in controllers {
+            for pane in controller.terminalPanes { pane.sampleShellDirectory() }
+        }
+        panePicker?.present(paneChoices(), from: windowSelection().key)
+    }
+
+    func refreshPanePicker() {
+        guard let panePicker, panePicker.isOpen else { return }
+        panePicker.refresh(paneChoices())
+    }
+
+    private func revealPickedPane(_ id: UUID) -> Bool {
+        guard canShowPanePicker, let pane = terminalPane(id: id), !pane.session.isClosed,
+            let window = pane.view.window, window.canRevealTerminalTab
+        else { return false }
+        focusPane(pane.view, in: window)
+        return true
+    }
+
+    private func paneChoices() -> [TerminalPaneChoice] {
+        controllersInTabOrder.flatMap { controller in
+            controller.terminalPanes.compactMap { controller.paneChoice(for: $0) }
+        }
+    }
+}
+
+extension TerminalWindowController {
+    fileprivate func paneChoice(for pane: TerminalPane) -> TerminalPaneChoice? {
+        guard let window = terminalWindow, !pane.session.isClosed else { return nil }
+        return TerminalPaneChoice(
+            id: pane.notificationID,
+            title: window.customTabTitle ?? pane.tabTitle(homeDirectory: homeDirectory).label,
+            folder: pane.localFolderLabel(homeDirectory: homeDirectory),
+            position: splitPositionLabel(of: pane),
+            status: pane.tabIndicator, canReveal: window.canRevealTerminalTab)
+    }
+
+}
