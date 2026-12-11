@@ -162,7 +162,7 @@ extension TerminalWindowController {
         let pane = TerminalPane(session: make(activePane.view.frame), notify: notify)
         pane.prepare(plan)
         panes.append(pane)
-        window.addSplitPane(pane.view, direction: direction)
+        window.attachSplitPane(pane.view, direction: direction)
         installAppearance(for: pane, theme: window.theme)
         return pane
     }

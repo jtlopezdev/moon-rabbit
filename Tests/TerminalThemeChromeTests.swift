@@ -45,26 +45,25 @@ extension TerminalWindowTests {
     }
 
     @Test func splitEdgeFollowsTheFocusedPaneAndCurrentTheme() throws {
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window as? TerminalWindow)
-        defer { window.close() }
+        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
+        let app = AppFixture(plan, makeSession: CompositionSessions().make)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
         let left = controller.terminalView
         let split = try #require(left.superview?.superview as? NSSplitView)
         #expect(split.arrangedSubviews.count == 1)
-        let right = NSView(frame: left.frame)
-        window.addSplitPane(right, direction: .right)
+        try app.press("d", keyCode: 2, in: window)
+        let right = controller.terminalView
+        try #require(right !== left && window.firstResponder === right)
         #expect(split.arrangedSubviews.count == 2)
         #expect(split.dividerThickness == 10)
-        window.setFocusedPane(left)
-        let moonEdge = try dividerColor(split, leading: true)
-        window.setFocusedPane(right)
-        #expect(try dividerColor(split, leading: false) == moonEdge)
-        split.needsDisplay = false
-        window.applyTheme(.mercuryMist)
-        #expect(split.needsDisplay)
-        #expect(try dividerColor(split, leading: false) != moonEdge)
-        let chrome = try #require(window.contentView)
-        chrome.layoutSubtreeIfNeeded()
+        let moonEdge = try dividerColor(split, leading: false)
+        try app.pressFocusPaneShortcut(in: window)
+        try #require(window.firstResponder === left)
+        #expect(try dividerColor(split, leading: true) == moonEdge)
+        controller.applyTheme(.mercuryMist)
+        #expect(try dividerColor(split, leading: true) != moonEdge)
         #expect(left.frame == left.superview?.bounds.insetBy(dx: 14, dy: 11))
         #expect(right.frame == right.superview?.bounds.insetBy(dx: 14, dy: 11))
         try expectNativeDividerWidth(split)
