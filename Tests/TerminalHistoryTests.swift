@@ -127,7 +127,7 @@ extension TerminalWindowTests {
         #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
     }
 
-    private var promptHistory: ShellLaunchPlan {
+    var promptHistory: ShellLaunchPlan {
         shellFixture(
             #"""
             /bin/stty -echo || exit 1
@@ -151,7 +151,7 @@ extension TerminalWindowTests {
             """#)
     }
 
-    private func waitForPromptHistory(in terminal: LocalProcessTerminalView) async throws {
+    func waitForPromptHistory(in terminal: LocalProcessTerminalView) async throws {
         try await waitFor("current prompt at the bottom") {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
         }
