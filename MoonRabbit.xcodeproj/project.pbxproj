@@ -192,7 +192,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.jtlopezdev.moonrabbit;
+				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.debug;
 				PRODUCT_MODULE_NAME = MoonRabbit;
 				PRODUCT_NAME = "Moon Rabbit";
 			};
@@ -212,7 +212,8 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.jtlopezdev.moonrabbit;
+				MOON_RABBIT_RELEASE_BUNDLE_ID = io.github.jtlopezdev.moonrabbit;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOON_RABBIT_RELEASE_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = MoonRabbit;
 				PRODUCT_NAME = "Moon Rabbit";
 			};

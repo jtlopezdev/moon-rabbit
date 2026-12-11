@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import runpy
 import shutil
 import signal
@@ -15,6 +16,9 @@ from unittest.mock import Mock, patch
 
 
 SMOKE = Path(__file__).resolve().with_name("test-agent")
+DEBUG_ID = "local.moonrabbit.debug"
+DEBUG_HOST = "__TESTROOT__/Debug/Moon Rabbit.app"
+DEBUG_SUITE = "__TESTHOST__/Contents/PlugIns/MoonRabbitTests.xctest"
 CLAUDE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-claude-responses.py")))
 OPENCODE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-opencode-responses.py")))
 
@@ -72,17 +76,27 @@ class AgentSmokeBuildTests(unittest.TestCase):
                 raise
         return subprocess.CompletedProcess(process.args, process.returncode, output, errors)
 
-    def retained_build(self):
+    def retained_build(self, *, app_id=DEBUG_ID, **test_run):
         directory = self.root / "retained DerivedData"
         products = directory / "Build/Products"
         spec = products / "MoonRabbit-AgentSmoke.xctestrun"
         contents = products / "Debug/Moon Rabbit.app/Contents"
         host = contents / "MacOS/Moon Rabbit"
         tests = contents / "PlugIns/MoonRabbitTests.xctest/Contents/MacOS/MoonRabbitTests"
-        for file in (spec, host, tests):
+        for file in (host, tests):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(b"fixture")
             file.chmod(0o700)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": app_id}))
+        spec.write_bytes(plistlib.dumps({
+            "MoonRabbitTests": {
+                "TestHostBundleIdentifier": DEBUG_ID,
+                "TestHostPath": DEBUG_HOST,
+                "TestBundlePath": DEBUG_SUITE,
+                "EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": "1"},
+                **test_run,
+            },
+        }))
         return directory, spec, host, tests
 
     def assert_recorded_success(self, result):
@@ -113,8 +127,8 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.assertEqual(arguments[arguments.index("-xctestrun") + 1], str(spec))
 
     def test_missing_retained_records_do_not_fall_back_to_building(self):
-        directory, *records = self.retained_build()
-        for file in records:
+        directory, spec, host, tests = self.retained_build()
+        for file in (spec, host, tests, host.parents[1] / "Info.plist"):
             with self.subTest(file=file):
                 original = file.read_bytes()
                 file.unlink()
@@ -125,6 +139,25 @@ class AgentSmokeBuildTests(unittest.TestCase):
                 self.assertFalse(self.outputs.exists())
                 file.write_bytes(original)
                 file.chmod(0o700)
+
+    def test_reuse_rejects_a_misdirected_or_disabled_test_host_before_launch(self):
+        for change in (
+            {"app_id": "io.github.jtlopezdev.moonrabbit"},
+            {"app_id": "local.moonrabbit.optimized-tests"},
+            {"TestHostBundleIdentifier": "io.github.jtlopezdev.moonrabbit"},
+            {"TestHostPath": "__TESTROOT__/Release/Moon Rabbit.app"},
+            {"TestBundlePath": "__TESTROOT__/Release/MoonRabbitTests.xctest"},
+            {"EnvironmentVariables": {}},
+            {"EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": "0"}},
+            {"EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": 1}},
+        ):
+            with self.subTest(**change):
+                directory, *_ = self.retained_build(**change)
+                result = self.run_smoke("--reuse-debug-build", directory)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(DEBUG_ID, result.stderr)
+                self.assertFalse(self.arguments.exists())
+                self.assertFalse(self.outputs.exists())
 
     def test_reuse_needs_an_explicit_nonempty_path(self):
         result = self.run_smoke("--reuse-debug-build", "")
