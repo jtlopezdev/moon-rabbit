@@ -24,3 +24,17 @@ struct TerminalAttentionEnvironment {
             paneIsActive: paneIsActive)
     }
 }
+
+extension TerminalApplicationDelegate {
+    func receivePaneNotification(_ event: TerminalPaneNotification, from pane: TerminalPane) {
+        if case .attentionChanged = event { refreshAttentionDockBadge() }
+        notifications?.receive(event, from: pane)
+    }
+
+    private func refreshAttentionDockBadge() {
+        let count = controllers.lazy.flatMap(\.terminalPanes).filter(\.needsInput).count
+        let label = TerminalAttentionPresentation.dockBadgeLabel(blockedPaneCount: count)
+        let tile = NSApplication.shared.dockTile
+        if tile.badgeLabel != label { tile.badgeLabel = label }
+    }
+}

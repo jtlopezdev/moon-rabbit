@@ -74,6 +74,14 @@ final class TerminalPane {
 
     var needsInput: Bool { attentionEpisodes[.needsInput] != nil }
 
+    func attentionNotice(for kind: TerminalTabIndicator) -> TerminalNotice {
+        let controller = view.window?.windowController as? TerminalWindowController
+        let body = TerminalAttentionPresentation.notificationBody(
+            customTitle: controller?.terminalWindow?.customTabTitle, directory: lastKnownDirectory,
+            splitPosition: controller?.splitPositionLabel(of: self))
+        return TerminalNotice(paneID: notificationID, title: kind.label, body: body)
+    }
+
     var tabIndicator: TerminalTabIndicator? {
         let episodes = attentionEpisodes
         return terminalTabIndicator(

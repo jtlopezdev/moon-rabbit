@@ -42,14 +42,14 @@ extension TerminalWindowTests {
 
     @Test
     func attentionClickSelectsItsNativeTabAndPane() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
+        let app = AppFixture(ProgramBadgeFixture.shell.startingIn("/private/var"))
         defer { app.close() }
         let probe = NotificationProbe()
         let center = probe.install(in: app)
         let first = try #require(app.delegate.controllers.first)
         let window = try #require(first.window)
         let original = first.terminal
-        _ = try app.splitRight(in: first)
+        try await prepareSplitNotificationSource(in: first, app: app)
         try app.press("t", keyCode: 17, in: window)
         let other = try #require(app.delegate.controllers.last?.window)
         let group = try #require(window.tabGroup)
@@ -68,14 +68,40 @@ extension TerminalWindowTests {
         #expect(group.selectedWindow === window && window.firstResponder === original)
     }
 
+    private func prepareSplitNotificationSource(
+        in controller: TerminalWindowController, app: AppFixture
+    ) async throws {
+        // Await the shell after it has changed to its launch directory, before Split samples it.
+        try await ProgramBadgeFixture.writeLine(
+            "notification-source-ready", in: controller.terminal)
+        let companion = try app.splitRight(in: controller)
+        companion.send(txt: "codex-answer\n")
+        try await waitFor("the companion pane title") {
+            controller.window?.title == "Fixture answered"
+        }
+    }
+
     private func expectBackgroundProgramNotice(
         _ request: UNNotificationRequest, through center: TerminalNotificationCenter
     ) {
         #expect(request.content.userInfo.count == 1)
         let source = TerminalNotice.terminalMessageSource(in: request.content.userInfo)
         #expect(center.presentationOptions(for: source).isEmpty)
-        #expect(
-            request.content.body.isEmpty && request.content.sound == nil && request.trigger == nil)
+        #expect(request.content.body == "var · Left pane")
+        #expect(request.content.sound == nil && request.trigger == nil)
+    }
+
+    @Test
+    func backgroundAttentionPrefersTheCustomTabName() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let probe = NotificationProbe()
+        probe.install(in: app)
+        let controller = try #require(app.delegate.controllers.first)
+        controller.terminalWindow?.setCustomTabTitle("Release notes")
+        controller.terminal.send(txt: "done\n")
+        try await waitFor("a named result notification") { probe.posted.count == 1 }
+        #expect(probe.posted.first?.content.body == "Release notes")
     }
 
     @Test

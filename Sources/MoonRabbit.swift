@@ -45,7 +45,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let workspace: TerminalWorkspaceRestoration
     private let termination: TerminalApplicationTermination
     private var lifecycle = Lifecycle.launching([])
-    private var notifications: TerminalNotifications?
+    private(set) var notifications: TerminalNotifications?
     var updater: TerminalUpdater?
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
@@ -222,7 +222,7 @@ extension TerminalApplicationDelegate {
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
             isUnoccluded: directoryTitlePolling.isUnoccluded,
-            notify: { [weak self] pane, event in self?.notifications?.receive(event, from: pane) })
+            notify: { [weak self] pane, event in self?.receivePaneNotification(event, from: pane) })
         controller.terminalAttention = terminalAttention
         controller.onKeyboardFocusChanged = { [weak self] excluded in
             self?.secureKeyboard?.refresh(excluding: excluded)

@@ -28,6 +28,7 @@ enum ProgramBadgeFixture {
                     codex-answer) printf '\033]0;Fixture answered\007' ;;
                     codex-clear) printf '\033]7501;state=clear\007' ;;
                     done) printf '\033]7501;app=fixture-backup:state=done\007' ;;
+                    exit) exit 0 ;;
                     done-then-exit)
                         printf '\033]7501;app=fixture-backup:state=done\007\rsecond result\n'
                         exit 0 ;;
