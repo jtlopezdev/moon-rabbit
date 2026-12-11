@@ -1,5 +1,7 @@
 # <img src="docs/images/moon-rabbit-icon.png" alt="" width="48" height="48"> Moon Rabbit
 
+[![Builds Powered by GetMac](https://getmac.io/badge.svg)](https://getmac.io)
+
 Moon Rabbit is a native Mac terminal that opens your usual shell and gives you tabs and split panes. When a coding agent reports that it needs you or has finished a task, Moon Rabbit shows **Needs Input** or **Result Ready** on its tab or in the window title.
 
 ## Download
