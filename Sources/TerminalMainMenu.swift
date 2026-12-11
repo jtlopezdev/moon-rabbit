@@ -17,7 +17,7 @@ extension TerminalApplicationDelegate {
 
 extension TerminalApplicationDelegate {
     func makeMenu(windowMenu: NSMenu) -> NSMenu {
-        let menu = NSMenu()
+        let menu = TerminalMainMenu()
         let application = makeApplicationMenu()
         for submenu in [application, makeFileMenu(), makeEditMenu(), makeViewMenu(), windowMenu] {
             let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
@@ -103,6 +103,37 @@ extension TerminalApplicationDelegate {
         case .window(let window): window.performClose(sender)
         case nil: break
         }
+    }
+}
+
+private final class TerminalMainMenu: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers
+        if modifiers == .command,
+            key == TerminalHistoryAction.previousPromptKey
+                || key == TerminalHistoryAction.nextPromptKey
+        {
+            let windowNumber = event.windowNumber
+            // AppKit and SwiftTerm check application key equivalents on the main thread.
+            guard MainActor.assumeIsolated({ TerminalMainMenu.canNavigatePrompt(in: windowNumber) })
+            else {
+                return false
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    @MainActor
+    private static func canNavigatePrompt(in windowNumber: Int) -> Bool {
+        // A menu can claim a key equivalent even when the item is unavailable.
+        let application = NSApplication.shared
+        let window =
+            windowNumber > 0
+            ? application.window(withWindowNumber: windowNumber)
+            : application.keyWindow
+        let controller = window?.windowController as? TerminalWindowController
+        return controller?.focusedCommandSession?.hasScrollableHistory == true
     }
 }
 

@@ -166,7 +166,7 @@ final class CompositionSession: TerminalSession {
     private(set) var isClosed = false
     var optionAsMetaKey = true
     var isActivePane: (@MainActor () -> Bool)?
-    var canClearScrollback = false
+    var hasScrollableHistory = false
     var hasTextSelection = false
     var latestProgramStatuses: [ProgramStatus] = [] {
         didSet { episodes = episodes.observing(latestProgramStatuses) }

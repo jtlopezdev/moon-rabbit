@@ -25,7 +25,7 @@ final class SwiftTermSession: TerminalSession {
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
-    var canClearScrollback: Bool { terminal.canScroll }
+    var hasScrollableHistory: Bool { terminal.canScroll }
     var hasTextSelection: Bool { terminal.getSelection()?.isEmpty == false }
     var optionAsMetaKey: Bool {
         get { terminal.optionAsMetaKey }

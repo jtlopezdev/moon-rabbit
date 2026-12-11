@@ -20,7 +20,7 @@ protocol TerminalSession: AnyObject {
     var isRunning: Bool { get }
     var canLaunch: Bool { get }
     var isClosed: Bool { get }
-    var canClearScrollback: Bool { get }
+    var hasScrollableHistory: Bool { get }
     var hasTextSelection: Bool { get }
     var optionAsMetaKey: Bool { get set }
     var isActivePane: (@MainActor () -> Bool)? { get set }
