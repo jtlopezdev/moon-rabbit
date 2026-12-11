@@ -1,0 +1,123 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from publish_release import ReleaseError, check_public_feed, publish_release
+from stage_release import Asset, Candidate
+
+
+REPO = "fixture/moon-rabbit"
+COMMIT = "a" * 40
+URL = "https://github.com/fixture/moon-rabbit/releases/tag/v0.3.0"
+DMG = Path("moon-rabbit-0.3.0-build-270-arm64-run-10-1.dmg")
+CANDIDATE = Candidate(
+    "0.3.0", COMMIT, "Reviewed notes",
+    Asset(DMG, "b" * 64, ""),
+    Asset(Path(f"{DMG.stem}-source.zip"), "c" * 64, ""),
+    Asset(Path(f"{DMG.stem}-symbols.zip"), "d" * 64, ""),
+    Asset(Path("appcast.xml"), "e" * 64, ""),
+)
+
+
+class PublishReleaseTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("list_api", "gh", "verify_tag", "check_public_feed"):
+            mock = patch(f"publish_release.{name}")
+            setattr(self, name, mock.start())
+            self.addCleanup(mock.stop)
+
+    def release(self, **changes):
+        return {
+            "id": 12, "draft": True, "prerelease": False, "immutable": False,
+            "tag_name": CANDIDATE.tag, "target_commitish": COMMIT, "html_url": URL,
+            "body": f"{CANDIDATE.notes}\n\n{CANDIDATE.marker}\n",
+            "assets": [
+                {"name": asset.path.name, "digest": f"sha256:{asset.sha256}", "state": "uploaded"}
+                for asset in CANDIDATE.assets
+            ],
+            **changes,
+        }
+
+    def test_publishes_a_complete_verified_draft_as_latest(self):
+        edited = self.release(body=f"Edited notes\r\n\r\n{CANDIDATE.marker}\r\n")
+        self.list_api.return_value = [edited, self.release(id=11, draft=False, tag_name="v0.2.1")]
+        self.gh.side_effect = [
+            json.dumps({"status": "ahead"}),
+            json.dumps(self.release(draft=False, immutable=True)),
+        ]
+
+        self.assertEqual(publish_release(REPO, CANDIDATE.tag), URL)
+
+        comparison, publish = self.gh.call_args_list
+        self.assertEqual(comparison.args, ("api", f"repos/{REPO}/compare/v0.2.1...{COMMIT}"))
+        self.assertEqual(publish.args, ("api", f"repos/{REPO}/releases/12", "--method", "PATCH", "--input", "-"))
+        self.assertEqual(json.loads(publish.kwargs["input_text"]), {"draft": False, "make_latest": "true"})
+        self.assertEqual([call.kwargs["required"] for call in self.verify_tag.call_args_list], [False, True])
+        self.check_public_feed.assert_called_once_with(REPO, CANDIDATE.appcast.sha256)
+
+    def test_rejects_missing_mismatched_and_unverified_files_before_publishing(self):
+        assets = self.release()["assets"]
+        for draft, error in (
+            (self.release(assets=assets[:-1]), "missing staged assets"),
+            (self.release(assets=[*assets[:-1], {**assets[-1], "digest": "sha256:wrong"}]), "checksum"),
+            (self.release(body="Handwritten notes"), "missing its signed-build record"),
+            (self.release(target_commitish="b" * 40), "different commit"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ReleaseError, error):
+                self.list_api.return_value = [draft]
+                publish_release(REPO, CANDIDATE.tag)
+        self.gh.assert_not_called()
+        self.check_public_feed.assert_not_called()
+
+    def test_rejects_older_draft_and_unrelated_commit(self):
+        self.list_api.return_value = [self.release(), self.release(id=11, draft=False, tag_name="v0.10.0")]
+        with self.assertRaisesRegex(ReleaseError, "must be newer"):
+            publish_release(REPO, CANDIDATE.tag)
+        self.gh.assert_not_called()
+
+        self.list_api.return_value[1]["tag_name"] = "v0.2.1"
+        self.gh.return_value = json.dumps({"status": "diverged"})
+        with self.assertRaisesRegex(ReleaseError, "must follow"):
+            publish_release(REPO, CANDIDATE.tag)
+        self.gh.assert_called_once_with("api", f"repos/{REPO}/compare/v0.2.1...{COMMIT}")
+        self.check_public_feed.assert_not_called()
+
+    def test_retries_verification_without_publishing_again(self):
+        self.list_api.return_value = [self.release(draft=False, immutable=True)]
+        self.gh.return_value = json.dumps({"id": 12})
+        self.assertEqual(publish_release(REPO, CANDIDATE.tag), URL)
+        self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/latest")
+        self.check_public_feed.assert_called_once_with(REPO, CANDIDATE.appcast.sha256)
+
+    def test_retry_does_not_undo_a_deliberate_change_to_latest(self):
+        self.list_api.return_value = [self.release(draft=False, immutable=True)]
+        self.gh.return_value = json.dumps({"id": 11})
+        self.assertEqual(publish_release(REPO, CANDIDATE.tag), URL)
+        self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/latest")
+        self.check_public_feed.assert_not_called()
+
+
+class PublicFeedTests(unittest.TestCase):
+    def test_retries_stale_and_missing_feed_until_digest_matches(self):
+        expected = b"verified appcast"
+        digest = hashlib.sha256(expected).hexdigest()
+        missing = BytesIO(b"Not found")
+        with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
+            download.side_effect = [BytesIO(b"old feed"), HTTPError("", 404, "", {}, missing), BytesIO(expected)]
+            check_public_feed(REPO, digest)
+        self.assertEqual(download.call_count, 3)
+        self.assertTrue(missing.closed)
+
+    def test_reports_an_error_when_the_feed_does_not_converge(self):
+        with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
+            download.side_effect = lambda *args, **kwargs: BytesIO(b"old feed")
+            with self.assertRaisesRegex(ReleaseError, "does not yet match"):
+                check_public_feed(REPO, CANDIDATE.appcast.sha256)
+        self.assertEqual(download.call_count, 5)
