@@ -6,10 +6,20 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    private struct SplitGeometry {
+        let extent: CGFloat
+        let fraction: CGFloat
+    }
+
+    private struct SavedSplitWorkspace {
+        let shellPIDs: Set<pid_t>
+        let geometry: SplitGeometry
+    }
+
     @Test(arguments: [false, true])
     func quittingAndReopeningRestoresBothSplitShellsAndTheirFocus(below: Bool) async throws {
         let defaults = AppFixture.isolatedDefaults()
-        let previousShells = try await saveSplitWorkspace(in: defaults, below: below)
+        let saved = try await saveSplitWorkspace(in: defaults, below: below)
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
         let tab = try #require(app.delegate.controllers.first)
@@ -19,12 +29,15 @@ extension TerminalWindowTests {
         let second = try #require(tab.paneViews.last as? LocalProcessTerminalView)
         let split = try #require(first.superview?.superview as? NSSplitView)
         #expect(split.isVertical == !below)
+        try expectRestoredDivider(in: split, saved: saved.geometry)
         #expect(window.firstResponder === (below ? first : second))
         try await expectSplitWorkspaceOutput("started:/private/var", from: first)
         try await expectSplitWorkspaceOutput("started:/private/etc", from: second)
+        try await expectInitialGrid(in: first)
+        try await expectInitialGrid(in: second)
         let restored = Set([first.process.shellPid, second.process.shellPid])
         #expect(restored.count == 2 && restored.allSatisfy { $0 > 0 })
-        #expect(restored.isDisjoint(with: previousShells))
+        #expect(restored.isDisjoint(with: saved.shellPIDs))
     }
 
     @Test
@@ -67,14 +80,7 @@ extension TerminalWindowTests {
     @Test
     func aRestoredNativeTabKeepsItsOwnFocusedPaneWhenSelected() async throws {
         let defaults = AppFixture.isolatedDefaults()
-        try seedWorkspace(
-            TerminalWorkspaceSnapshot(
-                directories: ["/private/var", "/private/etc"], selectedTab: 1,
-                customTabTitles: [0: "Build", 1: "Review"],
-                splits: [
-                    0: .init(direction: .right, directory: "/private/tmp", selectsSecondary: true),
-                    1: .init(direction: .below, directory: "/private/var", selectsSecondary: false),
-                ]), in: defaults)
+        seedSplitWorkspaceTabs(in: defaults)
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
         let group = try #require(app.delegate.controllers.first?.window?.tabGroup)
@@ -84,8 +90,61 @@ extension TerminalWindowTests {
         #expect(group.windows.map(\.tab.title) == ["Build", "Review"])
         #expect(group.selectedWindow === second)
         try expectSplitWorkspaceFocus(in: second, selectsSecondary: false)
+        try await expectRestoredTabGeometry(in: second, fraction: 0.60)
         try await app.selectOtherNativeTab(first)
         try expectSplitWorkspaceFocus(in: first, selectsSecondary: true)
+        try await expectRestoredTabGeometry(in: first, fraction: 0.30)
+    }
+
+    @Test(arguments: [SplitDirection.right, .below], [0.001, 0.999])
+    func nearCollapsedRestoredSplitsFitAVisibleTerminalGrid(
+        direction: SplitDirection, fraction: Double
+    ) throws {
+        let defaults = AppFixture.isolatedDefaults()
+        let saved = TerminalWorkspaceSnapshot.Split(
+            direction: direction, directory: "/private/etc", selectsSecondary: false,
+            dividerFraction: fraction)
+        try seedWorkspace(
+            .init(directories: ["/private/var"], selectedTab: 0, splits: [0: saved]), in: defaults)
+        let app = AppFixture(workspaceShell, defaults: defaults)
+        defer { app.close() }
+        let tab = try #require(app.delegate.controllers.first)
+        try #require(tab.paneViews.count == 2)
+        let terminal = try #require(
+            tab.paneViews[fraction < 0.5 ? 0 : 1] as? LocalProcessTerminalView)
+        let split = try #require(terminal.superview?.superview as? NSSplitView)
+        let gridSize = terminal.getOptimalFrameSize().size
+        #expect(terminal.bounds.width >= gridSize.width)
+        #expect(terminal.bounds.height >= gridSize.height)
+        #expect(abs(try splitGeometry(in: split).fraction - fraction) < 0.20)
+    }
+
+    private func seedSplitWorkspaceTabs(in defaults: UserDefaults) {
+        let json = #"""
+            {
+              "version": 1,
+              "directories": ["/private/var", "/private/etc"],
+              "selectedTab": 1,
+              "customTabTitles": {"0": "Build", "1": "Review"},
+              "splits": {
+                "0": {"direction": "below", "directory": "/private/tmp",
+                      "selectsSecondary": true, "dividerFraction": 0.30},
+                "1": {"direction": "right", "directory": "/private/var",
+                      "selectsSecondary": false, "dividerFraction": 0.60}
+              }
+            }
+            """#
+        defaults.set(Data(json.utf8), forKey: "terminalWorkspace")
+    }
+
+    private func expectRestoredTabGeometry(in window: NSWindow, fraction: CGFloat) async throws {
+        let tab = try #require(window.windowController as? TerminalWindowController)
+        let terminals = tab.paneViews.compactMap { $0 as? LocalProcessTerminalView }
+        try #require(terminals.count == 2)
+        let split = try #require(terminals.first?.superview?.superview as? NSSplitView)
+        let geometry = try splitGeometry(in: split)
+        #expect(abs(geometry.fraction - fraction) < 0.01)
+        for terminal in terminals { try await expectInitialGrid(in: terminal) }
     }
 
     private func expectSplitWorkspaceFocus(in window: NSWindow, selectsSecondary: Bool) throws {
@@ -108,9 +167,9 @@ extension TerminalWindowTests {
         try quitWorkspace(app)
     }
 
-    private func saveSplitWorkspace(in defaults: UserDefaults, below: Bool) async throws -> Set<
-        pid_t
-    > {
+    private func saveSplitWorkspace(in defaults: UserDefaults, below: Bool) async throws
+        -> SavedSplitWorkspace
+    {
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
         let tab = try #require(app.delegate.controllers.first)
@@ -123,13 +182,53 @@ extension TerminalWindowTests {
         let second = tab.terminal
         try #require(second !== first)
         try await changeWorkspaceDirectory(in: second, to: "/private/etc")
+        let geometry = try moveWorkspaceDivider(in: window, first: first)
         if below { try #require(window.makeFirstResponder(first)) }
         try await waitFor("both shell sessions without foreground jobs") {
             !tab.requiresCloseConfirmation && first.process.running && second.process.running
         }
         let ids = Set([first.process.shellPid, second.process.shellPid])
         try quitWorkspace(app)
-        return ids
+        return SavedSplitWorkspace(shellPIDs: ids, geometry: geometry)
+    }
+
+    private func moveWorkspaceDivider(in window: NSWindow, first: LocalProcessTerminalView) throws
+        -> SplitGeometry
+    {
+        let savedSize = NSSize(width: window.frame.width + 100, height: window.frame.height + 100)
+        window.setContentSize(savedSize)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let split = try #require(first.superview?.superview as? NSSplitView)
+        let divider = try #require(
+            split.accessibilitySplitters()?.first as? any NSAccessibilityProtocol)
+        try #require(divider.accessibilityRole() == .splitter)
+        let extent = try splitGeometry(in: split).extent
+        divider.setAccessibilityValue(NSNumber(value: extent * 0.30))
+        let resized = try splitGeometry(in: split)
+        try #require(abs(resized.fraction - 0.30) < 0.01)
+        return resized
+    }
+
+    private func splitGeometry(in split: NSSplitView) throws -> SplitGeometry {
+        let first = try #require(split.arrangedSubviews.first).frame
+        let span = split.isVertical ? first.width : first.height
+        let extent =
+            (split.isVertical ? split.bounds.width : split.bounds.height)
+            - split.dividerThickness
+        try #require(extent > 0)
+        return SplitGeometry(extent: extent, fraction: span / extent)
+    }
+
+    private func expectRestoredDivider(in split: NSSplitView, saved: SplitGeometry) throws {
+        let restored = try splitGeometry(in: split)
+        try #require(restored.extent != saved.extent)
+        #expect(abs(restored.fraction - saved.fraction) < 0.01)
+    }
+
+    private func expectInitialGrid(in terminal: LocalProcessTerminalView) async throws {
+        let grid = terminal.terminalDimensions
+        try await expectSplitWorkspaceOutput(
+            "initial-grid:\(grid.rows) \(grid.cols)\n", from: terminal)
     }
 
     private func expectSplitWorkspaceOutput(

@@ -91,7 +91,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         application.mainMenu = makeMenu(windowMenu: windowMenu)
         application.windowsMenu = windowMenu
         if !openTerminalFolders(pendingURLs, from: launchPlan, open: openWindow) {
-            workspace.reopen(from: launchPlan, open: openTerminalTab)
+            workspace.reopen(from: launchPlan, make: makeTerminalTab, open: openTerminalTab)
         }
         application.activate()
     }
@@ -206,14 +206,12 @@ extension TerminalApplicationDelegate {
     private func openWindow(
         tabOf source: TerminalWindowController?, plan: ShellLaunchPlan
     ) -> TerminalWindowController {
-        openTerminalTab(
-            tabOf: source,
-            startup: TerminalWorkspacePlan.Tab(launchPlan: plan, customTitle: nil, split: nil))
+        let controller = makeTerminalTab(source)
+        openTerminalTab(controller, startup: .init(launchPlan: plan, customTitle: nil, split: nil))
+        return controller
     }
 
-    private func openTerminalTab(
-        tabOf source: TerminalWindowController?, startup: TerminalWorkspacePlan.Tab
-    ) -> TerminalWindowController {
+    private func makeTerminalTab(_ source: TerminalWindowController?) -> TerminalWindowController {
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
@@ -232,12 +230,17 @@ extension TerminalApplicationDelegate {
         if let source, let window = controller.window {
             source.window?.addTabbedWindow(window, ordered: .above)
         }
+        return controller
+    }
+
+    private func openTerminalTab(
+        _ controller: TerminalWindowController, startup: TerminalWorkspacePlan.Tab
+    ) {
         controller.open(startup.launchPlan, restoring: startup.split.map { ($0, makeSession) })
         directoryTitlePolling.start { [weak self] in
             guard let self else { return }
             for controller in controllers { controller.refreshVisibleDirectoryTitle() }
         }
-        return controller
     }
 
     private func removeController(_ controller: TerminalWindowController) {

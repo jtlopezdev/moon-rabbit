@@ -16,6 +16,11 @@ final class TerminalWindow: NSWindow {
         guard split.arrangedSubviews.count == 2 else { return nil }
         return split.isVertical ? .right : .below
     }
+    var splitDividerFraction: Double? {
+        guard let direction = splitDirection, let primary = split.arrangedSubviews.first
+        else { return nil }
+        return splitGeometry(direction).fraction(of: direction.extent(in: primary.frame.size))
+    }
     var onFirstResponderChanged: ((NSResponder?) -> Void)?
     var onReveal: (() -> Void)?
     var onTabSelected: (() -> Void)?
@@ -106,14 +111,30 @@ final class TerminalWindow: NSWindow {
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
     }
 
-    func addSplitPane(_ terminal: NSView, direction: SplitDirection) {
+    func attachSplitPane(_ terminal: NSView, direction: SplitDirection) {
         split.isVertical = direction.usesVerticalDivider
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
+    }
+
+    func layoutTerminalPanes(dividerFraction: Double?, minimumViewportSizes: [CGSize]) {
         chrome.layoutSubtreeIfNeeded()
+        guard let direction = splitDirection else { return }
         split.adjustSubviews()
-        let position = direction.centeredDivider(
-            in: split.bounds.size, thickness: split.dividerThickness)
-        split.setPosition(position, ofDividerAt: 0)
+        let minimumExtent = minimumViewportSizes.map(direction.extent(in:)).max() ?? 0
+        if let position = splitGeometry(direction).position(
+            for: dividerFraction, nativeMinimum: split.minPossiblePositionOfDivider(at: 0),
+            nativeMaximum: split.maxPossiblePositionOfDivider(at: 0),
+            minimumPaneExtent: TerminalPaneChrome.minimumPaneExtent(
+                for: direction, viewportExtent: minimumExtent))
+        {
+            split.setPosition(position, ofDividerAt: 0)
+        }
+        chrome.layoutSubtreeIfNeeded()
+    }
+
+    private func splitGeometry(_ direction: SplitDirection) -> SplitDividerGeometry {
+        SplitDividerGeometry(
+            direction: direction, size: split.bounds.size, thickness: split.dividerThickness)
     }
 
     func removeSplitPane(_ terminal: NSView) {

@@ -5,14 +5,6 @@ import Testing
 
 struct SplitDirectionTests {
     @Test
-    func centersDividerOnItsAxisAfterReservingThickness() {
-        let size = CGSize(width: 710, height: 410)
-        #expect(SplitDirection.right.centeredDivider(in: size, thickness: 10) == 350)
-        #expect(SplitDirection.below.centeredDivider(in: size, thickness: 10) == 200)
-        #expect(SplitDirection.below.centeredDivider(in: .zero, thickness: 10) == 0)
-    }
-
-    @Test
     func choosesTheAccentEdgeFacingTheFocusedPaneInEitherCoordinateDirection() {
         let left = CGRect(x: 0, y: 0, width: 100, height: 60)
         let upright = CGRect(x: 100, y: 0, width: 10, height: 60)

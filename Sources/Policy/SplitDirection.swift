@@ -16,9 +16,8 @@ enum SplitDirection: String, Codable {
         }
     }
 
-    func centeredDivider(in size: CGSize, thickness: CGFloat) -> CGFloat {
-        let extent = usesVerticalDivider ? size.width : size.height
-        return max(0, extent - thickness) / 2
+    func extent(in size: CGSize) -> CGFloat {
+        usesVerticalDivider ? size.width : size.height
     }
 
     func accentEdge(in divider: CGRect, nextTo pane: CGRect) -> CGRectEdge {

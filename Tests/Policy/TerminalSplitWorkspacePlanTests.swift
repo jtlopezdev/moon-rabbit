@@ -27,7 +27,9 @@ struct TerminalSplitWorkspacePlanTests {
             splits: [
                 0: .init(
                     direction: .right, directory: "/deleted-secondary", selectsSecondary: false),
-                1: .init(direction: .below, directory: "/two", selectsSecondary: true),
+                1: .init(
+                    direction: .below, directory: "/two", selectsSecondary: true,
+                    dividerFraction: 0.65),
                 7: .init(direction: .right, directory: "/out-of-range", selectsSecondary: true),
             ])
         let encoded = try JSONEncoder().encode(snapshot)
@@ -42,7 +44,32 @@ struct TerminalSplitWorkspacePlanTests {
         #expect(right.direction == .right && right.launchPlan == login && !right.selectsSecondary)
         let below = try #require(plan.tabs[1].split)
         #expect(below.direction == .below && below.launchPlan == login.startingIn("/two"))
+        #expect(right.dividerFraction == nil && below.dividerFraction == 0.65)
         #expect(below.selectsSecondary && plan.tabs[2].split == nil)
+    }
+
+    @Test(arguments: [
+        ("", nil as Double?),
+        (#", "dividerFraction": null"#, nil),
+        (#", "dividerFraction": "unknown""#, nil),
+        (#", "dividerFraction": 1.2"#, nil),
+        (#", "dividerFraction": 0.25"#, 0.25),
+    ])
+    func legacyOrMalformedSplitFractionsPreserveTheRestOfThePane(
+        jsonField: String, fraction: Double?
+    ) throws {
+        let payload = Data(
+            """
+            {"version":1,"directories":["/one"],"selectedTab":0,
+            "splits":{"0":{"direction":"below","directory":"/side","selectsSecondary":true\(jsonField)}}}
+            """.utf8)
+        let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: payload)
+        let plan = try #require(
+            TerminalWorkspacePlan(
+                snapshot: snapshot, defaultPlan: login, availableDirectories: ["/one", "/side"]))
+        let split = try #require(plan.tabs.first?.split)
+        #expect(split.direction == .below && split.selectsSecondary)
+        #expect(split.launchPlan.directory == "/side" && split.dividerFraction == fraction)
     }
 
     @Test
