@@ -111,6 +111,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         switch item.action {
         case #selector(splitPane(_:)): return activeController?.canSplit == true
         case #selector(focusOtherPane(_:)): return activeController?.canFocusOtherPane == true
+        case #selector(jumpToNextNeedsInput(_:)): return canJumpToNextNeedsInput
         case #selector(findInTerminal(_:)), #selector(zoomTerminalText(_:)),
             #selector(navigateTerminalHistory(_:)):
             return activeController?.canPerformPaneCommands == true

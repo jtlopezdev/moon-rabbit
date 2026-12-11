@@ -18,7 +18,7 @@ extension TerminalWindowTests {
         let window = try await prepareMenuInventory(in: app, hasSplit: hasSplit)
         let menu = try #require(app.application.mainMenu)
         let items = menuItems(in: menu).filter { $0.target === app.delegate }
-        let expectations = modalMenuExpectations
+        let expectations = modalMenuExpectations(pendingClosePrompt: pendingClosePrompt)
         expectClassifiedActions(items, expectations: expectations)
         try expectMenuAvailability(items, in: app) { selector, item in
             self.availableBeforeModal(selector, item: item, hasSplit: hasSplit)
@@ -128,13 +128,13 @@ extension TerminalWindowTests {
             "Expected menu actions missing: \(Set(expectations.keys).subtracting(actions))")
     }
 
-    private var modalMenuExpectations: [String: Bool] {
+    private func modalMenuExpectations(pendingClosePrompt: Bool) -> [String: Bool] {
         [
             "showAboutMoonRabbit:": true,
             "newWindow:": true,
             "chooseTheme:": true,
             "enableDesktopNotifications:": true,
-            "jumpToNextNeedsInput:": true,  // Its destination can be in another window.
+            "jumpToNextNeedsInput:": !pendingClosePrompt,
             "newWindowForTab:": false,
             "splitPane:": false,
             "closeFromMenu:": false,

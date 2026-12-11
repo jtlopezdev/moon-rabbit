@@ -99,14 +99,29 @@ extension TerminalWindowTests {
         try app.press("n", keyCode: 45, in: destination)
         let start = try #require(app.delegate.controllers.last?.window)
         start.makeKeyAndOrderFront(nil)
+        let jump = try #require(
+            app.application.windowsMenu?.item(withTitle: "Jump to Next Needs Input"))
+        jump.menu?.update()
+        try #require(jump.isEnabled)
         try #require(app.delegate.requestTermination { _ in } == .terminateLater)
 
-        try pressJump(in: start, app: app)
-        #expect(app.application.orderedWindows.first === start)
+        try expectJumpBlocked(jump, from: start, in: app)
         try presenter.takeReply()(false)
+        jump.menu?.update()
+        #expect(jump.isEnabled)
         start.makeKeyAndOrderFront(nil)
         try pressJump(in: start, app: app)
         #expect(app.application.orderedWindows.first === destination)
+    }
+
+    private func expectJumpBlocked(_ item: NSMenuItem, from start: NSWindow, in app: AppFixture)
+        throws
+    {
+        item.menu?.update()
+        #expect(!item.isEnabled)
+        let action = try #require(item.action)
+        try #require(app.application.sendAction(action, to: item.target, from: item))
+        #expect(app.application.orderedWindows.first === start)
     }
 
     @Test
