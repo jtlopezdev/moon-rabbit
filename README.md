@@ -29,6 +29,7 @@ Drop an image file or the floating macOS screenshot thumbnail into the pane to i
 | Open a second terminal side by side | ⌘D |
 | Open a second terminal below the first | ⌘⇧D |
 | Move keyboard focus to the other pane | ⌘⇧O |
+| Search for a pane by name, folder, or attention status | ⌘⇧P |
 | Close the active pane in a split | ⌘W |
 | Select a tab by its position | ⌘1–⌘8 |
 | Select the last tab | ⌘9 |
@@ -40,7 +41,7 @@ Drop an image file or the floating macOS screenshot thumbnail into the pane to i
 
 - **Tabs and panes.** New tabs and splits start in the active shell’s folder when Moon Rabbit can find it, or your home folder otherwise. The window’s close button closes the whole tab.
 - **Opening a folder.** Drop a folder onto Moon Rabbit’s Dock icon or run `open -a "Moon Rabbit" /path/to/folder` to start a shell there in a new window. Pass a file to open its parent folder.
-- **Renaming tabs.** Choose **Window > Rename Tab…** to set a name that stays put as you switch panes or the shell updates its title. Clear the name to return to automatic naming.
+- **Renaming tabs.** Choose **Window > Rename Tab…** to set a name that stays put as you switch panes or the shell updates its title. Clear the name to return to automatic naming. The tab tooltip shows the active pane’s local folder when available.
 - **Reopening tabs.** Quitting saves the active window’s tabs, their order and names, the selected tab, and each pane’s folder. It also preserves the direction of each split and which pane had focus. On launch, Moon Rabbit opens fresh shells and uses your home folder for any unavailable folder. Close the last window to start with a single tab next time.
 - **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting if a command is still using the pane, a tool is waiting for you, or closing might interrupt work.
 - **File paths.** Drop a file from Finder into a shell pane to paste its path.

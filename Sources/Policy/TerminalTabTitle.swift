@@ -44,6 +44,16 @@ enum TerminalTabTitle: Equatable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    static func folderLabel(directory: String?, homeDirectory: String) -> String? {
+        guard let directory, directory.hasPrefix("/") else { return nil }
+        let home = homeDirectory.split(separator: "/")
+        let components = directory.split(separator: "/")
+        guard homeDirectory.hasPrefix("/"), !home.isEmpty, components.starts(with: home)
+        else { return directory }
+        let relative = components.dropFirst(home.count).joined(separator: "/")
+        return relative.isEmpty ? "~" : "~/\(relative)"
+    }
+
     static func label(
         directory: String?, homeDirectory: String, shellName: String
     ) -> String {

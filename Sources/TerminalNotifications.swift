@@ -131,14 +131,9 @@ final class TerminalNotifications {
 
     func didBecomeActive() { activation &+= 1 }
 
-    func receive(_ event: TerminalPaneNotification, from pane: TerminalPane) {
-        switch event {
-        case .attentionChanged:
-            observeAttention(in: pane)
-            if pane.session.isClosed { cancelMessages(for: pane.notificationID) }
-        case .requested(let message):
-            request(message, from: pane)
-        }
+    func attentionChanged(in pane: TerminalPane) {
+        observeAttention(in: pane)
+        if pane.session.isClosed { cancelMessages(for: pane.notificationID) }
     }
 
     private func observeAttention(in pane: TerminalPane) {
@@ -189,7 +184,7 @@ final class TerminalNotifications {
             })
     }
 
-    private func request(_ message: TerminalNotificationMessage, from pane: TerminalPane) {
+    func request(_ message: TerminalNotificationMessage, from pane: TerminalPane) {
         guard let exposure = sourceExposure(of: pane), exposure != .viewed else { return }
         let token = pane.unviewedNotificationToken()
         let notice = TerminalNotice(

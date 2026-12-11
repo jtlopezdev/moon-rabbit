@@ -135,6 +135,7 @@ extension TerminalWindowTests {
             "chooseTheme:": true,
             "enableDesktopNotifications:": true,
             "jumpToNextNeedsInput:": !pendingClosePrompt,
+            "showPanePicker:": !pendingClosePrompt,
             "newWindowForTab:": false,
             "splitPane:": false,
             "closeFromMenu:": false,

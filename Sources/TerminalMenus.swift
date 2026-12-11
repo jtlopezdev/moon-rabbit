@@ -103,18 +103,27 @@ extension TerminalApplicationDelegate {
 
 extension TerminalApplicationDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(newWindowForTab(_:)) { return canOpenTabFromMenu }
-        if item.action == #selector(renameTab(_:)) { return tabRenameWindow != nil }
-        if item.action == #selector(selectNumberedTab(_:)) { return numberedTab(for: item) != nil }
-        if item.action == #selector(closeFromMenu(_:)) { return canCloseFromMenu }
-        return validatePaneMenuItem(item)
+        switch item.action {
+        case #selector(closeFromMenu(_:)): return canCloseFromMenu
+        case #selector(jumpToNextNeedsInput(_:)): return canJumpToNextNeedsInput
+        case #selector(showPanePicker(_:)): return canShowPanePicker
+        default: return validateTabMenuItem(item) ?? validatePaneMenuItem(item)
+        }
+    }
+
+    private func validateTabMenuItem(_ item: NSMenuItem) -> Bool? {
+        switch item.action {
+        case #selector(newWindowForTab(_:)): return canOpenTabFromMenu
+        case #selector(renameTab(_:)): return tabRenameWindow != nil
+        case #selector(selectNumberedTab(_:)): return numberedTab(for: item) != nil
+        default: return nil
+        }
     }
 
     private func validatePaneMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(splitPane(_:)): return activeController?.canSplit == true
         case #selector(focusOtherPane(_:)): return activeController?.canFocusOtherPane == true
-        case #selector(jumpToNextNeedsInput(_:)): return canJumpToNextNeedsInput
         case #selector(findInTerminal(_:)), #selector(zoomTerminalText(_:)),
             #selector(navigateTerminalHistory(_:)):
             return activeController?.canPerformPaneCommands == true
@@ -134,6 +143,9 @@ extension TerminalApplicationDelegate {
         window.addItem(.separator())
         window.addItem(
             withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: "O"
+        ).target = self
+        window.addItem(
+            withTitle: "Switch Pane…", action: #selector(showPanePicker(_:)), keyEquivalent: "P"
         ).target = self
         window.addItem(
             withTitle: "Jump to Next Needs Input",

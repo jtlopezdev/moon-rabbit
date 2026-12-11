@@ -58,7 +58,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func directoryTickFollowsTheFocusedSplitAndRespectsExplicitTitles() async throws {
+    func focusedSplitKeepsItsLocalFolderThroughAnExplicitTitle() async throws {
         let poll = DirectoryPoll()
         let visibility = DirectoryTitleVisibility()
         let app = directoryApp(poll: poll, visibility: visibility)
@@ -75,19 +75,19 @@ extension TerminalWindowTests {
         try await poll.advance()
         #expect(window.tab.title == "var" && window.tab.toolTip == "/private/var")
 
+        try await changeDirectory(to: "etc", in: left)
         controller.focusOtherPane()
-        #expect(controller.terminal === left)
-        #expect(window.tab.title == "tmp" && window.tab.toolTip == "/private/tmp")
+        #expect(window.tab.title == "etc" && window.tab.toolTip == "/private/etc")
         controller.focusOtherPane()
         #expect(controller.terminal === right)
-        try await changeDirectory(to: "tmp", in: right)
+        try await changeDirectory(to: "etc", in: right)
         try receiveDirectoryBurst("etc", in: left)
         await drainTerminalCallbacks()
         #expect(window.tab.title == "var")
         try await verifyExplicitTitle(in: window, terminal: right, poll: poll)
     }
 
-    private func receiveDirectoryBurst(_ folder: String, in terminal: LocalProcessTerminalView)
+    func receiveDirectoryBurst(_ folder: String, in terminal: LocalProcessTerminalView)
         throws
     {
         terminal.send(txt: "report-\(folder)\n")
@@ -105,16 +105,17 @@ extension TerminalWindowTests {
         try expectCenteredWindowTitle("Logs", in: window)
         try receiveDirectoryBurst("etc", in: terminal)
         await drainTerminalCallbacks()
-        #expect(window.tab.title == "Logs")
+        #expect(window.tab.title == "Logs" && window.tab.toolTip == "/private/etc")
+        try await changeDirectory(to: "tmp", in: terminal)
         try await poll.advance()
-        #expect(window.tab.title == "Logs" && window.tab.toolTip == "Logs")
+        #expect(window.tab.title == "Logs" && window.tab.toolTip == "/private/tmp")
 
         terminal.send(txt: "clear\n")
         try await waitFor("the current directory to replace the explicit title") {
-            window.tab.title == "etc"
+            window.tab.title == "tmp"
         }
-        try expectCenteredWindowTitle("etc", in: window)
-        #expect(window.tab.toolTip == "/private/etc")
+        try expectCenteredWindowTitle("tmp", in: window)
+        #expect(window.tab.toolTip == "/private/tmp")
     }
 
     private func directoryApp(
@@ -126,7 +127,7 @@ extension TerminalWindowTests {
                 wait: poll.wait, isUnoccluded: { $0 === visibility.eligibleWindow }))
     }
 
-    private var directoryTitleFixture: ShellLaunchPlan {
+    var directoryTitleFixture: ShellLaunchPlan {
         shellFixture(
             #"""
             printf 'ready:%s\n' "$PWD"

@@ -27,8 +27,16 @@ struct TerminalAttentionEnvironment {
 
 extension TerminalApplicationDelegate {
     func receivePaneNotification(_ event: TerminalPaneNotification, from pane: TerminalPane) {
-        if case .attentionChanged = event { refreshAttentionDockBadge() }
-        notifications?.receive(event, from: pane)
+        switch event {
+        case .attentionChanged:
+            refreshAttentionDockBadge()
+            refreshPanePicker()
+            notifications?.attentionChanged(in: pane)
+        case .contextChanged:
+            refreshPanePicker()
+        case .requested(let message):
+            notifications?.request(message, from: pane)
+        }
     }
 
     private func refreshAttentionDockBadge() {

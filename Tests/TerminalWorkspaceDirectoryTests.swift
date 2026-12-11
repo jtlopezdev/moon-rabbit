@@ -58,7 +58,7 @@ extension TerminalWindowTests {
             #expect(window.tab.toolTip == "/private/etc")
             try await setFixtureTitle(in: terminal, window: window)
         }
-        #expect(window.tab.toolTip == "Build output")
+        #expect(window.tab.toolTip == "/private/etc")
     }
 
     private func setFixtureTitle(in terminal: LocalProcessTerminalView, window: NSWindow)

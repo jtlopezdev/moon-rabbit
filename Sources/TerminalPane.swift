@@ -46,6 +46,7 @@ protocol TerminalSession: AnyObject {
 
 enum TerminalPaneNotification {
     case attentionChanged
+    case contextChanged
     case requested(TerminalNotificationMessage)
 }
 
@@ -67,11 +68,6 @@ final class TerminalPane {
     private(set) var terminalNotificationToken: UUID?
 
     var view: NSView { session.view }
-    var usesDirectoryTitle: Bool {
-        if case .directory = title { return true }
-        return false
-    }
-
     var needsInput: Bool { attentionEpisodes[.needsInput] != nil }
 
     func attentionNotice(for kind: TerminalTabIndicator) -> TerminalNotice {
@@ -123,8 +119,10 @@ final class TerminalPane {
             notify?(self, .attentionChanged)
         case .launchFailed:
             title = .shellEnded(.launchFailed)
+            notify?(self, .contextChanged)
         case .titleChanged(let title):
             changeTitle(to: title)
+            notify?(self, .contextChanged)
         case .programStatusesChanged:
             notify?(self, .attentionChanged)
         case .directoryReported, .backgroundChanged, .bell:
@@ -163,12 +161,19 @@ final class TerminalPane {
     func sampleShellDirectory() -> String? {
         guard !session.isClosed, session.isRunning, let directory = session.shellDirectory()
         else { return nil }
-        lastKnownDirectory = directory
+        if lastKnownDirectory != directory {
+            lastKnownDirectory = directory
+            notify?(self, .contextChanged)
+        }
         return directory
     }
 
     func captureWorkspaceDirectory() -> String? {
         sampleShellDirectory() ?? lastKnownDirectory
+    }
+
+    func localFolderLabel(homeDirectory: String) -> String? {
+        TerminalTabTitle.folderLabel(directory: lastKnownDirectory, homeDirectory: homeDirectory)
     }
 
     func tabTitle(homeDirectory: String) -> TerminalTabTitle {
@@ -178,7 +183,7 @@ final class TerminalPane {
                 directory: lastKnownDirectory, homeDirectory: homeDirectory, shellName: shellName)
             return .standard(label: label, toolTip: lastKnownDirectory ?? label)
         case .fixed(let label):
-            return .standard(label: label, toolTip: label)
+            return .standard(label: label, toolTip: lastKnownDirectory ?? label)
         case .shellEnded(let end):
             return .shellEnded(end)
         }

@@ -13,6 +13,9 @@ enum MoonRabbit {
             application.run()
             return
         }
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
+        #endif
         TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
         let delegate = TerminalApplicationDelegate(launchPlan: startupLaunchPlan()) {
             SwiftTermSession(frame: $0)
@@ -46,6 +49,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private let termination: TerminalApplicationTermination
     private var lifecycle = Lifecycle.launching([])
     private(set) var notifications: TerminalNotifications?
+    var panePicker: TerminalPanePicker?
     var updater: TerminalUpdater?
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
@@ -136,15 +140,6 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func enableDesktopNotifications(_ sender: Any?) {
-        notifications?.requestPermission { [weak self] result in
-            guard let self, isRunning, pendingClosePrompt == nil else {
-                return
-            }
-            showNotificationPermissionResult(result, in: availableSheetWindow)
-        }
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
         let snapshot: TerminalWorkspaceSnapshot?
         switch lifecycle {
@@ -196,7 +191,8 @@ extension TerminalApplicationDelegate {
     func requestTermination(reply: @escaping TerminalCloseConfirmation.Reply)
         -> NSApplication.TerminateReply
     {
-        termination.request(
+        panePicker?.dismiss(restoringFocus: true)
+        return termination.request(
             protectedSessions: { [weak self] in protectedQuitPaneIDs(in: self?.controllers ?? []) },
             in: { [weak self] in self?.availableSheetWindow },
             prepare: { [weak self] in self?.beginClosingChildren() },
@@ -226,6 +222,7 @@ extension TerminalApplicationDelegate {
         controller.terminalAttention = terminalAttention
         controller.onKeyboardFocusChanged = { [weak self] excluded in
             self?.secureKeyboard?.refresh(excluding: excluded)
+            self?.refreshPanePicker()
         }
         controller.onClose = { [weak self] closed in
             self?.removeController(closed)

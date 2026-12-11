@@ -7,7 +7,8 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func renamedTabKeepsItsLabelAcrossShellTitlesAndPaneFocus() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
+        let app = AppFixture(
+            directoryTitleFixture, directoryTitlePolling: .init(isUnoccluded: { _ in true }))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
@@ -21,10 +22,12 @@ extension TerminalWindowTests {
         let titlebar = try #require(window.titlebarAccessoryViewControllers.first)
         #expect(textValues(in: titlebar.view).contains("Review"))
 
+        try receiveDirectoryBurst("etc", in: controller.terminal)
+        await drainTerminalCallbacks()
         controller.simulateTerminalTitle("New logs")
-        #expect(window.title == "Review" && window.tab.toolTip == "New logs")
+        #expect(window.title == "Review" && window.tab.toolTip == "/private/etc")
         try #require(window.makeFirstResponder(original))
-        #expect(window.tab.title == "Review" && window.tab.toolTip == "Primary")
+        #expect(window.tab.title == "Review" && window.tab.toolTip == "/private/tmp")
     }
 
     @Test

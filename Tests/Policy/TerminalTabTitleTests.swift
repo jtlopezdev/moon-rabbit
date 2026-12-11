@@ -32,6 +32,24 @@ struct TerminalTabTitleTests {
                 == "Result Ready – Shell exited (status 7)")
     }
 
+    @Test(
+        arguments: [
+            ("/Users/jamie", "/Users/jamie/", "~"),
+            ("/Users/jamie/My Project/Sources", "/Users/jamie", "~/My Project/Sources"),
+            ("/Users/jamie-sandbox", "/Users/jamie", "/Users/jamie-sandbox"),
+            ("/Users/jamie", "Users/jamie", "/Users/jamie"),
+            ("/private/tmp", "/", "/private/tmp"),
+            ("project", "/Users/jamie", nil),
+            (nil, "/Users/jamie", nil),
+        ] as [(String?, String, String?)])
+    func abbreviatesOnlyFoldersInsideHome(
+        _ example: (directory: String?, home: String, expected: String?)
+    ) {
+        #expect(
+            TerminalTabTitle.folderLabel(directory: example.directory, homeDirectory: example.home)
+                == example.expected)
+    }
+
     @Test(arguments: [
         ("/Users/jamie/My Project/", "/Users/jamie", "My Project"),
         ("/Users/jamie", "/Users/jamie/", "~"),

@@ -94,7 +94,7 @@ extension TerminalWindowController {
     }
 
     private func receiveDirectoryReport(from pane: TerminalPane) {
-        // Sample the local shell even when the title is explicit or invisible.
+        // A report prompts a local sample even for a pane that is out of view.
         guard pane.sampleShellDirectory() != nil, canPublishDirectoryTitle(for: pane) else {
             return
         }
@@ -102,7 +102,7 @@ extension TerminalWindowController {
     }
 
     private func canPublishDirectoryTitle(for pane: TerminalPane) -> Bool {
-        pane === activePane && pane.usesDirectoryTitle
+        pane === activePane
             && terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
     }
 
@@ -119,6 +119,7 @@ extension TerminalWindowController {
 
     func applyActivePanePresentation() {
         terminalWindow?.setFocusedPane(activePane.view)
+        if canPublishDirectoryTitle(for: activePane) { activePane.sampleShellDirectory() }
         updateTitle(for: activePane)
         updateBackground(for: activePane)
         acknowledgeViewedPane()

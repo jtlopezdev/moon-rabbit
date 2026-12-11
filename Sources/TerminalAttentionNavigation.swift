@@ -40,13 +40,13 @@ extension TerminalApplicationDelegate {
         controllers.lazy.flatMap(\.terminalPanes).first { $0.notificationID == id }
     }
 
-    private func focusPane(_ view: NSView, in window: NSWindow) {
+    func focusPane(_ view: NSView, in window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.revealTerminalTab()
         window.makeFirstResponder(view)
     }
 
-    private var controllersInTabOrder: [TerminalWindowController] {
+    var controllersInTabOrder: [TerminalWindowController] {
         // Keep window groups in creation order so changing focus doesn't reorder the cycle.
         var seenGroups = Set<ObjectIdentifier>()
         return controllers.flatMap { controller -> [TerminalWindowController] in
