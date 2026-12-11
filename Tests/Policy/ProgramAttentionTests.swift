@@ -6,11 +6,58 @@ struct ProgramAttentionTests {
     @Test
     func acknowledgingStatusPreservesTitleAttention() {
         let status = ProgramStatus(
-            id: "", state: .working, isAcknowledged: false, app: "codex", titleRequiresAction: true)
+            id: "", state: .working, isAcknowledged: false, app: "codex"
+        )
+        .consideringCodexTitle(requiresAction: true)
         let acknowledged = status.acknowledged
         #expect(acknowledged.isAcknowledged && acknowledged.needsInput)
         #expect(acknowledged.id == status.id && acknowledged.state == status.state)
         #expect(acknowledged.app == status.app)
+    }
+
+    @Test
+    func displaysTheLatestBlockedQuestionWithReadableText() {
+        let first = ProgramStatus(
+            id: "first", state: .blocked, isAcknowledged: false, question: "First?")
+        let latest = ProgramStatus(
+            id: "second", state: .blocked, isAcknowledged: false,
+            question: "  Caffè \u{202e}or tea?  ")
+        let blank = ProgramStatus(
+            id: "blank", state: .blocked, isAcknowledged: false, question: " \u{202e}")
+        let working = ProgramStatus(
+            id: "", state: .working, isAcknowledged: false, question: "Old?")
+        #expect(ProgramAttention.question(for: [first, latest, blank, working]) == "Caffè or tea?")
+        #expect(ProgramAttention.question(for: [blank, working]) == nil)
+    }
+
+    @Test(arguments: [
+        "\u{2060}", " \u{034f}\u{00ad} ", "\u{200d}\u{fe0f}",
+        "\u{2800}", "\u{2800}\u{fe0f} \u{fffa}", "\u{fff9}\u{fffa}\u{fffb}",
+    ])
+    func anInvisibleQuestionDoesNotConcealAReadableQuestion(invisible: String) {
+        let readable = ProgramStatus(
+            id: "first", state: .blocked, isAcknowledged: false, question: "Which branch?")
+        let blank = ProgramStatus(
+            id: "second", state: .blocked, isAcknowledged: false, question: invisible)
+        #expect(ProgramAttention.question(for: [readable, blank]) == readable.question)
+        #expect(ProgramAttention.question(for: [blank]) == nil)
+    }
+
+    @Test
+    func normalizesQuestionSeparatorsAndKeepsVisibleGraphemes() {
+        let emoji = "\u{1f469}\u{200d}\u{1f4bb}\u{fe0f}"
+        let question = ProgramStatus(
+            id: "first", state: .blocked, isAcknowledged: false,
+            question: "Deploy?\u{2028}\u{2029}Review\u{2060} with \(emoji)")
+        #expect(ProgramAttention.question(for: [question]) == "Deploy? Review with \(emoji)")
+    }
+
+    @Test
+    func keepsBrailleSpacingAndDropsInterlinearAnnotationControls() {
+        let question = ProgramStatus(
+            id: "prompt", state: .blocked, isAcknowledged: false,
+            question: "\u{fff9}\u{281f}\u{fffa}\u{2800}\u{281d}\u{fffb}?")
+        #expect(ProgramAttention.question(for: [question]) == "\u{281f}\u{2800}\u{281d}?")
     }
 
     @Test

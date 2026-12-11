@@ -4,6 +4,23 @@ import Testing
 
 extension ProgramAttentionStateTests {
     @Test
+    func lateCleanupForAReplacedQuestionKeepsItsReplacement() throws {
+        let job = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        let later = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
+        let question = ProgramStatus(
+            id: "question", state: .blocked, isAcknowledged: false, question: "First?")
+        let replacement = ProgramStatus(
+            id: "question", state: .blocked, isAcknowledged: false, question: "Next?")
+        let first = ProgramAttentionState().receivingStatus(question, foregroundJob: job)
+        let owned = try #require(first.jobs[job])
+        let next = first.receivingStatus(replacement, foregroundJob: later)
+        let cleaned = next.clearingStatusReports(revisions: owned)
+        #expect(ProgramAttention.question(for: cleaned.statuses) == "Next?")
+        #expect(
+            ProgramAttention.question(for: cleaned.clearingStatus(id: "question").statuses) == nil)
+    }
+
+    @Test
     func cleanupRemovesOnlyTheReportOwnedByTheExitedJob() throws {
         let job = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         let working = codexStatus(.working)

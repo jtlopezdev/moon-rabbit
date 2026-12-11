@@ -18,9 +18,11 @@ final class TerminalPanePickerCell: NSTableCellView {
         let state = pane.status.map { Self.detail($0.label) }
         let availability = pane.canReveal ? nil : Self.detail("Dialog open")
         let details = [state, folder, availability].compactMap { $0 }
-        labels = heading + details
+        let question = pane.question.map(Self.questionLabel)
+        let lines = [heading, details, [question].compactMap { $0 }].filter { !$0.isEmpty }
+        labels = lines.flatMap { $0 }
         super.init(frame: .zero)
-        let stack = makeStack(heading: heading, details: details)
+        let stack = makeStack(lines)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -40,8 +42,8 @@ final class TerminalPanePickerCell: NSTableCellView {
         }
     }
 
-    private func makeStack(heading: [NSTextField], details: [NSTextField]) -> NSStackView {
-        let lines = [NSStackView(views: heading), NSStackView(views: details)]
+    private func makeStack(_ labels: [[NSTextField]]) -> NSStackView {
+        let lines = labels.map { NSStackView(views: $0) }
         let stack = NSStackView(views: lines)
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -50,6 +52,15 @@ final class TerminalPanePickerCell: NSTableCellView {
             line.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor).isActive = true
         }
         return stack
+    }
+
+    private static func questionLabel(_ value: String) -> NSTextField {
+        let label = detail(value)
+        label.cell?.usesSingleLineMode = true
+        label.lineBreakMode = .byTruncatingTail
+        label.toolTip = value
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
     }
 
     private static func detail(_ value: String) -> NSTextField {

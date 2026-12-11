@@ -10,16 +10,24 @@ final class TerminalPanePicker: NSWindowController {
         weak var responder: NSResponder?
     }
 
-    private let search = NSSearchField()
-    private let table = NSTableView()
-    private let feedback = NSTextField(labelWithString: "")
+    private let paneList = TerminalPanePickerList()
+    private var search: NSSearchField { paneList.search }
+    private var table: NSTableView { paneList.table }
+    private lazy var questionPreview = TerminalPaneQuestionPreview(
+        target: self, closeAction: #selector(closeQuestion))
+    private let announce: @MainActor (NSWindow, String) -> Void
     private let reveal: @MainActor (UUID) -> Bool
     private var origin: Origin?
     private var choices: [TerminalPaneChoice] = []
     private var rows: [TerminalPaneChoice] = []
     var isOpen: Bool { origin != nil }
 
-    init(reveal: @escaping @MainActor (UUID) -> Bool) {
+    init(
+        announce: @escaping @MainActor (NSWindow, String) -> Void =
+            postTerminalAccessibilityAnnouncement,
+        reveal: @escaping @MainActor (UUID) -> Bool
+    ) {
+        self.announce = announce
         self.reveal = reveal
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 330),
@@ -56,6 +64,7 @@ final class TerminalPanePicker: NSWindowController {
         guard let origin else { return }
         self.origin = nil
         window?.orderOut(nil)
+        hideQuestionPreview(restoringSearchFocus: false)
         choices = []
         rows = []
         table.reloadData()
@@ -72,13 +81,26 @@ final class TerminalPanePicker: NSWindowController {
 
     private func updateRows(selectingDefault: Bool) {
         let id = selected?.id
+        let selectionWasVisible = id != nil && isRowVisible(table.selectedRow)
+        let viewport = selectingDefault ? nil : TerminalPanePickerViewport(table: table, rows: rows)
         rows = TerminalPaneChoice.filter(choices, query: search.stringValue)
         table.reloadData()
+        viewport?.restore(in: table, rows: rows)
         let index =
             selectingDefault
             ? TerminalPaneChoice.selection(in: rows, keeping: id) : rows.firstIndex { $0.id == id }
-        if let index { select(index) } else { table.deselectAll(nil) }
+        if let index {
+            let selectionLeftView = selectionWasVisible && !isRowVisible(index)
+            select(index, scrolling: selectingDefault || selectionLeftView)
+        } else {
+            table.deselectAll(nil)
+        }
+        updateQuestionButton()
         setFeedback(rows.isEmpty ? "No matching panes" : "")
+    }
+
+    private func isRowVisible(_ row: Int) -> Bool {
+        TerminalPanePickerViewport.visibleDocumentRect(in: table).intersects(table.rect(ofRow: row))
     }
 
     private func moveSelection(by step: Int) {
@@ -86,9 +108,9 @@ final class TerminalPanePicker: NSWindowController {
         select(min(max(0, table.selectedRow + step), rows.count - 1))
     }
 
-    private func select(_ row: Int) {
+    private func select(_ row: Int, scrolling: Bool = true) {
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        table.scrollRowToVisible(row)
+        if scrolling { table.scrollRowToVisible(row) }
     }
 
     @objc private func openSelection() {
@@ -100,60 +122,65 @@ final class TerminalPanePicker: NSWindowController {
         setFeedback("Pane unavailable. Choose another pane.")
     }
 
+    @objc private func readQuestion() {
+        guard isOpen, questionPreview.isHidden, let question = selected?.question else { return }
+        window?.title = "Full Question"
+        paneList.hideForQuestion()
+        questionPreview.show(question)
+    }
+
+    @objc private func closeQuestion() {
+        guard !questionPreview.isHidden else { return }
+        hideQuestionPreview(restoringSearchFocus: true)
+        // Opening the reader required a selected row. An empty list is new feedback.
+        if rows.isEmpty { announceVisibleFeedback() }
+    }
+
+    private func hideQuestionPreview(restoringSearchFocus: Bool) {
+        window?.title = "Switch Pane"
+        paneList.show(restoringSearchFocus: restoringSearchFocus)
+        questionPreview.hide()
+    }
+
+    private func updateQuestionButton() {
+        paneList.questionButton.isEnabled = selected?.question != nil
+    }
+
     private func setFeedback(_ message: String) {
-        guard feedback.stringValue != message else { return }
-        feedback.stringValue = message
-        feedback.isHidden = message.isEmpty
-        guard !message.isEmpty, let window else { return }
-        NSAccessibility.post(
-            element: window, notification: .announcementRequested,
-            userInfo: [
-                .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        if paneList.setFeedback(message) { announceVisibleFeedback() }
+    }
+
+    private func announceVisibleFeedback() {
+        guard let message = paneList.visibleFeedback, let window else { return }
+        announce(window, message)
     }
 
     private func makeContent() -> NSView {
-        search.placeholderString = "Search panes"
-        search.cell?.setAccessibilityLabel("Search panes")
         search.delegate = self
-        feedback.isHidden = true
-        let scroll = makeTableScrollView()
-        let stack = NSStackView(views: [search, scroll, feedback])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
-            search.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
-        ])
-        return content
-    }
-
-    private func makeTableScrollView() -> NSScrollView {
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Pane"))
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        table.rowHeight = 46
-        table.backgroundColor = .textBackgroundColor
-        table.refusesFirstResponder = true
-        table.setAccessibilityLabel("Terminal panes")
+        paneList.questionButton.target = self
+        paneList.questionButton.action = #selector(readQuestion)
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(openSelection)
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        return scroll
+        return makePanePickerContent(list: paneList, reader: questionPreview)
     }
+}
+
+@MainActor
+private func makePanePickerContent(list: NSView, reader: NSView) -> NSView {
+    let content = NSView()
+    for view in [list, reader] {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            view.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            view.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            view.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+        ])
+    }
+    return content
 }
 
 extension TerminalPanePicker: NSWindowDelegate, NSSearchFieldDelegate, NSTableViewDataSource,
@@ -181,6 +208,12 @@ extension TerminalPanePicker: NSWindowDelegate, NSSearchFieldDelegate, NSTableVi
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { updateQuestionButton() }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        rows[row].question == nil ? tableView.rowHeight : 64
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
         -> NSView?

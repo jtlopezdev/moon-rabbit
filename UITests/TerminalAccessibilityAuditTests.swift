@@ -83,7 +83,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture(pickerOnly: Bool = false) throws -> XCUIApplication {
+    func launchFixture(pickerOnly: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
@@ -106,7 +106,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func splitWindow(_ app: XCUIApplication) {
+    func splitWindow(_ app: XCUIApplication) {
         app.typeKey("d", modifierFlags: .command)
         XCTAssertTrue(app.textViews.element(boundBy: 1).waitForExistence(timeout: 5))
         XCTAssertEqual(app.textViews.count, 2)
@@ -121,14 +121,13 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
+    func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
         let output = NSPredicate(format: "value CONTAINS %@", text)
         XCTAssertTrue(app.textViews.matching(output).firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
-    private func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws
-    {
+    func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws {
         let fullScreenFrame = systemFullScreenButtonFrame(in: app)
         continueAfterFailure = true
         defer { continueAfterFailure = false }
@@ -172,7 +171,7 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     func testSwitchPaneSearchMovesKeyboardFocusToExactPane() throws {
         let app = try launchFixture()
-        app.typeText("blocked\n")
+        app.typeText("question\n")
         expectTerminalOutput("input requested", in: app)
         splitWindow(app)
         app.typeKey("n", modifierFlags: .command)
@@ -181,15 +180,16 @@ extension TerminalAccessibilityAuditTests {
         let search = app.searchFields["Search panes"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Needs Input"].exists)
+        XCTAssertTrue(app.staticTexts["Keep the old API field?"].exists)
         app.typeText("Left pane")
         XCTAssertEqual(search.value as? String, "Left pane")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 5))
-        app.typeText("picker-routing\n")
-        expectTerminalOutput("fixture received picker-routing", in: app)
+        app.typeText("idle\n")
+        expectTerminalOutput("input acknowledged", in: app)
         let leftPane = app.textViews.firstMatch
         XCTAssertTrue(
-            (leftPane.value as? String)?.contains("fixture received picker-routing") == true)
+            (leftPane.value as? String)?.contains("input acknowledged") == true)
     }
 
     @MainActor
@@ -215,6 +215,7 @@ extension TerminalAccessibilityAuditTests {
         let app = try launchFixture(pickerOnly: true)
         XCTAssertTrue(app.searchFields["Search panes"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Needs Input"].exists)
+        XCTAssertTrue(app.staticTexts["Keep the old API field?"].exists)
         XCTAssertTrue(app.staticTexts["Result Ready"].exists)
         try audit(app)
     }

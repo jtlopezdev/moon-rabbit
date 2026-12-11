@@ -21,7 +21,7 @@ struct TerminalPaneChoiceTests {
     @Test func searchesAcrossTitleFolderPositionAndStatus() {
         let agent = TerminalPaneChoice(
             id: UUID(), title: "Café", folder: "~/worktrees/auth", position: "Left pane",
-            status: .needsInput, canReveal: true)
+            status: .needsInput, canReveal: true, question: nil)
         let shell = choice("Shell")
 
         let matches = TerminalPaneChoice.filter([shell, agent], query: " cafe AUTH left input ")
@@ -45,6 +45,6 @@ struct TerminalPaneChoiceTests {
     ) -> TerminalPaneChoice {
         TerminalPaneChoice(
             id: UUID(), title: title, folder: nil, position: nil, status: status,
-            canReveal: canReveal)
+            canReveal: canReveal, question: nil)
     }
 }

@@ -11,7 +11,25 @@ struct AttentionEpisodesTests {
         running: Bool, expected: [TerminalTabIndicator: UInt64]
     ) {
         let episodes: [TerminalTabIndicator: UInt64] = [.needsInput: 1, .resultReady: 2]
-        #expect(AttentionEpisodes.visible(episodes, running: running) == expected)
+        let visible = AttentionEpisodes.visible(episodes, running: running)
+        #expect(visible == expected)
+        #expect(AttentionEpisodes.indicator(in: visible) == (running ? .needsInput : .resultReady))
+    }
+
+    @Test
+    func updatingAQuestionKeepsItsWaitingEpisodeInTheSnapshot() {
+        let empty = TerminalAttentionSnapshot()
+        let initial = ProgramStatus(
+            id: "", state: .blocked, isAcknowledged: false, question: "Ship?")
+        let revised = ProgramStatus(
+            id: "", state: .blocked, isAcknowledged: false, question: "Wait?")
+        let waiting = empty.updatingProgram(empty.program.receivingStatus(initial))
+        let updated = waiting.updatingProgram(waiting.program.receivingStatus(revised))
+        #expect(AttentionEpisodes.indicator(in: empty.episodes.current) == nil)
+        #expect(AttentionEpisodes.indicator(in: updated.episodes.current) == .needsInput)
+        #expect(updated.episodes == waiting.episodes)
+        #expect(ProgramAttention.question(for: waiting.program.statuses) == "Ship?")
+        #expect(ProgramAttention.question(for: updated.program.statuses) == "Wait?")
     }
 
     @Test

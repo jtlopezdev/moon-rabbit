@@ -11,6 +11,9 @@ enum ProgramBadgeFixture {
             while IFS= read -r command; do
                 case "$command" in
                     blocked|working) printf '\033]7501;state=%s\007' "$command" ;;
+                    question-*)
+                        printf '\033]7501;id=prompt:state=blocked:kind=question:msg=%s\007\rquestion reported\n' "${command#question-}" ;;
+                    dismiss-question) printf '\033]7501;id=prompt:state=clear\007\rquestion cleared\n' ;;
                     notice-repeat-*) printf '\033]7501;state=blocked\007\rfixture=<%s>\n' "$command" ;;
                     notice-rearm)
                         printf '\033]7501;state=working\007\033]7501;state=blocked\007\rnotice-rearm-parsed\n' ;;
@@ -42,6 +45,7 @@ enum ProgramBadgeFixture {
                         printf '\rmouse=<%s>\n' "$bytes" ;;
                     block-child) printf '\033]7501;app=fixture-build:state=working\007\033]7501;id=prompt:state=blocked\007' ;;
                     clear-child) printf '\033]7501;id=prompt:state=clear\007' ;;
+                    redraw-question) printf '\033[?1049h\033[2Jquestion screen redrawn\n' ;;
                     redraw) printf '\033[?2026h\033[39m\033[49m\033[0m\033[11;3H\033[?25h\033[?2026l\033]0;Fixture redraw complete\007' ;;
                     done-and-prompt) printf '\033]7501;state=done\007\033]133;A\007\033]0;Fixture shell prompt\007' ;;
                     *) printf '\rfixture=<%s>\n' "$command" ;;

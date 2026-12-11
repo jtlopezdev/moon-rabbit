@@ -10,6 +10,7 @@ struct TerminalPaneChoice: Equatable {
     let position: String?
     let status: TerminalTabIndicator?
     let canReveal: Bool
+    let question: String?
 
     static func filter(_ panes: [Self], query: String) -> [Self] {
         let terms = query.split(whereSeparator: \.isWhitespace)

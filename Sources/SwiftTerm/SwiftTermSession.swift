@@ -46,9 +46,12 @@ final class SwiftTermSession: TerminalSession {
         get { clipboard.isActivePane }
         set { clipboard.isActivePane = newValue }
     }
-    var programStatuses: [ProgramStatus] { isClosed ? [] : programAttention.programStatuses }
+    var programStatuses: [ProgramStatus] { attentionSnapshot.program.statuses }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
-        isClosed ? [:] : programAttention.attentionEpisodes
+        attentionSnapshot.episodes.current
+    }
+    var attentionSnapshot: TerminalAttentionSnapshot {
+        isClosed ? TerminalAttentionSnapshot() : programAttention.snapshot
     }
 
     init(

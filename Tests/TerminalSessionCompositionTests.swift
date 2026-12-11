@@ -159,7 +159,7 @@ final class CompositionSessions {
 
 @MainActor
 final class CompositionSession: TerminalSession {
-    private var episodes = AttentionEpisodes()
+    private var attention = TerminalAttentionSnapshot()
     let view: NSView
     let minimumViewportSize = CGSize.zero
     private(set) var launchPlan: ShellLaunchPlan?
@@ -170,7 +170,12 @@ final class CompositionSession: TerminalSession {
     var hasScrollableHistory = false
     var hasTextSelection = false
     var latestProgramStatuses: [ProgramStatus] = [] {
-        didSet { episodes = episodes.observing(latestProgramStatuses) }
+        didSet {
+            let program = latestProgramStatuses.reduce(ProgramAttentionState()) {
+                $0.receivingStatus($1)
+            }
+            attention = attention.updatingProgram(program)
+        }
     }
     private(set) var attentionSnapshotReads = 0
     private(set) var directoryReads = 0
@@ -180,9 +185,9 @@ final class CompositionSession: TerminalSession {
     var directory: String?
     var backgroundColor = NSColor.windowBackgroundColor
 
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] {
+    var attentionSnapshot: TerminalAttentionSnapshot {
         attentionSnapshotReads += 1
-        return episodes.current
+        return isClosed ? TerminalAttentionSnapshot() : attention
     }
 
     var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }

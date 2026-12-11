@@ -18,6 +18,8 @@ If your copy has **Moon Rabbit > Check for Updates…**, you can install updates
 
 Run a coding agent in one pane and keep another open for your shell commands. When your agent reports that it’s waiting for you, Moon Rabbit shows **Needs Input** on the tab or in the window title. Press **⌘⇧U** to jump to the next pane that needs input, across tabs and windows.
 
+Press **⌘⇧P** to see the question beside its pane when the agent supplies one. Choose **Read Question…** or press **⌘I** to open the full question. Press **Escape** to return to the list, then **Return** to switch to the pane and answer in the agent’s terminal.
+
 **Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In the default theme, a rabbit tab badge means **Needs Input** and a star means **Result Ready**.
 
 The Dock badge counts panes that need input. Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission for alerts. When the app is in the background, Moon Rabbit can send a notification with the tab or folder name for a new **Needs Input** or **Result Ready** status. Terminal programs can also send alerts when their pane is out of view. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.

@@ -25,8 +25,8 @@ protocol TerminalSession: AnyObject {
     var hasTextSelection: Bool { get }
     var optionAsMetaKey: Bool { get set }
     var isActivePane: (@MainActor () -> Bool)? { get set }
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }
-    // Publish programStatusesChanged after updating attentionEpisodes.
+    var attentionSnapshot: TerminalAttentionSnapshot { get }
+    // Publish programStatusesChanged after updating the attention snapshot.
     var onEvent: ((TerminalSessionEvent) -> Void)? { get set }
     var onNotification: ((TerminalNotificationMessage) -> Void)? { get set }
 
@@ -80,9 +80,15 @@ final class TerminalPane {
     }
 
     var tabIndicator: TerminalTabIndicator? {
-        let episodes = attentionEpisodes
-        return terminalTabIndicator(
-            needsInput: episodes[.needsInput] != nil, hasReadyResult: episodes[.resultReady] != nil)
+        AttentionEpisodes.indicator(in: attentionEpisodes)
+    }
+
+    var pickerAttention: (status: TerminalTabIndicator?, question: String?) {
+        let snapshot = session.attentionSnapshot
+        let status = AttentionEpisodes.indicator(in: visibleEpisodes(in: snapshot))
+        let question =
+            status == .needsInput ? ProgramAttention.question(for: snapshot.program.statuses) : nil
+        return (status, question)
     }
 
     var requiresCloseConfirmation: Bool {
@@ -92,8 +98,13 @@ final class TerminalPane {
     }
 
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
-        guard !session.isClosed else { return [:] }
-        return AttentionEpisodes.visible(session.attentionEpisodes, running: session.isRunning)
+        visibleEpisodes(in: session.attentionSnapshot)
+    }
+
+    private func visibleEpisodes(in snapshot: TerminalAttentionSnapshot) -> [TerminalTabIndicator:
+        UInt64]
+    {
+        AttentionEpisodes.visible(snapshot.episodes.current, running: session.isRunning)
     }
 
     init(

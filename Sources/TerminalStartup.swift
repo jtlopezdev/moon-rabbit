@@ -36,10 +36,11 @@ func startupLaunchPlan() -> ShellLaunchPlan {
             let panes = [
                 TerminalPaneChoice(
                     id: UUID(), title: "Agent review", folder: "~/worktrees/review/moon-rabbit",
-                    position: "Left pane", status: .needsInput, canReveal: true),
+                    position: "Left pane", status: .needsInput, canReveal: true,
+                    question: "Keep the old API field?"),
                 TerminalPaneChoice(
                     id: UUID(), title: "Agent review", folder: "~/worktrees/changes/moon-rabbit",
-                    position: "Right pane", status: .resultReady, canReveal: true),
+                    position: "Right pane", status: .resultReady, canReveal: true, question: nil),
             ]
             picker.present(panes, from: nil)
             // Keyboard tests cover the field editor. Audit the panel with its editor detached.

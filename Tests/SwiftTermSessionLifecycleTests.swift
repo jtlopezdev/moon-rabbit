@@ -35,7 +35,7 @@ extension TerminalWindowTests {
         try await waitFor("the child to report twice") {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("sampled")
         }
-        #expect(attention.programStatuses.map(\.state) == [state])
+        #expect(attention.snapshot.program.statuses.map(\.state) == [state])
         #expect(samples.withLock { $0 } == expectedSamples)
     }
 

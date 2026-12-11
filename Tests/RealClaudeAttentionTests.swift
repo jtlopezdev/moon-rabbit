@@ -23,9 +23,32 @@ extension TerminalWindowTests {
         try await requestClaudeQuestion(
             in: claude, switchingTo: other, directory: directory, app: app)
         let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: other)
-        try await answerClaudeQuestion(in: claude, from: other, app: app)
+        try await openClaudeQuestionFromPicker(in: app, from: other, target: claude)
+        try await answerClaudeQuestion(in: claude, app: app)
         try await exitClaude(in: claude, app: app)
         #expect(badge.window == nil)
+    }
+
+    private func openClaudeQuestionFromPicker(
+        in app: AppFixture, from other: NSWindow, target: TerminalWindowController
+    ) async throws {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let picker = try await PanePickerControls.open(in: app, from: other)
+        defer { picker.dismiss() }
+        let row = try picker.selectedText()
+        let hasQuestion = row.contains { $0.contains("Choose a fixture color.") }
+        print(
+            "Claude question in pane picker: \(hasQuestion ? 1 : 0)/1 (\(start.duration(to: clock.now)))"
+        )
+        #expect(row.contains("Needs Input"))
+        #expect(hasQuestion, "A real CLI's question should be readable before visiting its tab.")
+        #expect(other.tabGroup?.selectedWindow === other)
+        try picker.enter(in: app)
+        let window = try #require(target.window)
+        try await waitFor("Return in the picker to focus Claude’s terminal") {
+            other.tabGroup?.selectedWindow === window && window.firstResponder === target.terminal
+        }
     }
 
     private func launchClaude(_ launcher: String, in claude: TerminalWindowController) async throws
@@ -62,13 +85,9 @@ extension TerminalWindowTests {
     }
 
     private func answerClaudeQuestion(
-        in claude: TerminalWindowController, from other: NSWindow, app: AppFixture
+        in claude: TerminalWindowController, app: AppFixture
     ) async throws {
         let window = try #require(claude.window)
-        try app.press("U", keyCode: UInt16(kVK_ANSI_U), in: other, modifiers: [.command, .shift])
-        try await waitFor("the shortcut to focus Claude’s terminal") {
-            other.tabGroup?.selectedWindow === window && window.firstResponder === claude.terminal
-        }
         // Claude Code 2.1.337 briefly ignores keys after rendering the question.
         try await Task.sleep(for: .seconds(1))
         try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.terminal)

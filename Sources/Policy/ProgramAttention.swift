@@ -8,19 +8,20 @@ struct ProgramStatus: Equatable, Sendable {
 
     let id: String
     let state: State
-    let isAcknowledged: Bool
+    private(set) var isAcknowledged: Bool
     let app: String?
-    private let titleRequiresAction: Bool
+    let question: String?
+    private var titleRequiresAction = false
 
     init(
         id: String, state: State, isAcknowledged: Bool, app: String? = nil,
-        titleRequiresAction: Bool = false
+        question: String? = nil
     ) {
         self.id = id
         self.state = state
         self.isAcknowledged = isAcknowledged
         self.app = app
-        self.titleRequiresAction = titleRequiresAction
+        self.question = question
     }
 
     var needsInput: Bool { state == .blocked || titleRequiresAction }
@@ -32,17 +33,17 @@ struct ProgramStatus: Equatable, Sendable {
     var tracksForegroundJob: Bool { state == .blocked || canUseCodexTitle }
 
     var acknowledged: Self {
-        Self(
-            id: id, state: state, isAcknowledged: true, app: app,
-            titleRequiresAction: titleRequiresAction)
+        var updated = self
+        updated.isAcknowledged = true
+        return updated
     }
 
     func consideringCodexTitle(requiresAction: Bool) -> Self {
         // Codex can ask an asynchronous question and continue reporting working.
         guard requiresAction, canUseCodexTitle else { return self }
-        return Self(
-            id: id, state: state, isAcknowledged: isAcknowledged, app: app,
-            titleRequiresAction: true)
+        var updated = self
+        updated.titleRequiresAction = true
+        return updated
     }
 }
 
@@ -163,6 +164,11 @@ enum ProgramAttention {
 
     static func needsInput(for records: [ProgramStatus]) -> Bool {
         records.contains(where: \.needsInput)
+    }
+
+    static func question(for records: [ProgramStatus]) -> String? {
+        records.reversed().lazy.filter { $0.state == .blocked }.compactMap(\.question)
+            .compactMap(TerminalAttentionPresentation.questionText).first
     }
 
     static func nextTab(after current: Int?, in tabsNeedingInput: [Bool]) -> Int? {

@@ -14,7 +14,9 @@ extension ProgramStatus {
             case .idle: .idle
             case .error: .error
             }
-        self.init(id: record.id, state: state, isAcknowledged: false, app: record.app)
+        self.init(
+            id: record.id, state: state, isAcknowledged: false, app: record.app,
+            question: record.kind == .question ? record.message : nil)
     }
 }
 
@@ -25,8 +27,7 @@ final class TerminalProgramAttention {
     private let wait: @MainActor () async throws -> Void
     private var task: Task<Void, Never>?
 
-    var programStatuses: [ProgramStatus] { reports.programStatuses }
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] { reports.attentionEpisodes }
+    var snapshot: TerminalAttentionSnapshot { reports.snapshot }
 
     init(
         terminal: LocalProcessTerminalView,
@@ -90,19 +91,19 @@ private struct DiscardingTerminalHostEvents: TerminalHostEventReceiver {
 }
 
 private final class TerminalAttentionReports: TerminalHostEventReceiver {
-    private let state = Mutex((program: ProgramAttentionState(), episodes: AttentionEpisodes()))
+    private let state = Mutex(TerminalAttentionSnapshot())
     private let foregroundJob: @Sendable () -> TerminalForegroundJob?
 
     init(foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?) {
         self.foregroundJob = foregroundJob
     }
 
-    var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.program }.jobs }
-    var programStatuses: [ProgramStatus] { state.withLock { $0.program }.statuses }
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] { state.withLock { $0.episodes.current } }
+    // Copy both values under the mutex and project them after the lock is released.
+    var snapshot: TerminalAttentionSnapshot { state.withLock { $0 } }
+    var jobs: [TerminalForegroundJob: Set<UInt64>] { snapshot.program.jobs }
 
     var shouldWatch: Bool {
-        let snapshot = state.withLock { $0 }
+        let snapshot = self.snapshot
         return snapshot.episodes.current[.needsInput] != nil && !snapshot.program.jobs.isEmpty
     }
 
@@ -141,7 +142,7 @@ private final class TerminalAttentionReports: TerminalHostEventReceiver {
             guard let updated = reduce(state.program), updated != state.program else {
                 return false
             }
-            state = (updated, state.episodes.observing(updated.statuses))
+            state = state.updatingProgram(updated)
             return true
         }
     }

@@ -58,9 +58,9 @@ The Find test checks the search field's accessible name and value while typing. 
 | 1.4.3 Contrast (Minimum) | Resolved default themes retain their 7:1 text requirement. Terminal samples must reach 4.5:1 in Core Graphics pixels and Metal’s resolved colors. Tests cover standard ANSI, indexed, truecolor, dim, inverse, and default text in every theme and appearance in Debug and optimized Release builds. |
 | 1.4.4 Resize Text | Keyboard zoom reaches 200% and resizes the running shell. |
 | 1.4.11 Non-text Contrast | Theme badge and pane-focus colors must reach 3:1 against the theme background. |
-| 2.1.1 Keyboard, 2.1.2 No Keyboard Trap, 2.4.3 Focus Order, and 2.4.7 Focus Visible | Native actions exercise tab activation, pane focus, Find dismissal, and split pane closure. Tests query AppKit for the resulting accessible focus and check the position of the split focus indicator. |
+| 2.1.1 Keyboard, 2.1.2 No Keyboard Trap, 2.4.3 Focus Order, and 2.4.7 Focus Visible | Native actions exercise tab activation, pane focus, Find dismissal, split pane closure, and reading and scrolling a full agent question. On return from the reader, the picker restores the search selection and keeps the browsed pane in view through changes in row height or order. Tests query AppKit for accessible focus and check the position of the split focus indicator. |
 | 4.1.2 Name, Role, Value | The source checker rejects blank literal accessibility names. Tests verify AppKit names and roles, terminal text ranges, and focused elements. |
-| 4.1.3 Status Messages | The source checker rejects statically invalid announcement payloads. Find tests require announcements for invalid regular expressions and searches with no matches. |
+| 4.1.3 Status Messages | The source checker rejects statically invalid announcement payloads. Native tests require announcements for Find failures and for picker results that become empty while the question reader is open. The picker announces once when the user returns to the list. |
 
 The Quality workflow publishes an ANSI contrast table for all 256 indexed foreground colors in each theme and appearance. The same table is saved as `.build/check.*/ansi-contrast.md`. It records which palette colors need renderer adjustment against each default background. [WCAG guidance for non-web software](https://www.w3.org/TR/wcag2ict-22/)
 
@@ -96,7 +96,7 @@ Run `make test-codex` with Python 3 to check the Codex CLI in stock zsh using a 
 
 Run `make test-claude` with Python 3 and the native Claude Code 2.1.337 binary. Set `MOON_RABBIT_CLAUDE_BIN` if the pinned executable is outside your path. [Claude Code versioned installation](https://code.claude.com/docs/en/setup#install-a-specific-version)
 
-The test runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
+The test runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, the question text in **⌘⇧P** before visiting that tab, **Return** to focus the pane, answering the question, the **Result Ready** badge, and returning to zsh. The log under `.build/` records whether the picker exposed the question and how long the picker took to open and expose its selected row. Compare the visibility count across revisions using the same CLI and fixture.
 
 ### OpenCode
 

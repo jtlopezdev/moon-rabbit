@@ -13,6 +13,11 @@ struct AttentionEpisodes: Equatable, Sendable {
         return visible
     }
 
+    static func indicator(in episodes: [TerminalTabIndicator: UInt64]) -> TerminalTabIndicator? {
+        terminalTabIndicator(
+            needsInput: episodes[.needsInput] != nil, hasReadyResult: episodes[.resultReady] != nil)
+    }
+
     func observing(_ statuses: [ProgramStatus]) -> Self {
         var next = self
         next.observe(.needsInput, present: ProgramAttention.needsInput(for: statuses))
@@ -28,5 +33,23 @@ struct AttentionEpisodes: Equatable, Sendable {
         guard current[kind] == nil else { return }
         revision &+= 1
         current[kind] = revision
+    }
+}
+
+struct TerminalAttentionSnapshot: Sendable {
+    let program: ProgramAttentionState
+    let episodes: AttentionEpisodes
+
+    init() {
+        self.init(program: ProgramAttentionState(), episodes: AttentionEpisodes())
+    }
+
+    private init(program: ProgramAttentionState, episodes: AttentionEpisodes) {
+        self.program = program
+        self.episodes = episodes
+    }
+
+    func updatingProgram(_ updated: ProgramAttentionState) -> Self {
+        Self(program: updated, episodes: episodes.observing(updated.statuses))
     }
 }
