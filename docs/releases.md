@@ -65,7 +65,7 @@ Set up a `sparkle-publishing` environment restricted to the `main` branch and ad
 
 ## Verify and publish the draft
 
-Download the final DMG from the draft in a browser with Gatekeeper enabled. Use a clean Apple silicon Mac or VM when available, preferably running macOS 26, the minimum supported major version. Before opening the disk image, compare its SHA-256 with the value in the workflow summary. If they differ, replace the draft asset with the DMG from the verified run and check the download again.
+Download the final DMG from the draft in a browser with Gatekeeper enabled. Use a clean Apple silicon Mac or VM running macOS 15 Sequoia when available. Before opening the disk image, compare its SHA-256 with the value in the workflow summary. If they differ, replace the draft asset with the DMG from the verified run and check the download again.
 
 ```sh
 shasum -a 256 "/path/to/moon-rabbit-release.dmg"
@@ -87,6 +87,7 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app.dSYM"
 ```
 
 - Open the shell, type a command, switch tabs, and open a split. Confirm that quitting with a running command shows the expected prompt.
+- For the first Sequoia-compatible release, check keyboard focus in tabs and Find, the Needs Input badge with VoiceOver, and notification activation on Sequoia. Rehearse a Sparkle update between Sequoia-compatible candidates with a test feed and key.
 - Check actual microphone permission and voice input from a supported CLI on the first release and whenever the app’s signing or microphone permissions change.
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
 - For changes to agent integration, run the affected smoke test with `make test-codex`, `make test-claude`, or `make test-opencode` on the selected commit.
@@ -95,7 +96,7 @@ Confirm immutable releases are enabled. Open **Actions > Moon Rabbit release > R
 
 ## Move existing installs to the release feed
 
-New signed builds read `https://github.com/jtlopezdev/moon-rabbit/releases/latest/download/appcast.xml`. Builds through 0.3.0 read [`updates/appcast.xml`](../updates/appcast.xml) from `main`. Keep the existing update key and macOS requirements in the first release using the new URL.
+New signed builds read `https://github.com/jtlopezdev/moon-rabbit/releases/latest/download/appcast.xml`. Builds through 0.3.0 read [`updates/appcast.xml`](../updates/appcast.xml) from `main`. Keep the existing update key in the first release using the new URL. The new appcast takes its minimum macOS version from the signed app's bundle.
 
 After the first release using the new URL is published and verified, download its immutable `appcast.xml` by tag. Submit those exact bytes as the replacement for `updates/appcast.xml` in a PR labeled `release:none`. Retain the file and the tagged release so that users who return later can still install the transition build. Every subsequent stable release supplies its appcast through the Latest release asset.
 

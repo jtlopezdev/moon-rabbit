@@ -233,6 +233,9 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
     runs-on: getmac-tahoe
     timeout-minutes: 20
+    outputs:
+      sequoia_artifact: ${{ steps.upload_sequoia.outputs.artifact-id }}
+      sequoia_archive: ${{ steps.archive_sequoia.outputs.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,6 +255,8 @@ jobs:
           printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
       - name: Run Release checks
         id: checks
+        env:
+          MOON_RABBIT_UPDATE_FEED_URL: https://example.invalid/appcast.xml
         run: bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
       - name: Check test result handoff
         env:
@@ -261,6 +266,22 @@ jobs:
             echo '::error::Release did not publish its verified test results directory.'
             exit 1
           fi
+      - name: Archive the checked Release app for Sequoia
+        id: archive_sequoia
+        env:
+          RELEASE_APP: ${{ steps.checks.outputs.release_app }}
+        run: |
+          archive="moon-rabbit-sequoia-$GITHUB_RUN_ATTEMPT.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$RELEASE_APP" "$RUNNER_TEMP/$archive"
+          printf 'name=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - name: Upload the Release app for Sequoia
+        id: upload_sequoia
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/${{ steps.archive_sequoia.outputs.name }}
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
       - name: Save failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -273,9 +294,39 @@ jobs:
             .build/check.*/Tests-Release.xcresult/
             ${{ runner.temp }}/release.log
 
+  sequoia:
+    name: Release startup on macOS Sequoia
+    needs: release
+    runs-on: macos-15
+    timeout-minutes: 5
+    env:
+      DEVELOPER_DIR: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.release.outputs.sequoia_artifact }}
+          path: ${{ runner.temp }}/sequoia
+          skip-decompress: true
+      - name: Launch the checked Release app with a fixture shell
+        env:
+          RELEASE_ARCHIVE: ${{ needs.release.outputs.sequoia_archive }}
+        run: |
+          macos_version="$(sw_vers -productVersion)"
+          architecture="$(uname -m)"
+          if [[ "$macos_version" != 15.* || "$architecture" != arm64 ]]; then
+            echo "::error::Expected an Apple silicon Mac running Sequoia. Found macOS $macos_version ($architecture)."
+            exit 1
+          fi
+          staging="$RUNNER_TEMP/sequoia"
+          ditto -x -k "$staging/$RELEASE_ARCHIVE" "$staging"
+          python3 -B scripts/check_release_startup.py "$staging/Moon Rabbit.app"
+
   quality:
     if: always()
-    needs: [debug, release, policy_changes, policy_mutation]
+    needs: [debug, release, sequoia, policy_changes, policy_mutation]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -284,6 +335,7 @@ jobs:
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
           RELEASE_RESULT: ${{ needs.release.result }}
+          SEQUOIA_RESULT: ${{ needs.sequoia.result }}
           POLICY_SELECTION_RESULT: ${{ needs.policy_changes.result }}
           POLICY_SELECTED: ${{ needs.policy_changes.outputs.selected }}
           POLICY_MUTATION_RESULT: ${{ needs.policy_mutation.result }}
@@ -298,6 +350,10 @@ jobs:
           fi
           if [[ "$DEBUG_RESULT" != success || "$RELEASE_RESULT" != "$expected_release" ]]; then
             echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected success and $expected_release."
+            exit 1
+          fi
+          if [[ "$SEQUOIA_RESULT" != "$expected_release" ]]; then
+            echo "::error::Sequoia startup finished as $SEQUOIA_RESULT. Expected $expected_release."
             exit 1
           fi
           expected_mutation=skipped

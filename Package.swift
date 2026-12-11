@@ -25,7 +25,7 @@ if includesSwiftTermParser {
 }
 
 let package = Package(
-    name: "MoonRabbit", platforms: [.macOS(.v26)], dependencies: dependencies,
+    name: "MoonRabbit", platforms: [.macOS(.v15)], dependencies: dependencies,
     targets: [
         .target(name: "MoonRabbit", path: "Sources/Policy", swiftSettings: swiftSettings),
         tests,

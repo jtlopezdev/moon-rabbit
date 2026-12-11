@@ -263,7 +263,7 @@ TESTS
 
 check_release() {
     local release_app release_executable release_info release_version release_build
-    local release_archs release_macos release_symbols activation_probe release_test_selection
+    local release_archs release_macos release_bundle_macos release_icon release_symbols activation_probe release_test_selection
     local release_test_options release_tests identifier release_test_results
     local expected_version="${MOON_RABBIT_RELEASE_VERSION:-}"
     local expected_build="${MOON_RABBIT_RELEASE_BUILD_NUMBER:-}"
@@ -311,10 +311,18 @@ check_release() {
     [[ "$(plutil -extract CFBundleIconName raw -o - "$release_info")" == MoonRabbit &&
         -s "$release_app/Contents/Resources/Assets.car" ]] ||
         fail "Release must contain the compiled Moon Rabbit app icon."
+    release_icon="$(plutil -extract CFBundleIconFile raw -expect string -o - "$release_info")" ||
+        fail "Release must declare its app icon for macOS Sequoia."
+    [[ "${release_icon%.icns}" == MoonRabbit && -s "$release_app/Contents/Resources/MoonRabbit.icns" ]] ||
+        fail "Release must contain the Moon Rabbit icon for macOS Sequoia."
     release_archs="$(xcrun lipo -archs "$release_executable")"
     [[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
     release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
-    [[ "$release_macos" == 26.0 ]] || fail "Release must target macOS 26.0. Found: $release_macos"
+    [[ "$release_macos" == 15.0 ]] || fail "Release must target macOS 15.0. Found: $release_macos"
+    release_bundle_macos="$(plutil -extract LSMinimumSystemVersion raw -expect string -o - "$release_info")" ||
+        fail "Release must declare its minimum macOS version in Info.plist."
+    [[ "$release_bundle_macos" == "$release_macos" ]] ||
+        fail "Release Info.plist requires macOS $release_bundle_macos. Expected $release_macos."
     release_symbols="$release_app.dSYM"
     [[ -s "$release_symbols/Contents/Resources/DWARF/Moon Rabbit" ]] ||
         fail "The Release build must include a Moon Rabbit dSYM."
