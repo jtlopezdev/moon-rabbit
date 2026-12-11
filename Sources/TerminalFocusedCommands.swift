@@ -18,7 +18,7 @@ extension TerminalApplicationDelegate {
     func validateFocusedTerminalCommand(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(clearScrollback(_:)):
-            return focusedCommandSession?.canClearScrollback == true
+            return focusedCommandSession?.hasScrollableHistory == true
         case #selector(exportScrollback(_:)): return exportSource != nil
         case #selector(useSelectionForFind(_:)):
             return focusedCommandSession?.hasTextSelection == true
@@ -31,7 +31,7 @@ extension TerminalApplicationDelegate {
     }
 
     @objc func clearScrollback(_ item: NSMenuItem) {
-        guard let session = focusedCommandSession, session.canClearScrollback else { return }
+        guard let session = focusedCommandSession, session.hasScrollableHistory else { return }
         session.clearScrollback()
     }
 

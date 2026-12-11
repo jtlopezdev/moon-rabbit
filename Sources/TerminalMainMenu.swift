@@ -17,7 +17,9 @@ extension TerminalApplicationDelegate {
 
 extension TerminalApplicationDelegate {
     func makeMenu(windowMenu: NSMenu) -> NSMenu {
-        let menu = NSMenu()
+        let menu = TerminalMainMenu { [weak self] windowNumber in
+            self?.canNavigatePrompt(in: windowNumber) == true
+        }
         let application = makeApplicationMenu()
         for submenu in [application, makeFileMenu(), makeEditMenu(), makeViewMenu(), windowMenu] {
             let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
@@ -25,6 +27,15 @@ extension TerminalApplicationDelegate {
             menu.addItem(item)
         }
         return menu
+    }
+
+    private func canNavigatePrompt(in windowNumber: Int) -> Bool {
+        guard let controller = activeController, let window = controller.window else {
+            return false
+        }
+        let isSourceWindow =
+            windowNumber > 0 ? window.windowNumber == windowNumber : window.isKeyWindow
+        return isSourceWindow && controller.focusedCommandSession?.hasScrollableHistory == true
     }
 
     private func makeFileMenu() -> NSMenu {
@@ -103,6 +114,38 @@ extension TerminalApplicationDelegate {
         case .window(let window): window.performClose(sender)
         case nil: break
         }
+    }
+}
+
+private final class TerminalMainMenu: NSMenu {
+    private let canNavigatePrompt: @MainActor @Sendable (Int) -> Bool
+
+    init(canNavigatePrompt: @escaping @MainActor @Sendable (Int) -> Bool) {
+        self.canNavigatePrompt = canNavigatePrompt
+        super.init(title: "")
+    }
+
+    required init(coder: NSCoder) {
+        canNavigatePrompt = { _ in false }
+        super.init(coder: coder)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers
+        if modifiers == .command,
+            key == TerminalHistoryAction.previousPromptKey
+                || key == TerminalHistoryAction.nextPromptKey
+        {
+            let windowNumber = event.windowNumber
+            let canNavigatePrompt = self.canNavigatePrompt
+            // NSMenu can claim the key even when the corresponding item is unavailable.
+            // AppKit and SwiftTerm check application key equivalents on the main thread.
+            guard MainActor.assumeIsolated({ canNavigatePrompt(windowNumber) }) else {
+                return false
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 

@@ -177,7 +177,7 @@ struct AppFixture {
         return split
     }
 
-    private func keyEvent(
+    func keyEvent(
         _ key: String, keyCode: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags,
         eventType: NSEvent.EventType = .keyDown
     ) throws -> NSEvent {

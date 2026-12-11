@@ -49,23 +49,10 @@ extension TerminalWindowTests {
 
     @Test
     func promptMenuItemsMoveBetweenMarkedRows() async throws {
-        let app = AppFixture(
-            shellFixture(
-                #"""
-                for name in first second; do
-                    printf '\033]133;A\007%s-prompt> \033]133;B\007command\n' "$name"
-                    printf '\033]133;C\007'
-                    for line in $(/usr/bin/jot 100); do printf '%s-output-%s\n' "$name" "$line"; done
-                    printf '\033]133;D;0\007'
-                done
-                printf '\033]133;A\007history-ready\n'
-                IFS= read -r line
-                """#))
+        let app = AppFixture(promptHistory)
         defer { app.close() }
         let terminal = try #require(app.delegate.controllers.first?.terminal)
-        try await waitFor("current prompt at the bottom") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
-        }
+        try await waitForPromptHistory(in: terminal)
 
         try app.performHistoryItem("Previous Prompt")
         #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
@@ -75,6 +62,107 @@ extension TerminalWindowTests {
         #expect(terminal.visibleRowsText(0..<1) == ["first-prompt> command"])
         try app.performHistoryItem("Next Prompt")
         #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
+    }
+
+    @Test
+    func promptShortcutsMoveOnlyTheFocusedSplit() async throws {
+        let app = AppFixture(promptHistory)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        let original = controller.terminal
+        let focused = try app.splitRight(in: controller)
+        try await waitForPromptHistory(in: original)
+        try await waitForPromptHistory(in: focused)
+        let originalTopRow = original.visibleRowsText(0..<1)
+
+        try app.type("\u{F700}", keyCode: 126, in: focused, modifiers: .command)
+        #expect(focused.visibleRowsText(0..<1) == ["second-prompt> command"])
+        try app.press("\u{F700}", keyCode: 126, in: window)
+        #expect(focused.visibleRowsText(0..<1) == ["first-prompt> command"])
+        try app.press("\u{F701}", keyCode: 125, in: window)
+        #expect(focused.visibleRowsText(0..<1) == ["second-prompt> command"])
+        #expect(original.visibleRowsText(0..<1) == originalTopRow)
+        #expect(window.firstResponder === focused)
+    }
+
+    @Test
+    func promptShortcutLeavesFindFieldFocused() async throws {
+        let app = AppFixture(promptHistory)
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let window = try #require(terminal.window)
+        try await waitForPromptHistory(in: terminal)
+        try app.press("f", keyCode: 3, in: window)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        let topRow = terminal.visibleRowsText(0..<1)
+
+        try expectPromptShortcutHandled(false, in: window, app: app)
+        try app.type("\u{F700}", keyCode: 126, in: editor, modifiers: .command)
+        #expect(window.firstResponder === editor)
+        #expect(terminal.visibleRowsText(0..<1) == topRow)
+    }
+
+    @Test
+    func promptShortcutLeavesAlternateScreenAlone() async throws {
+        let app = AppFixture(promptHistory)
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let window = try #require(terminal.window)
+        try await waitForPromptHistory(in: terminal)
+        terminal.send(txt: "alternate\n")
+        try await waitFor("the fixture enters the alternate screen") {
+            terminal.visibleRowsText(0..<1) == ["alternate screen"]
+        }
+
+        try expectPromptShortcutHandled(false, in: window, app: app)
+        try app.type("\u{F700}", keyCode: 126, in: terminal, modifiers: .command)
+        terminal.send(txt: "\n")
+        try await waitFor("the fullscreen child receives Command-Up") {
+            terminal.visibleRowsText(0..<1) == ["received Kitty Up"]
+        }
+        terminal.send(txt: "\n")
+        try await waitForPromptHistory(in: terminal)
+        try expectPromptShortcutHandled(true, in: window, app: app)
+        #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
+    }
+
+    var promptHistory: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            /bin/stty -echo || exit 1
+            for name in first second; do
+                printf '\033]133;A\007%s-prompt> \033]133;B\007command\n' "$name"
+                printf '\033]133;C\007'
+                for line in $(/usr/bin/jot 100); do printf '%s-output-%s\n' "$name" "$line"; done
+                printf '\033]133;D;0\007'
+            done
+            printf '\033]133;A\007history-ready\n'
+            if IFS= read -r line && [ "$line" = alternate ]; then
+                printf '\033[?1049h\033[Halternate screen\n\033[>1u'
+                IFS= read -r line
+                if [ "$line" = "$(printf '\033[1;9A')" ]; then
+                    printf '\033[Hreceived Kitty Up\n'
+                fi
+                IFS= read -r line
+                printf '\033[<u\033[?1049l'
+                IFS= read -r line
+            fi
+            """#)
+    }
+
+    func waitForPromptHistory(in terminal: LocalProcessTerminalView) async throws {
+        try await waitFor("current prompt at the bottom") {
+            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
+        }
+    }
+
+    private func expectPromptShortcutHandled(
+        _ handled: Bool, in window: NSWindow, app: AppFixture
+    ) throws {
+        let event = try app.keyEvent("\u{F700}", keyCode: 126, in: window, modifiers: .command)
+        let menu = try #require(app.application.mainMenu)
+        #expect(menu.performKeyEquivalent(with: event) == handled)
     }
 
     @Test

@@ -34,6 +34,7 @@ Drop an image file or the floating macOS screenshot thumbnail into the pane to i
 | Select the last tab | ⌘9 |
 | Find text in the active pane’s output | ⌘F |
 | Use selected terminal text as the Find query | ⌘E |
+| Jump to the previous or next marked shell prompt | ⌘↑ / ⌘↓ |
 | Clear the focused pane’s scrollback and keep its live screen | ⌘K |
 | Export the focused pane’s scrollback and screen to a text file | ⌘⇧S |
 

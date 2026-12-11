@@ -4,6 +4,9 @@
 import AppKit
 
 enum TerminalHistoryAction {
+    static let previousPromptKey = "\u{F700}"
+    static let nextPromptKey = "\u{F701}"
+
     case previousPrompt
     case nextPrompt
     case lastFailedCommand
@@ -74,14 +77,14 @@ extension TerminalApplicationDelegate {
 
     private func addHistoryItems(to menu: NSMenu) {
         let action = #selector(navigateTerminalHistory(_:))
-        let commands: [(String, TerminalHistoryAction)] = [
-            ("Previous Prompt", .previousPrompt),
-            ("Next Prompt", .nextPrompt),
-            ("Jump to Last Failed Command", .lastFailedCommand),
-            ("Select Last Command Output", .selectLastCommandOutput),
+        let commands: [(title: String, command: TerminalHistoryAction, key: String)] = [
+            ("Previous Prompt", .previousPrompt, TerminalHistoryAction.previousPromptKey),
+            ("Next Prompt", .nextPrompt, TerminalHistoryAction.nextPromptKey),
+            ("Jump to Last Failed Command", .lastFailedCommand, ""),
+            ("Select Last Command Output", .selectLastCommandOutput, ""),
         ]
-        for (title, command) in commands {
-            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        for (title, command, key) in commands {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
             item.target = self
             item.representedObject = command
         }
