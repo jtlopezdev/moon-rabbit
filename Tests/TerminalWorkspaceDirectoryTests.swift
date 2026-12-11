@@ -38,7 +38,7 @@ extension TerminalWindowTests {
         try quitWorkspace(app)
         let data = try #require(defaults.data(forKey: "terminalWorkspace"))
         let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
-        try #require(snapshot.directories == ["/private/etc"])
+        try #require(snapshot.groups.map(\.directories) == [["/private/etc"]])
     }
 
     private func changeReportedDirectory(

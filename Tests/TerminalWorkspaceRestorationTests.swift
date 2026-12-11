@@ -63,7 +63,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func quitSavesTheActiveWindowWhenSeveralAreOpen() async throws {
+    func quitSavesEveryWindowAndTracksTheFrontWindow() async throws {
         let defaults = AppFixture.isolatedDefaults()
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
@@ -73,6 +73,7 @@ extension TerminalWindowTests {
         try #require(app.delegate.controllers.count == 2)
         let second = try #require(app.delegate.controllers.last)
         let secondWindow = try #require(second.window)
+        try await changeWorkspaceDirectory(in: first.terminal, to: "/private/var")
         try await changeWorkspaceDirectory(in: second.terminal, to: "/private/etc")
         secondWindow.makeKeyAndOrderFront(nil)
         try #require(app.delegate.activeController === second)
@@ -80,7 +81,9 @@ extension TerminalWindowTests {
         try quitWorkspace(app)
         let data = try #require(defaults.data(forKey: workspaceKey))
         let saved = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
-        #expect(saved.directories == ["/private/etc"])
+        #expect(saved.version == 2)
+        #expect(saved.groups.map(\.directories) == [["/private/var"], ["/private/etc"]])
+        #expect(saved.frontGroup == 1)
     }
 
     @Test
@@ -184,7 +187,9 @@ extension TerminalWindowTests {
         _ directories: [String?], selectedTab: Int, in defaults: UserDefaults
     ) throws {
         try seedWorkspace(
-            TerminalWorkspaceSnapshot(directories: directories, selectedTab: selectedTab),
+            TerminalWorkspaceSnapshot(groups: [
+                .init(directories: directories, selectedTab: selectedTab)
+            ]),
             in: defaults)
     }
 

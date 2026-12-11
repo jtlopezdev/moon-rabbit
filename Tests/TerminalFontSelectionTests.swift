@@ -70,9 +70,11 @@ extension TerminalWindowTests {
             try selectTerminalFont("Menlo", in: app)
         }
         try seedWorkspace(
-            TerminalWorkspaceSnapshot(
-                directories: [nil], selectedTab: 0,
-                splits: [0: .init(direction: .below, directory: nil, selectsSecondary: false)]),
+            TerminalWorkspaceSnapshot(groups: [
+                .init(
+                    directories: [nil], selectedTab: 0,
+                    splits: [0: .init(direction: .below, directory: nil, selectsSecondary: false)])
+            ]),
             in: defaults)
         let reopened = AppFixture(fontSelectionShell, defaults: defaults)
         defer { reopened.close() }

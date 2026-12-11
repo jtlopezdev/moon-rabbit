@@ -45,9 +45,13 @@ extension TerminalWindowTests {
         let defaults = AppFixture.isolatedDefaults()
         let missing = "/private/tmp/\(UUID().uuidString)"
         try seedWorkspace(
-            TerminalWorkspaceSnapshot(
-                directories: ["/private/var"], selectedTab: 0,
-                splits: [0: .init(direction: .right, directory: missing, selectsSecondary: true)]),
+            TerminalWorkspaceSnapshot(groups: [
+                .init(
+                    directories: ["/private/var"], selectedTab: 0,
+                    splits: [
+                        0: .init(direction: .right, directory: missing, selectsSecondary: true)
+                    ])
+            ]),
             in: defaults)
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
@@ -63,11 +67,14 @@ extension TerminalWindowTests {
     func closingARestoredPaneSavesTheSurvivorAsOnePane() async throws {
         let defaults = AppFixture.isolatedDefaults()
         try seedWorkspace(
-            TerminalWorkspaceSnapshot(
-                directories: ["/private/var"], selectedTab: 0,
-                splits: [
-                    0: .init(direction: .below, directory: "/private/etc", selectsSecondary: false)
-                ]),
+            TerminalWorkspaceSnapshot(groups: [
+                .init(
+                    directories: ["/private/var"], selectedTab: 0,
+                    splits: [
+                        0: .init(
+                            direction: .below, directory: "/private/etc", selectsSecondary: false)
+                    ])
+            ]),
             in: defaults)
         try await closeAndSaveWorkspacePane(in: defaults)
         let app = AppFixture(workspaceShell, defaults: defaults)
@@ -105,7 +112,9 @@ extension TerminalWindowTests {
             direction: direction, directory: "/private/etc", selectsSecondary: false,
             dividerFraction: fraction)
         try seedWorkspace(
-            .init(directories: ["/private/var"], selectedTab: 0, splits: [0: saved]), in: defaults)
+            .init(groups: [.init(directories: ["/private/var"], selectedTab: 0, splits: [0: saved])]
+            ),
+            in: defaults)
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
         let tab = try #require(app.delegate.controllers.first)
@@ -221,7 +230,7 @@ extension TerminalWindowTests {
 
     private func expectRestoredDivider(in split: NSSplitView, saved: SplitGeometry) throws {
         let restored = try splitGeometry(in: split)
-        try #require(restored.extent != saved.extent)
+        #expect(abs(restored.extent - saved.extent) <= 1)
         #expect(abs(restored.fraction - saved.fraction) < 0.01)
     }
 
