@@ -31,13 +31,12 @@ extension TerminalApplicationDelegate {
         case .attentionChanged:
             refreshAttentionDockBadge()
             refreshPanePicker()
+            notifications?.attentionChanged(in: pane)
         case .contextChanged:
             refreshPanePicker()
-            return
-        case .requested:
-            break
+        case .requested(let message):
+            notifications?.request(message, from: pane)
         }
-        notifications?.receive(event, from: pane)
     }
 
     private func refreshAttentionDockBadge() {
