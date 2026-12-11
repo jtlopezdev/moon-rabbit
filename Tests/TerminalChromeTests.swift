@@ -96,7 +96,7 @@ extension TerminalWindowTests {
         }
         _ = try expectNativeTabRow(in: second)
         try expectUnobscuredGrid(secondController)
-        second.performClose(nil)
+        try await closeChromeTab(secondController, in: app)
         try await waitFor("the native tab row to close with the second tab") {
             first.tabGroup?.isTabBarVisible != true
         }
@@ -117,15 +117,13 @@ extension TerminalWindowTests {
         let windowWidth = second.frame.width
         let thirdController = try openChromeTab(from: second, in: app)
         let third = try #require(thirdController.window)
-        try await waitFor("the third tab to join the group with its shell in the foreground") {
+        try await waitFor("the third tab to join the group") {
             group.windows.count == 3 && group.selectedWindow === third
-                && thirdController.activePane.session.foregroundActivity() == .shell
         }
         #expect(third.tabGroup === group)
         #expect(third.frame.width == windowWidth)
 
-        third.performClose(nil)
-        try #require(app.delegate.pendingClosePrompt == nil)
+        try await closeChromeTab(thirdController, in: app)
         try await waitFor("two native tabs to remain after closing the third") {
             group.windows.count == 2 && group.isTabBarVisible
         }
@@ -206,6 +204,18 @@ extension TerminalWindowTests {
         try app.press("t", keyCode: 17, in: window)
         try #require(app.delegate.controllers.count == previousCount + 1)
         return try #require(app.delegate.controllers.last)
+    }
+
+    private func closeChromeTab(_ controller: TerminalWindowController, in app: AppFixture)
+        async throws
+    {
+        let window = try #require(controller.window)
+        try await waitFor("the selected tab to have its shell in the foreground") {
+            window.tabGroup?.selectedWindow === window
+                && controller.activePane.session.foregroundActivity() == .shell
+        }
+        window.performClose(nil)
+        try #require(app.delegate.pendingClosePrompt == nil)
     }
 
     private func nativeTabRow(in window: NSWindow) -> NSTitlebarAccessoryViewController? {

@@ -87,7 +87,7 @@
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = ();
-			inputPaths = ("$(SRCROOT)/scripts/stamp-build-revision");
+			inputPaths = ("$(SRCROOT)/scripts/stamp-build-revision", "$(SRCROOT)/scripts/swiftterm-integrity");
 			name = "Stamp build revision";
 			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MoonRabbitBuildRevision.txt");
 			runOnlyForDeploymentPostprocessing = 0;

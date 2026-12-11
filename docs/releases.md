@@ -18,7 +18,7 @@ The first public release uses the MoonRabbit app target’s `MARKETING_VERSION` 
 
 Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the complete history of the selected `main` commit. The build number increases as `main` advances, and rebuilding the same commit keeps its build number. Download filenames include the workflow run and attempt to distinguish repeat builds. [Apple’s bundle version guide](https://developer.apple.com/help/glossary/build-string/) · [GitHub’s run variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
 
-**Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes, and `unknown` means the build had no Git revision. Packaging requires the app's stamped commit to match the clean checkout used for the bundled source.
+**Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes or the build could not verify SwiftTerm against the pin. Restore the [pinned inputs](development.md#swiftterm-integration) and rebuild before packaging. A build with no Git revision shows `unknown`. Packaging requires the app's stamped commit to match the clean checkout used for the bundled source.
 
 ## Classify pull requests while reviewing them
 

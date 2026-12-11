@@ -4,10 +4,11 @@
 """Loopback Responses API fixture for the real Codex CLI smoke test."""
 
 import argparse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
 import re
+from socketserver import TCPServer
 
 
 QUESTION = {
@@ -154,8 +155,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port_file", nargs="?", type=Path)
     arguments = parser.parse_args()
-    with HTTPServer(("127.0.0.1", 0), ResponsesHandler) as server:
-        port = str(server.server_port)
+    # HTTPServer performs a hostname lookup before publishing the numeric loopback port.
+    with TCPServer(("127.0.0.1", 0), ResponsesHandler) as server:
+        port = str(server.server_address[1])
         if arguments.port_file is not None:
             arguments.port_file.write_text(f"{port}\n", encoding="ascii")
         print(port, flush=True)
