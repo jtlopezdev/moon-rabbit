@@ -65,7 +65,7 @@ def exercise_startup(executable, probe, shell, directory):
 
 def compile_fixture(source, output, *flags):
     subprocess.run(
-        ["xcrun", "--sdk", "macosx", "clang", "-arch", "arm64", "-mmacosx-version-min=26.0",
+        ["xcrun", "--sdk", "macosx", "clang", "-arch", "arm64", "-mmacosx-version-min=15.0",
          "-Wall", "-Wextra", "-Werror", *flags, source, "-o", output],
         env={**os.environ, "TMPDIR": str(output.parent)},
         check=True,

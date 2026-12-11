@@ -12,6 +12,8 @@ For fast feedback, run `make test-policy` to test the Swift policy directly. Run
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage. It launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. It also runs the terminal host event regressions in an optimized build with coverage disabled. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
+On regular Quality runs, the Release job builds on Tahoe with the pinned Xcode and sends its checked app to the Apple-silicon `macos-15` runner. The build uses a test feed URL so startup also exercises the Sparkle menu. The Sequoia job compiles the startup fixtures with the runner's toolchain and runs the check against the Tahoe-built app. Both jobs must pass.
+
 Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
 | Automated gate | Requirement |

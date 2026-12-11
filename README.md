@@ -8,7 +8,7 @@ Moon Rabbit is a native Mac terminal that opens your usual shell and gives you t
 
 Download Moon Rabbit from [GitHub Releases](https://github.com/jtlopezdev/moon-rabbit/releases). Open the DMG and drag **Moon Rabbit.app** onto **Applications**. For a ZIP release, unzip it and move the app to **Applications**.
 
-You can also [build it from source](#run-locally). Moon Rabbit requires a Mac with Apple silicon and macOS Tahoe 26 or later.
+You can also [build it from source](#run-locally). The current source targets Apple silicon and macOS 15 Sequoia or later. Check the release notes for the macOS requirement of each download.
 
 If your copy has **Moon Rabbit > Check for Updates…**, you can install updates inside the app. Moon Rabbit also checks in the background and asks before installing.
 

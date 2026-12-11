@@ -158,7 +158,7 @@ def main(argv=None):
         directory = Path(temporary)
         startup = directory / "StartProbe.o"
         probe = directory / "WindowProbe.dylib"
-        target = f"{RELEASE_ARCHITECTURE}-apple-macos26.0"
+        target = f"{RELEASE_ARCHITECTURE}-apple-macos15.0"
         subprocess.run(["xcrun", "clang", "-target", target, "-Wall", "-Werror", "-c",
                         HERE / "StartProbe.c", "-o", startup], check=True)
         subprocess.run(["xcrun", "swiftc", "-target", target, "-swift-version", "6", "-O",

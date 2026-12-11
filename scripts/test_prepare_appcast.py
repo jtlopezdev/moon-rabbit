@@ -22,12 +22,12 @@ class PrepareAppcastTests(unittest.TestCase):
         dmg = self.root / "moon-rabbit-0.2.0-build-229-arm64-run-6-1.dmg"
         dmg.write_bytes(b"notarized disk image")
         self.asset = Asset(dmg, hashlib.sha256(dmg.read_bytes()).hexdigest(), dmg.name)
-        self.release = Release("v0.2.0", "229", "26.0", dmg.name, dmg.stat().st_size)
+        self.release = Release("v0.2.0", "229", "15.0", dmg.name, dmg.stat().st_size)
         self.url = f"https://github.com/{self.repo}/releases/download/v0.2.0/{dmg.name}"
         self.signature = base64.b64encode(bytes(64)).decode()
 
     def write_feed(self, path, *, build="229", version="0.2.0", url=None, size=None, signature=None,
-                   minimum_macos="26.0", architecture="arm64"):
+                   minimum_macos="15.0", architecture="arm64"):
         path.write_text(
             '<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>'
             f"<sparkle:version>{build}</sparkle:version><sparkle:shortVersionString>{version}</sparkle:shortVersionString>"
@@ -44,7 +44,7 @@ class PrepareAppcastTests(unittest.TestCase):
         self.assertEqual(verify_entry(self.feed, self.release, self.url), self.signature)
         for changes in (
             {"build": "230"}, {"version": "0.3.0"}, {"url": "https://example.com/wrong"},
-            {"size": 43}, {"signature": ""}, {"minimum_macos": "26.1"}, {"architecture": "x86_64"},
+            {"size": 43}, {"signature": ""}, {"minimum_macos": "26.0"}, {"architecture": "x86_64"},
         ):
             with self.subTest(changes=changes), self.assertRaises(ReleaseError):
                 self.write_feed(self.feed, **changes)
