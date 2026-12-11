@@ -49,9 +49,7 @@ extension TerminalWindowTests {
         let first = try #require(app.delegate.controllers.first)
         let window = try #require(first.window)
         let original = first.terminal
-        let companion = try app.splitRight(in: first)
-        companion.send(txt: "codex-answer\n")
-        try await waitFor("the companion pane title") { window.title == "Fixture answered" }
+        try await prepareSplitNotificationSource(in: first, app: app)
         try app.press("t", keyCode: 17, in: window)
         let other = try #require(app.delegate.controllers.last?.window)
         let group = try #require(window.tabGroup)
@@ -68,6 +66,19 @@ extension TerminalWindowTests {
         #expect(group.selectedWindow === other)
         center.receive(action: UNNotificationDefaultActionIdentifier, paneID: paneID)
         #expect(group.selectedWindow === window && window.firstResponder === original)
+    }
+
+    private func prepareSplitNotificationSource(
+        in controller: TerminalWindowController, app: AppFixture
+    ) async throws {
+        // Await the shell after it has changed to its launch directory, before Split samples it.
+        try await ProgramBadgeFixture.writeLine(
+            "notification-source-ready", in: controller.terminal)
+        let companion = try app.splitRight(in: controller)
+        companion.send(txt: "codex-answer\n")
+        try await waitFor("the companion pane title") {
+            controller.window?.title == "Fixture answered"
+        }
     }
 
     private func expectBackgroundProgramNotice(
