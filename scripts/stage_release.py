@@ -11,6 +11,9 @@ import sys
 from urllib.parse import urlencode
 
 
+APPCAST_NAME = "appcast.xml"
+
+
 class ReleaseError(Exception):
     pass
 
@@ -38,10 +41,11 @@ class Candidate:
     app: Asset
     source: Asset
     symbols: Asset
+    appcast: Asset
 
     @property
     def assets(self):
-        return self.app, self.source, self.symbols
+        return self.app, self.source, self.symbols, self.appcast
 
     @property
     def tag(self):
@@ -51,7 +55,7 @@ class Candidate:
     def marker(self):
         # Record the expected bytes before any uploads so an empty draft is safe to resume.
         checksums = " ".join(asset.sha256 for asset in self.assets)
-        return f"<!-- moon-rabbit-release: {checksums} -->"
+        return f"<!-- moon-rabbit-release: {self.commit} {checksums} -->"
 
 
 def gh(*args, input_text=None):
@@ -65,22 +69,22 @@ def list_api(endpoint):
     return [item for page in pages for item in page]
 
 
-def verify_tag(repository, candidate):
-    tag_ref = f"refs/tags/{candidate.tag}"
-    references = list_api(f"{repository}/git/matching-refs/tags/{candidate.tag}?per_page=100")
+def verify_tag(repository, tag, commit, *, required=False):
+    tag_ref = f"refs/tags/{tag}"
+    references = list_api(f"{repository}/git/matching-refs/tags/{tag}?per_page=100")
     target = next((ref["object"] for ref in references if ref["ref"] == tag_ref), None)
     if target is None:
+        if required:
+            raise ReleaseError(f"Published release {tag} is missing its tag.")
         return
     while target["type"] == "tag":
-        tag = json.loads(gh("api", f"{repository}/git/tags/{target['sha']}"))
-        target = tag["object"]
-    if target["type"] != "commit" or target["sha"] != candidate.commit:
-        raise ReleaseError(f"Tag {candidate.tag} points to a different commit.")
+        annotated_tag = json.loads(gh("api", f"{repository}/git/tags/{target['sha']}"))
+        target = annotated_tag["object"]
+    if target["type"] != "commit" or target["sha"] != commit:
+        raise ReleaseError(f"Tag {tag} points to a different commit.")
 
 
-def find_release(repository, tag):
-    # The get-by-tag endpoint is for published releases. An authenticated list includes drafts.
-    releases = list_api(f"{repository}/releases?per_page=100")
+def find_release(releases, tag):
     matches = [release for release in releases if release["tag_name"] == tag]
     if len(matches) > 1:
         raise ReleaseError(f"More than one GitHub release uses {tag}.")
@@ -108,13 +112,17 @@ def missing_assets(release, candidate):
     if candidate.marker not in (release["body"] or "").splitlines():
         raise ReleaseError(f"Draft {candidate.tag} was created for a different build or outside this workflow.")
 
+    return unmatched_assets(release, candidate)
+
+
+def unmatched_assets(release, candidate):
     missing = {asset.path.name: asset for asset in candidate.assets}
     for uploaded in release["assets"]:
         expected = missing.pop(uploaded["name"], None)
         if expected is None:
-            raise ReleaseError(f"Draft {candidate.tag} has an unexpected asset named {uploaded['name']}.")
+            raise ReleaseError(f"Release {candidate.tag} has an unexpected asset named {uploaded['name']}.")
         if uploaded["state"] != "uploaded" or uploaded["digest"] != f"sha256:{expected.sha256}":
-            raise ReleaseError(f"Draft asset {expected.path.name} does not match the signed build checksum.")
+            raise ReleaseError(f"Release asset {expected.path.name} does not match the signed build checksum.")
     return list(missing.values())
 
 
@@ -122,9 +130,10 @@ def upload_assets(release, assets):
     upload_url = release["upload_url"].removesuffix("{?name,label}")
     for asset in assets:
         query = urlencode({"name": asset.path.name, "label": asset.label})
+        content_type = "application/xml" if asset.path.name == APPCAST_NAME else "application/octet-stream"
         gh(
             "api", f"{upload_url}?{query}", "--method", "POST",
-            "--header", "Content-Type: application/octet-stream", "--input", str(asset.path),
+            "--header", f"Content-Type: {content_type}", "--input", str(asset.path),
         )
 
 
@@ -133,8 +142,9 @@ def stage_release(repo, candidate):
         asset.verify_file()
 
     repository = f"repos/{repo}"
-    verify_tag(repository, candidate)
-    release = find_release(repository, candidate.tag)
+    verify_tag(repository, candidate.tag, candidate.commit)
+    # The get-by-tag endpoint is for published releases. An authenticated list includes drafts.
+    release = find_release(list_api(f"{repository}/releases?per_page=100"), candidate.tag)
     if release is None:
         release = create_draft(repository, candidate)
 
@@ -151,13 +161,16 @@ def main():
     parser = argparse.ArgumentParser(description="Stage a verified Moon Rabbit build as a GitHub release draft.")
     for name in (
         "repo", "commit", "version", "build", "minimum-macos", "quality-url", "run-url",
-        "app-sha256", "source-sha256", "symbols-sha256",
+        "app-sha256", "source-sha256", "symbols-sha256", "appcast-sha256",
     ):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--app", required=True, type=Path)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--symbols", required=True, type=Path)
+    parser.add_argument("--appcast", required=True, type=Path)
     args = parser.parse_args()
+    if args.appcast.name != APPCAST_NAME:
+        parser.error(f"The Sparkle asset must be named {APPCAST_NAME}.")
     notes = sys.stdin.read().strip() or "First public release of Moon Rabbit."
     notes += (
         "\n\n## Download\n\n"
@@ -176,6 +189,7 @@ def main():
         Asset(args.app, args.app_sha256, "Moon Rabbit for Apple silicon (.dmg)"),
         Asset(args.source, args.source_sha256, "Source code and dependencies (.zip)"),
         Asset(args.symbols, args.symbols_sha256, "Debug symbols (.zip)"),
+        Asset(args.appcast, args.appcast_sha256, "Sparkle update feed (.xml)"),
     )
     try:
         print(stage_release(args.repo, candidate))

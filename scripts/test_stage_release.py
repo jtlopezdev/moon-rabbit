@@ -39,7 +39,8 @@ class StageReleaseTests(unittest.TestCase):
         app = self.asset(directory / "app.dmg", b"notarized disk image", "App DMG")
         source = self.asset(directory / "app-source.zip", b"matching source", "Source ZIP")
         symbols = self.asset(directory / "app-symbols.zip", b"matching symbols", "Symbols ZIP")
-        self.candidate = Candidate("0.1.1", COMMIT, "Release notes\n\n- A fix", app, source, symbols)
+        appcast = self.asset(directory / "appcast.xml", b"matching appcast", "Sparkle XML")
+        self.candidate = Candidate("0.1.1", COMMIT, "Release notes\n\n- A fix", app, source, symbols, appcast)
         mock_gh = patch("stage_release.gh")
         self.gh = mock_gh.start()
         self.addCleanup(mock_gh.stop)
@@ -65,20 +66,20 @@ class StageReleaseTests(unittest.TestCase):
     def writes(self):
         return [call for call in self.gh.call_args_list if call.args[2:4] == ("--method", "POST")]
 
-    def upload_arguments(self, asset, encoded_label):
+    def upload_arguments(self, asset, encoded_label, content_type="application/octet-stream"):
         return (
             "api", f"{UPLOAD_URL}?name={asset.path.name}&label={encoded_label}", "--method", "POST",
-            "--header", "Content-Type: application/octet-stream", "--input", str(asset.path),
+            "--header", f"Content-Type: {content_type}", "--input", str(asset.path),
         )
 
     def test_creates_unpublished_draft_and_verifies_all_assets(self):
-        app, source, symbols = self.candidate.assets
+        app, source, symbols, appcast = self.candidate.assets
         draft = self.draft()
-        completed = self.draft(uploaded(app), uploaded(source), uploaded(symbols))
-        self.gh.side_effect = [pages(), pages(), json.dumps(draft), "", "", "", json.dumps(completed)]
+        completed = self.draft(*(uploaded(asset) for asset in self.candidate.assets))
+        self.gh.side_effect = [pages(), pages(), json.dumps(draft), "", "", "", "", json.dumps(completed)]
 
         self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
-        create, upload_app, upload_source, upload_symbols = self.writes()
+        create, upload_app, upload_source, upload_symbols, upload_appcast = self.writes()
         self.assertEqual(create.args, ("api", f"repos/{REPO}/releases", "--method", "POST", "--input", "-"))
         self.assertEqual(json.loads(create.kwargs["input_text"]), {
             "tag_name": "v0.1.1",
@@ -90,12 +91,13 @@ class StageReleaseTests(unittest.TestCase):
         self.assertEqual(upload_app.args, self.upload_arguments(app, "App+DMG"))
         self.assertEqual(upload_source.args, self.upload_arguments(source, "Source+ZIP"))
         self.assertEqual(upload_symbols.args, self.upload_arguments(symbols, "Symbols+ZIP"))
+        self.assertEqual(upload_appcast.args, self.upload_arguments(appcast, "Sparkle+XML", "application/xml"))
         self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
 
     def test_resumes_missing_source_without_replacing_other_assets_or_notes(self):
-        app, source, symbols = self.candidate.assets
-        partial = self.draft(uploaded(app), uploaded(symbols))
-        complete = self.draft(uploaded(app), uploaded(source), uploaded(symbols))
+        app, source, symbols, appcast = self.candidate.assets
+        partial = self.draft(uploaded(app), uploaded(symbols), uploaded(appcast))
+        complete = self.draft(*(uploaded(asset) for asset in self.candidate.assets))
         self.gh.side_effect = [
             pages(), pages(partial), "", json.dumps(complete),
         ]
@@ -146,9 +148,9 @@ class StageReleaseTests(unittest.TestCase):
         self.assertEqual(self.writes(), [])
 
     def test_checks_uploaded_digests_before_reporting_success(self):
-        app, source, symbols = self.candidate.assets
-        partial = self.draft(uploaded(app), uploaded(symbols))
-        corrupt = self.draft(uploaded(app), uploaded(source, digest="sha256:different"), uploaded(symbols))
+        app, source, symbols, appcast = self.candidate.assets
+        partial = self.draft(uploaded(app), uploaded(symbols), uploaded(appcast))
+        corrupt = self.draft(uploaded(app), uploaded(source, digest="sha256:different"), uploaded(symbols), uploaded(appcast))
         self.gh.side_effect = [pages(), pages(partial), "", json.dumps(corrupt)]
 
         with self.assertRaisesRegex(ReleaseError, "does not match"):

@@ -9,16 +9,16 @@ import os
 from pathlib import Path
 import plistlib
 import re
+from shutil import copy2
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as xml
 
-from stage_release import Asset, ReleaseError, gh
+from stage_release import APPCAST_NAME, Asset, ReleaseError, gh
 
 
 ROOT = Path(__file__).resolve().parent.parent
-FEED = ROOT / "updates/appcast.xml"
 SPARKLE_NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 SPARKLE_REPO = "sparkle-project/Sparkle"
 SPARKLE_PACKAGE = "Sparkle-for-Swift-Package-Manager.zip"
@@ -28,54 +28,28 @@ PACKAGE_LOCK = ROOT / "MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swi
 @dataclass(frozen=True)
 class Release:
     tag: str
-    build: int
+    build: str
+    minimum_macos: str
     name: str
     size: int
-    sha256: str
-    notes: str
-
-
-def select_release(release):
-    tag = release["tag_name"]
-    if release["draft"] or release["prerelease"] or not release["immutable"]:
-        raise ReleaseError("The latest release must be published, stable, and immutable.")
-    if not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag):
-        raise ReleaseError("The latest release must use a stable semantic version tag.")
-    dmgs = [asset for asset in release["assets"] if asset["name"].endswith(".dmg")]
-    if len(dmgs) != 1 or dmgs[0]["state"] != "uploaded":
-        raise ReleaseError("The release must have exactly one uploaded DMG.")
-    dmg, = dmgs
-    name = re.fullmatch(
-        rf"moon-rabbit-{re.escape(tag[1:])}-build-([1-9][0-9]*)-arm64-run-[0-9]+-[0-9]+\.dmg", dmg["name"],
-    )
-    digest = re.fullmatch(r"sha256:([a-f0-9]{64})", dmg["digest"] or "")
-    if name is None or digest is None or dmg["size"] <= 0:
-        raise ReleaseError("The DMG must match the signed workflow filename and have a GitHub SHA-256 digest.")
-    return Release(tag, int(name[1]), dmg["name"], dmg["size"], digest[1], release["body"] or "")
-
-
-def items(path):
-    return xml.parse(path).getroot().findall("channel/item")
-
-
-def current_build(path):
-    return max((int(item.findtext(SPARKLE_NS + "version")) for item in items(path)), default=0)
 
 
 def verify_entry(path, release, expected_url):
-    entries = items(path)
+    entries = xml.parse(path).getroot().findall("channel/item")
     if len(entries) != 1:
         raise ReleaseError("The generated appcast must contain exactly one release.")
     item, = entries
     enclosure = item.find("enclosure")
     if (
-        item.findtext(SPARKLE_NS + "version") != str(release.build)
+        item.findtext(SPARKLE_NS + "version") != release.build
         or item.findtext(SPARKLE_NS + "shortVersionString") != release.tag[1:]
+        or item.findtext(SPARKLE_NS + "minimumSystemVersion") != release.minimum_macos
+        or item.findtext(SPARKLE_NS + "hardwareRequirements") != "arm64"
         or enclosure is None
         or enclosure.get("url") != expected_url
         or enclosure.get("length") != str(release.size)
     ):
-        raise ReleaseError("The appcast entry does not match the published DMG.")
+        raise ReleaseError("The appcast entry does not match the notarized DMG.")
     signature = enclosure.get(SPARKLE_NS + "edSignature", "")
     if len(base64.b64decode(signature, validate=True)) != 64:
         raise ReleaseError("The appcast does not contain a valid Ed25519 signature field.")
@@ -110,53 +84,45 @@ def verify_signature(dmg, signature):
     )
 
 
-def prepare_feed(repo, release, key, verify_only):
+def prepare_feed(repo, release, asset, notes, key, destination):
+    if not key:
+        raise ReleaseError("Set SPARKLE_ED_PRIVATE_KEY in the sparkle-publishing environment.")
+    asset.verify_file()
     base_url = f"https://github.com/{repo}/releases"
     download_prefix = f"{base_url}/download/{release.tag}/"
-    expected_url = download_prefix + release.name
-    live_build = current_build(FEED)
-    if live_build > release.build:
-        raise ReleaseError("The latest release is older than the update already in the appcast.")
-    if live_build == release.build and not verify_only:
-        verify_entry(FEED, release, expected_url)
-        print(f"{release.tag} already appears in the appcast.")
-        return False
-    if not key:
-        raise ReleaseError("Set the SPARKLE_ED_PRIVATE_KEY secret in the sparkle-publishing environment.")
-
     with TemporaryDirectory() as temporary:
         directory = Path(temporary)
         updates = directory / "updates"
         updates.mkdir()
-        dmg = download(repo, release.tag, release.name, updates, release.sha256)
-        dmg.with_suffix(".md").write_text(release.notes, encoding="utf-8")
+        dmg = updates / release.name
+        copy2(asset.path, dmg)
+        dmg.with_suffix(".md").write_text(notes, encoding="utf-8")
         tools = sparkle_tools(directory)
         subprocess.run(
             [tools / "generate_appcast", "--ed-key-file", "-", "--maximum-deltas", "0", "--embed-release-notes",
              "--link", f"{base_url}/tag/{release.tag}", "--download-url-prefix", download_prefix, updates],
             input=key + "\n", text=True, check=True,
         )
-        appcast = updates / "appcast.xml"
-        signature = verify_entry(appcast, release, expected_url)
+        appcast = updates / APPCAST_NAME
+        signature = verify_entry(appcast, release, download_prefix + release.name)
         verify_signature(dmg, signature)
-        print(f"Verified the {release.tag} (build {release.build}) appcast against the published DMG.")
-        if verify_only:
-            return False
-        FEED.write_bytes(appcast.read_bytes())
-        return True
+        copy2(appcast, destination)
+        print(f"Verified the {release.tag} (build {release.build}) appcast against the notarized DMG.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate and verify Moon Rabbit’s stable Sparkle feed.")
-    parser.add_argument("repo")
-    parser.add_argument("--verify-only", action="store_true")
+    parser = argparse.ArgumentParser(description="Prepare the Sparkle appcast for a notarized Moon Rabbit DMG.")
+    for name in ("repo", "version", "build", "minimum-macos", "app-sha256"):
+        parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--app", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     key = os.environ.pop("SPARKLE_ED_PRIVATE_KEY", "")
     try:
-        release = select_release(json.loads(gh("api", f"repos/{args.repo}/releases/latest")))
-        changed = prepare_feed(args.repo, release, key, args.verify_only)
-        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-            print(f"tag={release.tag}\nchanged={str(changed).lower()}", file=output)
+        release = Release(f"v{args.version}", args.build, args.minimum_macos, args.app.name, args.app.stat().st_size)
+        asset = Asset(args.app, args.app_sha256, args.app.name)
+        notes = sys.stdin.read().strip() or "First public release of Moon Rabbit."
+        prepare_feed(args.repo, release, asset, notes, key, args.output)
     except (OSError, KeyError, ValueError, ReleaseError, subprocess.CalledProcessError, xml.ParseError) as error:
         sys.exit(str(error))
 

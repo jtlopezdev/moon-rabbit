@@ -54,12 +54,14 @@ base64 -i "/path/to/Developer ID Application.p12" | tr -d '\n' |
     gh secret set APPLE_CERTIFICATE_BASE64 --env macos-signing
 ```
 
+Set up a `sparkle-publishing` environment restricted to the `main` branch and add the existing Sparkle signing key as `SPARKLE_ED_PRIVATE_KEY`. Keep a secure backup of the key. [Sparkle key management](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)
+
 ## Build a signed release candidate
 
 1. Wait for Quality to pass on `main`. After the first release, the workflow stops before signing if the release range includes unclassified changes or has no changes labeled for release.
-2. Open **Actions > Signed macOS build > Run workflow** and select `main`. The workflow requires a passing Quality run for the selected commit. It signs the Release app with Hardened Runtime, packages and signs the disk image, then submits the DMG to Apple and staples the ticket to the DMG. It checks the disk image with Gatekeeper and mounts it read-only to verify the app and the Applications shortcut. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
-3. Open **Review the verified Moon Rabbit draft** in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches **Moon Rabbit for Apple silicon (.dmg)**, **Source code and dependencies (.zip)**, and **Debug symbols (.zip)**, then verifies their GitHub SHA-256 digests. The source ZIP contains the matching Moon Rabbit source, build scripts, and pinned SwiftTerm and Sparkle source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
-4. Review the draft notes and add any known issues. Rerun the draft job to upload missing files when the existing assets match the signed artifacts. The workflow stops on a conflicting draft, tag, or asset. Review any existing draft before superseding the candidate, then repeat the install checks with the replacement.
+2. Open **Actions > Moon Rabbit release > Run workflow**, select `main`, and leave the tag field empty. The workflow verifies the passing Quality run for the exact selected commit and builds the release with the same pinned Xcode. It signs the Release app with Hardened Runtime, packages and signs the disk image, then submits the DMG to Apple and staples the ticket to the DMG. It checks the disk image with Gatekeeper and mounts it read-only to verify the app and the Applications shortcut. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
+3. Open **Review the verified Moon Rabbit draft** in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches the DMG, source ZIP, debug symbols, and `appcast.xml`, then verifies all four GitHub SHA-256 digests. The feed contains the signature of the final notarized DMG and the Release Drafter notes. The source ZIP contains the matching Moon Rabbit source, build scripts, and pinned SwiftTerm and Sparkle source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+4. Review the draft notes and add any known issues. Sparkle shows the notes captured when the candidate was built and links to the tagged GitHub release for later edits. Keep the hidden release record in the draft notes so the publish job can verify the candidate. Rerun the draft job to upload missing files when the existing assets match the signed artifacts. The workflow stops on a conflicting draft, tag, or asset. Review any existing draft before superseding the candidate, then repeat the install checks with the replacement.
 
 ## Verify and publish the draft
 
@@ -89,52 +91,26 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app.dSYM"
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
 - For changes to agent integration, run the affected smoke test with `make test-codex`, `make test-claude`, or `make test-opencode` on the selected commit.
 
-Before publishing, query the remote where you’ll publish, shown here as `origin`. Substitute the draft’s tag for `v0.1.1`. Compare the recorded build SHA with the `^{}` line for an annotated tag or the sole line for a lightweight tag.
+Confirm immutable releases are enabled. Open **Actions > Moon Rabbit release > Run workflow**, select `main`, and enter the draft tag in the publish field. The workflow verifies the tag target and all four asset digests, then publishes the draft as Latest. GitHub serves the download and feed from the same release. The workflow follows the public feed redirect anonymously and verifies that the returned bytes match the staged appcast. If that check times out, rerun publication with the same tag to verify the public feed. [GitHub's immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases) · [GitHub's Latest asset links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+
+## Move existing installs to the release feed
+
+New signed builds read `https://github.com/jtlopezdev/moon-rabbit/releases/latest/download/appcast.xml`. Builds through 0.3.0 read [`updates/appcast.xml`](../updates/appcast.xml) from `main`. Keep the existing update key and macOS requirements in the first release using the new URL.
+
+After the first release using the new URL is published and verified, download its immutable `appcast.xml` by tag. Submit those exact bytes as the replacement for `updates/appcast.xml` in a PR labeled `release:none`. Retain the file and the tagged release so that users who return later can still install the transition build. Every subsequent stable release supplies its appcast through the Latest release asset.
 
 ```sh
-git ls-remote origin 'refs/tags/v0.1.1' 'refs/tags/v0.1.1^{}'
+repo=jtlopezdev/moon-rabbit
+tag=v0.3.1 # Use the actual transition release tag.
+curl --fail --location --silent --show-error \
+    "https://github.com/$repo/releases/download/$tag/appcast.xml" \
+    --output updates/appcast.xml
 ```
 
-If the query succeeds and shows no tag, verify that the draft’s target is the full recorded SHA.
-
-```sh
-gh release view v0.1.1 --json targetCommitish --jq '.targetCommitish'
-```
-
-If you rebuild, stage the replacement as a new candidate and test its download. A new source commit needs its own passing Quality run. If the existing tag points to an older commit, use a new version and an unused tag.
-
-Confirm immutable releases are enabled, then publish the draft as Latest after the tag and DMG checks pass. [GitHub’s immutable release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases)
-
-## Publish the update feed
-
-Signed builds read [`updates/appcast.xml`](../updates/appcast.xml) from `main`. The first Sparkle-enabled release is a manual download for users on 0.1.0. Subsequent releases appear in **Moon Rabbit > Check for Updates…** and in Sparkle’s background checks. [Sparkle publishing guide](https://sparkle-project.org/documentation/publishing/)
-
-Publishing a stable GitHub release starts **Publish Sparkle appcast**. The workflow verifies the immutable release DMG, uses the pinned Sparkle tools to sign the download, and verifies the signature against Moon Rabbit’s embedded update key. It opens a PR labeled `release:none` and enables auto-merge after the required checks pass. If `main` advances while the PR is open, the workflow updates the PR against the new commit. GitHub serves the update once the PR merges. For a retry, choose **Actions > Publish Sparkle appcast > Run workflow** on `main`. Select **Verify signing and publisher access without changing the feed** to check the setup.
-
-Set up a `sparkle-publishing` environment restricted to the `main` branch. Add `SPARKLE_ED_PRIVATE_KEY` as an environment secret using the existing Sparkle signing key. Enable GitHub auto-merge and install a private GitHub App on this repository with **Contents** and **Pull requests** set to **Read and write**. Set `SPARKLE_PUBLISHER_CLIENT_ID` as an environment variable and `SPARKLE_PUBLISHER_PRIVATE_KEY` as an environment secret. The GitHub App lets feed PRs trigger checks automatically. [GitHub App tokens](https://github.com/actions/create-github-app-token) · [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-
-### Local testing and recovery
-
-Before publishing the first build with Sparkle, rehearse the upgrade between two Developer ID–signed, notarized builds using a test feed and key. Install the older build in `/Applications` on a clean Mac or VM and eject the DMG. Open the update from the app menu. Start a foreground command and confirm that canceling the quit prompt keeps it running. Quit with approval and verify that the new build opens with the expected tabs and fresh shells. [Sparkle testing guide](https://sparkle-project.org/documentation/#6-test-sparkle-out)
-
-For local recovery, use Sparkle’s `generate_appcast` to sign the exact DMG published on GitHub. The signing key is in the maintainer’s login Keychain under the account `io.github.jtlopezdev.moonrabbit`. Keep a secure backup of the key. Find the pinned tools under `.build/SourcePackages/artifacts/sparkle/Sparkle/bin` after Xcode resolves the packages. [Sparkle key management](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)
-
-```sh
-tag=v0.2.0
-stage=$(mktemp -d)
-gh release download "$tag" --pattern '*.dmg' --dir "$stage"
-.build/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast \
-    --account io.github.jtlopezdev.moonrabbit \
-    --maximum-deltas 0 --embed-release-notes \
-    --link "https://github.com/jtlopezdev/moon-rabbit/releases/tag/$tag" \
-    --download-url-prefix "https://github.com/jtlopezdev/moon-rabbit/releases/download/$tag/" \
-    "$stage"
-```
-
-To show release notes in the update dialog, place a Markdown file next to the DMG with the same base name before generating the feed. Verify that the generated entry references the published DMG and its build number. Submit the generated `appcast.xml` as a replacement for `updates/appcast.xml` in a PR labeled `release:none`. Merging that PR makes the update available.
+Rehearse both upgrades with test feeds and a test signing key before the public transition. Install an older Developer ID–signed build in Applications and use **Moon Rabbit > Check for Updates…** to install the transition build. Then use the same menu to install a newer signed build from the new feed. Start a foreground command during one update and verify that canceling the quit prompt keeps it running. Quit with approval and check that Moon Rabbit reopens with the expected tabs and fresh shells. [Sparkle testing guide](https://sparkle-project.org/documentation/#6-test-sparkle-out)
 
 ## Recover from a bad release
 
-Retain the last known-good download. If a stable release breaks, flag it in the release notes and mark the previous version as Latest when it is safe to use. Publish a fix with a higher version and build number for people who already installed the affected release. [GitHub’s release editing guidance](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository#editing-a-release)
+For a release after the transition, mark a known-good release with an appcast as Latest to withdraw the bad update offer. Verify the public feed resolves to that release's appcast and flag the issue in the bad release's notes. Ship a fix with a higher version and build number for people who already installed the affected build. [GitHub's release editing guidance](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository#editing-a-release)
 
-Restore the last known-good appcast to withdraw the affected build from in-app updates until the fix is available.
+If the transition build itself is affected, restore the last known-good legacy feed or leave it in place if the change has yet to merge. Keep Latest on a release that includes an appcast so migrated installs can still check for updates. Publish a higher-build fix, then update the legacy feed to that fixed release's appcast and verify both feed URLs.

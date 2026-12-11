@@ -1,6 +1,12 @@
-name: Signed macOS build
+name: Moon Rabbit release
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: Publish this staged tag as Latest (leave blank to build a draft)
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -15,6 +21,7 @@ defaults:
 jobs:
   quality:
     name: Verify Quality and resolve the release version
+    if: inputs.publish_tag == ''
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -118,15 +125,23 @@ jobs:
           persist-credentials: false
           # The signed build number comes from the full commit history.
           fetch-depth: 0
-      - name: Build and check the Release app
+      - name: Verify pinned Xcode
+        run: |
+          version=$(xcodebuild -version)
+          printf '%s\n' "$version"
+          if [[ "$version" != $'Xcode 26.6\nBuild version 17F113' ]]; then
+            echo '::error::Signed builds require Xcode 26.6 (17F113), matching Quality.'
+            exit 1
+          fi
+      - name: Build the Release app
         id: checks
         env:
           MOON_RABBIT_RELEASE_VERSION: ${{ needs.quality.outputs.version }}
-          MOON_RABBIT_UPDATE_FEED_URL: https://raw.githubusercontent.com/jtlopezdev/moon-rabbit/main/updates/appcast.xml
+          MOON_RABBIT_UPDATE_FEED_URL: https://github.com/${{ github.repository }}/releases/latest/download/appcast.xml
         run: |
           build=$(git rev-list --count HEAD)
           MOON_RABBIT_RELEASE_BUILD_NUMBER="$build" \
-            bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
+            bash scripts/check --release-build-only 2>&1 | tee "$RUNNER_TEMP/release.log"
       - name: Sign the checked app and disk image with Developer ID
         id: sign-dmg
         env:
@@ -227,6 +242,11 @@ jobs:
           mounted_app="$mount_point/Moon Rabbit.app"
           codesign --verify --deep --strict --verbose=2 "$mounted_app"
           info="$mounted_app/Contents/Info.plist"
+          expected_key=$(plutil -extract SUPublicEDKey raw -o - Config/MoonRabbit-Info.plist)
+          [[ $(plutil -extract SUPublicEDKey raw -o - "$info") == "$expected_key" ]] || {
+            echo '::error::The packaged public update key differs from the source key.'
+            exit 1
+          }
           version=$(plutil -extract CFBundleShortVersionString raw -o - "$info")
           build=$(plutil -extract CFBundleVersion raw -o - "$info")
           minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - "$info")
@@ -275,7 +295,7 @@ jobs:
           archive: false
           retention-days: 30
           if-no-files-found: error
-      - name: Save Release check diagnostics
+      - name: Save Release build diagnostics
         if: failure() && steps.checks.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -284,12 +304,57 @@ jobs:
           include-hidden-files: true
           path: |
             .build/check.*/*.log
-            .build/check.*/Tests-Release.xcresult/
             ${{ runner.temp }}/release.log
+
+  appcast:
+    name: Prepare and verify the Sparkle appcast
+    needs: [quality, sign]
+    runs-on: macos-26
+    timeout-minutes: 12
+    environment: sparkle-publishing
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.feed.outputs.sha256 }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.app_artifact }}
+          path: ${{ runner.temp }}/release
+          skip-decompress: true
+      - name: Sign the notarized DMG for Sparkle
+        id: feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          RELEASE_VERSION: ${{ needs.sign.outputs.version }}
+          RELEASE_BUILD: ${{ needs.sign.outputs.build }}
+          RELEASE_MINIMUM_MACOS: ${{ needs.sign.outputs.minimum_macos }}
+          RELEASE_APP: ${{ runner.temp }}/release/${{ needs.sign.outputs.app_name }}
+          RELEASE_APP_SHA256: ${{ needs.sign.outputs.app_sha256 }}
+          RELEASE_NOTES: ${{ needs.quality.outputs.notes }}
+        run: |
+          appcast="$RUNNER_TEMP/release/appcast.xml"
+          python3 -B scripts/prepare_appcast.py --repo "$GITHUB_REPOSITORY" \
+            --version "$RELEASE_VERSION" --build "$RELEASE_BUILD" --minimum-macos "$RELEASE_MINIMUM_MACOS" \
+            --app "$RELEASE_APP" --app-sha256 "$RELEASE_APP_SHA256" --output "$appcast" <<< "$RELEASE_NOTES"
+          sha256=$(shasum -a 256 "$appcast" | awk '{print $1}')
+          printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          path: ${{ runner.temp }}/release/appcast.xml
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
 
   draft:
     name: Stage and verify the GitHub release draft
-    needs: [quality, sign]
+    needs: [quality, sign, appcast]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -300,11 +365,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.sign.outputs.app_artifact }},${{ needs.sign.outputs.source_artifact }},${{ needs.sign.outputs.symbols_artifact }}
+          artifact-ids: ${{ needs.sign.outputs.app_artifact }},${{ needs.sign.outputs.source_artifact }},${{ needs.sign.outputs.symbols_artifact }},${{ needs.appcast.outputs.artifact }}
           path: ${{ runner.temp }}/release
           merge-multiple: true
           skip-decompress: true
-      - name: Upload the signed DMG, source, and symbols to a draft
+      - name: Upload the signed DMG, source, symbols, and appcast to a draft
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.sign.outputs.version }}
@@ -316,6 +381,8 @@ jobs:
           RELEASE_SOURCE_SHA256: ${{ needs.sign.outputs.source_sha256 }}
           RELEASE_SYMBOLS: ${{ runner.temp }}/release/${{ needs.sign.outputs.symbols_name }}
           RELEASE_SYMBOLS_SHA256: ${{ needs.sign.outputs.symbols_sha256 }}
+          RELEASE_APPCAST: ${{ runner.temp }}/release/appcast.xml
+          RELEASE_APPCAST_SHA256: ${{ needs.appcast.outputs.sha256 }}
           RELEASE_NOTES: ${{ needs.quality.outputs.notes }}
           QUALITY_URL: ${{ needs.quality.outputs.url }}
         run: |
@@ -325,6 +392,32 @@ jobs:
             --app "$RELEASE_APP" --app-sha256 "$RELEASE_APP_SHA256" \
             --source "$RELEASE_SOURCE" --source-sha256 "$RELEASE_SOURCE_SHA256" \
             --symbols "$RELEASE_SYMBOLS" --symbols-sha256 "$RELEASE_SYMBOLS_SHA256" \
+            --appcast "$RELEASE_APPCAST" --appcast-sha256 "$RELEASE_APPCAST_SHA256" \
             --quality-url "$QUALITY_URL" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             <<< "$RELEASE_NOTES")
           printf '[Review the verified Moon Rabbit v%s draft](%s)\n' "$RELEASE_VERSION" "$draft_url" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish the verified release as Latest
+    if: inputs.publish_tag != ''
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Require main
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Select main to publish a staged release.'
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the draft and verify the public appcast
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          release_url=$(python3 -B scripts/publish_release.py "$GITHUB_REPOSITORY" "$PUBLISH_TAG")
+          printf '[Moon Rabbit %s](%s)\n' "$PUBLISH_TAG" "$release_url" >> "$GITHUB_STEP_SUMMARY"
