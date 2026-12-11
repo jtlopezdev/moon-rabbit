@@ -3,6 +3,36 @@
 
 import AppKit
 
+@main
+@MainActor
+enum MoonRabbit {
+    static func main() {
+        let application = NSApplication.shared
+        NSWindow.allowsAutomaticWindowTabbing = false
+        if ProcessInfo.processInfo.environment["MOON_RABBIT_TEST_HOST"] == "1" {
+            application.run()
+            return
+        }
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
+        #endif
+        TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
+        let delegate = TerminalApplicationDelegate(launchPlan: startupLaunchPlan()) {
+            SwiftTermSession(frame: $0)
+        }
+        delegate.updater = TerminalUpdater(
+            feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
+        let notificationCenter = TerminalNotificationCenter()
+        delegate.installNotifications(using: notificationCenter)
+        delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
+        notificationCenter.registerForSystemResponses()
+        application.delegate = delegate
+        withExtendedLifetime(delegate) {
+            application.run()
+        }
+    }
+}
+
 @MainActor
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private enum Lifecycle {
@@ -176,14 +206,12 @@ extension TerminalApplicationDelegate {
     private func openWindow(
         tabOf source: TerminalWindowController?, plan: ShellLaunchPlan
     ) -> TerminalWindowController {
-        let controller = makeTerminalTab(tabOf: source)
+        let controller = makeTerminalTab(source)
         openTerminalTab(controller, startup: .init(launchPlan: plan, customTitle: nil, split: nil))
         return controller
     }
 
-    private func makeTerminalTab(tabOf source: TerminalWindowController?)
-        -> TerminalWindowController
-    {
+    private func makeTerminalTab(_ source: TerminalWindowController?) -> TerminalWindowController {
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
