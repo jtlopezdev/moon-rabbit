@@ -9,6 +9,7 @@ final class TerminalPanePickerCell: NSTableCellView {
     init(_ pane: TerminalPaneChoice) {
         let headline = NSTextField(labelWithString: pane.title)
         headline.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        headline.textColor = .textColor
         headline.lineBreakMode = .byTruncatingTail
         headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let heading = [headline] + [pane.position].compactMap { $0 }.map(Self.detail)
@@ -33,7 +34,9 @@ final class TerminalPanePickerCell: NSTableCellView {
 
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
-            for label in labels { label.cell?.backgroundStyle = backgroundStyle }
+            let color: NSColor =
+                backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .textColor
+            for label in labels { label.textColor = color }
         }
     }
 
@@ -51,7 +54,8 @@ final class TerminalPanePickerCell: NSTableCellView {
 
     private static func detail(_ value: String) -> NSTextField {
         let label = NSTextField(labelWithString: value)
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        label.textColor = .textColor
         label.lineBreakMode = .byTruncatingMiddle
         return label
     }

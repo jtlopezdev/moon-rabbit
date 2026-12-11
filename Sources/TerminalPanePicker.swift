@@ -28,6 +28,7 @@ final class TerminalPanePicker: NSWindowController {
         panel.title = "Switch Pane"
         panel.contentMinSize = NSSize(width: 360, height: 220)
         panel.isExcludedFromWindowsMenu = true
+        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.delegate = self
         panel.contentView = makeContent()
     }
@@ -141,6 +142,7 @@ final class TerminalPanePicker: NSWindowController {
         table.headerView = nil
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.rowHeight = 46
+        table.backgroundColor = .textBackgroundColor
         table.refusesFirstResponder = true
         table.setAccessibilityLabel("Terminal panes")
         table.dataSource = self
