@@ -12,6 +12,36 @@ usage() {
     exit 2
 }
 
+plist_string() {
+    plutil -extract "$2" raw -expect string -o - "$1"
+}
+
+check_retained_build() {
+    local spec="$1" app="Debug/Moon Rabbit.app" debug_id=local.moonrabbit.debug record
+    local root="${spec%/*}/$app" bundle="Contents/PlugIns/MoonRabbitTests.xctest"
+    local info="$root/Contents/Info.plist" host="$root/Contents/MacOS/Moon Rabbit"
+    local suite="$root/$bundle/Contents/MacOS/MoonRabbitTests"
+    for record in "$spec" "$info" "$host" "$suite"; do
+        if [[ ! -f "$record" || ! -s "$record" ]]; then
+            printf 'error: Missing retained Debug test record: %s\n' "$record" >&2
+            return 1
+        fi
+    done
+    if [[ ! -x "$host" ]]; then
+        printf 'error: Retained Debug test host is not executable: %s\n' "$host" >&2
+        return 1
+    fi
+    # A retained run selects its own host, suite and launch environment without reading the scheme.
+    if [[ "$(plist_string "$info" CFBundleIdentifier)" != "$debug_id" ||
+        "$(plist_string "$spec" MoonRabbitTests.TestHostBundleIdentifier)" != "$debug_id" ||
+        "$(plist_string "$spec" MoonRabbitTests.TestHostPath)" != "__TESTROOT__/$app" ||
+        "$(plist_string "$spec" MoonRabbitTests.TestBundlePath)" != "__TESTHOST__/$bundle" ||
+        "$(plist_string "$spec" MoonRabbitTests.EnvironmentVariables.MOON_RABBIT_TEST_HOST)" != 1 ]]; then
+        printf 'error: Expected a retained %s test host and suite. Rebuild with --retain-debug-build.\n' "$debug_id" >&2
+        return 1
+    fi
+}
+
 agent="${1:-}"
 case "$agent" in
     codex)
@@ -41,21 +71,8 @@ if [[ "$#" == 0 ]]; then
     bash scripts/prepare-swiftterm
 else
     [[ "$#" == 2 && "$1" == --reuse-debug-build && -n "$2" ]] || usage
-    products="$2/Build/Products"
-    debug_test_run="$products/MoonRabbit-AgentSmoke.xctestrun"
-    contents="$products/Debug/Moon Rabbit.app/Contents"
-    host="$contents/MacOS/Moon Rabbit"
-    suite="$contents/PlugIns/MoonRabbitTests.xctest/Contents/MacOS/MoonRabbitTests"
-    for record in "$debug_test_run" "$host" "$suite"; do
-        if [[ ! -f "$record" || ! -s "$record" ]]; then
-            printf 'error: Missing retained Debug test record: %s\n' "$record" >&2
-            exit 1
-        fi
-    done
-    if [[ ! -x "$host" ]]; then
-        printf 'error: Retained Debug test host is not executable: %s\n' "$host" >&2
-        exit 1
-    fi
+    debug_test_run="$2/Build/Products/MoonRabbit-AgentSmoke.xctestrun"
+    check_retained_build "$debug_test_run"
 fi
 test_identifier="MoonRabbitTests/TerminalWindowTests/real${name}QuestionLifecycleInZsh()"
 binary_path="$(command -v "$binary")" || {

@@ -17,6 +17,12 @@ usage() {
     fail "Usage: scripts/check [--lint | --debug-only | --release-only | --release-build-only] [--retain-debug-build]"
 }
 
+check_bundle_identifier() {
+    local info="$1" expected="$2"
+    [[ "$(plutil -extract CFBundleIdentifier raw -expect string -o - "$info")" == "$expected" ]] ||
+        fail "Expected bundle identifier $expected in $info."
+}
+
 check_microphone_usage() {
     local description
     description=$(plutil -extract NSMicrophoneUsageDescription raw -expect string -o - "$1") ||
@@ -183,6 +189,8 @@ check_debug() {
         -configuration Debug -parallel-testing-enabled NO
     )
     check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
+    debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
+    check_bundle_identifier "$debug_info" local.moonrabbit.debug
     if "$retain_debug_build"; then
         debug_test_runs=("$products"/MoonRabbit_*.xctestrun)
         [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
@@ -229,7 +237,6 @@ check_debug() {
     xcrun xccov merge --outReport "$results/merged.xccovreport" \
         --outArchive "$results/merged.xccovarchive" "${coverage_inputs[@]}"
     xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/coverage.json"
-    debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
     check_microphone_usage "$debug_info"
     check_folder_open_type "$debug_info"
     coverage_summary=$(python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files")
@@ -292,8 +299,7 @@ check_release() {
         fail "The Release update feed must match the requested URL."
     [[ "$(plutil -extract CFBundleDisplayName raw -o - "$release_info")" == "Moon Rabbit" ]] ||
         fail "Release must display the name Moon Rabbit."
-    [[ "$(plutil -extract CFBundleIdentifier raw -o - "$release_info")" == io.github.jtlopezdev.moonrabbit ]] ||
-        fail "Release must use the Moon Rabbit bundle identifier."
+    check_bundle_identifier "$release_info" io.github.jtlopezdev.moonrabbit
     release_version="$(plutil -extract CFBundleShortVersionString raw -expect string -o - "$release_info")" ||
         fail "Release must have a version string."
     release_build="$(plutil -extract CFBundleVersion raw -expect string -o - "$release_info")" ||
@@ -359,11 +365,13 @@ TESTS
         -scheme MoonRabbit
         -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
         -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
+        MOON_RABBIT_RELEASE_BUNDLE_ID=local.moonrabbit.optimized-tests
         ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO ENABLE_TESTABILITY=YES
         # Copy the pre-signed XCTest runtime into the test host without stripping it.
         COPY_PHASE_STRIP=NO
     )
     check_log "$results/release-test-build.log" xcodebuild "${release_test_options[@]}" build-for-testing
+    check_bundle_identifier "$release_info" local.moonrabbit.optimized-tests
     xcrun otool -l "$release_executable" > "$results/release-test-executable.txt"
     if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$results/release-test-executable.txt"; then
         fail "The optimized terminal test app contains coverage instrumentation."
