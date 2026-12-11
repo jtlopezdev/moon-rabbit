@@ -112,9 +112,9 @@ extension TerminalWindowTests {
         runAppTerminationLoop { approved != nil }
         try #require(approved == true)
         app.delegate.applicationWillTerminate(.init(name: NSApplication.willTerminateNotification))
-        let data = try #require(defaults.data(forKey: "terminalWorkspace"))
-        let saved = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
-        #expect(saved.directories == ["/private/etc"])
+        let saved = try readQuitWorkspace(in: defaults)
+        #expect(saved.groups.map(\.directories) == [["/private/tmp"], ["/private/etc"]])
+        #expect(saved.frontGroup == 1)
     }
 
     @Test
@@ -138,9 +138,13 @@ extension TerminalWindowTests {
         try #require(approved == true)
 
         app.delegate.applicationWillTerminate(.init(name: NSApplication.willTerminateNotification))
+        let saved = try readQuitWorkspace(in: defaults)
+        #expect(saved.groups.map(\.directories) == [["/private/etc"]])
+    }
+
+    private func readQuitWorkspace(in defaults: UserDefaults) throws -> TerminalWorkspaceSnapshot {
         let data = try #require(defaults.data(forKey: "terminalWorkspace"))
-        let saved = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
-        #expect(saved.directories == ["/private/etc"])
+        return try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
     }
 
     func quitWorkspace(_ app: AppFixture) throws {

@@ -60,7 +60,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         observeFocus(in: window)
         installAppearance(for: pane, theme: window.theme)
         applyActivePanePresentation()
-        window.minSize = NSSize(width: 260, height: 150)
+        window.minSize = TerminalWindow.minimumFrameSize
         window.delegate = self
         window.onReveal = { [weak self] in self?.refreshVisibleTabGroupDirectoryTitles() }
         window.center()

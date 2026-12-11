@@ -10,9 +10,7 @@ struct TerminalSplitWorkspacePlanTests {
             #"{"version":1,"directories":["/one",null],"selectedTab":1,"customTabTitles":{"0":"Review"}}"#
                 .utf8)
         let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: legacy)
-        let plan = try #require(
-            TerminalWorkspacePlan(
-                snapshot: snapshot, defaultPlan: login, availableDirectories: ["/one"]))
+        let plan = try #require(restoreGroup(snapshot, directories: ["/one"]))
         #expect(plan.selectedTab == 1)
         #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/one"), login])
         #expect(plan.tabs.map(\.customTitle) == ["Review", nil])
@@ -21,22 +19,22 @@ struct TerminalSplitWorkspacePlanTests {
 
     @Test
     func resolvesEachRestoredPaneIndependentlyAndIgnoresSplitEntriesWithoutATab() throws {
-        let snapshot = TerminalWorkspaceSnapshot(
-            directories: ["/one", "/deleted-primary", nil], selectedTab: 2,
-            customTabTitles: [1: "Review", 7: "Out of range"],
-            splits: [
-                0: .init(
-                    direction: .right, directory: "/deleted-secondary", selectsSecondary: false),
-                1: .init(
-                    direction: .below, directory: "/two", selectsSecondary: true,
-                    dividerFraction: 0.65),
-                7: .init(direction: .right, directory: "/out-of-range", selectsSecondary: true),
-            ])
+        let snapshot = TerminalWorkspaceSnapshot(groups: [
+            .init(
+                directories: ["/one", "/deleted-primary", nil], selectedTab: 2,
+                customTabTitles: [1: "Review", 7: "Out of range"],
+                splits: [
+                    0: .init(
+                        direction: .right, directory: "/deleted-secondary", selectsSecondary: false),
+                    1: .init(
+                        direction: .below, directory: "/two", selectsSecondary: true,
+                        dividerFraction: 0.65),
+                    7: .init(direction: .right, directory: "/out-of-range", selectsSecondary: true),
+                ])
+        ])
         let encoded = try JSONEncoder().encode(snapshot)
         let decoded = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: encoded)
-        let plan = try #require(
-            TerminalWorkspacePlan(
-                snapshot: decoded, defaultPlan: login, availableDirectories: ["/one", "/two"]))
+        let plan = try #require(restoreGroup(decoded, directories: ["/one", "/two"]))
         #expect(plan.selectedTab == 2)
         #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/one"), login, login])
         #expect(plan.tabs.map(\.customTitle) == [nil, "Review", nil])
@@ -64,9 +62,7 @@ struct TerminalSplitWorkspacePlanTests {
             "splits":{"0":{"direction":"below","directory":"/side","selectsSecondary":true\(jsonField)}}}
             """.utf8)
         let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: payload)
-        let plan = try #require(
-            TerminalWorkspacePlan(
-                snapshot: snapshot, defaultPlan: login, availableDirectories: ["/one", "/side"]))
+        let plan = try #require(restoreGroup(snapshot, directories: ["/one", "/side"]))
         let split = try #require(plan.tabs.first?.split)
         #expect(split.direction == .below && split.selectsSecondary)
         #expect(split.launchPlan.directory == "/side" && split.dividerFraction == fraction)
@@ -76,10 +72,7 @@ struct TerminalSplitWorkspacePlanTests {
     func malformedSplitEntriesLeaveValidTabsAndPanesInTheVersionOneWorkspace() throws {
         let snapshot = try JSONDecoder().decode(
             TerminalWorkspaceSnapshot.self, from: malformedSplitWorkspace)
-        let plan = try #require(
-            TerminalWorkspacePlan(
-                snapshot: snapshot, defaultPlan: login,
-                availableDirectories: snapshot.directoryCandidates))
+        let plan = try #require(restoreGroup(snapshot, directories: snapshot.directoryCandidates))
         #expect(plan.tabs.map(\.launchPlan.directory) == ["/one", "/two"])
         #expect(plan.tabs.map(\.customTitle) == [nil, "Review"] && plan.selectedTab == 1)
         #expect(plan.tabs[0].split == nil)
@@ -102,14 +95,18 @@ struct TerminalSplitWorkspacePlanTests {
             "splits":{"1":{"direction":"below","directory":"/side","selectsSecondary":true}}}
             """.utf8)
         let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
-        let plan = try #require(
-            TerminalWorkspacePlan(
-                snapshot: snapshot, defaultPlan: login,
-                availableDirectories: snapshot.directoryCandidates))
+        let plan = try #require(restoreGroup(snapshot, directories: snapshot.directoryCandidates))
 
         #expect(plan.tabs.map(\.launchPlan.directory) == ["/one", "/two"])
         #expect(plan.tabs.map(\.customTitle) == [nil, secondTitle] && plan.selectedTab == 1)
         #expect(plan.tabs[1].split?.launchPlan.directory == "/side")
+    }
+
+    private func restoreGroup(
+        _ snapshot: TerminalWorkspaceSnapshot, directories: Set<String>
+    ) -> TerminalWorkspacePlan.Group? {
+        TerminalWorkspacePlan(
+            snapshot: snapshot, defaultPlan: login, availableDirectories: directories)?.groups.first
     }
 
     private var malformedSplitWorkspace: Data {

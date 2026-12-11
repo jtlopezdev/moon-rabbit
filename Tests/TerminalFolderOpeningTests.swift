@@ -88,11 +88,13 @@ extension TerminalWindowTests {
 
     private func folderDefaultsWithSavedWorkspace() throws -> UserDefaults {
         let defaults = AppFixture.isolatedDefaults()
-        let workspace = TerminalWorkspaceSnapshot(
-            directories: ["/private/etc"], selectedTab: 0,
-            splits: [
-                0: .init(direction: .below, directory: "/private/var", selectsSecondary: false)
-            ])
+        let workspace = TerminalWorkspaceSnapshot(groups: [
+            .init(
+                directories: ["/private/etc"], selectedTab: 0,
+                splits: [
+                    0: .init(direction: .below, directory: "/private/var", selectsSecondary: false)
+                ])
+        ])
         try seedWorkspace(workspace, in: defaults)
         return defaults
     }

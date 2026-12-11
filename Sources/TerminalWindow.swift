@@ -6,6 +6,7 @@ import AppKit
 @MainActor
 final class TerminalWindow: NSWindow {
     static let defaultContentRect = NSRect(x: 0, y: 0, width: 720, height: 450)
+    static let minimumFrameSize = NSSize(width: 260, height: 150)
     private(set) var theme: TerminalTheme = .moonRabbit
     private(set) var customTabTitle: String?
     private var automaticTitle = TerminalTabTitle.standard(label: "", toolTip: "")
