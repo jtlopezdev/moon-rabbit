@@ -5,12 +5,18 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
+source "$root/scripts/swiftterm-integrity"
+clear_git_overrides
 output="$1"
 revision=unknown
 if prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z "$prefix" ]] &&
     commit=$(git -C "$root" rev-parse --verify HEAD 2>/dev/null); then
     revision="$commit"
     status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
+    if [[ -z "$status" && -f "$root/Config/SwiftTermRevision" ]]; then
+        pin=$(cat "$root/Config/SwiftTermRevision")
+        status=$(swiftterm_checkout_status "$root/.build/Dependencies/SwiftTerm" "$pin")
+    fi
     if [[ -n "$status" ]]; then
         revision="$revision-dirty"
     fi

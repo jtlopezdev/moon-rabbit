@@ -33,20 +33,22 @@ if [[ "$output" == *.dmg && -d "$source_output" ]]; then
     printf 'error: Expected a source ZIP file path at %s\n' "$source_output" >&2
     exit 1
 fi
+source "$root/scripts/swiftterm-integrity"
+clear_git_overrides
 status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
 if [[ -n "$status" ]]; then
     printf 'error: Package from the clean checkout used to build the app.\n' >&2
     exit 1
 fi
 source_commit=$(git -C "$root" rev-parse --verify HEAD)
-source "$root/scripts/swiftterm-integrity"
 revision=$(git -C "$root" show "$source_commit:Config/SwiftTermRevision")
 marker="$swiftterm/.moon-rabbit-pin"
 [[ -f "$marker" && ! -L "$marker" && $(cat "$marker") == "$revision" ]] ||
     swiftterm_error "$swiftterm" "Prepare SwiftTerm at the pinned revision before packaging."
 verify_swiftterm_checkout "$swiftterm" "$revision"
 
-staging="$(mktemp -d "$(dirname "$output")/.moon-rabbit-package.XXXXXXXX")"
+output_directory="$(cd "$(dirname "$output")" && pwd -P)"
+staging="$(mktemp -d "$output_directory/.moon-rabbit-package.XXXXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -68,10 +70,16 @@ fi
 
 mkdir -p "$vendor"
 git -C "$root" archive "$source_commit" | tar -xf - -C "$source"
-git -C "$swiftterm" archive "$revision" \
-    LICENSE LICENSE-MoonRabbit MOON-RABBIT.md Package.swift Plugins Sources \
-    scripts/regen_unicode_width_data.py swifterm-terminfo |
-    tar -xf - -C "$vendor"
+vendor_paths=(
+    LICENSE LICENSE-MoonRabbit MOON-RABBIT.md Package.swift Plugins Sources
+    scripts/regen_unicode_width_data.py swifterm-terminfo
+)
+git -C "$swiftterm" archive "$revision" "${vendor_paths[@]}" | tar -xf - -C "$vendor"
+# Git export attributes can omit or rewrite pinned files even on a clean checkout.
+if ! git --no-optional-locks -C "$swiftterm" --work-tree="$vendor" diff --quiet "$revision" -- "${vendor_paths[@]}"; then
+    printf 'error: Exported SwiftTerm files differ from the pin. Check Git export attributes.\n' >&2
+    exit 1
+fi
 printf '%s\n' "$revision" > "$source/Vendor/SwiftTermRevision"
 swiftterm_manifest "$vendor" "$revision" > "$source/Vendor/SwiftTerm.mtree"
 

@@ -55,6 +55,7 @@ class AgentSmokeSelectionTests(unittest.TestCase):
             "scripts/check",
             "scripts/prepare-swiftterm",
             "scripts/swiftterm-integrity",
+            "scripts/stamp-build-revision",
             "scripts/check_test_results.py",
             "scripts/test-agent",
             "scripts/select-agent-smoke",

@@ -8,6 +8,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from git_fixture import git_fixture_environment
+
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -17,10 +19,7 @@ class PrepareSwiftTermTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "Moon Rabbit"
-        self.environment = {
-            **os.environ, "GIT_ALLOW_PROTOCOL": "file",
-            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-        }
+        self.environment = git_fixture_environment()
         scripts = self.root / "scripts"
         scripts.mkdir(parents=True)
         for name in ("prepare-swiftterm", "swiftterm-integrity"):
@@ -197,8 +196,51 @@ class PrepareSwiftTermTests(unittest.TestCase):
         self.assertEqual(self.git(previous, "show", "stash:Package.swift"), "// stashed\n")
 
     def test_finder_metadata_does_not_invalidate_a_checkout(self):
+        (self.cache / ".DS_Store").write_bytes(b"finder")
         self.source.with_name(".DS_Store").write_bytes(b"finder")
         self.assert_prepared()
+
+    def test_pin_change_while_cloning_does_not_install_a_stale_revision(self):
+        before = self.snapshot()
+        self.pin.write_text(self.next)
+        self.intercept("git", f'if [[ "$1" == clone ]]; then echo {self.initial.strip()} > Config/SwiftTermRevision; fi')
+        self.intercept("mv", 'touch attempted-install')
+        result = self.prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SwiftTermRevision", result.stderr)
+        self.assertFalse((self.root / "attempted-install").exists())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_pin_change_preserves_linked_worktrees(self):
+        linked = self.root / "sibling"
+        self.git(self.cache, "worktree", "add", "-q", "--detach", str(linked))
+        (linked / "Package.swift").write_text("// local work\n")
+        self.assert_prepared()
+        self.pin.write_text(self.next)
+        result = self.prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("worktree", result.stderr)
+        self.assertEqual(self.git(linked, "status", "--porcelain"), " M Package.swift\n")
+        self.assertEqual(self.marker.read_text(), self.initial)
+
+    def test_preparation_does_not_change_the_callers_git_repository(self):
+        self.pin.write_text(self.next)
+        original_head = (self.origin / ".git/HEAD").read_bytes()
+        self.environment["GIT_DIR"] = str(self.origin / ".git")
+        result = self.prepare()
+        self.assertEqual((self.origin / ".git/HEAD").read_bytes(), original_head)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.marker.read_text(), self.next)
+
+    def test_replacement_objects_cannot_substitute_unpinned_source(self):
+        self.git(self.cache, "replace", self.initial.strip(), self.next.strip())
+        self.git(self.cache, "restore", "--staged", "--worktree", "--source=HEAD", ".")
+        self.assertEqual(self.source.read_text(), "// Next\n")
+        self.assert_preserved()
+
+    def test_case_only_renames_are_preserved(self):
+        self.source.rename(self.source.with_name("Input.SWIFT"))
+        self.assert_preserved()
 
     def test_clean_pin_change_and_repeat_preparation(self):
         self.pin.write_text(self.next)

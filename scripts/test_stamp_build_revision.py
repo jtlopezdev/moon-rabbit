@@ -8,6 +8,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from git_fixture import git_fixture_environment
+
 
 STAMPER = Path(__file__).with_name("stamp-build-revision")
 
@@ -16,16 +18,18 @@ class StampBuildRevisionTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        self.environment = git_fixture_environment()
         self.directory = Path(directory.name)
         self.root = self.directory / "Source"
         self.stamper = self.root / "scripts" / STAMPER.name
         self.stamper.parent.mkdir(parents=True)
         shutil.copyfile(STAMPER, self.stamper)
+        shutil.copyfile(STAMPER.with_name("swiftterm-integrity"), self.stamper.with_name("swiftterm-integrity"))
         self.output = self.directory / "Moon Rabbit.app/Contents/Resources/MoonRabbitBuildRevision.txt"
 
     def git(self, *args):
         return subprocess.check_output(
-            ["git", "-C", self.root, *args], cwd=self.directory, text=True, timeout=10,
+            ["git", "-C", self.root, *args], cwd=self.directory, env=self.environment, text=True, timeout=10,
         ).strip()
 
     def commit(self):
@@ -35,7 +39,7 @@ class StampBuildRevisionTests(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def stamp(self):
-        subprocess.run(["/bin/bash", self.stamper, self.output], check=True, timeout=10)
+        subprocess.run(["/bin/bash", self.stamper, self.output], env=self.environment, check=True, timeout=10)
         return self.output.read_text(encoding="utf-8").rstrip("\n")
 
     def test_incremental_build_replaces_only_a_changed_stamp(self):
@@ -61,7 +65,9 @@ class StampBuildRevisionTests(unittest.TestCase):
 
     def test_source_archive_has_unknown_revision_even_inside_another_checkout(self):
         self.assertEqual(self.stamp(), "unknown")
-        subprocess.run(["git", "-C", self.directory, "init", "--quiet"], check=True, timeout=10)
+        subprocess.run(
+            ["git", "-C", self.directory, "init", "--quiet"], env=self.environment, check=True, timeout=10,
+        )
         self.assertEqual(self.stamp(), "unknown")
 
     def test_checkout_without_a_commit_has_unknown_revision(self):

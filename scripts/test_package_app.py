@@ -11,6 +11,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from git_fixture import git_fixture_environment
+
 
 PACKAGER = Path(__file__).resolve().with_name("package-app")
 PREPARER = PACKAGER.with_name("prepare-swiftterm")
@@ -21,14 +23,11 @@ class PackageAppTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.environment = {
-            **os.environ, "GIT_ALLOW_PROTOCOL": "file",
-            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-        }
+        self.environment = git_fixture_environment()
         self.root = Path(directory.name) / "checkout"
         self.script = self.root / "scripts" / PACKAGER.name
         self.script.parent.mkdir(parents=True)
-        for script in (PACKAGER, PREPARER, INTEGRITY):
+        for script in (PACKAGER, PREPARER, INTEGRITY, PACKAGER.with_name("stamp-build-revision")):
             shutil.copyfile(script, self.script.with_name(script.name))
 
         swiftterm = self.root / ".build/Dependencies/SwiftTerm"
@@ -46,7 +45,7 @@ class PackageAppTests(unittest.TestCase):
             self.write_file(swiftterm / path)
         revision = self.commit_fixture(swiftterm)
         self.swiftterm = swiftterm
-        (swiftterm / ".moon-rabbit-pin").write_text(revision, encoding="utf-8")
+        (swiftterm / ".moon-rabbit-pin").write_text(revision + "\n", encoding="utf-8")
 
         sparkle = self.root / ".build/SourcePackages/checkouts/Sparkle"
         self.sparkle_license = self.write_file(sparkle / "LICENSE")
@@ -75,7 +74,7 @@ class PackageAppTests(unittest.TestCase):
         self.notice = self.write_file(self.root / "LICENSES/Ghostty-MIT.txt")
         self.revision = self.root / "Config/SwiftTermRevision"
         self.revision.parent.mkdir()
-        self.revision.write_text(revision, encoding="utf-8")
+        self.revision.write_text(revision + "\n", encoding="utf-8")
         (self.root / ".gitignore").write_text("/.build/\n", encoding="utf-8")
         self.commit = self.commit_fixture(self.root)
 
@@ -106,12 +105,12 @@ class PackageAppTests(unittest.TestCase):
         self.git(directory, "init", "--quiet", "--template=")
         self.git(directory, "add", ".")
         self.git(directory, "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
-        return self.git(directory, "rev-parse", "HEAD")
+        return self.git(directory, "rev-parse", "HEAD").strip()
 
     def package(self, archive=None):
         return subprocess.run(
             ["/bin/bash", self.script, self.app, archive or self.archive],
-            env=self.environment, capture_output=True, text=True, timeout=60,
+            cwd=self.archive.parent, env=self.environment, capture_output=True, text=True, timeout=60,
         )
 
     def assert_packaged_contents(self, app_folder, licenses_folder, source_folder):
@@ -163,7 +162,14 @@ class PackageAppTests(unittest.TestCase):
             env=self.environment, capture_output=True, text=True, timeout=10,
         )
 
+    def test_packages_to_a_relative_output_in_the_callers_directory(self):
+        result = self.package(self.archive.name)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.archive.is_file())
+
     def test_zip_preserves_the_app_and_includes_notices_and_source(self):
+        self.build_revision.unlink()
+        self.stamp()
         source = self.extract_zip()
         self.assert_packaged_contents(source.parent, source.parent, source.parent)
 
@@ -221,6 +227,19 @@ class PackageAppTests(unittest.TestCase):
         self.expect_offline_rejection(source)
         self.assertEqual(vendor.read_bytes(), b"local changes")
         self.assertEqual((dependency / "Sources/SwiftTerm.swift").read_bytes(), self.original_source)
+
+    def test_a_different_offline_subset_at_the_same_pin_requires_a_fresh_copy(self):
+        source, dependency = self.prepared_zip()
+        # An updated source archive may include more files from the same pinned revision.
+        self.write_file(source / "Vendor/SwiftTerm/Sources/Extra.swift")
+        with (source / "Vendor/SwiftTerm.mtree").open("w") as inventory:
+            subprocess.run(
+                ["bash", "-c", 'source scripts/swiftterm-integrity && '
+                 'swiftterm_manifest Vendor/SwiftTerm "$(cat Config/SwiftTermRevision)"'],
+                cwd=source, env=self.environment, stdout=inventory, check=True, timeout=10,
+            )
+        self.expect_offline_rejection(source)
+        self.assertFalse((dependency / "Sources/Extra.swift").exists())
 
     def test_offline_preparation_preserves_changes_in_the_prepared_copy(self):
         source, dependency = self.prepared_zip()
@@ -284,10 +303,7 @@ class PackageAppTests(unittest.TestCase):
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
     def test_rejects_untracked_source_even_when_git_status_hides_it(self):
-        subprocess.run(
-            ["git", "-C", self.root, "config", "status.showUntrackedFiles", "no"],
-            check=True, timeout=10,
-        )
+        self.git(self.root, "config", "status.showUntrackedFiles", "no")
         self.write_file(self.root / "Sources/Untracked.swift")
         result = self.package()
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -300,6 +316,30 @@ class PackageAppTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("SwiftTerm", result.stderr)
         self.assertIn("move", result.stderr.lower())
+        self.assertEqual(self.archive.read_bytes(), b"existing archive")
+
+    def stamp(self):
+        subprocess.run(
+            ["bash", self.script.with_name("stamp-build-revision"), self.build_revision],
+            env=self.environment, check=True, timeout=10,
+        )
+
+    def test_restoring_swiftterm_after_build_does_not_clear_a_dirty_stamp(self):
+        self.swiftterm_source.write_text("// local change\n")
+        self.stamp()
+        self.swiftterm_source.write_bytes(self.original_source)
+        result = self.package()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.build_revision.read_text().strip(), self.commit + "-dirty")
+        self.assertFalse(self.archive.exists())
+
+    def test_packaging_rejects_an_export_ignored_source_before_making_the_manifest(self):
+        attributes = self.swiftterm / ".git/info/attributes"
+        self.write_file(attributes).write_text("Sources/SwiftTerm.swift export-ignore\n")
+        self.archive.write_bytes(b"existing archive")
+        result = self.package()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SwiftTerm", result.stderr)
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
     def test_rejects_a_swiftterm_marker_that_disagrees_with_head(self):

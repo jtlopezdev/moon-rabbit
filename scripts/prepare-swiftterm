@@ -6,11 +6,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 source scripts/swiftterm-integrity
-revision=$(cat Config/SwiftTermRevision)
-if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
-    printf 'error: Expected a full commit hash in Config/SwiftTermRevision.\n' >&2
-    exit 1
-fi
+clear_git_overrides
+
+check_current_pin() {
+    if [[ $(cat Config/SwiftTermRevision) != "$revision" ]]; then
+        printf 'error: Config/SwiftTermRevision changed during preparation. Run make tools again.\n' >&2
+        exit 1
+    fi
+}
+
 destination="$PWD/.build/Dependencies/SwiftTerm"
 mkdir -p "$(dirname "$destination")"
 lock="$(dirname "$destination")/.prepare-lock"
@@ -33,6 +37,11 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+revision=$(cat Config/SwiftTermRevision)
+if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'error: Expected a full commit hash in Config/SwiftTermRevision.\n' >&2
+    exit 1
+fi
 bundled="$PWD/Vendor/SwiftTerm"
 bundled_revision="$PWD/Vendor/SwiftTermRevision"
 manifest="$PWD/Vendor/SwiftTerm.mtree"
@@ -51,6 +60,11 @@ if [[ -e "$destination" || -L "$destination" ]]; then
     fi
     verify_swiftterm_cache "$destination" "$recorded"
     if [[ "$recorded" == "$revision" ]]; then
+        cache_manifest="$destination/.git/moon-rabbit.mtree"
+        if [[ -n "$bundled" && -f "$cache_manifest" ]] && ! cmp -s "$cache_manifest" "$manifest"; then
+            swiftterm_error "$destination" "The offline SwiftTerm subset has changed."
+        fi
+        check_current_pin
         [[ -f "$marker" ]] || printf '%s\n' "$revision" > "$marker"
         exit 0
     fi
@@ -77,6 +91,15 @@ verify_swiftterm_cache "$scratch/SwiftTerm" "$revision"
 if [[ -e "$destination" || -L "$destination" ]]; then
     # A fetch can take long enough for a developer to have started editing.
     verify_swiftterm_cache "$destination" "$recorded"
+    # Moving the common .git directory would break every linked checkout.
+    count=$(git -C "$destination" worktree list --porcelain | grep -c '^worktree ')
+    if [[ "$count" != 1 ]]; then
+        printf 'error: SwiftTerm has linked worktrees. Inspect them with git -C "%s" worktree list before updating the pin.\n' "$destination" >&2
+        exit 1
+    fi
+fi
+check_current_pin
+if [[ -d "$destination" ]]; then
     mv "$destination" "$scratch/previous"
 fi
 mv "$scratch/SwiftTerm" "$destination"
