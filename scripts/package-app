@@ -39,6 +39,12 @@ if [[ -n "$status" ]]; then
     exit 1
 fi
 source_commit=$(git -C "$root" rev-parse --verify HEAD)
+source "$root/scripts/swiftterm-integrity"
+revision=$(git -C "$root" show "$source_commit:Config/SwiftTermRevision")
+marker="$swiftterm/.moon-rabbit-pin"
+[[ -f "$marker" && ! -L "$marker" && $(cat "$marker") == "$revision" ]] ||
+    swiftterm_error "$swiftterm" "Prepare SwiftTerm at the pinned revision before packaging."
+verify_swiftterm_checkout "$swiftterm" "$revision"
 
 staging="$(mktemp -d "$(dirname "$output")/.moon-rabbit-package.XXXXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
@@ -62,12 +68,12 @@ fi
 
 mkdir -p "$vendor"
 git -C "$root" archive "$source_commit" | tar -xf - -C "$source"
-revision=$(cat "$source/Config/SwiftTermRevision")
 git -C "$swiftterm" archive "$revision" \
     LICENSE LICENSE-MoonRabbit MOON-RABBIT.md Package.swift Plugins Sources \
     scripts/regen_unicode_width_data.py swifterm-terminfo |
     tar -xf - -C "$vendor"
 printf '%s\n' "$revision" > "$source/Vendor/SwiftTermRevision"
+swiftterm_manifest "$vendor" "$revision" > "$source/Vendor/SwiftTerm.mtree"
 
 sparkle="$root/.build/SourcePackages/checkouts/Sparkle"
 lockfile="$source/MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"

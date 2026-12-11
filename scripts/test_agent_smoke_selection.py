@@ -53,6 +53,8 @@ class AgentSmokeSelectionTests(unittest.TestCase):
             "Tests/Policy/ProgramAttentionTests.swift",
             "Tests/Policy/TerminalTabIndicatorTests.swift",
             "scripts/check",
+            "scripts/prepare-swiftterm",
+            "scripts/swiftterm-integrity",
             "scripts/check_test_results.py",
             "scripts/test-agent",
             "scripts/select-agent-smoke",

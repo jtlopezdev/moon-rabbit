@@ -42,6 +42,10 @@ For example, uncovered code in `SwiftTermSession.close()` points to a specific l
 
 Moon Rabbit pins an exact commit on its [SwiftTerm integration branch](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) in [Config/SwiftTermRevision](../Config/SwiftTermRevision). Put downstream changes in focused commits on that branch and keep published pins in its history. To adopt upstream changes, integrate them on the fork, update the pin, and run `make tools` and `make check`. Release archives include the pinned fork source and its license notices so the SwiftTerm checkout can be prepared offline.
 
+If preparation or packaging reports local changes, move `.build/Dependencies/SwiftTerm` outside the build directory before running `make tools` again. The checks compare the actual Git commit and index, including staged changes and untracked or ignored sources. On a clean pin change the previous checkout stays at the printed path under `.build/Dependencies`. Check it for stashes and unpublished branches before clearing build caches.
+
+The source archive includes `Vendor/SwiftTerm.mtree`, a SHA-256 inventory of the packaged subset. Offline preparation checks both the archive contents and the prepared copy. If the vendor check fails, extract a fresh source archive into a separate directory to keep local work intact.
+
 When a pull request changes the pin, include a link to the fork diff in the PR description. Use `https://github.com/jtlopezdev/SwiftTerm/compare/OLD_SHA...NEW_SHA` with the previous and proposed revisions from `Config/SwiftTermRevision`.
 
 Start upstream pull requests on separate branches from SwiftTerm’s `main`. When the integration branch adopts an upstream fix, check whether it now covers the downstream behavior before removing any duplicate implementation.

@@ -1,0 +1,67 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Shared by prepare-swiftterm and package-app. Never repair a suspect checkout in place.
+swiftterm_error() {
+    printf 'error: %s Move %s aside to preserve your changes, then run make tools.\n' "$2" "$1" >&2
+    exit 1
+}
+
+verify_swiftterm_checkout() {
+    local path="$1" revision="$2" status hidden
+    # An explicit Git directory prevents falling back to Moon Rabbit's enclosing repository.
+    local git=(git --no-optional-locks -C "$path" --git-dir=.git --work-tree=.)
+    [[ -d "$path" && ! -L "$path" && -d "$path/.git" && ! -L "$path/.git" ]] ||
+        swiftterm_error "$path" "Cannot verify the SwiftTerm checkout."
+    [[ "$("${git[@]}" rev-parse --verify HEAD)" == "$revision" ]] ||
+        swiftterm_error "$path" "SwiftTerm HEAD does not match $revision."
+    # Git status trusts assume-unchanged and skip-worktree entries.
+    hidden=$("${git[@]}" ls-files -v | sed '/^H /d') ||
+        swiftterm_error "$path" "Cannot inspect the SwiftTerm index."
+    [[ -z "$hidden" ]] || swiftterm_error "$path" "SwiftTerm has hidden index entries."
+    status=$("${git[@]}" status --porcelain --untracked-files=all --ignored -- . ':(exclude)**/.DS_Store') ||
+        swiftterm_error "$path" "Cannot inspect the SwiftTerm checkout."
+    # Even ignored Swift files can enter a SwiftPM target. Only the pin is ours.
+    case "$status" in
+        ''|'?? .moon-rabbit-pin'|'!! .moon-rabbit-pin') ;;
+        *) swiftterm_error "$path" "SwiftTerm has local changes." ;;
+    esac
+}
+
+swiftterm_manifest() {
+    local path="$1" revision="$2"
+    shift 2
+    printf '# SwiftTerm %s\n' "$revision"
+    # Finder may write metadata when someone opens the extracted source folder.
+    LC_ALL=C /usr/sbin/mtree -nc -k sha256digest,link -p "$path" -X <(printf '%s\n' .DS_Store "$@")
+}
+
+verify_swiftterm_vendor() {
+    local path="$1" revision="$2" manifest="$3"
+    # Comparing the complete inventory catches extra files as well as missing or edited ones.
+    if [[ ! -d "$path" || -L "$path" || ! -s "$manifest" ||
+        ! -f "${path}Revision" || $(cat "${path}Revision") != "$revision" ]] ||
+        ! swiftterm_manifest "$path" "$revision" | cmp -s - "$manifest"; then
+        printf 'error: SwiftTerm source does not match %s. Restore Vendor from the source archive.\n' "$manifest" >&2
+        exit 1
+    fi
+}
+
+verify_swiftterm_cache() {
+    local path="$1" revision="$2" manifest="$1/.git/moon-rabbit.mtree"
+    [[ ! -L "$path" && ! -L "$path/.git" && "$revision" =~ ^[0-9a-f]{40}$ ]] ||
+        swiftterm_error "$path" "Cannot verify the SwiftTerm cache or pin."
+    if [[ ! -f "$manifest" ]]; then
+        verify_swiftterm_checkout "$path" "$revision"
+        return
+    fi
+
+    # Offline copies have an empty repository for SwiftTerm's build plugin, with no tracked files.
+    local staged
+    staged=$(git --no-optional-locks -C "$path" --git-dir=.git ls-files --stage) ||
+        swiftterm_error "$path" "Cannot inspect the offline SwiftTerm index."
+    if [[ -n "$staged" ]] ||
+        ! swiftterm_manifest "$path" "$revision" ./.git ./.moon-rabbit-pin | cmp -s - "$manifest"; then
+        swiftterm_error "$path" "Offline SwiftTerm has local changes."
+    fi
+}

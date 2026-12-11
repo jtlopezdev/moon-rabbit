@@ -5,29 +5,63 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/swiftterm-integrity
 revision=$(cat Config/SwiftTermRevision)
+if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'error: Expected a full commit hash in Config/SwiftTermRevision.\n' >&2
+    exit 1
+fi
 destination="$PWD/.build/Dependencies/SwiftTerm"
 mkdir -p "$(dirname "$destination")"
 lock="$(dirname "$destination")/.prepare-lock"
 while ! /usr/bin/shlock -f "$lock" -p "$$"; do sleep 0.1; done
 scratch=
-trap '[[ -z "$scratch" ]] || rm -rf -- "$scratch"; rm -f -- "$lock"' EXIT
+cleanup() {
+    [[ -n "$scratch" ]] || return 0
+    if [[ -d "$scratch/previous" && ! -e "$destination" && ! -L "$destination" ]]; then
+        mv "$scratch/previous" "$destination" || printf 'error: Cannot restore SwiftTerm.\n' >&2
+    fi
+    if [[ -d "$scratch/previous" ]]; then
+        # A clean worktree can still contain a stash or unpublished branches.
+        printf 'Previous SwiftTerm checkout preserved at %s/previous\n' "$scratch" >&2
+    else
+        rm -rf -- "$scratch"
+    fi
+}
+trap 'cleanup; rm -f -- "$lock"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [[ -f "$destination/.moon-rabbit-pin" ]] &&
-    [[ $(cat "$destination/.moon-rabbit-pin") == "$revision" ]]; then
-    exit 0
+bundled="$PWD/Vendor/SwiftTerm"
+bundled_revision="$PWD/Vendor/SwiftTermRevision"
+manifest="$PWD/Vendor/SwiftTerm.mtree"
+if [[ -e "$bundled" || -e "$bundled_revision" || -e "$manifest" ]]; then
+    verify_swiftterm_vendor "$bundled" "$revision" "$manifest"
+else
+    bundled=
+fi
+
+marker="$destination/.moon-rabbit-pin"
+recorded="$revision"
+if [[ -e "$destination" || -L "$destination" ]]; then
+    if [[ -e "$marker" || -L "$marker" ]]; then
+        [[ -f "$marker" && ! -L "$marker" ]] || swiftterm_error "$destination" "Invalid SwiftTerm pin."
+        recorded=$(cat "$marker")
+    fi
+    verify_swiftterm_cache "$destination" "$recorded"
+    if [[ "$recorded" == "$revision" ]]; then
+        [[ -f "$marker" ]] || printf '%s\n' "$revision" > "$marker"
+        exit 0
+    fi
 fi
 
 scratch=$(mktemp -d "$(dirname "$destination")/swiftterm.XXXXXXXX")
-bundled="$PWD/Vendor/SwiftTerm"
-bundled_revision="$PWD/Vendor/SwiftTermRevision"
 cached="$PWD/.build/SourcePackages/checkouts/SwiftTerm"
-if [[ -d "$bundled" && -f "$bundled_revision" && $(cat "$bundled_revision") == "$revision" ]]; then
+if [[ -n "$bundled" ]]; then
     cp -R "$bundled" "$scratch/SwiftTerm"
     git init --quiet "$scratch/SwiftTerm"
+    cp "$manifest" "$scratch/SwiftTerm/.git/moon-rabbit.mtree"
 else
     if git -C "$cached" cat-file -e "$revision^{commit}" 2>/dev/null; then
         git clone --quiet --no-checkout "$cached" "$scratch/SwiftTerm"
@@ -39,7 +73,10 @@ else
     git -C "$scratch/SwiftTerm" checkout --quiet --detach "$revision"
 fi
 printf '%s\n' "$revision" > "$scratch/SwiftTerm/.moon-rabbit-pin"
-if [[ -d "$destination" ]]; then
+verify_swiftterm_cache "$scratch/SwiftTerm" "$revision"
+if [[ -e "$destination" || -L "$destination" ]]; then
+    # A fetch can take long enough for a developer to have started editing.
+    verify_swiftterm_cache "$destination" "$recorded"
     mv "$destination" "$scratch/previous"
 fi
 mv "$scratch/SwiftTerm" "$destination"
