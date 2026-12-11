@@ -65,7 +65,8 @@ extension TerminalWindowTests {
                 #expect(link == confirmed.absoluteString)
                 approve(checked)
             },
-            open: { opened.append($0) })
+            open: { opened.append($0) },
+            isAllowed: { $0 == confirmed.absoluteString })
         let request = TerminalLinkRequest(
             link: "./confirmed.txt", params: [:], isExplicit: false, policy: policy)
 
