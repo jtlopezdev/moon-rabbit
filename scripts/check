@@ -14,7 +14,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --release-only] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --debug-only | --release-only | --release-build-only] [--retain-debug-build]"
 }
 
 check_microphone_usage() {
@@ -319,18 +319,21 @@ check_release() {
     [[ -s "$release_symbols/Contents/Resources/DWARF/Moon Rabbit" ]] ||
         fail "The Release build must include a Moon Rabbit dSYM."
 
-    echo '==> Release startup'
-    check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py "$release_app"
+    if [[ "$phase" != release-build-only ]]; then
+        echo '==> Release startup'
+        check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py "$release_app"
 
-    echo '==> Release notification activation'
-    activation_probe="$results/notification-activation"
-    check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
-        -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
-        scripts/quality/NotificationActivation.swift -o "$activation_probe"
-    check_log "$results/notification-activation.log" "$activation_probe" "$release_info"
+        echo '==> Release notification activation'
+        activation_probe="$results/notification-activation"
+        check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
+            -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
+            scripts/quality/NotificationActivation.swift -o "$activation_probe"
+        check_log "$results/notification-activation.log" "$activation_probe" "$release_info"
+    fi
 
     mv "$release_app" "$checked_app"
     mv "$release_symbols" "$checked_symbols"
+    [[ "$phase" != release-build-only ]] || return 0
 
     echo '==> Optimized terminal tests'
     release_test_selection="$results/release-test-selection"
@@ -365,15 +368,13 @@ TESTS
     check_log "$results/release-tests.log" xcodebuild "${release_test_options[@]}" "${release_tests[@]}" \
         -resultBundlePath "$release_test_results" test-without-building
     python3 -B scripts/check_test_results.py "$release_test_selection" "$release_test_results"
-
-    printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 }
 
 phase=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--release-only)
+        --lint|--debug-only|--release-only|--release-build-only)
             [[ "$phase" == all ]] || usage
             phase="${1#--}"
             ;;
@@ -392,7 +393,7 @@ fi
 mkdir -p .build
 results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
 
-if [[ "$phase" != release-only ]]; then
+if [[ "$phase" != release-only && "$phase" != release-build-only ]]; then
     check_sources
 fi
 if [[ "$phase" == lint ]]; then
@@ -432,12 +433,13 @@ xcode_options=(
 # Xcode also instruments the SwiftTerm generator. Its plugin sandbox can write to TMPDIR.
 export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
 
-if [[ "$phase" != release-only ]]; then
+if [[ "$phase" != release-only && "$phase" != release-build-only ]]; then
     check_debug
     check_accessibility
 fi
 if [[ "$phase" != debug-only ]]; then
     check_release
+    printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 fi
 
 if "$retain_debug_build"; then
@@ -449,7 +451,9 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         if [[ "$phase" != debug-only ]]; then
             printf 'release_app=%s\nrelease_symbols=%s\n' "$checked_app" "$checked_symbols"
         fi
-        printf 'test_results_dir=%s\n' "$results"
+        if [[ "$phase" != release-build-only ]]; then
+            printf 'test_results_dir=%s\n' "$results"
+        fi
         if "$retain_debug_build"; then
             printf 'debug_derived_data=%s\n' "$derived_data"
         fi
