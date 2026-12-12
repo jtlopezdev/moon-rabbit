@@ -1,0 +1,21 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+executable="$1"
+log="$2"
+xcrun otool -l "$executable" > "$log"
+# otool can exit successfully for a non-object file. Require a code section.
+awk -v executable="$executable" '
+    $1 == "sectname" && $2 == "__text" { code = 1 }
+    $1 == "sectname" && $2 ~ /^__llvm_(prf_cnts|covmap)$/ {
+        print "error:", executable, "contains coverage section", $2
+        instrumented = 1
+    }
+    END {
+        if (!code) print "error: Missing __text section in", executable
+        exit (!code || instrumented)
+    }
+' "$log" >&2

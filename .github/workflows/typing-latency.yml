@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/typing-latency.yml'
+      - 'scripts/check-release-coverage'
       - 'scripts/latency/**'
       - 'Sources/SwiftTerm/SwiftTermSession.swift'
       - 'Config/SwiftTerm*'
@@ -69,13 +70,9 @@ jobs:
                 -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" -disableAutomaticPackageResolution \
                 ARCHS=arm64 ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
                 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
-              executable="$RUNNER_TEMP/$revision/Build/Products/Release/Moon Rabbit.app/Contents/MacOS/Moon Rabbit"
-              xcrun otool -l "$executable" > "$RUNNER_TEMP/$revision-sections.txt"
-              if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$RUNNER_TEMP/$revision-sections.txt"; then
-                echo "error: $revision Release executable contains coverage instrumentation" >&2
-                exit 1
-              fi
             )
+            executable="$RUNNER_TEMP/$revision/Build/Products/Release/Moon Rabbit.app/Contents/MacOS/Moon Rabbit"
+            bash head/scripts/check-release-coverage "$executable" "$RUNNER_TEMP/$revision-sections.txt"
           done
       - name: Check for a repeatable typing slowdown
         shell: bash
