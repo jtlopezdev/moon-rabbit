@@ -23,12 +23,13 @@ enum PolicyEffects {
         "Timer": ["scheduledTimer"],
     ]
     private static let ambientConstructors: Set<String> = [
-        "Date", "SystemRandomNumberGenerator", "UUID",
+        "Date", "NSDate", "SystemRandomNumberGenerator", "UUID",
     ]
     private static let effectfulConstructors: Set<String> = ["FileHandle", "Process", "Timer"]
     private static let effectfulInitializerLabels: [String: Set<String>] = [
         "Data": ["contentsOf"],
         "Date": ["timeIntervalSinceNow"],
+        "NSDate": ["timeIntervalSinceNow"],
         "String": ["contentsOf", "contentsOfFile"],
     ]
     private static let randomMethods: Set<String> = [
@@ -36,12 +37,20 @@ enum PolicyEffects {
     ]
 
     static func readsPlatformState(_ reference: DeclReferenceExprSyntax) -> Bool {
-        effectOwners.contains(reference.baseName.name)
+        let name = reference.baseName.name
+        guard name == "NSHomeDirectory" else { return effectOwners.contains(name) }
+        guard let member = reference.parent?.as(MemberAccessExprSyntax.self),
+            member.declName == reference
+        else { return true }
+        return member.base?.as(DeclReferenceExprSyntax.self)?.baseName.name == "Foundation"
     }
 
     static func readsPlatformState(_ member: MemberAccessExprSyntax) -> Bool {
+        let name = member.declName.baseName.name
+        // The static property reads the clock. The instance property converts a supplied date.
+        if name == "timeIntervalSinceReferenceDate" { return isDateType(member.base) }
         guard let owner = memberOwner(member) else { return false }
-        return ambientMembers[owner]?.contains(member.declName.baseName.name) == true
+        return ambientMembers[owner]?.contains(name) == true
     }
 
     static func readsPlatformState(_ call: FunctionCallExprSyntax) -> Bool {
@@ -57,6 +66,20 @@ enum PolicyEffects {
             randomMethods.contains(member.declName.baseName.name)
         else { return false }
         return !call.arguments.contains { $0.label?.text == "using" }
+    }
+
+    private static func isDateType(_ base: ExprSyntax?) -> Bool {
+        guard let base, !base.is(FunctionCallExprSyntax.self) else { return false }
+        if let tuple = base.as(TupleExprSyntax.self), tuple.elements.count == 1 {
+            return isDateType(tuple.elements.first?.expression)
+        }
+        if let member = base.as(MemberAccessExprSyntax.self),
+            member.declName.baseName.name == "self"
+        {
+            return isDateType(member.base)
+        }
+        let name = base.platformTypeName
+        return name == "Date" || name == "NSDate"
     }
 
     private static func memberOwner(_ member: MemberAccessExprSyntax) -> String? {
