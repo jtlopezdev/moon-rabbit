@@ -11,21 +11,24 @@ extension TerminalApplicationDelegate {
 
     @objc func jumpToNextNeedsInput(_ sender: Any?) {
         guard canJumpToNextNeedsInput else { return }
-        let panes = controllersInTabOrder.flatMap {
-            controller -> [(view: NSView, needsInput: Bool, window: NSWindow)] in
+        typealias Destination = (view: NSView, window: NSWindow, pane: AttentionPane)
+        let destinations = controllersInTabOrder.flatMap { controller -> [Destination] in
             guard let window = controller.window else { return [] }
-            let acceptsFocus = window.canRevealTerminalTab
+            let canReveal = window.canRevealTerminalTab
             return controller.terminalPanes.map {
-                (view: $0.view, needsInput: $0.needsInput && acceptsFocus, window: window)
+                ($0.view, window, AttentionPane(needsInput: $0.needsInput, canReveal: canReveal))
             }
         }
-        let activeView = activeController?.terminalView
-        let current = panes.firstIndex { $0.view === activeView }
-        guard let index = ProgramAttention.nextTab(after: current, in: panes.map(\.needsInput))
-        else {
-            return
-        }
-        focusPane(panes[index].view, in: panes[index].window)
+        let selection = windowSelection()
+        let activeView = activeController(in: selection)?.terminalView
+        let current = destinations.firstIndex { $0.view === activeView }
+        guard
+            let index = AttentionPane.next(
+                in: destinations.map(\.pane), active: current,
+                activeHasKeyboardFocus: selection.key?.firstResponder === activeView)
+        else { return }
+        let destination = destinations[index]
+        focusPane(destination.view, in: destination.window)
     }
 
     func openAttentionPane(_ id: UUID) {

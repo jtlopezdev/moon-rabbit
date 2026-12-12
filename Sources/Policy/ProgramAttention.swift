@@ -164,12 +164,4 @@ enum ProgramAttention {
     static func needsInput(for records: [ProgramStatus]) -> Bool {
         records.contains(where: \.needsInput)
     }
-
-    static func nextTab(after current: Int?, in tabsNeedingInput: [Bool]) -> Int? {
-        guard let current, tabsNeedingInput.indices.contains(current) else {
-            return tabsNeedingInput.firstIndex(of: true)
-        }
-        return tabsNeedingInput[(current + 1)...].firstIndex(of: true)
-            ?? tabsNeedingInput[..<current].firstIndex(of: true)
-    }
 }

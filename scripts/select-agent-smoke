@@ -16,7 +16,8 @@ elif git diff --quiet HEAD^1 HEAD -- \
     'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/RealClaudeAttentionTests.swift \
     Tests/RealCodexProjectTests.swift Tests/TerminalNativePasteTests.swift \
     Tests/TerminalPaneFocusMenuTests.swift Tests/ProgramTabBadgeTests.swift \
-    Tests/Policy/ProgramAttentionTests.swift Tests/Policy/TerminalTabIndicatorTests.swift Tests/Support/ \
+    Tests/Policy/ProgramAttentionTests.swift Tests/Policy/AttentionPaneTests.swift \
+    Tests/Policy/TerminalTabIndicatorTests.swift Tests/Support/ \
     .github/workflows/quality.yml; then
     printf 'smoke=false\n'
 else

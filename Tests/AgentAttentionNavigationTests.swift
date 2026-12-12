@@ -199,7 +199,7 @@ extension TerminalWindowTests {
         return controller
     }
 
-    private func pressJump(in window: NSWindow, app: AppFixture) throws {
+    func pressJump(in window: NSWindow, app: AppFixture) throws {
         try app.press("U", keyCode: 32, in: window, modifiers: [.command, .shift])
     }
 

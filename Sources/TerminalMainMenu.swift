@@ -4,8 +4,9 @@
 import AppKit
 
 extension TerminalApplicationDelegate {
-    var activeController: TerminalWindowController? {
-        let selection = windowSelection()
+    var activeController: TerminalWindowController? { activeController(in: windowSelection()) }
+
+    func activeController(in selection: TerminalWindowSelection) -> TerminalWindowController? {
         if let panel = panePicker?.window, selection.key === panel { return nil }
         return selection.frontController(in: controllers)
     }
