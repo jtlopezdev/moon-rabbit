@@ -42,7 +42,9 @@ extension TerminalWindowTests {
             }
         }
         let backing = try contrastColor(#require(pixels.colorAt(x: 0, y: 0)))
-        return try glyphContrast(in: pixels, columns: 0..<40, against: backing)
+        let ratios = try glyphContrasts(in: pixels, columns: 0..<40, against: backing).sorted()
+        // Require at least 5% of this fixed sample, so a few bright edges cannot pass.
+        return ratios[ratios.count * 95 / 100]
     }
 }
 
@@ -152,7 +154,8 @@ extension TerminalWindowTests {
         let background = try contrastColor(fill)
         let left = Int(ceil(glyph.minX - crop.minX))
         let right = Int(floor(glyph.maxX - crop.minX))
-        return try glyphContrast(in: pixels, columns: left..<right, against: background)
+        let ratios = try glyphContrasts(in: pixels, columns: left..<right, against: background)
+        return try #require(ratios.max())
     }
 
     private func contrastCell(at index: Int, in terminal: NSView, window: NSWindow) throws -> NSRect
@@ -162,17 +165,17 @@ extension TerminalWindowTests {
         return terminal.convert(window.convertFromScreen(frame), from: nil)
     }
 
-    private func glyphContrast(
+    private func glyphContrasts(
         in pixels: NSBitmapImageRep, columns: Range<Int>, against background: TerminalContrast
-    ) throws -> Double {
-        var strongest = 1.0
+    ) throws -> [Double] {
+        var ratios = [Double]()
         for x in columns {
             for y in 1..<(pixels.pixelsHigh - 1) {
                 let pixel = try #require(pixels.colorAt(x: x, y: y))
-                strongest = max(strongest, try contrastColor(pixel).ratio(against: background))
+                ratios.append(try contrastColor(pixel).ratio(against: background))
             }
         }
-        return strongest
+        return ratios
     }
 
     func contrastColor(_ pixel: NSColor) throws -> TerminalContrast {

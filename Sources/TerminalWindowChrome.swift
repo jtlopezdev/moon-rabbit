@@ -12,10 +12,10 @@ extension NSWindowTab {
         shadow.shadowColor = NSColor.textColor
         shadow.shadowOffset = .zero
         shadow.shadowBlurRadius = 0
-        // A negative width preserves the fill and strokes at 1% of the font size.
+        // A negative width preserves the fill and strokes at 1.5% of the font size.
         attributedTitle = NSAttributedString(
             string: label,
-            attributes: [.shadow: shadow, .strokeColor: NSColor.textColor, .strokeWidth: -1])
+            attributes: [.shadow: shadow, .strokeColor: NSColor.textColor, .strokeWidth: -1.5])
     }
 }
 
