@@ -69,6 +69,8 @@ Start upstream pull requests on separate branches from SwiftTerm’s `main`. Whe
 
 ### Delayed terminal input
 
+On macOS, SwiftTerm queues accepted text before the next keystroke, including an immediate Return. This covers text pasted through the menu and paths inserted by a direct file drop. A paste that needs confirmation joins the queue when approved. A pending confirmation or file promise doesn't reserve a place in the input stream.
+
 Paste confirmations, OSC 52 clipboard reads, and promised files share a watch while they wait in a pane. Moon Rabbit compares the shell PID, shell process group, and foreground process group at delivery. A macOS `kqueue` watch also records `exec` and exit for the shell or foreground group leader, including replacement by the same executable. If the leader can't be watched, for example after it exits early in a pipeline, the delayed operation is declined.
 
 Return can start a new command in the same shell. SwiftTerm reports user input without identifying the key, so even an ordinary edit or a mouse event reported as input cancels pending deliveries. Inserting completed file paths doesn't cancel another pending drop. One drag waits for all its file promises, skips failed items, and inserts the remaining paths in drag order.
