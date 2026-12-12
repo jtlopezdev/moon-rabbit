@@ -7,7 +7,7 @@ import SwiftTerm
 import Synchronization
 
 // forkpty returns before the child's initial exec. Start observing replacements
-// on output from the login interpreter, and check for startup execs at close.
+// when a launched program produces output, and check for startup execs at close.
 final class TerminalLoginShell: Sendable {
     private let executable: String
     private let watch = AtomicLazyReference<TerminalProcessWatch>()
@@ -21,13 +21,18 @@ final class TerminalLoginShell: Sendable {
     }
 
     func observeOutput(readJob: @Sendable () -> TerminalForegroundJob?) {
-        // The PTY can echo input before the interpreter runs. In particular,
-        // /bin/sh still has to exec the selected shell at that point.
-        guard watch.load() == nil, let job = readJob(),
-            Self.image(of: job.shellPID) == executable,
+        guard watch.load() == nil, let job = readJob(), hasLaunched(pid: job.shellPID),
             let initial = TerminalProcessWatch(pid: job.shellPID)
         else { return }
         _ = watch.storeIfNil(initial)
+    }
+
+    private func hasLaunched(pid: Int32) -> Bool {
+        guard let image = Self.image(of: pid) else { return false }
+        if image == executable { return true }
+        // Echo can precede the initial exec or come from the macOS sh launcher.
+        // A startup file may already have launched a different program. Watch it too.
+        return image != "/bin/sh" && image != Self.image(of: getpid())
     }
 
     func wasReplaced(pid: Int32) -> Bool {

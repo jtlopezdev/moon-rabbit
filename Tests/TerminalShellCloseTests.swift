@@ -8,6 +8,31 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func startupProgramReturningToTheLoginImageStillNeedsConsent() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let profile = #"""
+            exec /bin/bash --noprofile --norc -c 'printf "early-%s\n" reader; read gate; exec /bin/zsh -f -c "printf later-%s reader; read gate"'
+            """#
+        try profile.write(to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        let app = stockZshApp(historyHome: home.path)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        try await waitFor("the startup replacement") {
+            agentSmokeTranscript(controller).contains("early-reader")
+        }
+        let job = try #require(controller.terminal.process.foregroundJob())
+        try #require(job.isShell && controller.requiresCloseConfirmation)
+        controller.terminal.send(txt: "next\n")
+        try await waitFor("a new reader in the original executable") {
+            agentSmokeTranscript(controller).contains("later-reader")
+        }
+        await drainTerminalCallbacks()
+        #expect(controller.terminal.process.foregroundJob() == job)
+        #expect(controller.requiresCloseConfirmation)
+    }
+
     @Test(arguments: [false, true])
     func idleLoginInterpreterDoesNotLookReplaced(throughSymlink: Bool) async throws {
         let home = try makeLoginHistoryHome()
