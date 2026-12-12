@@ -43,6 +43,12 @@ protocol TerminalSession: AnyObject {
     @discardableResult func close() -> TerminalChildReaped?
     func shellDirectory() -> String?
     func foregroundActivity() -> TerminalForeground
+    func closeActivity() -> TerminalCloseActivity
+}
+
+struct TerminalProtectedWork: Hashable {
+    let paneID: UUID
+    let activity: TerminalCloseActivity
 }
 
 enum TerminalPaneNotification {
@@ -85,10 +91,11 @@ final class TerminalPane {
             needsInput: episodes[.needsInput] != nil, hasReadyResult: episodes[.resultReady] != nil)
     }
 
-    var requiresCloseConfirmation: Bool {
-        !session.isClosed
-            && TerminalClosePolicy.requiresConfirmation(
-                foreground: session.foregroundActivity(), needsInput: needsInput)
+    var protectedWork: TerminalProtectedWork? {
+        guard !session.isClosed else { return nil }
+        let activity = session.closeActivity()
+        guard activity.requiresConfirmation(needsInput: needsInput) else { return nil }
+        return TerminalProtectedWork(paneID: notificationID, activity: activity)
     }
 
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {

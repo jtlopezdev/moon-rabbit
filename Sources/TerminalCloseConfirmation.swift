@@ -3,6 +3,25 @@
 
 import AppKit
 
+// A process can exec again without changing any group IDs. Keep these watches
+// only for the lifetime of the decision, including an accepted export.
+struct TerminalCloseApproval {
+    private let entries: [(work: TerminalProtectedWork, watch: TerminalProcessWatch?)]
+
+    init(_ protected: Set<TerminalProtectedWork> = []) {
+        entries = protected.map { work in
+            let watch = work.activity.job.flatMap { TerminalProcessWatch(pid: $0.leaderPID) }
+            return (work, watch)
+        }
+    }
+
+    var current: Set<TerminalProtectedWork> {
+        // A pipeline can outlive its leader. Fall back to the observed groups
+        // when no leader could be watched, so the user can still close it.
+        Set(entries.compactMap { $0.watch?.isCurrent == false ? nil : $0.work })
+    }
+}
+
 @MainActor
 final class TerminalCloseConfirmation {
     typealias Reply = @MainActor (Bool) -> Void
@@ -19,6 +38,24 @@ final class TerminalCloseConfirmation {
 
     init(present: @escaping Presenter = TerminalCloseConfirmation.presentAlert) {
         self.present = present
+    }
+
+    func permitsClose(
+        of panes: [TerminalPane], in window: NSWindow, prompt: TerminalClosePrompt,
+        approved: TerminalCloseApproval = .init(), onApproval: @escaping @MainActor () -> Void
+    ) -> Bool {
+        let work = Set(panes.compactMap(\.protectedWork))
+        guard !work.isSubset(of: approved.current) else { return true }
+        let approval = TerminalCloseApproval(work)
+        ask(prompt, in: window) { [weak self, weak window] accepted in
+            guard accepted, let self, let window else { return }
+            if permitsClose(
+                of: panes, in: window, prompt: prompt, approved: approval, onApproval: onApproval)
+            {
+                onApproval()
+            }
+        }
+        return false
     }
 
     func ask(_ prompt: TerminalClosePrompt, in window: NSWindow?, reply: @escaping Reply) {
@@ -38,7 +75,11 @@ final class TerminalCloseConfirmation {
         let alert = makeAlert(for: prompt)
         if let window {
             alert.beginSheetModal(for: window) { response in
-                reply(response == .alertSecondButtonReturn)
+                // AppKit still has this sheet attached in its completion.
+                // A new job may require a new sheet on the same window.
+                RunLoop.main.perform(inModes: [.default, .modalPanel]) {
+                    MainActor.assumeIsolated { reply(response == .alertSecondButtonReturn) }
+                }
             }
         } else {
             // Let applicationShouldTerminate return .terminateLater before

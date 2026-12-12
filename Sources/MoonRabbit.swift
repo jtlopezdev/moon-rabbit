@@ -193,7 +193,7 @@ extension TerminalApplicationDelegate {
     {
         panePicker?.dismiss(restoringFocus: true)
         return termination.request(
-            protectedSessions: { [weak self] in protectedQuitPaneIDs(in: self?.controllers ?? []) },
+            protectedSessions: { [weak self] in protectedQuitWork(in: self?.controllers ?? []) },
             in: { [weak self] in self?.availableSheetWindow },
             prepare: { [weak self] in self?.beginClosingChildren() },
             reply: { [weak self] approved in

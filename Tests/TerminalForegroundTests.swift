@@ -94,7 +94,7 @@ extension TerminalWindowTests {
         try #require(terminal.process.running)
         let foreground = session.foregroundActivity()
         #expect(foreground == .unknown)
-        #expect(TerminalClosePolicy.requiresConfirmation(foreground: foreground, needsInput: false))
+        #expect(session.closeActivity().requiresConfirmation(needsInput: false))
     }
 
     private func wasSignaled(_ semaphore: DispatchSemaphore) -> Bool {

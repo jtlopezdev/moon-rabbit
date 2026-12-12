@@ -1,0 +1,90 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Darwin
+import Foundation
+import SwiftTerm
+import Synchronization
+
+// forkpty returns before the child's initial exec. Start observing replacements
+// on output from the login interpreter, and check for startup execs at close.
+final class TerminalLoginShell: Sendable {
+    private let executable: String
+    private let watch = AtomicLazyReference<TerminalProcessWatch>()
+
+    init(executable: String) {
+        let shell = URL(filePath: executable).resolvingSymlinksInPath()
+        // macOS /bin/sh launches the interpreter selected by /var/select/sh.
+        self.executable =
+            shell.path == "/bin/sh"
+            ? URL(filePath: "/var/select/sh").resolvingSymlinksInPath().path : shell.path
+    }
+
+    func observeOutput(readJob: @Sendable () -> TerminalForegroundJob?) {
+        // The PTY can echo input before the interpreter runs. In particular,
+        // /bin/sh still has to exec the selected shell at that point.
+        guard watch.load() == nil, let job = readJob(),
+            Self.image(of: job.shellPID) == executable,
+            let initial = TerminalProcessWatch(pid: job.shellPID)
+        else { return }
+        _ = watch.storeIfNil(initial)
+    }
+
+    func wasReplaced(pid: Int32) -> Bool {
+        Self.image(of: pid) != executable || watch.load()?.isCurrent == false
+    }
+
+    private static func image(of pid: Int32) -> String? {
+        // Swift doesn't import the expression macro PROC_PIDPATHINFO_MAXSIZE.
+        var path = [UInt8](repeating: 0, count: Int(4 * MAXPATHLEN))
+        let size = proc_pidpath(pid, &path, UInt32(path.count))
+        guard size > 0 else { return nil }
+        return String(decoding: path.prefix(Int(size)), as: UTF8.self)
+    }
+}
+
+extension LocalProcess {
+    func foregroundSample() -> (activity: TerminalForeground, job: TerminalForegroundJob?) {
+        let job = foregroundJob()
+        guard running else { return (.inactive, nil) }
+        guard let job, shellPid == job.shellPID else { return (.unknown, nil) }
+        let activity = TerminalClosePolicy.foreground(
+            shellGroup: job.shellGroup, terminalGroup: job.group)
+        return (activity, job)
+    }
+
+    func closeActivity(login: TerminalLoginShell?) -> TerminalCloseActivity {
+        let sample = foregroundSample()
+        guard let job = sample.job else {
+            return TerminalCloseActivity(foreground: sample.activity)
+        }
+        guard let stopped = stoppedChildGroups(of: job.shellPID) else {
+            return TerminalCloseActivity(foreground: .unknown, job: job)
+        }
+        return TerminalCloseActivity(
+            foreground: sample.activity, job: job,
+            shellReplaced: login?.wasReplaced(pid: job.shellPID) == true, stoppedGroups: stopped)
+    }
+}
+
+// Job control returns the terminal to the shell on Ctrl-Z. Only sample its
+// immediate children at close time. A full buffer means the view is incomplete.
+private func stoppedChildGroups(of shell: pid_t) -> Set<Int32>? {
+    var children = [pid_t](repeating: 0, count: 256)
+    let capacity = Int32(children.count * MemoryLayout<pid_t>.stride)
+    let count = proc_listchildpids(shell, &children, capacity)
+    guard count >= 0 && count < children.count else { return nil }
+    var groups = Set<Int32>()
+    for child in children.prefix(Int(count)) {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(child, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else {
+            if errno == ESRCH { continue }
+            return nil
+        }
+        if info.pbsi_ppid == shell && info.pbsi_status == SSTOP {
+            groups.insert(Int32(info.pbsi_pgid))
+        }
+    }
+    return groups
+}

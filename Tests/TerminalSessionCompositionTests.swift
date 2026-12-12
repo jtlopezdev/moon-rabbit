@@ -228,6 +228,10 @@ final class CompositionSession: TerminalSession {
     func foregroundActivity() -> TerminalForeground {
         isRunning ? .shell : .inactive
     }
+
+    func closeActivity() -> TerminalCloseActivity {
+        TerminalCloseActivity(foreground: foregroundActivity())
+    }
 }
 
 private final class CompositionTerminalView: NSView {

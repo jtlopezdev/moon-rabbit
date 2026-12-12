@@ -75,6 +75,14 @@ Return can start a new command in the same shell. SwiftTerm reports user input w
 
 This check can't identify every reader within a process group, changes inside SSH or a multiplexer, or a shell changing commands without an input event. A process can also change before watch registration or between the final check and the PTY write.
 
+### Closing live sessions
+
+Close and quit sample the local foreground job and the stopped process groups among the shell's direct children. A suspended job can resume with `fg`, so even a responsive prompt can require confirmation. A background helper alone doesn't require one. An active Needs Input indicator still protects the pane. A working report can outlive its command and is insufficient by itself.
+
+SwiftTerm returns from `forkpty` before the initial `exec` is guaranteed to finish. For login sessions, Moon Rabbit checks the executable path and starts watching for later replacements once it observes output with the login interpreter running. Each approval also watches the observed foreground leaders until the decision completes, including a deferred quit. Ordinary typing leaves the decision valid. Recheck after the old sheet detaches so a new sheet can appear in the same window.
+
+These observations have limits. A same-image replacement before the watch starts, a reader inside a job group or remote session, and a change after the last sample can escape detection. If a pipeline loses its leader, confirmation can still use the observed groups. An incomplete child list or unknown foreground on a live terminal prompts conservatively.
+
 ### Accessibility checks
 
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
