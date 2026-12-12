@@ -115,9 +115,9 @@ extension TerminalWindowTests {
     func separatePromisedDropsDoNotInvalidateEachOther() async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(mixedDropReader(in: home))
+        let app = AppFixture(rawInputReader(in: home))
         defer { app.close() }
-        let terminal = try await readyDropReader(in: app)
+        let terminal = try await readyInputReader(in: app)
         let bytes = home.appending(path: "bytes")
         let sends = terminal.process.sendCount
         let first = DeferredScreenshotPromiseFixture()
@@ -145,24 +145,15 @@ extension TerminalWindowTests {
         return Data((text + " ").utf8)
     }
 
-    private func readyDropReader(in app: AppFixture) async throws -> SystemAppearanceTerminalView {
-        let terminal = try #require(
-            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
-        try await waitFor("the raw drop reader") {
-            terminal.visibleRowsText(0..<8).contains("mixed-ready")
-        }
-        return terminal
-    }
-
     @Test
     func mixedDropPastesOneOrderedBatch() async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let existing = home.appending(path: "It's a screenshot.png")
         try Data([42]).write(to: existing)
-        let app = AppFixture(mixedDropReader(in: home))
+        let app = AppFixture(rawInputReader(in: home))
         defer { app.close() }
-        let terminal = try await readyDropReader(in: app)
+        let terminal = try await readyInputReader(in: app)
         let bytes = home.appending(path: "bytes")
         let sends = terminal.process.sendCount
         let drop = MixedDrop(existing: existing)
@@ -175,28 +166,6 @@ extension TerminalWindowTests {
         let text = try #require(TerminalFileDrop.pasteText(for: files.map(\.path)))
         try await verifyPastedBytes(Data((text + " ").utf8), at: bytes)
         #expect(terminal.process.sendCount == sends + 1)
-    }
-
-    private func verifyPastedBytes(_ expected: Data, at bytes: URL) async throws {
-        try await waitFor("the child to record the complete drop") {
-            guard let data = try? Data(contentsOf: bytes) else { return false }
-            return data.count >= expected.count
-        }
-        await drainTerminalCallbacks()
-        let recorded = try Data(contentsOf: bytes)
-        #expect(recorded == expected)
-    }
-
-    private func mixedDropReader(in home: URL) -> ShellLaunchPlan {
-        let script = #"""
-            /bin/stty raw -echo || exit 1
-            exec 3>bytes
-            printf 'mixed-ready\r\n'
-            while IFS= read -r -k 1 byte; do printf '%s' "$byte" >&3; done
-            """#
-        return ShellLaunchPlan(
-            executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
-            directory: home.path)
     }
 }
 
