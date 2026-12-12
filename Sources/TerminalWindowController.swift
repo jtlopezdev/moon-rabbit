@@ -209,16 +209,17 @@ extension TerminalWindowController {
 }
 
 extension TerminalWindowController {
-    var requiresCloseConfirmation: Bool { panes.contains(where: \.requiresCloseConfirmation) }
+    var requiresCloseConfirmation: Bool { panes.contains { $0.protectedWork != nil } }
 
     func closeFocusedPane() {
         guard let window = paneActionWindow else { return }
         guard panes.count == 2 else { return window.performClose(nil) }
         let pane = activePane
-        guard pane.requiresCloseConfirmation else { return removePane(pane) }
-        closeConfirmation.ask(.closePane, in: window) { [weak self, weak pane] approved in
-            guard approved, let pane else { return }
-            self?.removePane(pane)
+        let close: @MainActor () -> Void = { [weak self] in self?.removePane(pane) }
+        if closeConfirmation.permitsClose(
+            of: [pane], in: window, prompt: .closePane, onApproval: close)
+        {
+            close()
         }
     }
 
@@ -238,13 +239,12 @@ extension TerminalWindowController {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard closeConfirmation.pendingPrompt == nil else { return false }
-        guard requiresCloseConfirmation else { return true }
         let prompt: TerminalClosePrompt = panes.count == 1 ? .close : .closeTab
-        closeConfirmation.ask(prompt, in: sender.tabGroup?.selectedWindow ?? sender) {
-            [weak self, weak sender] approved in
-            guard approved, let self, let sender, !self.activePane.session.isClosed else { return }
+        return closeConfirmation.permitsClose(
+            of: panes, in: sender.tabGroup?.selectedWindow ?? sender, prompt: prompt
+        ) { [weak self, weak sender] in
+            guard let self, let sender, !self.activePane.session.isClosed else { return }
             sender.close()
         }
-        return false
     }
 }

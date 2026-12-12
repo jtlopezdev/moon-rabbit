@@ -31,8 +31,17 @@ struct TerminalClosePolicyTests {
     ])
     func protectsLiveWork(foreground: TerminalForeground, needsInput: Bool, expected: Bool) {
         #expect(
-            TerminalClosePolicy.requiresConfirmation(foreground: foreground, needsInput: needsInput)
+            TerminalCloseActivity(foreground: foreground).requiresConfirmation(
+                needsInput: needsInput)
                 == expected)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func protectsReplacedShellsAndStoppedWork(replaced: Bool, stopped: Bool) {
+        let activity = TerminalCloseActivity(
+            foreground: .shell, shellReplaced: replaced, stoppedGroups: stopped ? [7] : [])
+        #expect(activity.requiresConfirmation(needsInput: false) == (replaced || stopped))
+        #expect(activity.requiresConfirmation(needsInput: true))
     }
 
     @Test(

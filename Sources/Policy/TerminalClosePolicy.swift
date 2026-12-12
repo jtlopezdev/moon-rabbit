@@ -1,11 +1,33 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-enum TerminalForeground: Equatable {
+enum TerminalForeground: Hashable {
     case inactive
     case shell
     case job
     case unknown
+}
+
+struct TerminalCloseActivity: Hashable {
+    let foreground: TerminalForeground
+    let job: TerminalForegroundJob?
+    let shellReplaced: Bool
+    let stoppedGroups: Set<Int32>
+
+    init(
+        foreground: TerminalForeground, job: TerminalForegroundJob? = nil,
+        shellReplaced: Bool = false, stoppedGroups: Set<Int32> = []
+    ) {
+        self.foreground = foreground
+        self.job = job
+        self.shellReplaced = shellReplaced
+        self.stoppedGroups = stoppedGroups
+    }
+
+    func requiresConfirmation(needsInput: Bool) -> Bool {
+        guard foreground != .inactive else { return false }
+        return foreground != .shell || needsInput || shellReplaced || !stoppedGroups.isEmpty
+    }
 }
 
 enum TerminalClosePrompt: Equatable, Sendable {
@@ -26,10 +48,6 @@ enum TerminalClosePolicy {
     static func foreground(shellGroup: Int32, terminalGroup: Int32?) -> TerminalForeground {
         guard shellGroup > 0, let terminalGroup, terminalGroup > 0 else { return .unknown }
         return shellGroup == terminalGroup ? .shell : .job
-    }
-
-    static func requiresConfirmation(foreground: TerminalForeground, needsInput: Bool) -> Bool {
-        foreground != .inactive && (needsInput || foreground != .shell)
     }
 
     static func quit<Session: Hashable>(

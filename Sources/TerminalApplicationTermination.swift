@@ -25,7 +25,7 @@ extension TerminalApplicationDelegate {
 @MainActor
 final class TerminalApplicationTermination {
     private struct Request {
-        let protectedSessions: @MainActor () -> Set<UUID>
+        let protectedSessions: @MainActor () -> Set<TerminalProtectedWork>
         let sheetWindow: @MainActor () -> NSWindow?
         let prepare: @MainActor () -> Void
         let reply: TerminalCloseConfirmation.Reply
@@ -42,24 +42,24 @@ final class TerminalApplicationTermination {
     func track(_ reaped: @escaping TerminalChildReaped) { children.track(reaped) }
 
     func request(
-        protectedSessions: @escaping @MainActor () -> Set<UUID>,
+        protectedSessions: @escaping @MainActor () -> Set<TerminalProtectedWork>,
         in sheetWindow: @escaping @MainActor () -> NSWindow?,
         prepare: @escaping @MainActor () -> Void, reply: @escaping TerminalCloseConfirmation.Reply
     ) -> NSApplication.TerminateReply {
         let request = Request(
             protectedSessions: protectedSessions, sheetWindow: sheetWindow, prepare: prepare,
             reply: reply)
-        return advance(request, approved: [])
+        return advance(request, approved: .init())
     }
 
     private func advance(
-        _ request: Request, approved: Set<UUID>
+        _ request: Request, approved: TerminalCloseApproval
     ) -> NSApplication.TerminateReply {
         let isWaiting = exports.isDeferringQuit || children.isWaiting
         let protected = request.protectedSessions()
         switch TerminalClosePolicy.quit(
             pending: confirmation.pendingPrompt, isWaiting: isWaiting,
-            protectedSessions: protected, approvedSessions: approved)
+            protectedSessions: protected, approvedSessions: approved.current)
         {
         case .wait:
             return .terminateLater
@@ -68,25 +68,26 @@ final class TerminalApplicationTermination {
         case .proceed:
             return prepareOrWait(request, approved: approved)
         case .confirm(let count):
-            confirm(count, for: request, approving: approved.union(protected))
+            confirm(count, for: request, approving: protected)
             return .terminateLater
         }
     }
 
     private func confirm(
-        _ count: Int, for request: Request, approving protected: Set<UUID>
+        _ count: Int, for request: Request, approving protected: Set<TerminalProtectedWork>
     ) {
+        let approval = TerminalCloseApproval(protected)
         let failures = exports.failedWriteCount
         confirmation.ask(.quit(count), in: request.sheetWindow()) { [weak self] approved in
             guard let self, approved, exports.failedWriteCount == failures else {
                 return request.reply(false)
             }
-            resume(request, approved: protected)
+            resume(request, approved: approval)
         }
     }
 
     private func prepareOrWait(
-        _ request: Request, approved: Set<UUID>
+        _ request: Request, approved: TerminalCloseApproval
     ) -> NSApplication.TerminateReply {
         if exports.deferQuitIfWriting({ [weak self] saved in
             guard let self, saved else { return request.reply(false) }
@@ -98,17 +99,15 @@ final class TerminalApplicationTermination {
         return children.waitIfNeeded(request.reply) ? .terminateLater : .terminateNow
     }
 
-    private func resume(_ request: Request, approved: Set<UUID>) {
+    private func resume(_ request: Request, approved: TerminalCloseApproval) {
         let decision = advance(request, approved: approved)
         if decision != .terminateLater { request.reply(decision == .terminateNow) }
     }
 }
 
 @MainActor
-func protectedQuitPaneIDs(in controllers: [TerminalWindowController]) -> Set<UUID> {
-    Set(
-        controllers.lazy.flatMap(\.terminalPanes).filter(\.requiresCloseConfirmation)
-            .map(\.notificationID))
+func protectedQuitWork(in controllers: [TerminalWindowController]) -> Set<TerminalProtectedWork> {
+    Set(controllers.lazy.flatMap(\.terminalPanes).compactMap(\.protectedWork))
 }
 
 @MainActor

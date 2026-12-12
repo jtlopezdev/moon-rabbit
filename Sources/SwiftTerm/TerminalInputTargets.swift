@@ -5,16 +5,14 @@ import Darwin
 import Synchronization
 
 // An exec can replace even the same executable without changing the foreground group.
-// Keep the kernel watch alive only while an approval or file transfer needs it.
-final class TerminalInputTarget: Sendable {
-    private let job: TerminalForegroundJob
+final class TerminalProcessWatch: Sendable {
     private let queue: Int32
 
-    fileprivate init?(_ job: TerminalForegroundJob) {
+    init?(pid: Int32) {
         let queue = kqueue()
         guard queue >= 0 else { return nil }
         var event = kevent64_s()
-        event.ident = UInt64(job.isShell ? job.shellPID : job.group)
+        event.ident = UInt64(pid)
         event.filter = Int16(EVFILT_PROC)
         event.flags = UInt16(EV_ADD | EV_ONESHOT)
         event.fflags = UInt32(NOTE_EXEC) | UInt32(NOTE_EXIT)
@@ -23,15 +21,30 @@ final class TerminalInputTarget: Sendable {
             return nil
         }
         self.queue = queue
-        self.job = job
     }
 
     deinit { close(queue) }
 
-    fileprivate func matches(_ current: TerminalForegroundJob?) -> Bool {
+    var isCurrent: Bool {
         // Poll without consuming the event, so repeated checks cannot restore approval.
         var descriptor = pollfd(fd: queue, events: Int16(POLLIN), revents: 0)
-        return current == job && poll(&descriptor, 1, 0) == 0
+        return poll(&descriptor, 1, 0) == 0
+    }
+}
+
+final class TerminalInputTarget: Sendable {
+    private let job: TerminalForegroundJob
+    private let watch: TerminalProcessWatch
+
+    fileprivate init?(_ job: TerminalForegroundJob) {
+        guard let watch = TerminalProcessWatch(pid: job.leaderPID)
+        else { return nil }
+        self.job = job
+        self.watch = watch
+    }
+
+    fileprivate func matches(_ current: TerminalForegroundJob?) -> Bool {
+        current == job && watch.isCurrent
     }
 }
 
