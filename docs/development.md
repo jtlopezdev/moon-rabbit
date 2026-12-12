@@ -67,6 +67,14 @@ When a pull request changes the pin, include a link to the fork diff in the PR d
 
 Start upstream pull requests on separate branches from SwiftTerm’s `main`. When the integration branch adopts an upstream fix, check whether it now covers the downstream behavior before removing any duplicate implementation.
 
+### Delayed terminal input
+
+Paste confirmations, OSC 52 clipboard reads, and promised files share a watch while they wait in a pane. Moon Rabbit compares the shell PID, shell process group, and foreground process group at delivery. A macOS `kqueue` watch also records `exec` and exit for the shell or foreground group leader, including replacement by the same executable. If the leader can't be watched, for example after it exits early in a pipeline, the delayed operation is declined.
+
+Return can start a new command in the same shell. SwiftTerm reports user input without identifying the key, so even an ordinary edit or a mouse event reported as input cancels pending deliveries. Inserting completed file paths doesn't cancel another pending drop. One drag waits for all its file promises, skips failed items, and inserts the remaining paths in drag order.
+
+This check can't identify every reader within a process group, changes inside SSH or a multiplexer, or a shell changing commands without an input event. A process can also change before watch registration or between the final check and the PTY write.
+
 ### Accessibility checks
 
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.

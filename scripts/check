@@ -253,6 +253,7 @@ check_accessibility() {
     cat > "$selection" <<'TESTS'
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testSplitTerminalWindow()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testMixedFileDrag()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testFindFeedbackInSplitWindow()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneSearchMovesKeyboardFocusToExactPane()

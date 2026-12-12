@@ -7,6 +7,32 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func delayedInputSharesAWatchOnlyWhilePending() throws {
+        let targets = TerminalInputTargets {
+            TerminalForegroundJob(shellPID: getpid(), shellGroup: getpgrp(), group: getpgrp())
+        }
+        weak var watched: TerminalInputTarget?
+        do {
+            let original = try #require(targets.snapshot())
+            #expect(targets.snapshot() === original)
+            targets.invalidate()
+            targets.invalidate()
+            let next = try #require(targets.snapshot())
+            #expect(next !== original)
+            watched = next
+        }
+        #expect(watched == nil)
+    }
+
+    @Test
+    func delayedInputRequiresAnObservableGroupLeader() {
+        let targets = TerminalInputTargets {
+            TerminalForegroundJob(shellPID: getpid(), shellGroup: getpgrp(), group: .max)
+        }
+        #expect(targets.snapshot() == nil)
+    }
+
+    @Test
     func clipboardReadUsesTheForegroundSnapshotFromPreparation() throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -14,11 +40,11 @@ extension TerminalWindowTests {
         let window = NSWindow(
             contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = terminal
-        let original = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        let original = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: getpid())
         let foreground = Mutex(original)
         let clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: pasteboard, isTargetWindow: { _ in true },
-            foregroundJob: { foreground.withLock { $0 } })
+            inputTargets: TerminalInputTargets { foreground.withLock { $0 } })
         defer {
             clipboard.deactivate()
             window.orderOut(nil)

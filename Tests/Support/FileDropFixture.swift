@@ -1,6 +1,14 @@
 import AppKit
 import Synchronization
 
+@testable import MoonRabbit
+
+extension SystemAppearanceTerminalView {
+    func receivePromisedFiles(_ receivers: [NSFilePromiseReceiver]) -> Bool {
+        receiveDrop(receivers.map(TerminalDropItem.promise))
+    }
+}
+
 @MainActor
 final class FilePromiseProviderFixture: NSObject, NSFilePromiseProviderDelegate {
     nonisolated func filePromiseProvider(

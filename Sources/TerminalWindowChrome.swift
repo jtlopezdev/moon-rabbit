@@ -57,6 +57,9 @@ final class TerminalPaneChrome: NSView {
         self.terminal = terminal
         super.init(frame: terminal.frame)
         addSubview(terminal)
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            MixedFileDragSource.install(in: self)
+        #endif
     }
 
     required init?(coder: NSCoder) { nil }
