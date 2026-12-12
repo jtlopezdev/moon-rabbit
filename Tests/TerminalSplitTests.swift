@@ -21,7 +21,7 @@ extension TerminalWindowTests {
         window.contentView?.layoutSubtreeIfNeeded()
         try await expectSplitGrid(terminal, marker: "after")
         #expect(window.tab.title == title)
-        #expect(window.tab.attributedTitle == nil)
+        #expect(window.tab.attributedTitle?.string == title)
         #expect(
             terminal.convert(terminal.bounds, to: nil)
                 == window.contentLayoutRect.insetBy(dx: 14, dy: 11))

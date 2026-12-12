@@ -3,12 +3,29 @@
 
 import AppKit
 
+extension NSWindowTab {
+    func updateTerminalTitle(_ label: String) {
+        guard attributedTitle?.string != label else { return }
+        // AppKit dims unselected tabs and further dims background windows.
+        // Reinforce the fill without changing the native font or selection weight.
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.textColor
+        shadow.shadowOffset = .zero
+        shadow.shadowBlurRadius = 0
+        // A negative width preserves the fill and strokes at 1.5% of the font size.
+        attributedTitle = NSAttributedString(
+            string: label,
+            attributes: [.shadow: shadow, .strokeColor: NSColor.textColor, .strokeWidth: -1.5])
+    }
+}
+
 final class TerminalTitlebar: NSView {
     private let label = NSTextField(labelWithString: "")
 
     init() {
         super.init(frame: .zero)
         label.font = .titleBarFont(ofSize: 0)
+        label.textColor = .textColor
         label.alignment = .center
         label.maximumNumberOfLines = 1
         addSubview(label)

@@ -39,12 +39,16 @@ extension TerminalWindowTests {
         try await editTabTitle("Build", in: app, window: window)
         try await editTabTitle("Tests", choosing: "Cancel", in: app, window: window)
         #expect(window.tab.title == "Build")
+        #expect(window.tab.attributedTitle?.string == "Build")
 
         controller.simulateTerminalTitle("Compiler")
+        #expect(window.tab.attributedTitle?.string == "Build")
         try await editTabTitle("   ", in: app, window: window)
         #expect(window.tab.title == "Compiler")
+        #expect(window.tab.attributedTitle?.string == "Compiler")
         controller.simulateTerminalTitle("Linker")
         #expect(window.tab.title == "Linker")
+        #expect(window.tab.attributedTitle?.string == "Linker")
     }
 
     @Test

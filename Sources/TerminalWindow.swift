@@ -81,6 +81,7 @@ final class TerminalWindow: NSWindow {
     private func updateWindowTitle() {
         let label = customTabTitle ?? automaticTitle.label
         if title != label { title = label }
+        tab.updateTerminalTitle(label)
         updateTitlebar()
     }
 
@@ -101,7 +102,6 @@ final class TerminalWindow: NSWindow {
         let standardFrame = frame
         styleMask.insert(.fullSizeContentView)
         setFrame(standardFrame, display: false)
-        titlebarAppearsTransparent = true
         titlebarSeparatorStyle = .none
         contentView = chrome
         let accessory = NSTitlebarAccessoryViewController()
