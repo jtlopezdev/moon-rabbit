@@ -4,10 +4,34 @@
 import AppKit
 import SwiftTerm
 import Testing
+import UserNotifications
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test
+    func backgroundAgentNamesTheRestoredHomeBeforeTheFirstPoll() async throws {
+        let folders = try LaunchFolders()
+        defer { try? FileManager.default.removeItem(at: folders.root) }
+        let question = #"printf '\033]7501;state=blocked\007'; IFS= read -r line"#
+        let app = try launchAfterPlanning(
+            folders, restoring: true, visible: false,
+            then: "echo recorded; IFS= read -r line; " + question)
+        defer { app.close() }
+        let probe = NotificationProbe()
+        probe.install(in: app)
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        try await expectHomeLaunch(in: controller, folders: folders, count: 1)
+        controller.terminal.send(txt: "ask\n")
+        try await waitFor("a background request for input") { !probe.posted.isEmpty }
+        await drainTerminalCallbacks()
+        #expect(probe.posted.map(\.content.title) == ["Needs Input"])
+        #expect(probe.posted.map(\.content.body) == ["home"])
+        #expect(window.tab.toolTip == folders.home.path)
+        #expect(window.title == "home")
+    }
+
     @Test(arguments: [false, true])
     func aVanishedExplicitFolderOrUnusableRestoreHomeFailsVisibly(restoring: Bool) async throws {
         let folders = try LaunchFolders()
@@ -90,7 +114,7 @@ extension TerminalWindowTests {
     }
 
     private func launchAfterPlanning(
-        _ folders: LaunchFolders, restoring: Bool, then command: String
+        _ folders: LaunchFolders, restoring: Bool, visible: Bool = true, then command: String
     )
         throws -> AppFixture
     {
@@ -104,7 +128,7 @@ extension TerminalWindowTests {
         let plan = shellFixture(script).startingIn(folders.home.path)
         let delegate = TerminalApplicationDelegate(
             launchPlan: plan, defaults: defaults,
-            directoryTitlePolling: .init(wait: DirectoryPoll().wait, isUnoccluded: { _ in true })
+            directoryTitlePolling: .init(wait: DirectoryPoll().wait, isUnoccluded: { _ in visible })
         ) { frame in
             // The app validated the URL or restored folder before requesting its session.
             folders.removeProjectIfPresent()

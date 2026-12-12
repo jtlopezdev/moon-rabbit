@@ -6,9 +6,9 @@ import AppKit
 extension TerminalWindowController {
     func updatePresentation(for event: TerminalSessionEvent, from pane: TerminalPane) {
         switch event {
-        case .programStatusesChanged, .bell:
+        case .bell:
             updateTabBadge()
-        case .exited, .launchFailed:
+        case .programStatusesChanged, .exited, .launchFailed:
             updateTabBadge()
             updateTitle(for: pane)
         case .titleChanged:

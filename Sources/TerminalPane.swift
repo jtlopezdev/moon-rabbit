@@ -124,11 +124,8 @@ final class TerminalPane {
     func receive(_ event: TerminalSessionEvent) {
         switch event {
         case .exited(let code):
-            // The picker refresh below must see the final launch destination
-            // even when a silent child exits before the first title poll.
-            _ = recordShellDirectory()
             title = .shellEnded(.exited(code))
-            notify?(self, .attentionChanged)
+            publishAttention()
         case .launchFailed:
             title = .shellEnded(.launchFailed)
             notify?(self, .contextChanged)
@@ -136,10 +133,17 @@ final class TerminalPane {
             changeTitle(to: title)
             notify?(self, .contextChanged)
         case .programStatusesChanged:
-            notify?(self, .attentionChanged)
+            publishAttention()
         case .directoryReported, .backgroundChanged, .bell:
             break
         }
+    }
+
+    private func publishAttention() {
+        // An alert or exit can precede the first title poll. Resolve the launch
+        // folder before the picker and notification capture the pane's context.
+        if !observedLiveDirectory { _ = recordShellDirectory() }
+        notify?(self, .attentionChanged)
     }
 
     func recordUnreadBell() { hasUnreadBell = true }
