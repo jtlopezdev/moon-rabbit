@@ -87,7 +87,7 @@ extension TerminalWindowTests {
         try await waitFor("the clipboard fixture to exit") { !terminal.process.running }
     }
 
-    private func copyThroughMenu(in window: NSWindow, app: AppFixture) throws {
+    func copyThroughMenu(in window: NSWindow, app: AppFixture) throws {
         let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
         let copy = try #require(edit.item(withTitle: "Copy"))
         #expect(copy.keyEquivalent == "c" && copy.keyEquivalentModifierMask == .command)

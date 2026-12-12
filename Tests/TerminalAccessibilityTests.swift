@@ -196,22 +196,13 @@ extension TerminalWindowTests {
         throws
     {
         let window = try #require(terminal.window)
-        let events: [(NSEvent.EventType, Int, (NSEvent) -> Void)] = [
-            (.leftMouseDown, start, terminal.mouseDown),
-            (.leftMouseDragged, end, terminal.mouseDragged),
-            (.leftMouseUp, end, terminal.mouseUp),
-        ]
-        for (type, index, handle) in events {
+        func center(at index: Int) throws -> NSPoint {
             let frame = terminal.accessibilityFrame(for: NSRange(location: index, length: 1))
             try #require(!frame.isEmpty)
-            let position = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-            let event = try #require(
-                NSEvent.mouseEvent(
-                    with: type, location: position, modifierFlags: .option, timestamp: 0,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                    pressure: 0))
-            handle(event)
+            let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            return terminal.convert(point, from: nil)
         }
+        try terminal.dragSelection(from: center(at: start), to: center(at: end), modifiers: .option)
     }
 
     private var accessibilityScreenFixture: String {
