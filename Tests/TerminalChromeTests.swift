@@ -46,7 +46,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func windowChromeFollowsTheTerminalBackgroundAndLeavesTheGridUnobscured() async throws {
+    func terminalBackgroundChangesLeaveTheTitlebarBackedAndGridUnobscured() async throws {
         let app = AppFixture(
             shellFixture(
                 #"""
@@ -60,9 +60,8 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         #expect(window.styleMask.contains(.fullSizeContentView))
         #expect(window.toolbar == nil)
-        #expect(window.titlebarAppearsTransparent)
         #expect(window.titlebarSeparatorStyle == .none)
-        try expectUnobscuredGrid(controller)
+        try expectBackedTitlebarAndUnobscuredGrid(controller)
         let original = window.backgroundColor
         #expect(backgroundMatches(controller))
         try await waitFor("chrome fixture shell prompt") {
@@ -72,6 +71,7 @@ extension TerminalWindowTests {
         try await waitFor("chrome following the new terminal background") {
             window.backgroundColor != original && backgroundMatches(controller)
         }
+        try expectBackedTitlebarAndUnobscuredGrid(controller)
     }
 
     @Test
@@ -89,13 +89,13 @@ extension TerminalWindowTests {
         #expect(second.tab.title == "tmp")
         #expect(second.tab.toolTip == "/private/tmp")
         let initialWidth = try expectNativeTabRow(in: second)
-        try expectUnobscuredGrid(secondController)
+        try expectBackedTitlebarAndUnobscuredGrid(secondController)
         second.setContentSize(NSSize(width: 340, height: 400))
         try await waitFor("the native tab row to resize with the window") {
             (nativeTabRow(in: second)?.view.frame.width ?? initialWidth) < initialWidth
         }
         _ = try expectNativeTabRow(in: second)
-        try expectUnobscuredGrid(secondController)
+        try expectBackedTitlebarAndUnobscuredGrid(secondController)
         try await closeChromeTab(secondController, in: app)
         try await waitFor("the native tab row to close with the second tab") {
             first.tabGroup?.isTabBarVisible != true
@@ -153,8 +153,11 @@ extension TerminalWindowTests {
             == controller.window?.backgroundColor.usingColorSpace(.sRGB)
     }
 
-    private func expectUnobscuredGrid(_ controller: TerminalWindowController) throws {
+    private func expectBackedTitlebarAndUnobscuredGrid(_ controller: TerminalWindowController)
+        throws
+    {
         let window = try #require(controller.window)
+        #expect(!window.titlebarAppearsTransparent)
         let content = try #require(window.contentView)
         content.layoutSubtreeIfNeeded()
         let terminalFrame = controller.terminal.convert(controller.terminal.bounds, to: content)
@@ -187,6 +190,7 @@ extension TerminalWindowTests {
         #expect(label.window === window)
         #expect(!label.visibleRect.isEmpty)
         #expect(label.accessibilityValue() == title)
+        #expect(label.textColor == NSColor.textColor)
         #expect(label.alignment == .center)
         #expect(label.lineBreakMode == lineBreakMode)
         let frame = label.convert(label.bounds, to: nil)

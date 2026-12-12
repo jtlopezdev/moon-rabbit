@@ -5,6 +5,48 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func tabTitleRetainsContrastWhenDimmedAcrossAppearances() throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        controller.simulateTerminalTitle("M")
+        let title = try #require(window.tab.attributedTitle)
+        try #require(title.string == "M")
+        let attributes = title.attributes(at: 0, effectiveRange: nil)
+        #expect(attributes[.foregroundColor] == nil)
+        #expect(attributes[.font] == nil)
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try #require(NSAppearance(named: name))
+            let ratio = try dimmedTabContrast(title, appearance: appearance)
+            #expect(ratio >= TerminalContrast.textMinimum, "Dimmed tab in \(name)")
+        }
+    }
+
+    private func dimmedTabContrast(_ title: NSAttributedString, appearance: NSAppearance) throws
+        -> Double
+    {
+        let pixels = try bitmap(width: 40, height: 40) {
+            appearance.performAsCurrentDrawingAppearance {
+                NSColor.windowBackgroundColor.setFill()
+                NSRect(x: 0, y: 0, width: 40, height: 40).fill()
+                NSGraphicsContext.current?.cgContext.scaleBy(x: 2, y: 2)
+                // Simulate dimming without depending on private AppKit tab subviews.
+                let sample = NSMutableAttributedString(attributedString: title)
+                let range = NSRange(location: 0, length: sample.length)
+                let ink = NSColor.textColor.withAlphaComponent(0.25)
+                sample.addAttribute(.foregroundColor, value: ink, range: range)
+                sample.addAttribute(.font, value: NSFont.systemFont(ofSize: 12), range: range)
+                sample.draw(at: NSPoint(x: 3, y: 2))
+            }
+        }
+        let backing = try contrastColor(#require(pixels.colorAt(x: 0, y: 0)))
+        return try glyphContrast(in: pixels, columns: 0..<40, against: backing)
+    }
+}
+
+extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases, [false, true])
     func terminalRendersStyledTextAtMinimumContrast(_ theme: TerminalTheme, dark: Bool) async throws
     {

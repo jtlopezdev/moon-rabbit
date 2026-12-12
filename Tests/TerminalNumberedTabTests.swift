@@ -17,7 +17,11 @@ extension TerminalWindowTests {
         let secondWindow = try #require(second.window)
         try #require(secondWindow.accessibilityFocusedUIElement as? NSView === second.terminal)
 
+        first.simulateTerminalTitle("Background build")
+        #expect(window.tab.attributedTitle?.string == "Background build")
+        #expect(window.tab.title == "Background build")
         try await app.selectOtherNativeTab(window)
+        try expectCenteredWindowTitle("Background build", in: window)
         #expect(window.accessibilityFocusedUIElement as? NSView === right)
 
         try await app.selectOtherNativeTab(secondWindow)
