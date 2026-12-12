@@ -133,13 +133,18 @@ sleep 3; printf '\033]99;;All tests passed\033\\'
 
 ## Agent smoke tests
 
-In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
+In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also exercises all three clients on pull requests that change application sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
 
 New commits cancel the previous run for the same pull request. The Debug job summary shows first-party coverage when the coverage check passes. Failed jobs keep available logs and test result bundles for seven days.
 
 ### Codex
 
-Run `make test-codex` with Python 3 to check the Codex CLI in stock zsh using a temporary profile and a local mock model. It exercises startup badges, turn completion and acknowledgment, screenshot attachments, **⌘⇧U**, answering and canceling a question, and returning to the shell. The test prints its log directory under `.build/`.
+Run `make test-codex` with Python 3 and the native Codex CLI. Set `MOON_RABBIT_CODEX_BIN` to select an executable outside your path. The command requires both tests to pass and prints their log directory under `.build/`. Each test uses a temporary Codex configuration and a loopback model.
+
+- The stock zsh test covers startup badges, screenshot attachments, turn completion and acknowledgment, **⌘⇧U** across tabs, answering and canceling questions, and returning to the shell.
+- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration and runs `codex` by name. It pastes a multiline prompt and splits while the model holds the response open. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After answering **Stop** and exiting Codex, the original scrollback and shell must work.
+
+For a failed login test, check `project-events.log`. A successful run records `prompt`, `paused`, `released`, then `stop`. The model handles auxiliary title generation separately. The pause makes the split reproducible during a response. Continuous token streaming and first-install discovery need separate checks.
 
 ### Claude Code
 

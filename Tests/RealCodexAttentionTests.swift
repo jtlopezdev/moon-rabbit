@@ -104,7 +104,7 @@ extension TerminalWindowTests {
     private func submitCodexLine(
         _ text: String, in codex: TerminalWindowController, app: AppFixture
     ) async throws {
-        codex.terminal.send(txt: text)
+        codex.terminal.pasteText(text)
         try await waitForAgentSmoke("Codex to show the entered line", in: codex) {
             agentSmokeTranscript(codex).contains(text)
         }

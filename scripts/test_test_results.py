@@ -9,12 +9,17 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from check_test_results import CLAUDE_SMOKE_TEST, CODEX_SMOKE_TEST, main, verify_batch
+from check_test_results import main, verify_batch
 
 
 NATIVE_TEST = "MoonRabbitTests/TerminalWindowTests/nativeAction()"
 POLICY_TEST = "MoonRabbitTests/PolicyTests/acceptsInput(mode:)"
-OPENCODE_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realOpenCodeQuestionLifecycleInZsh()"
+SMOKE_TESTS = (
+    "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()",
+    "MoonRabbitTests/TerminalWindowTests/realCodexProjectWorkflowInLoginZsh()",
+    "MoonRabbitTests/TerminalWindowTests/realClaudeQuestionLifecycleInZsh()",
+    "MoonRabbitTests/TerminalWindowTests/realOpenCodeQuestionLifecycleInZsh()",
+)
 
 
 def report(*outcomes, bundle="MoonRabbitTests", kind="Unit test bundle"):
@@ -40,7 +45,7 @@ class TestResultChecks(unittest.TestCase):
         )
 
     def test_allows_only_the_dedicated_agent_smokes_to_skip_in_the_debug_batches(self):
-        tests = (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST, POLICY_TEST)
+        tests = (*SMOKE_TESTS, POLICY_TEST)
         actual = report(*((test, "Skipped") for test in tests))
         self.assertEqual(
             verify_batch(tests, actual, allow_agent_smoke_skips=True),
@@ -48,16 +53,22 @@ class TestResultChecks(unittest.TestCase):
         )
 
     def test_dedicated_agent_smokes_require_a_recorded_pass(self):
-        for test in (CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST):
+        for test in SMOKE_TESTS:
             with self.subTest(test=test):
                 self.assertEqual(verify_batch({test}, report((test, "Skipped"))), [f"{test}: Skipped"])
                 self.assertEqual(verify_batch({test}, report((test, "Passed"))), [])
 
-    def test_debug_batches_require_a_record_even_for_an_optional_agent_smoke(self):
-        self.assertEqual(
-            verify_batch({CLAUDE_SMOKE_TEST}, report(), allow_agent_smoke_skips=True),
-            [f"{CLAUDE_SMOKE_TEST}: missing from the test result"],
-        )
+    def test_debug_batches_reject_missing_or_failed_agent_smokes(self):
+        for test in SMOKE_TESTS:
+            with self.subTest(test=test):
+                self.assertEqual(
+                    verify_batch({test}, report(), allow_agent_smoke_skips=True),
+                    [f"{test}: missing from the test result"],
+                )
+                self.assertEqual(
+                    verify_batch({test}, report((test, "Failed")), allow_agent_smoke_skips=True),
+                    [f"{test}: Failed"],
+                )
 
     def test_successful_result_cannot_silently_omit_a_selected_test(self):
         actual = report((NATIVE_TEST, "Passed"))
