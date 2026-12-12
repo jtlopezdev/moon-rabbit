@@ -78,6 +78,24 @@ extension TerminalWindowTests {
         """#
     }
 
+    func renderedTerminal(
+        _ terminal: LocalProcessTerminalView, crop: NSRect, scale: CGFloat = 1
+    ) throws -> NSBitmapImageRep {
+        let backing = try #require(terminal.layer?.backgroundColor)
+        let width = Int((crop.width * scale).rounded())
+        let height = Int((crop.height * scale).rounded())
+        return try bitmap(width: width, height: height) {
+            let context = NSGraphicsContext.current?.cgContext
+            context?.scaleBy(x: scale, y: scale)
+            context?.translateBy(x: -crop.minX, y: -crop.minY)
+            terminal.draw(crop)
+            // SwiftTerm clears the draw region. Composite the view's layer behind it.
+            context?.setBlendMode(.destinationOver)
+            context?.setFillColor(backing)
+            context?.fill(crop)
+        }
+    }
+
     private func renderedContrast(in terminal: LocalProcessTerminalView, line: Int) throws -> Double
     {
         let window = try #require(terminal.window)
@@ -86,16 +104,7 @@ extension TerminalWindowTests {
         let space = try contrastCell(at: range.location, in: terminal, window: window)
         let glyph = try contrastCell(at: range.location + 1, in: terminal, window: window)
         let crop = space.union(glyph).integral
-        let backing = try #require(terminal.layer?.backgroundColor)
-        let pixels = try bitmap(width: Int(crop.width), height: Int(crop.height)) {
-            let context = NSGraphicsContext.current?.cgContext
-            context?.translateBy(x: -crop.minX, y: -crop.minY)
-            terminal.draw(crop)
-            // SwiftTerm clears the draw region. Composite the view's layer behind it.
-            context?.setBlendMode(.destinationOver)
-            context?.setFillColor(backing)
-            context?.fill(crop)
-        }
+        let pixels = try renderedTerminal(terminal, crop: crop)
         let fill = try #require(
             pixels.colorAt(x: Int(space.midX - crop.minX), y: pixels.pixelsHigh / 2))
         let background = try contrastColor(fill)
