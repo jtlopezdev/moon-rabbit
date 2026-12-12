@@ -275,7 +275,11 @@ check_release() {
     local expected_version="${MOON_RABBIT_RELEASE_VERSION:-}"
     local expected_build="${MOON_RABBIT_RELEASE_BUILD_NUMBER:-}"
     local update_feed="${MOON_RABBIT_UPDATE_FEED_URL:-}"
-    local release_options=("${xcode_options[@]}")
+    # Override scheme coverage for both Release builds, including SwiftPM dependencies.
+    local release_options=(
+        "${xcode_options[@]}" -scheme MoonRabbit -configuration Release
+        ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO
+    )
     local version_format='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
     if [[ -n "$expected_version" ]]; then
         [[ "$expected_version" =~ $version_format ]] || fail "Expected a three-part release version."
@@ -290,8 +294,7 @@ check_release() {
     echo '==> Release build and bundle'
     # Apply the app's architecture to SwiftPM dependencies as well.
     check_log "$results/release.log" xcodebuild "${release_options[@]}" \
-        -scheme MoonRabbit \
-        -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
+        -destination 'generic/platform=macOS' ARCHS=arm64 build
     release_app="$products/Release/Moon Rabbit.app"
     release_executable="$release_app/Contents/MacOS/Moon Rabbit"
     release_info="$release_app/Contents/Info.plist"
@@ -323,6 +326,7 @@ check_release() {
         fail "Release must contain the Moon Rabbit icon for macOS Sequoia."
     release_archs="$(xcrun lipo -archs "$release_executable")"
     [[ "$release_archs" == arm64 ]] || fail "Release must contain only arm64. Found: $release_archs"
+    bash scripts/check-release-coverage "$release_executable" "$results/release-executable.log"
     release_macos="$(xcrun vtool -show-build "$release_executable" | awk '$1 == "minos" { print $2 }')"
     [[ "$release_macos" == 15.0 ]] || fail "Release must target macOS 15.0. Found: $release_macos"
     release_bundle_macos="$(plutil -extract LSMinimumSystemVersion raw -expect string -o - "$release_info")" ||
@@ -362,20 +366,16 @@ MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPubl
 TESTS
     release_test_options=(
         "${release_options[@]}"
-        -scheme MoonRabbit
         -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
-        -configuration Release -parallel-testing-enabled NO -enableCodeCoverage NO
+        -parallel-testing-enabled NO -enableCodeCoverage NO
         MOON_RABBIT_RELEASE_BUNDLE_ID=local.moonrabbit.optimized-tests
-        ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO ENABLE_TESTABILITY=YES
+        ENABLE_TESTABILITY=YES
         # Copy the pre-signed XCTest runtime into the test host without stripping it.
         COPY_PHASE_STRIP=NO
     )
     check_log "$results/release-test-build.log" xcodebuild "${release_test_options[@]}" build-for-testing
     check_bundle_identifier "$release_info" local.moonrabbit.optimized-tests
-    xcrun otool -l "$release_executable" > "$results/release-test-executable.txt"
-    if grep -Eq 'sectname __llvm_(prf_cnts|covmap)' "$results/release-test-executable.txt"; then
-        fail "The optimized terminal test app contains coverage instrumentation."
-    fi
+    bash scripts/check-release-coverage "$release_executable" "$results/release-test-executable.log"
     release_tests=()
     while IFS= read -r identifier; do
         release_tests+=("-only-testing:$identifier")

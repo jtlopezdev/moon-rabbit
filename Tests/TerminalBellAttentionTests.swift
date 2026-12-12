@@ -139,7 +139,7 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         let original = controller.terminal
         attention.keyTab = window
-        _ = try app.splitRight(in: controller)
+        let split = try app.splitRight(in: controller)
         original.send(txt: "ring\n")
         try await expectBadge("Bell Rang", in: window)
         original.send(txt: "blocked\n")
@@ -147,7 +147,13 @@ extension TerminalWindowTests {
         original.send(txt: "clear\n")
         try await expectBadge("Bell Rang", in: window)
         #expect(attention.dockRequests == 0)
+        try await waitFor("the split's shell to own its terminal before closing") {
+            controller.activePane.session.foregroundActivity() == .shell
+        }
+        try #require(controller.terminal === split)
+        #expect(window.tab.accessoryView?.accessibilityLabel() == "Bell Rang")
         try app.press("w", keyCode: 13, in: window)
+        #expect(app.delegate.pendingClosePrompt == nil)
         #expect(controller.terminalPanes.count == 1 && controller.terminal === original)
         #expect(window.tab.accessoryView == nil)
     }
