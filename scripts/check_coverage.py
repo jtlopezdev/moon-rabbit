@@ -4,6 +4,7 @@
 """Apply first-party line coverage requirements to an xccov JSON report."""
 
 from dataclasses import dataclass
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -41,26 +42,49 @@ class LineCounts:
         return f"{percent:.2f}% ({self.covered}/{self.executable} lines)"
 
 
-def evaluate(report, source_files, root):
-    """Return totals and diagnostics without reading files or changing state."""
+def physical_path(path):
+    """Use the spelling on disk, including case on macOS volumes that ignore it."""
+    if sys.platform != "darwin":
+        return path.resolve(strict=True)
+
+    # A report can name an unlisted pipe. Never wait for a writer to identify it.
+    descriptor = os.open(path, os.O_EVTONLY | os.O_NONBLOCK)
+    try:
+        # Darwin's F_GETPATH returns a NUL-terminated path in a MAXPATHLEN buffer.
+        name = fcntl.fcntl(descriptor, fcntl.F_GETPATH, bytes(1024))
+        return Path(os.fsdecode(name.split(b"\0", 1)[0]))
+    finally:
+        os.close(descriptor)
+
+
+def read_coverage(report, source_files, root):
+    """Match physical report paths to the checkout's Git-relative source names."""
     targets = [target for target in report["targets"] if target["name"] == APP_PRODUCT]
     if len(targets) != 1:
         raise ValueError(f"Expected exactly one {APP_PRODUCT} target in coverage.")
 
+    expected = {root / name: name for name in source_files}
     coverage = {}
     for entry in targets[0]["files"]:
         path = Path(entry["path"])
         if not path.is_absolute():
             raise ValueError(f"Expected an absolute source path in coverage: {path}")
-        if not path.is_relative_to(root):
+        try:
+            path = physical_path(path)
+        except (FileNotFoundError, NotADirectoryError):
+            # An unavailable path cannot satisfy an expected source.
             continue
-        relative = path.relative_to(root)
-        if relative not in source_files:
+        relative = expected.get(path)
+        if relative is None:
             continue
         if relative in coverage:
             raise ValueError(f"Duplicate coverage entry: {relative}")
         coverage[relative] = LineCounts.from_report(entry)
+    return coverage
 
+
+def evaluate(coverage, source_files):
+    """Return totals and diagnostics without reading files or changing state."""
     issues = [f"{path}: missing from coverage" for path in sorted(source_files - coverage.keys())]
     for path, counts in sorted(coverage.items()):
         minimum = POLICY_MINIMUM if path.is_relative_to("Sources/Policy") else FILE_MINIMUM
@@ -83,16 +107,17 @@ def main():
         print("usage: check_coverage.py xccov.json git-swift-files", file=sys.stderr)
         return 2
 
-    root = Path(__file__).resolve().parents[1]
     try:
+        root = physical_path(Path(__file__)).parents[1]
         report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
         paths = map(os.fsdecode, Path(sys.argv[2]).read_bytes().split(b"\0"))
         source_files = {
             Path(path) for path in paths
             if path.startswith("Sources/") and (root / path).is_file()
         }
-        totals, issues = evaluate(report, source_files, root)
-    except (KeyError, OSError, TypeError, ValueError) as error:
+        coverage = read_coverage(report, source_files, root)
+        totals, issues = evaluate(coverage, source_files)
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
         print(f"error: invalid coverage input: {error}", file=sys.stderr)
         return 1
 
