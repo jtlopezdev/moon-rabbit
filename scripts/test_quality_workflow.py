@@ -1,0 +1,87 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Exercise the inline Bash gates without granting the final job checkout access."""
+
+from itertools import takewhile
+from pathlib import Path
+import subprocess
+import textwrap
+import unittest
+
+
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/quality.yml"
+
+
+def run_step(name, **environment):
+    # Extract just the named literal block. Refuse to follow a missing run into another step.
+    step = WORKFLOW.read_text().split(f"      - name: {name}\n")[1].split("\n      - ")[0]
+    lines = step.split("        run: |\n")[1].splitlines()
+    script = textwrap.dedent("\n".join(takewhile(lambda line: line.startswith("          ") or not line, lines)))
+    if not script.strip():
+        raise ValueError(f"Missing Bash in {name}")
+    return subprocess.run(
+        ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        env=environment, capture_output=True, text=True, timeout=5,
+    )
+
+
+class QualityWorkflowTests(unittest.TestCase):
+    def gate(self, expected, **changes):
+        environment = {
+            "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
+            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped",
+            "MAIN_DEBUG_RESULT": "success", "RELEASE_RESULT": "success",
+            "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
+            "POLICY_SELECTED": "", "POLICY_MUTATION_RESULT": "skipped",
+        }
+        result = run_step("Require the expected job results", **(environment | changes))
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        if expected:
+            self.assertIn("::error::", result.stdout)
+
+    def test_push_requires_both_phases_and_sequoia(self):
+        self.gate(0)
+        for key in ("MAIN_DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT"):
+            for result in ("", "failure", "cancelled", "skipped"):
+                with self.subTest(key=key, result=result):
+                    self.gate(1, **{key: result})
+        self.gate(1, DEBUG_RESULT="success")
+        self.gate(1, GITHUB_REF="refs/heads/topic")
+        self.gate(1, PREVIEW_REQUESTED="true", RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
+
+    def test_pr_requires_parallel_debug_and_selected_mutations(self):
+        pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/1/merge",
+                  MAIN_DEBUG_RESULT="skipped", DEBUG_RESULT="success", POLICY_SELECTION_RESULT="success")
+        self.gate(0, **pr, POLICY_SELECTED="false")
+        self.gate(0, **pr, POLICY_SELECTED="true", POLICY_MUTATION_RESULT="success")
+        self.gate(1, **pr, POLICY_SELECTED="true")
+        self.gate(1, **pr, POLICY_SELECTED="")
+        for key in ("DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT", "POLICY_SELECTION_RESULT"):
+            with self.subTest(key=key):
+                self.gate(1, **(pr | {key: "skipped"}), POLICY_SELECTED="false")
+
+    def test_only_manual_main_preview_skips_release_and_sequoia(self):
+        manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success", MAIN_DEBUG_RESULT="")
+        self.gate(0, **manual)
+        preview = dict(**manual, RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
+        self.gate(1, **preview)
+        self.gate(0, **preview, PREVIEW_REQUESTED="true")
+        self.gate(1, **preview, PREVIEW_REQUESTED="true", GITHUB_REF="refs/heads/topic")
+
+    def test_artifact_handoff_requires_an_id_and_the_producing_attempt(self):
+        archive = "moon-rabbit-sequoia-2.zip"
+        for artifact, name, status in (
+            ("123", archive, 0), ("", archive, 1), ("0", archive, 1), ("123,456", archive, 1),
+            ("123", "", 1), ("123", "moon-rabbit-sequoia-1.zip", 1),
+        ):
+            with self.subTest(artifact=artifact, name=name):
+                result = run_step("Check Sequoia artifact handoff", ARTIFACT_ID=artifact,
+                                  ARCHIVE=name, GITHUB_RUN_ATTEMPT="2")
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+
+    def test_main_debug_must_publish_its_results_directory(self):
+        for path, status in (("", 1), (str(WORKFLOW), 1), (str(WORKFLOW.parent), 0)):
+            with self.subTest(path=path):
+                result = run_step("Check main Debug result handoff", CHECK_RESULTS=path)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)

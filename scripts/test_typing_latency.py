@@ -50,6 +50,11 @@ class TypingLatencyTests(unittest.TestCase):
             ):
                 status = compare.main(args)
             self.assertEqual(compile_probe.call_count, 2)
+            verdict = output / "verdict.txt"
+            if check_regression:
+                self.assertIn(f"**Verdict: {verdict.read_text().strip()}.**", report.getvalue())
+            else:
+                self.assertFalse(verdict.exists())
         self.assertIsNone(next(runs, None), "The planned measurements were not all used")
         return status, report.getvalue(), annotations.getvalue(), order
 
