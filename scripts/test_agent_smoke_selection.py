@@ -51,6 +51,8 @@ class AgentSmokeSelectionTests(unittest.TestCase):
             "Makefile",
             "Tests/Support/FileDropFixture.swift",
             "Tests/Policy/ProgramAttentionTests.swift",
+            "Tests/Policy/AttentionPaneTests.swift",
+            "Tests/AgentAttentionFindTests.swift",
             "Tests/Policy/TerminalTabIndicatorTests.swift",
             "scripts/check",
             "scripts/prepare-swiftterm",

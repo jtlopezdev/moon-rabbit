@@ -59,29 +59,6 @@ struct ProgramAttentionTests {
         #expect(!ProgramStatus(id: "", state: .idle, isAcknowledged: false).hasReadyResult)
         #expect(!ProgramStatus(id: "", state: .done, isAcknowledged: true).hasReadyResult)
     }
-
-    @Test
-    func jumpsForwardThenWrapsInTabOrder() {
-        let tabs = [true, false, true, false, true]
-        #expect(ProgramAttention.nextTab(after: 0, in: tabs) == 2)
-        #expect(ProgramAttention.nextTab(after: 2, in: tabs) == 4)
-        #expect(ProgramAttention.nextTab(after: 4, in: tabs) == 0)
-    }
-
-    @Test
-    func startsAtTheFirstMatchWithoutACurrentTab() {
-        let tabs = [false, true, true]
-        #expect(ProgramAttention.nextTab(after: nil, in: tabs) == 1)
-        #expect(ProgramAttention.nextTab(after: -1, in: tabs) == 1)
-        #expect(ProgramAttention.nextTab(after: tabs.count, in: tabs) == 1)
-    }
-
-    @Test
-    func staysPutWhenThereIsNoOtherMatch() {
-        #expect(ProgramAttention.nextTab(after: nil, in: []) == nil)
-        #expect(ProgramAttention.nextTab(after: 1, in: [false, true, false]) == nil)
-        #expect(ProgramAttention.nextTab(after: 0, in: [false, false]) == nil)
-    }
 }
 
 struct ProgramAttentionStateTests {

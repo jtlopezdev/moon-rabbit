@@ -206,11 +206,11 @@ extension TerminalWindowTests {
         menu.performActionForItem(at: menu.index(of: item))
     }
 
-    private func activeFindBar(in terminal: NSView) throws -> any TerminalFindBar {
+    func activeFindBar(in terminal: NSView) throws -> any TerminalFindBar {
         try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
     }
 
-    private func findSearchField(in view: NSView) -> NSSearchField? {
+    func findSearchField(in view: NSView) -> NSSearchField? {
         (view as? NSSearchField) ?? view.subviews.lazy.compactMap(findSearchField).first
     }
 }

@@ -43,6 +43,35 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testJumpToWaitingTerminalFromFind() throws {
+        let app = try launchFixture()
+        app.typeText("blocked\n")
+        expectTerminalOutput("input requested", in: app)
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields["Find in Terminal"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        app.typeText("q")
+        XCTAssertEqual(search.value as? String, "q")
+        app.typeKey("u", modifierFlags: [.command, .shift])
+        app.typeText("x")
+        XCTAssertEqual(search.value as? String, "q")
+        app.typeKey(.return, modifierFlags: [])
+        expectTerminalOutput("received exactly one x", in: app)
+        try audit(app)
+    }
+
+    @MainActor
+    func testJumpToWaitingTerminalFromAboutPanel() throws {
+        let app = try launchFixture()
+        app.typeText("blocked\n")
+        expectTerminalOutput("input requested", in: app)
+        _ = openAboutPanel(in: app)
+        app.typeKey("u", modifierFlags: [.command, .shift])
+        app.typeText("x\n")
+        expectTerminalOutput("received exactly one x", in: app)
+    }
+
+    @MainActor
     func testTabWithNeedsInputBadge() throws {
         let app = try launchFixture()
         app.typeText("blocked\n")
@@ -80,38 +109,6 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         _ = openAboutPanel(in: app)
         app.typeKey("f", modifierFlags: .command)
         XCTAssertTrue(terminal.searchFields["Find in Terminal"].waitForExistence(timeout: 5))
-    }
-
-    @MainActor
-    private func openAboutPanel(in app: XCUIApplication) -> XCUIElement {
-        let applicationMenu = app.menuBars.menuBarItems.element(boundBy: 1)
-        applicationMenu.click()
-        applicationMenu.menuItems["About Moon Rabbit"].click()
-        let about = app.dialogs.firstMatch
-        XCTAssertTrue(about.waitForExistence(timeout: 5))
-        about.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).click()
-        return about
-    }
-
-    @MainActor
-    private func splitWindow(_ app: XCUIApplication) {
-        app.typeKey("d", modifierFlags: .command)
-        XCTAssertTrue(app.textViews.element(boundBy: 1).waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textViews.count, 2)
-    }
-
-    @MainActor
-    private func narrowWindow(_ window: XCUIElement) {
-        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.998, dy: 0.5))
-        let target = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-        edge.click(forDuration: 0.1, thenDragTo: target)
-        XCTAssertLessThanOrEqual(window.frame.width, 270)
-    }
-
-    @MainActor
-    private func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
-        let output = NSPredicate(format: "value CONTAINS %@", text)
-        XCTAssertTrue(app.textViews.matching(output).firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
