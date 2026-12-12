@@ -2,17 +2,18 @@ import AppKit
 
 @MainActor
 func waitFor(
-    _ description: String, timeout: Duration = .seconds(5), until condition: () -> Bool
+    _ description: String, timeout: Duration = .seconds(5), until condition: () throws -> Bool
 ) async throws {
     let deadline = ContinuousClock.now + timeout
-    while !condition() {
+    while try !condition() {
         guard ContinuousClock.now < deadline else { throw WaitFailure.timeout(description) }
         try await Task.sleep(for: .milliseconds(20))
     }
 }
 
-private enum WaitFailure: Error {
+enum WaitFailure: Error, Equatable {
     case timeout(String)
+    case shellExited(String)
 }
 
 @MainActor

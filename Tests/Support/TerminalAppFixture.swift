@@ -55,16 +55,19 @@ func waitForAgentSmoke(
 ) async throws {
     do {
         try await waitFor(description, timeout: .seconds(20)) {
-            condition() || !controller.terminal.process.running
+            // Check the condition once per poll, including after the shell's final output.
+            let running = controller.terminal.process.running
+            if condition() { return true }
+            guard running else { throw WaitFailure.shellExited(description) }
+            return false
         }
-        try #require(condition(), "Shell exited while waiting for \(description)")
     } catch {
         print("Program status records: \(controller.terminal.sessionStatuses)")
         print(
             "Native tab badge: \(controller.window?.tab.accessoryView?.accessibilityLabel() ?? "none")"
         )
         print(
-            "PTY output while waiting for \(description):\n\(agentSmokeTranscript(controller).suffix(2_000))"
+            "Terminal buffer after the failed wait for \(description)\n\(agentSmokeTranscript(controller).suffix(2_000))"
         )
         throw error
     }
