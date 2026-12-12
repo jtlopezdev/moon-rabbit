@@ -119,8 +119,7 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
             setHostDefaultColors(
                 foreground: theme.foregroundColor, background: theme.backgroundColor)
         }
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        updateColorScheme(isDark ? .dark : .light)
+        updateColorScheme(effectiveAppearance.usesDarkPalette ? .dark : .light)
     }
 }
 
