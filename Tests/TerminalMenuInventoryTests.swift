@@ -158,6 +158,35 @@ extension TerminalWindowTests {
         }
     }
 
+    @Test
+    func switchPaneAvailabilityRecoversWhenANewWindowOpens() throws {
+        let sessions = CompositionSessions()
+        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let windowMenu = try #require(app.application.windowsMenu)
+        let picker = try #require(windowMenu.item(withTitle: "Switch Pane…"))
+        let jump = try #require(windowMenu.item(withTitle: "Jump to Next Needs Input"))
+        let file = try #require(app.application.mainMenu?.item(withTitle: "File")?.submenu)
+        let newWindow = try #require(file.item(withTitle: "New Window"))
+
+        windowMenu.update()
+        try #require(picker.isEnabled)
+        controller.closeSession()
+        windowMenu.update()
+        try #require(controller.window?.isVisible == true)
+        #expect(!picker.isEnabled)
+        #expect(jump.isEnabled)
+
+        file.update()
+        try #require(newWindow.isEnabled)
+        file.performActionForItem(at: file.index(of: newWindow))
+        try #require(app.delegate.controllers.count == 2)
+        #expect(app.delegate.controllers.last?.window?.isVisible == true)
+        windowMenu.update()
+        #expect(picker.isEnabled)
+    }
+
     @Test(arguments: [false, true])
     func newTabWaitsForTheTerminalSheetOrPendingClosePrompt(pendingClosePrompt: Bool) async throws {
         let presenter = ClosePresenterFixture()
