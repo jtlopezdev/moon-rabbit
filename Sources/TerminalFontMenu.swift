@@ -57,7 +57,8 @@ final class TerminalFontMenu: NSObject, NSMenuDelegate {
 extension TerminalApplicationDelegate {
     func makeTerminalFontMenu() -> NSMenu {
         fontMenu.makeMenu { [weak self] font in
-            for pane in self?.controllers.flatMap(\.terminalPanes) ?? [] {
+            for pane in self?.controllers.flatMap(\.terminalPanes) ?? []
+            where !pane.session.isClosed {
                 pane.session.applyFont(font)
             }
         }

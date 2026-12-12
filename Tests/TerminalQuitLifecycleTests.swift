@@ -70,15 +70,13 @@ extension TerminalWindowTests {
         let reaped = Mutex(false)
         let first = try #require(sessions.created.first)
         first.childReaped = { reaped.withLock { $0 } }
-        var replies: [Bool] = []
 
-        try #require(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
-        runAppTerminationLoop { !replies.isEmpty }
-        #expect(replies == [false])
+        try timeOutQuit(app)
         #expect(defaults.data(forKey: "terminalWorkspace") == nil)
         #expect(first.isClosed)
 
         let window = try #require(app.delegate.controllers.first?.window)
+        try expectQuitRecovery(in: window, status: "This session is closed.")
         try app.press("n", keyCode: 45, in: window)
         try #require(sessions.created.count == 2)
         #expect(sessions.created.last?.isRunning == true)
@@ -142,7 +140,17 @@ extension TerminalWindowTests {
         #expect(saved.groups.map(\.directories) == [["/private/etc"]])
     }
 
-    private func readQuitWorkspace(in defaults: UserDefaults) throws -> TerminalWorkspaceSnapshot {
+    func timeOutQuit(_ app: AppFixture) throws {
+        var replies: [Bool] = []
+        let start = ContinuousClock.now
+        try #require(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
+        #expect(replies.isEmpty)
+        runAppTerminationLoop { !replies.isEmpty }
+        try #require(replies == [false])
+        #expect(start.duration(to: .now) >= .seconds(2))
+    }
+
+    func readQuitWorkspace(in defaults: UserDefaults) throws -> TerminalWorkspaceSnapshot {
         let data = try #require(defaults.data(forKey: "terminalWorkspace"))
         return try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
     }

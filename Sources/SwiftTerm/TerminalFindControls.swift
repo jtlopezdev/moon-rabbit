@@ -20,13 +20,7 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
 
     init(
         windowIsKey: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow },
-        announce: @escaping @MainActor (NSWindow, String) -> Void = { window, message in
-            NSAccessibility.post(
-                element: window, notification: .announcementRequested,
-                userInfo: [
-                    .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-                ])
-        }
+        announce: @escaping @MainActor (NSWindow, String) -> Void = announceTerminalStatus
     ) {
         self.windowIsKey = windowIsKey
         self.announce = announce

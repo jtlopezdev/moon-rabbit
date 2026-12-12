@@ -105,11 +105,7 @@ final class TerminalPanePicker: NSWindowController {
         feedback.stringValue = message
         feedback.isHidden = message.isEmpty
         guard !message.isEmpty, let window else { return }
-        NSAccessibility.post(
-            element: window, notification: .announcementRequested,
-            userInfo: [
-                .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        announceTerminalStatus(in: window, message: message)
     }
 
     private func makeContent() -> NSView {

@@ -5,7 +5,8 @@ import AppKit
 
 extension TerminalApplicationDelegate {
     var canShowPanePicker: Bool {
-        isRunning && canJumpToNextNeedsInput && !controllers.isEmpty
+        isRunning && canJumpToNextNeedsInput
+            && controllers.contains { !$0.activePane.session.isClosed }
     }
 
     @objc func showPanePicker(_ sender: Any?) {

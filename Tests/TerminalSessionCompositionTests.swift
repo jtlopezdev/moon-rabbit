@@ -165,6 +165,7 @@ final class CompositionSession: TerminalSession {
     private(set) var launchPlan: ShellLaunchPlan?
     private var didExit = false
     private(set) var isClosed = false
+    private(set) var closeCalls = 0
     var optionAsMetaKey = true
     var isActivePane: (@MainActor () -> Bool)?
     var hasScrollableHistory = false
@@ -217,6 +218,7 @@ final class CompositionSession: TerminalSession {
 
     @discardableResult
     func close() -> TerminalChildReaped? {
+        closeCalls += 1
         isClosed = true
         return childReaped
     }

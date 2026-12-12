@@ -113,7 +113,7 @@ extension TerminalWindowTests {
         #expect(terminals.map(\.font.fontName) == Array(repeating: named, count: count))
     }
 
-    private func selectTerminalFont(_ title: String, in app: AppFixture) throws {
+    func selectTerminalFont(_ title: String, in app: AppFixture) throws {
         let menu = try terminalFontMenu(in: app)
         let item = try #require(menu.item(withTitle: title))
         menu.performActionForItem(at: menu.index(of: item))
