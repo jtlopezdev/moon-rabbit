@@ -1,5 +1,8 @@
 # <img src="docs/images/moon-rabbit-icon.png" alt="" width="48" height="48"> Moon Rabbit
 
+[![Latest Moon Rabbit release](https://img.shields.io/github/v/release/jtlopezdev/moon-rabbit)](https://github.com/jtlopezdev/moon-rabbit/releases/latest)
+[![Quality checks on main](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml?query=branch%3Amain+event%3Apush)
+[![Accessibility tested in CI](https://img.shields.io/badge/Accessibility-CI%20tested-6554C0)](docs/development.md#accessibility-checks)
 [![Builds Powered by GetMac](https://getmac.io/badge.svg)](https://getmac.io)
 
 Moon Rabbit is a native Mac terminal that opens your usual shell and gives you tabs and split panes. When a coding agent reports that it needs you or has finished a task, Moon Rabbit shows **Needs Input** or **Result Ready** on its tab or in the window title.
