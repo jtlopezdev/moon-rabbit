@@ -172,7 +172,7 @@ struct TerminalWorkspacePlan {
         ) {
             func launchPlan(in directory: String?) -> ShellLaunchPlan {
                 let available = directory.flatMap { availableDirectories.contains($0) ? $0 : nil }
-                return defaultPlan.startingIn(available)
+                return defaultPlan.inheriting(available)
             }
             tabs = snapshot.directories.enumerated().map { index, directory in
                 let split = snapshot.splits?[index].map { saved in

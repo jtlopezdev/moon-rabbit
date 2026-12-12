@@ -12,7 +12,7 @@ struct TerminalSplitWorkspacePlanTests {
         let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: legacy)
         let plan = try #require(restoreGroup(snapshot, directories: ["/one"]))
         #expect(plan.selectedTab == 1)
-        #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/one"), login])
+        #expect(plan.tabs.map(\.launchPlan) == [login.inheriting("/one"), login])
         #expect(plan.tabs.map(\.customTitle) == ["Review", nil])
         #expect(plan.tabs.allSatisfy { $0.split == nil })
     }
@@ -36,12 +36,12 @@ struct TerminalSplitWorkspacePlanTests {
         let decoded = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: encoded)
         let plan = try #require(restoreGroup(decoded, directories: ["/one", "/two"]))
         #expect(plan.selectedTab == 2)
-        #expect(plan.tabs.map(\.launchPlan) == [login.startingIn("/one"), login, login])
+        #expect(plan.tabs.map(\.launchPlan) == [login.inheriting("/one"), login, login])
         #expect(plan.tabs.map(\.customTitle) == [nil, "Review", nil])
         let right = try #require(plan.tabs[0].split)
         #expect(right.direction == .right && right.launchPlan == login && !right.selectsSecondary)
         let below = try #require(plan.tabs[1].split)
-        #expect(below.direction == .below && below.launchPlan == login.startingIn("/two"))
+        #expect(below.direction == .below && below.launchPlan == login.inheriting("/two"))
         #expect(right.dividerFraction == nil && below.dividerFraction == 0.65)
         #expect(below.selectsSecondary && plan.tabs[2].split == nil)
     }

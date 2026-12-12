@@ -75,6 +75,16 @@ Return can start a new command in the same shell. SwiftTerm reports user input w
 
 This check can't identify every reader within a process group, changes inside SSH or a multiplexer, or a shell changing commands without an input event. A process can also change before watch registration or between the final check and the PTY write.
 
+### Starting in the requested folder
+
+The child of `forkpty` initially shares the app’s working directory. SwiftTerm reports the result of the child's `chdir` through a separate pipe. Until it succeeds, use the requested folder for the title, workspace and new panes or tabs. Only read the live folder of a confirmed child. Without a directory report, relative file links require a live reading.
+
+An explicit folder request must succeed. Restored and inherited folders can fall back once to the default launch plan's home directory. If neither directory works, SwiftTerm reports a launch failure before running the shell. A shell that runs and exits with status 127 still gets a normal exit title.
+
+An attention event or exit can arrive before the first title poll. Resolve the launch folder before publishing the pane’s status so a background alert identifies the folder the child entered.
+
+After the first live reading, a failed lookup preserves the last known folder for restoration. A new shell uses the default plan when its source has exited or its live folder is no longer available. Test this during output drain, when the process can still report `running` after the shell has been reaped.
+
 ### Closing live sessions
 
 Close and quit sample the local foreground job and the stopped process groups among the shell's direct children. A suspended job can resume with `fg`, so even a responsive prompt can require confirmation. A background helper alone doesn't require one. An active Needs Input indicator still protects the pane. A working report can outlive its command and is insufficient by itself.

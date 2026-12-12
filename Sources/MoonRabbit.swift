@@ -178,7 +178,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     @objc func newWindowForTab(_ sender: Any?) {
         let source = activeController
         guard canOpenTab(from: source) else { return }
-        openWindow(tabOf: source, plan: launchPlan.startingIn(source?.directoryForNewShell()))
+        openWindow(tabOf: source, plan: launchPlan.inheriting(source?.directoryForNewShell()))
     }
 
     @objc func splitPane(_ sender: NSMenuItem) {

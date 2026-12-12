@@ -22,7 +22,7 @@ extension TerminalWindowTests {
         let tab = try #require(sessions.created.last)
         let tabWindow = try #require(app.delegate.controllers.last?.window)
         #expect(tab.view.window === tabWindow)
-        #expect(tab.launchPlan == plan.startingIn("/private/var"))
+        #expect(tab.launchPlan == plan.inheriting("/private/var"))
         #expect(firstWindow.tabGroup?.selectedWindow === tabWindow)
 
         tab.onEvent?(.titleChanged("Injected title"))
@@ -178,6 +178,7 @@ final class CompositionSession: TerminalSession {
     var onNotification: ((TerminalNotificationMessage) -> Void)?
     var childReaped: TerminalChildReaped?
     var directory: String?
+    var launchDirectory: String?
     var backgroundColor = NSColor.windowBackgroundColor
 
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
@@ -220,9 +221,11 @@ final class CompositionSession: TerminalSession {
         return childReaped
     }
 
-    func shellDirectory() -> String? {
+    func directorySample() -> ShellDirectorySample {
         directoryReads += 1
-        return directory
+        return ShellDirectorySample(
+            launch: launchDirectory ?? launchPlan?.directory,
+            current: isRunning ? directory : nil, hasChild: isRunning)
     }
 
     func foregroundActivity() -> TerminalForeground {

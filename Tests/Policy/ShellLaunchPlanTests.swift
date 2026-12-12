@@ -37,7 +37,21 @@ struct ShellLaunchPlanTests {
         #expect(moved.arguments == plan.arguments)
         #expect(moved.argumentZero == plan.argumentZero)
         #expect(moved.directory == "/tmp/project")
+        #expect(moved.fallbackDirectory == nil)
         #expect(plan.startingIn(nil) == plan)
+    }
+
+    @Test
+    func onlyInheritedFoldersCanFallBackToThePlannedHome() {
+        let home = ShellLaunchPlan.login(shell: "/bin/zsh", homeDirectory: "/home")
+        let project = home.inheriting("/project")
+        #expect(project.directory == "/project")
+        #expect(project.fallbackDirectory == "/home")
+        #expect(home.inheriting(nil) == home)
+        #expect(home.inheriting("/home") == home)
+        #expect(project.startingIn("/explicit").fallbackDirectory == nil)
+        let history = ShellHistoryIntegration(zshStartupDirectory: "/bundle")
+        #expect(project.enablingHistory(history, zshDirectory: nil).fallbackDirectory == "/home")
     }
 
 }

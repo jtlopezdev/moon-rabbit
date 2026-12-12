@@ -149,7 +149,7 @@ extension TerminalWindowController {
 
     func split(_ direction: SplitDirection, plan: ShellLaunchPlan, make: TerminalSessionFactory) {
         guard canSplit, let window = terminalWindow else { return }
-        let plan = plan.startingIn(directoryForNewShell())
+        let plan = plan.inheriting(directoryForNewShell())
         let pane = installSplitPane(direction, plan: plan, in: window, make: make)
         layout(focusing: pane)
         pane.session.launch(plan)
