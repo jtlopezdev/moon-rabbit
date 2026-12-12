@@ -50,6 +50,7 @@ jobs:
 
   debug:
     name: Debug, agent smokes, and preview
+    if: github.event_name != 'push'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -66,14 +67,13 @@ jobs:
         run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
       - name: Select agent smoke tests
         id: select
-        if: github.event_name != 'push'
         run: bash scripts/select-agent-smoke "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - name: Run Debug checks or full preview checks
         id: checks
         env:
           SMOKE_SELECTED: ${{ steps.select.outputs.smoke }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != push && "$SMOKE_SELECTED" != true && "$SMOKE_SELECTED" != false ]]; then
+          if [[ "$SMOKE_SELECTED" != true && "$SMOKE_SELECTED" != false ]]; then
             echo '::error::Agent smoke selection did not return true or false.'
             exit 1
           fi
@@ -229,11 +229,12 @@ jobs:
             ${{ runner.temp }}/opencode-smoke.log
 
   release:
-    name: Release app and optimized tests
+    name: ${{ github.event_name == 'push' && 'Release, optimized tests, and Debug' || 'Release app and optimized tests' }}
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: getmac-tahoe
-    timeout-minutes: 20
+    runs-on: ${{ github.event_name == 'push' && 'macos-26' || 'getmac-tahoe' }}
+    timeout-minutes: ${{ github.event_name == 'push' && 35 || 20 }}
     outputs:
+      main_debug: ${{ steps.main_debug.outcome }}
       sequoia_artifact: ${{ steps.upload_sequoia.outputs.artifact-id }}
       sequoia_archive: ${{ steps.archive_sequoia.outputs.name }}
     steps:
@@ -241,6 +242,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify pinned Xcode
+        id: xcode
         run: |
           developer_dir="$DEVELOPER_DIR"
           if [[ ! -d "$developer_dir" ]]; then
@@ -282,6 +284,32 @@ jobs:
           archive: false
           retention-days: 7
           if-no-files-found: error
+      - name: Check Sequoia artifact handoff
+        env:
+          ARTIFACT_ID: ${{ steps.upload_sequoia.outputs.artifact-id }}
+          ARCHIVE: ${{ steps.archive_sequoia.outputs.name }}
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ || "$ARCHIVE" != "moon-rabbit-sequoia-$GITHUB_RUN_ATTEMPT.zip" ]]; then
+            echo '::error::Missing or invalid Sequoia artifact ID or archive name.'
+            exit 1
+          fi
+      # On main, keep the two builds isolated but reuse the acquired Mac.
+      # Still collect Debug diagnostics if the Release phase failed.
+      - name: Run Debug checks on main
+        id: main_debug
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.xcode.outcome == 'success' }}
+        run: |
+          make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
+          bash scripts/check --debug-only 2>&1 | tee "$RUNNER_TEMP/quality.log"
+      - name: Check main Debug result handoff
+        if: github.event_name == 'push'
+        env:
+          CHECK_RESULTS: ${{ steps.main_debug.outputs.test_results_dir }}
+        run: |
+          if [[ ! -d "$CHECK_RESULTS" ]]; then
+            echo '::error::Debug did not publish its verified test results directory.'
+            exit 1
+          fi
       - name: Save failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -291,12 +319,17 @@ jobs:
           include-hidden-files: true
           path: |
             .build/check.*/*.log
-            .build/check.*/Tests-Release.xcresult/
+            .build/check.*/Tests-*.xcresult/
+            .build/check.*/coverage.json
+            .build/check.*/ansi-contrast.md
+            ${{ runner.temp }}/tools.log
+            ${{ runner.temp }}/quality.log
             ${{ runner.temp }}/release.log
 
   sequoia:
     name: Release startup on macOS Sequoia
     needs: release
+    if: needs.release.outputs.sequoia_artifact != '' && needs.release.outputs.sequoia_archive != ''
     runs-on: macos-15
     timeout-minutes: 5
     env:
@@ -334,22 +367,31 @@ jobs:
       - name: Require the expected job results
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
+          MAIN_DEBUG_RESULT: ${{ needs.release.outputs.main_debug }}
           RELEASE_RESULT: ${{ needs.release.result }}
           SEQUOIA_RESULT: ${{ needs.sequoia.result }}
           POLICY_SELECTION_RESULT: ${{ needs.policy_changes.result }}
           POLICY_SELECTED: ${{ needs.policy_changes.outputs.selected }}
           POLICY_MUTATION_RESULT: ${{ needs.policy_mutation.result }}
         run: |
+          expected_debug=success
           expected_release=success
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            expected_debug=skipped
+            if [[ "$GITHUB_REF" != refs/heads/main || "$MAIN_DEBUG_RESULT" != success ]]; then
+              echo "::error::Expected successful Debug checks on main, got $MAIN_DEBUG_RESULT."
+              exit 1
+            fi
+          fi
           if [[ "$PREVIEW_REQUESTED" == true ]]; then
-            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ]]; then
               echo '::error::Select main to package a preview.'
               exit 1
             fi
             expected_release=skipped
           fi
-          if [[ "$DEBUG_RESULT" != success || "$RELEASE_RESULT" != "$expected_release" ]]; then
-            echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected success and $expected_release."
+          if [[ "$DEBUG_RESULT" != "$expected_debug" || "$RELEASE_RESULT" != "$expected_release" ]]; then
+            echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected $expected_debug and $expected_release."
             exit 1
           fi
           if [[ "$SEQUOIA_RESULT" != "$expected_release" ]]; then

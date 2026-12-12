@@ -112,6 +112,11 @@ def report_paired_deltas(runs):
     return deltas
 
 
+def report_verdict(output, verdict, detail=""):
+    (output / "verdict.txt").write_text(verdict + "\n", encoding="utf-8")
+    print(f"\n**Verdict: {verdict}.**{detail}")
+
+
 def check_regression(apps, probe, output):
     calibration = collect_runs({"base": apps["base"]}, probe, output / "calibration", ("base",) * 4)
     validate_runs(calibration)
@@ -125,7 +130,7 @@ def check_regression(apps, probe, output):
     first = compare("Initial comparison", apps, probe, output / "initial", calibration)
     deltas = report_paired_deltas(first)
     if max(deltas) <= threshold:
-        print("\n**Verdict: No slowdown detected.**")
+        report_verdict(output, "No slowdown detected")
         return 0
 
     print("\nA pair exceeded the threshold. Repeating the comparison.\n")
@@ -133,10 +138,10 @@ def check_regression(apps, probe, output):
     repeat = compare("Confirmation comparison", apps, probe, output / "confirmation", previous)
     repeated_deltas = report_paired_deltas(repeat)
     if min(deltas + repeated_deltas) > threshold:
-        print("\n**Verdict: Confirmed slowdown.** All four pairs exceeded the threshold.")
+        report_verdict(output, "Confirmed slowdown", " All four pairs exceeded the threshold.")
         return 1
 
-    print("\n**Verdict: Inconclusive.** The slowdown did not reproduce in all four pairs.")
+    report_verdict(output, "Inconclusive", " The slowdown did not reproduce in all four pairs.")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print("::warning::Typing latency was inconclusive. See the job summary for the paired results.",
               file=sys.stderr)

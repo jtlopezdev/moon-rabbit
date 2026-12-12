@@ -18,7 +18,18 @@ You can leave the installed app open during checks. Debug runs and tests use `lo
 
 The full check launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
 
-On regular Quality runs, the Release job builds on Tahoe with the pinned Xcode and sends its checked app to the Apple-silicon `macos-15` runner. The build uses a test feed URL so startup also exercises the Sparkle menu. The Sequoia job compiles the startup fixtures with the runner's toolchain and runs the check against the Tahoe-built app. Both jobs must pass.
+### Quality in GitHub Actions
+
+| Trigger | GitHub Tahoe | GetMac Tahoe | GitHub Sequoia |
+| --- | --- | --- | --- |
+| Pull request | Debug and selected agent smokes | Release and selected policy mutations | Checked Release app startup |
+| Push to `main` | Release followed by Debug | None | Checked Release app startup |
+| Manual Quality | Debug and all agent smokes | Release | Checked Release app startup |
+| Manual preview from `main` | Full check, all agent smokes and preview packaging | None | None |
+
+Pull requests and regular manual runs start Debug and Release in parallel. On a push to `main`, one `macos-26` job has 35 minutes to run both phases in separate build directories. It archives the checked Release app before starting Debug. If Release fails after Xcode verification, Debug still runs for diagnostics. The required `quality` check verifies that the combined job and its Debug step both succeeded.
+
+Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon `macos-15` job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
 Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
@@ -68,7 +79,7 @@ This check can't identify every reader within a process group, changes inside SS
 
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
 
-The Debug Quality job runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
+The Debug phase runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
 
 The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button, and the description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
 
@@ -104,7 +115,7 @@ sleep 3; printf '\033]99;;All tests passed\033\\'
 
 ## Agent smoke tests
 
-In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. That job and the Release job run in parallel for regular Quality runs. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
+In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also runs all three on pull requests that change application sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
 
 New commits cancel the previous run for the same pull request. The Debug job summary shows first-party coverage when the coverage check passes. Failed jobs keep available logs and test result bundles for seven days.
 
@@ -132,7 +143,7 @@ The probe runs optimized Release builds in base, head, head, base order, with ei
 
 The report includes the active renderer, grid size, median and p95 visible echo latency, app CPU use (including the probe), and PTY throughput. GitHub Actions records both commits and keeps the individual samples for seven days.
 
-On GitHub Actions, four runs of the base build measure the runner's p95 variability. The threshold is the larger of 10 ms and the spread of those four p95s. The job compares the two adjacent base/head pairs and repeats the comparison once if either pair exceeds the threshold. All four pairs must exceed the threshold to fail the check. A slowdown that fails to repeat consistently is marked inconclusive in the job summary and emits a warning. The calibration and repeat use the Release apps built at the start of the job.
+On GitHub Actions, four runs of the base build measure the runner's p95 variability. The threshold is the larger of 10 ms and the spread of those four p95s. The job compares the two adjacent base/head pairs and repeats the comparison once if either pair exceeds the threshold. All four pairs must exceed the threshold to fail the check. The comparison summary starts with the verdict, also saved as `verdict.txt` alongside the samples. **Inconclusive** emits a warning and leaves the job green. Check the paired results before treating a green run as evidence of stable latency. The calibration and repeat use the Release apps built at the start of the job.
 
 To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Python 3 available and Xcode set to a toolchain that includes Swift 6.3 or later.
 
