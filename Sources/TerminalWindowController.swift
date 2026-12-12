@@ -163,6 +163,7 @@ extension TerminalWindowController {
         pane.prepare(plan)
         panes.append(pane)
         window.attachSplitPane(pane.view, direction: direction)
+        updateTabBadge()
         installAppearance(for: pane, theme: window.theme)
         return pane
     }
@@ -199,13 +200,6 @@ extension TerminalWindowController {
         }
         pane.session.installAppearance(theme: theme)
     }
-
-    private func receive(_ event: TerminalSessionEvent, from pane: TerminalPane) {
-        pane.receive(event)
-        if case .bell = event, !receiveBell(from: pane) { return }
-        updatePresentation(for: event, from: pane)
-    }
-
 }
 
 extension TerminalWindowController {

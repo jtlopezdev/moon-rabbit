@@ -42,11 +42,12 @@ extension TerminalApplicationDelegate {
 extension TerminalWindowController {
     fileprivate func paneChoice(for pane: TerminalPane) -> TerminalPaneChoice? {
         guard let window = terminalWindow, !pane.session.isClosed else { return nil }
+        let presentation = attentionPresentation(for: pane)
         return TerminalPaneChoice(
             id: pane.notificationID,
-            title: window.customTabTitle ?? pane.tabTitle(homeDirectory: homeDirectory).label,
+            title: presentation.customTitle ?? pane.tabTitle(homeDirectory: homeDirectory).label,
             folder: pane.localFolderLabel(homeDirectory: homeDirectory),
-            position: splitPositionLabel(of: pane),
+            position: presentation.splitPosition,
             status: pane.tabIndicator, canReveal: window.canRevealTerminalTab)
     }
 

@@ -52,7 +52,7 @@ struct TerminalProtectedWork: Hashable {
 }
 
 enum TerminalPaneNotification {
-    case attentionChanged
+    case attentionChanged(TerminalAttentionPresentation)
     case contextChanged
     case requested(TerminalNotificationMessage)
 }
@@ -78,11 +78,10 @@ final class TerminalPane {
     var view: NSView { session.view }
     var needsInput: Bool { attentionEpisodes[.needsInput] != nil }
 
-    func attentionNotice(for kind: TerminalTabIndicator) -> TerminalNotice {
-        let controller = view.window?.windowController as? TerminalWindowController
-        let body = TerminalAttentionPresentation.notificationBody(
-            customTitle: controller?.terminalWindow?.customTabTitle, directory: lastKnownDirectory,
-            splitPosition: controller?.splitPositionLabel(of: self))
+    func attentionNotice(
+        for kind: TerminalTabIndicator, presentation: TerminalAttentionPresentation
+    ) -> TerminalNotice {
+        let body = presentation.notificationBody(directory: lastKnownDirectory)
         return TerminalNotice(paneID: notificationID, title: kind.label, body: body)
     }
 
@@ -121,11 +120,11 @@ final class TerminalPane {
         title = .directory
     }
 
-    func receive(_ event: TerminalSessionEvent) {
+    func receive(_ event: TerminalSessionEvent, presentation: () -> TerminalAttentionPresentation) {
         switch event {
         case .exited(let code):
             title = .shellEnded(.exited(code))
-            publishAttention()
+            publishAttention(presentation())
         case .launchFailed:
             title = .shellEnded(.launchFailed)
             notify?(self, .contextChanged)
@@ -133,17 +132,17 @@ final class TerminalPane {
             changeTitle(to: title)
             notify?(self, .contextChanged)
         case .programStatusesChanged:
-            publishAttention()
+            publishAttention(presentation())
         case .directoryReported, .backgroundChanged, .bell:
             break
         }
     }
 
-    private func publishAttention() {
+    private func publishAttention(_ presentation: TerminalAttentionPresentation) {
         // An alert or exit can precede the first title poll. Resolve the launch
         // folder before the picker and notification capture the pane's context.
         if !observedLiveDirectory { _ = recordShellDirectory() }
-        notify?(self, .attentionChanged)
+        notify?(self, .attentionChanged(presentation))
     }
 
     func recordUnreadBell() { hasUnreadBell = true }
@@ -220,7 +219,7 @@ final class TerminalPane {
         session.onEvent = nil
         session.onNotification = nil
         let child = session.close()
-        notify?(self, .attentionChanged)
+        notify?(self, .attentionChanged(.detached))
         return child
     }
 }

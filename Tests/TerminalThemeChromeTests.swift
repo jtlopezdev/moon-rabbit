@@ -6,8 +6,8 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases)
     func agentStatusesHaveDistinctShapesAndAccessibleNames(_ theme: TerminalTheme) throws {
-        let needsInput = TerminalTabBadge(.program(.needsInput), theme: theme)
-        let resultReady = TerminalTabBadge(.program(.resultReady), theme: theme)
+        let needsInput = TerminalTabBadge(.needsInput(source: nil), theme: theme)
+        let resultReady = TerminalTabBadge(.resultReady, theme: theme)
         #expect(needsInput.accessibilityRole() == .image)
         #expect(resultReady.accessibilityRole() == .image)
         #expect(needsInput.accessibilityLabel() == "Needs Input")
@@ -22,19 +22,20 @@ extension TerminalWindowTests {
         #expect(inputShape != resultShape)
     }
 
-    @Test(arguments: [TerminalTabIndicator.needsInput, .resultReady])
-    func tabChangesItsPixelArtInPlace(_ indicator: TerminalTabIndicator) throws {
+    @Test(arguments: [TerminalTabBadgeContent.needsInput(source: nil), .resultReady])
+    func tabChangesItsPixelArtInPlace(_ indicator: TerminalTabBadgeContent) throws {
         let controller = TerminalWindowController()
         let window = try #require(controller.window as? TerminalWindow)
         defer { window.close() }
-        window.setTabBadge(.program(indicator))
+        window.setTabBadge(indicator)
         let badge = try #require(window.tab.accessoryView as? NSImageView)
         var images = Set<Data>()
         for theme in TerminalTheme.allCases {
             window.applyTheme(theme)
-            window.setTabBadge(.program(indicator))
+            window.setTabBadge(indicator)
             #expect(window.tab.accessoryView === badge)
-            let ink = indicator == .needsInput ? theme.attentionColor : theme.accentColor
+            let ink =
+                indicator == .needsInput(source: nil) ? theme.attentionColor : theme.accentColor
             #expect(badge.contentTintColor?.usingColorSpace(.sRGB) == ink.usingColorSpace(.sRGB))
             let image = try #require(badge.image)
             #expect(image.size == NSSize(width: 14, height: 14))
@@ -156,7 +157,7 @@ extension TerminalWindowTests {
         ]
         session.onEvent?(.programStatusesChanged)
         let badge = try #require(window.tab.accessoryView)
-        #expect(badge.accessibilityLabel() == "Needs Input")
+        #expect(badge.accessibilityLabel() == "Needs Input · Right pane")
         #expect(window.title == "Existing window title")
         #expect(window.backgroundColor == .blue)
 

@@ -4,16 +4,14 @@
 import AppKit
 
 final class TerminalTabBadge: NSImageView {
-    let content: TerminalTabBadgeContent
+    private(set) var content: TerminalTabBadgeContent
 
     init(_ content: TerminalTabBadgeContent, theme: TerminalTheme) {
         self.content = content
         super.init(frame: .zero)
         applyTheme(theme)
-        toolTip = content.label
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel(content.label)
         let dimension = CGFloat(TerminalBadgePixels.dimension)
         widthAnchor.constraint(equalToConstant: dimension).isActive = true
         heightAnchor.constraint(equalToConstant: dimension).isActive = true
@@ -21,19 +19,27 @@ final class TerminalTabBadge: NSImageView {
 
     required init?(coder: NSCoder) { nil }
 
+    func update(_ content: TerminalTabBadgeContent, theme: TerminalTheme) {
+        self.content = content
+        applyTheme(theme)
+    }
+
     func applyTheme(_ theme: TerminalTheme) {
         switch content {
-        case .program(.needsInput):
+        case .needsInput:
             image = Self.pixelImage(theme.needsInputPixels.rows)
             contentTintColor = theme.attentionColor
-        case .program(.resultReady):
+        case .resultReady:
             image = Self.pixelImage(theme.resultReadyPixels.rows)
             contentTintColor = theme.accentColor
         case .bell:
             image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)
             contentTintColor = theme.accentColor
         }
-        image?.accessibilityDescription = content.label
+        let label = content.label
+        toolTip = label
+        setAccessibilityLabel(label)
+        image?.accessibilityDescription = label
     }
 
     private static func pixelImage(_ rows: [Substring]) -> NSImage {

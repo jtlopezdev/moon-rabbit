@@ -144,13 +144,13 @@ private struct CodexWindow {
         try await waitFor("the question in the inactive pane", timeout: .seconds(20)) {
             controller.needsInput && left.shows("Continue the terminal test?")
                 && left.shows("› 1. Continue") && left.shows("2. Stop")
-                && window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
+                && window.tab.accessoryView?.accessibilityLabel() == "Needs Input · Left pane"
         }
         try requireFocus(on: draft.pane, awayFrom: left)
         try draft.check()
         #expect(left.sessionStatuses.contains { $0.app == "codex" && $0.state == .blocked })
         #expect(draft.pane.sessionStatuses.isEmpty)
-        #expect(window.subtitle == "Needs Input")
+        #expect(window.subtitle == "Needs Input · Left pane")
         try app.press("U", keyCode: UInt16(kVK_ANSI_U), in: window, modifiers: [.command, .shift])
         try requireFocus(on: left, awayFrom: draft.pane)
         #expect(controller.needsInput)

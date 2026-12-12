@@ -5,12 +5,6 @@ enum TerminalTabIndicator: CaseIterable, Hashable, Sendable {
     case needsInput
     case resultReady
 
-    static func across(_ indicators: [Self]) -> Self? {
-        terminalTabIndicator(
-            needsInput: indicators.contains(.needsInput),
-            hasReadyResult: indicators.contains(.resultReady))
-    }
-
     var label: String {
         switch self {
         case .needsInput: "Needs Input"
@@ -25,20 +19,30 @@ func terminalTabIndicator(needsInput: Bool, hasReadyResult: Bool) -> TerminalTab
 }
 
 enum TerminalTabBadgeContent: Equatable {
-    case program(TerminalTabIndicator)
+    case needsInput(source: String?)
+    case resultReady
     case bell
 
     var label: String {
         switch self {
-        case .program(let indicator): indicator.label
-        case .bell: "Bell Rang"
+        case .needsInput(let source):
+            let status = TerminalTabIndicator.needsInput.label
+            return source.map { "\(status) · \($0)" } ?? status
+        case .resultReady: return TerminalTabIndicator.resultReady.label
+        case .bell: return "Bell Rang"
         }
     }
 }
 
-func terminalTabBadge(program: TerminalTabIndicator?, hasUnreadBell: Bool)
-    -> TerminalTabBadgeContent?
-{
-    if let program { return .program(program) }
+func terminalTabBadge(
+    panes: [TerminalTabIndicator?], split: SplitDirection?, hasUnreadBell: Bool
+) -> TerminalTabBadgeContent? {
+    let waiting = panes.indices.filter { panes[$0] == .needsInput }
+    if let first = waiting.first {
+        let source =
+            waiting.count > 1 ? "Both panes" : split?.panePositionLabel(isPrimary: first == 0)
+        return .needsInput(source: source)
+    }
+    if panes.contains(.resultReady) { return .resultReady }
     return hasUnreadBell ? .bell : nil
 }

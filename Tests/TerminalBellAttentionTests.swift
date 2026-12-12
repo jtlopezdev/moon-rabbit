@@ -143,7 +143,7 @@ extension TerminalWindowTests {
         original.send(txt: "ring\n")
         try await expectBadge("Bell Rang", in: window)
         original.send(txt: "blocked\n")
-        try await expectBadge("Needs Input", in: window)
+        try await expectBadge("Needs Input · Left pane", in: window)
         original.send(txt: "clear\n")
         try await expectBadge("Bell Rang", in: window)
         #expect(attention.dockRequests == 0)

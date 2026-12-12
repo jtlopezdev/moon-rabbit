@@ -157,7 +157,9 @@ final class TerminalWindow: NSWindow {
             split.rightAnchor.constraint(equalTo: area.rightAnchor),
         ])
     }
+}
 
+extension TerminalWindow {
     func applyTheme(_ theme: TerminalTheme) {
         guard self.theme != theme else { return }
         self.theme = theme
@@ -170,8 +172,13 @@ final class TerminalWindow: NSWindow {
     }
 
     func setTabBadge(_ content: TerminalTabBadgeContent?) {
-        guard (tab.accessoryView as? TerminalTabBadge)?.content != content else { return }
-        tab.accessoryView = content.map { TerminalTabBadge($0, theme: theme) }
+        let badge = tab.accessoryView as? TerminalTabBadge
+        guard badge?.content != content else { return }
+        if let badge, let content {
+            badge.update(content, theme: theme)
+        } else {
+            tab.accessoryView = content.map { TerminalTabBadge($0, theme: theme) }
+        }
         subtitle = content?.label ?? ""
         updateTitlebar()
     }
