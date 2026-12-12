@@ -66,7 +66,7 @@ extension TerminalWindowTests {
         try await expectPasteOutput("native-paste-once", in: terminal)
     }
 
-    private func pasteThroughMenu(in window: NSWindow, app: AppFixture) throws {
+    func pasteThroughMenu(in window: NSWindow, app: AppFixture) throws {
         let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
         let paste = try #require(edit.item(withTitle: "Paste"))
         #expect(paste.keyEquivalent == "v" && paste.keyEquivalentModifierMask == .command)

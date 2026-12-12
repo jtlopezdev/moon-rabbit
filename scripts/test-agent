@@ -74,7 +74,7 @@ else
     debug_test_run="$2/Build/Products/MoonRabbit-AgentSmoke.xctestrun"
     check_retained_build "$debug_test_run"
 fi
-test_identifier="MoonRabbitTests/TerminalWindowTests/real${name}QuestionLifecycleInZsh()"
+test_identifiers=("MoonRabbitTests/TerminalWindowTests/real${name}QuestionLifecycleInZsh()")
 binary_path="$(command -v "$binary")" || {
     printf 'error: %s CLI was not found. Set %s to its path.\n' "$name" "$binary_override" >&2
     exit 1
@@ -97,6 +97,9 @@ cleanup() {
     opencode_log="$scratch/opencode/data/opencode/log/opencode.log"
     if [[ "$agent" == opencode && -n "$results" && -f "$opencode_log" ]]; then
         cp -- "$opencode_log" "$results/opencode.log" || true
+    fi
+    if [[ "$agent" == codex && -n "$results" && -f "$scratch/events" ]]; then
+        cp -- "$scratch/events" "$results/project-events.log" || true
     fi
     rm -rf -- "$scratch"
 }
@@ -183,9 +186,8 @@ elif agent == "opencode":
             "models": {"color": {"name": "Fixture color", "tool_call": True}},
         }},
     }), encoding="utf-8")
-if agent in {"claude", "opencode"}:
-    (root / "home").mkdir()
-    profile += f"""(deny file-read-data (subpath {quote(str(pathlib.Path.home().resolve()))}))
+(root / "home").mkdir()
+profile += f"""(deny file-read-data (subpath {quote(str(pathlib.Path.home().resolve()))}))
 (allow file-read-data (literal {quote(binary)}) (subpath {quote(scratch)}))
 (deny mach-lookup (global-name "com.apple.cfprefsd.agent" "com.apple.cfprefsd.daemon"
     "com.apple.securityd" "com.apple.SecurityServer"))
@@ -195,23 +197,50 @@ PY
 
 launch_arguments=(/usr/bin/env -i TERM=xterm-256color PATH=/usr/bin:/bin "TMPDIR=$scratch/tmp")
 sandbox=(/usr/bin/sandbox-exec -f "$scratch/agent.sb" "$binary_path")
-if [[ "$agent" == codex ]]; then
-    provider="model_providers.moon_rabbit_smoke={name=\"Moon Rabbit test\","
-    provider+="base_url=\"http://127.0.0.1:$port/v1\",wire_api=\"responses\","
+launcher="$scratch/launch-$agent"
+
+write_launcher() {
+    local path="$1"
+    shift
+    # Keep Unicode project paths intact when the login shell invokes the launcher.
+    python3 - "${launch_arguments[@]}" "$@" > "$path" <<'PY'
+import shlex
+import sys
+
+print("#!/bin/bash")
+print("exec", shlex.join(sys.argv[1:]))
+PY
+    chmod +x "$path"
+}
+
+codex_launcher() {
+    local path="$1" workspace="$2" config="$3" route="$4"
+    shift 4
+    local provider="model_providers.moon_rabbit_smoke={name=\"Moon Rabbit test\","
+    provider+="base_url=\"http://127.0.0.1:$port$route/v1\",wire_api=\"responses\","
     provider+='experimental_bearer_token="moon-rabbit-test",requires_openai_auth=false,'
     provider+='supports_websockets=false}'
-    launch_arguments+=(
-        "CODEX_HOME=$scratch/codex" "${sandbox[@]}"
-        --no-daemon --no-alt-screen -m gpt-5.4 -a never -s read-only
-        -c 'model_provider="moon_rabbit_smoke"' -c "$provider"
-        -c check_for_update_on_startup=false
-        -c 'cli_auth_credentials_store="ephemeral"' -c 'history.persistence="none"'
-        -c analytics.enabled=false -c feedback.enabled=false
-        -c "projects={\"$scratch/workspace\"={trust_level=\"trusted\"}}"
-        -c features.enable_request_compression=false -c features.codex_hooks=false
-        -c features.plugins=false -c features.apps=false -c features.shell_snapshot=false
+    write_launcher "$path" "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home" LANG=en_US.UTF-8 \
+        "CODEX_HOME=$config" "${sandbox[@]}" --no-daemon "$@" -m gpt-5.4 -a never -s read-only \
+        -c 'model_provider="moon_rabbit_smoke"' -c "$provider" \
+        -c check_for_update_on_startup=false \
+        -c 'cli_auth_credentials_store="ephemeral"' -c 'history.persistence="none"' \
+        -c analytics.enabled=false -c feedback.enabled=false \
+        -c "projects={\"$workspace\"={trust_level=\"trusted\"}}" \
+        -c features.enable_request_compression=false -c features.codex_hooks=false \
+        -c features.plugins=false -c features.apps=false -c features.shell_snapshot=false \
         -c features.shell_snapshot_v2=false -c 'web_search="disabled"' -c 'notify=[]'
-    )
+}
+
+if [[ "$agent" == codex ]]; then
+    project="$scratch/project 🐇"
+    mkdir -p "$project" "$scratch/home/bin" "$scratch/project-config"
+    cp scripts/fixtures/codex-project.zsh "$scratch/home/.zshrc"
+    : > "$scratch/events"
+    codex_launcher "$launcher" "$scratch/workspace" "$scratch/codex" "" --no-alt-screen
+    codex_launcher "$scratch/home/bin/codex" "$project" "$scratch/project-config" /project
+    export TEST_RUNNER_MOON_RABBIT_CODEX_PROJECT="$project"
+    test_identifiers+=("MoonRabbitTests/TerminalWindowTests/realCodexProjectWorkflowInLoginZsh()")
 elif [[ "$agent" == claude ]]; then
     launch_arguments+=(
         COLORTERM=truecolor LANG=en_US.UTF-8
@@ -249,13 +278,9 @@ else
     fi
     launch_arguments+=(--standalone)
 fi
-launcher="$scratch/launch-$agent"
-{
-    printf '#!/bin/bash\nexec'
-    printf ' %q' "${launch_arguments[@]}"
-    printf '\n'
-} > "$launcher"
-chmod +x "$launcher"
+if [[ "$agent" != codex ]]; then
+    write_launcher "$launcher"
+fi
 
 agent_variable="$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]')"
 export "TEST_RUNNER_MOON_RABBIT_${agent_variable}_SMOKE_LAUNCHER=$launcher"
@@ -280,11 +305,11 @@ fi
 printf '%s smoke test logs: %s\n' "$name" "$results"
 xcodebuild "${xcode_options[@]}" \
     -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO \
-    "-only-testing:$test_identifier" \
+    "${test_identifiers[@]/#/-only-testing:}" \
     -resultBundlePath "$results/Tests.xcresult" \
     "$test_action" \
     2>&1 | tee "$results/test.log"
-printf '%s\n' "$test_identifier" > "$results/test-selection"
+printf '%s\n' "${test_identifiers[@]}" > "$results/test-selection"
 python3 -B scripts/check_test_results.py "$results/test-selection" "$results/Tests.xcresult"
 if [[ "$agent" == codex ]] && grep -Fq 'The canceled fixture question received an answer' "$results/model.log"; then
     printf 'error: Codex submitted an answer to the canceled question. See %s/model.log\n' "$results" >&2

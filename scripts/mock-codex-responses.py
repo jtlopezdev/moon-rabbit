@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 from socketserver import TCPServer
+import time
 
 
 QUESTION = {
@@ -29,6 +30,8 @@ QUESTIONS = {
     "Ask the fixture question.": QUESTION,
     "Ask the cancellation question.": CANCELLATION,
 }
+PROJECT_PROMPT = "Ask the fixture question.\nCafé 🐇."
+TITLE_PREFIX = "Generate a concise, single-line task title of at most 36 characters"
 
 
 def question_item(question):
@@ -63,17 +66,17 @@ def contains_named_tool(tools, name):
     )
 
 
-def accept_answer(item):
+def accept_answer(item, choice="Continue"):
     if item["call_id"] == CANCELLATION["id"]:
         raise ValueError("The canceled fixture question received an answer")
-    expected = {"answers": {QUESTION["id"]: {"answers": ["Continue"]}}}
-    if json.loads(item["output"]) != expected:
-        raise ValueError("Expected the Continue option")
+    expected = {"answers": {QUESTION["id"]: {"answers": [choice]}}}
+    if item["call_id"] != QUESTION["id"] or json.loads(item["output"]) != expected:
+        raise ValueError(f"Expected the {choice} option")
     return "response-answer", {
         "type": "message",
         "role": "assistant",
         "id": "fixture-accepted-answer",
-        "content": [{"type": "output_text", "text": "Fixture accepted Continue."}],
+        "content": [{"type": "output_text", "text": f"Fixture accepted {choice}."}],
     }
 
 
@@ -114,13 +117,56 @@ def response_item(tools, inputs):
     raise ValueError("Expected the terminal smoke prompt or its answer")
 
 
+def user_text(user):
+    content, = user["content"]
+    if content["type"] != "input_text":
+        raise ValueError("Expected a text prompt")
+    return content["text"]
+
+
+def choose_response(tools, inputs, *, project):
+    outputs = [item for item in inputs if item.get("type") == "function_call_output"]
+    if not project and (tools or outputs):
+        return None, response_item(tools, inputs)
+
+    # Codex replays the environment and original prompt with the tool result.
+    texts = [user_text(item) for item in inputs if item.get("role") == "user"]
+    if len(texts) == 2 and texts[0].startswith("<environment_context>"):
+        texts = texts[1:]
+    text, = texts
+    if not tools and not outputs and text.startswith(TITLE_PREFIX):
+        # The auxiliary task title is not a user submission.
+        return None, ("response-title", {
+            "type": "message", "role": "assistant", "id": "fixture-title",
+            "content": [{"type": "output_text", "text": "Ask fixture question"}],
+        })
+    if text != PROJECT_PROMPT or not contains_named_tool(tools, "request_user_input"):
+        raise ValueError("Expected the exact project prompt and question tool")
+    if outputs:
+        output, = outputs
+        return "stop", accept_answer(output, "Stop")
+    return "prompt", ("response-continue_test", question_item(QUESTION))
+
+
 class ResponsesHandler(BaseHTTPRequestHandler):
+    def record(self, event):
+        with (self.project_root / "events").open("a", encoding="ascii") as events:
+            print(event, file=events)
+
+    def reject(self, status, message=None):
+        if self.project_root:
+            self.record("invalid")
+            message = "Unexpected project request"
+        self.send_error(status, message)
+
     def do_POST(self):
-        if self.path != "/v1/responses":
-            self.send_error(404)
+        self.project_root = self.server.project_root if self.path.startswith("/project/") else None
+        endpoint = "/project/v1/responses" if self.project_root else "/v1/responses"
+        if self.path != endpoint:
+            self.reject(404)
             return
         if self.headers.get("Authorization") != "Bearer moon-rabbit-test":
-            self.send_error(401, "A fixture key is required")
+            self.reject(401, "A fixture key is required")
             return
 
         try:
@@ -132,22 +178,49 @@ class ResponsesHandler(BaseHTTPRequestHandler):
             if not isinstance(tools, list) or not isinstance(inputs, list):
                 raise ValueError("Unexpected Responses request")
         except (KeyError, TypeError, ValueError):
-            self.send_error(400, "Expected a JSON Responses request")
+            self.reject(400, "Expected a JSON Responses request")
             return
 
         try:
-            response_id, item = response_item(tools, inputs)
-        except (KeyError, TypeError, AttributeError):
-            self.send_error(400, "Invalid fixture prompt or answer")
+            event, response = self.submission(tools, inputs)
+        except (KeyError, IndexError, TypeError, AttributeError):
+            self.reject(400, "Invalid fixture prompt or answer")
             return
         except ValueError as error:
-            self.send_error(400, str(error))
+            self.reject(400, str(error))
             return
+        self.stream(*response, pause=event == "prompt")
+
+    def submission(self, tools, inputs):
+        event, response = choose_response(tools, inputs, project=self.project_root is not None)
+        if event is None:
+            return None, response
+        # TCPServer serializes requests. Keep one record even for failed retries.
+        expected = "" if event == "prompt" else "prompt\npaused\nreleased\n"
+        if (self.project_root / "events").read_text(encoding="ascii") != expected:
+            raise ValueError("Unexpected submission order")
+        self.record(event)
+        return event, response
+
+    def stream(self, response_id, item, *, pause):
         stream = response_stream(response_id, item).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(stream)))
         self.end_headers()
+        if pause:
+            created, stream = stream.split(b"\n\n", 1)
+            self.wfile.write(created + b"\n\n")
+            self.wfile.flush()
+            self.record("paused")
+            gate = self.project_root / "release"
+            deadline = time.monotonic() + 40
+            while not gate.is_file():
+                if time.monotonic() >= deadline:
+                    self.record("invalid")
+                    return
+                time.sleep(0.02)
+            self.record("released")
         self.wfile.write(stream)
 
 
@@ -158,6 +231,7 @@ def main():
     # HTTPServer performs a hostname lookup before publishing the numeric loopback port.
     with TCPServer(("127.0.0.1", 0), ResponsesHandler) as server:
         port = str(server.server_address[1])
+        server.project_root = arguments.port_file.parent if arguments.port_file else None
         if arguments.port_file is not None:
             arguments.port_file.write_text(f"{port}\n", encoding="ascii")
         print(port, flush=True)

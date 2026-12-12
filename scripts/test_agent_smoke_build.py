@@ -33,6 +33,9 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.scripts.mkdir()
         self.bin.mkdir()
         shutil.copy2(SMOKE, self.scripts / SMOKE.name)
+        (self.scripts / "fixtures").mkdir()
+        project = Path("fixtures/codex-project.zsh")
+        shutil.copy2(SMOKE.parent / project, self.scripts / project)
         self.arguments = self.root / "xcode-arguments.json"
         self.prepared = self.root / "prepared"
         self.verified = self.root / "verified.json"
@@ -100,14 +103,20 @@ class AgentSmokeBuildTests(unittest.TestCase):
         return directory, spec, host, tests
 
     def assert_recorded_success(self, result):
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         selection, bundle = map(Path, json.loads(self.verified.read_text()))
         self.assertEqual(bundle.name, "Tests.xcresult")
-        self.assertEqual(
-            selection.read_text(), "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()\n",
-        )
+        cases = [
+            "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()",
+            "MoonRabbitTests/TerminalWindowTests/realCodexProjectWorkflowInLoginZsh()",
+        ]
+        self.assertEqual(selection.read_text().splitlines(), cases)
+        self.assertEqual((bundle.parent / "project-events.log").read_text(), "prompt\n")
         self.assertEqual(self.outputs.read_text(), f"test_results_dir={bundle.parent}\n")
-        return json.loads(self.arguments.read_text())
+        arguments = json.loads(self.arguments.read_text())
+        self.assertEqual([a for a in arguments if a.startswith("-only-testing:")],
+                         [f"-only-testing:{case}" for case in cases])
+        return arguments
 
     def test_standalone_smoke_builds_and_keeps_the_existing_derived_data_override(self):
         arguments = self.assert_recorded_success(self.run_smoke())
@@ -326,9 +335,21 @@ XCODEBUILD = """\
 import json
 import os
 from pathlib import Path
+import shlex
 import sys
 
 assert Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_LAUNCHER"]).is_file()
 assert Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_DIRECTORY"]).is_dir()
+project = Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_PROJECT"])
+assert project.is_dir() and project.name == "project 🐇"
+home = project.parent / "home"
+assert (home / ".zshrc").is_file()
+assert (project.parent / "events").read_bytes() == b""
+(project.parent / "events").write_text("prompt\\n", encoding="ascii")
+login = (home / "bin/codex").read_text()
+stock = Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_LAUNCHER"]).read_text()
+assert "--no-alt-screen" in stock and "--no-alt-screen" not in login
+assert "/project/v1" in login and "/project/v1" not in stock
+assert f'projects={{"{project}"={{trust_level="trusted"}}}}' in shlex.split(login)
 Path(os.environ["FIXTURE_XCODE_ARGUMENTS"]).write_text(json.dumps(sys.argv[1:]))
 """

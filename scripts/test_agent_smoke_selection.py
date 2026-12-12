@@ -70,6 +70,13 @@ class AgentSmokeSelectionTests(unittest.TestCase):
 
     def test_agent_specific_smoke_changes_select_the_agent_smokes(self):
         for changed in (
+            "Tests/RealCodexAttentionTests.swift",
+            "Tests/RealCodexProjectTests.swift",
+            "Tests/TerminalNativePasteTests.swift",
+            "Tests/TerminalPaneFocusMenuTests.swift",
+            "scripts/mock-codex-responses.py",
+            "scripts/fixtures/codex-project.zsh",
+            "scripts/test_codex_project.py",
             "Tests/RealClaudeAttentionTests.swift",
             "scripts/mock-claude-responses.py",
             "Tests/RealOpenCodeAttentionTests.swift",

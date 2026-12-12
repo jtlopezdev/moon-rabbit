@@ -25,10 +25,22 @@ def partition_tests(enumeration):
         raise ValueError("Expected nonempty, single-line test identifiers.")
     if len(set(identifiers)) != len(identifiers):
         raise ValueError("The test enumeration contains duplicate identifiers.")
-    return [
-        identifiers[start : start + TESTS_PER_HOST]
-        for start in range(0, len(identifiers), TESTS_PER_HOST)
-    ]
+    return host_batches(identifiers)
+
+
+def host_batches(identifiers):
+    batches = [[]]
+    remaining = TESTS_PER_HOST
+    for identifier in identifiers:
+        # Xcode lists a parameterized method once, without its case count.
+        # Reserve an extra slot for repeated AppKit fixtures in the window suite.
+        slots = 2 if "/TerminalWindowTests/" in identifier and ":" in identifier else 1
+        if remaining < slots:
+            batches.append([])
+            remaining = TESTS_PER_HOST
+        batches[-1].append(identifier)
+        remaining -= slots
+    return batches
 
 
 def main():

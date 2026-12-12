@@ -12,9 +12,12 @@ import sys
 
 # Dedicated smoke commands require a recorded pass with their local fixtures.
 CODEX_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()"
+CODEX_PROJECT_TEST = "MoonRabbitTests/TerminalWindowTests/realCodexProjectWorkflowInLoginZsh()"
 CLAUDE_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realClaudeQuestionLifecycleInZsh()"
 OPENCODE_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realOpenCodeQuestionLifecycleInZsh()"
-AGENT_SMOKE_TESTS = frozenset({CODEX_SMOKE_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST})
+AGENT_SMOKE_TESTS = frozenset({
+    CODEX_SMOKE_TEST, CODEX_PROJECT_TEST, CLAUDE_SMOKE_TEST, OPENCODE_SMOKE_TEST,
+})
 
 
 def test_outcomes(nodes, bundle=None):
