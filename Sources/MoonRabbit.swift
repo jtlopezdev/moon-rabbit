@@ -166,6 +166,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 
     private func resumeAfterIncompleteQuit() {
         guard case .closingChildren = lifecycle else { return }
+        for controller in controllers { controller.terminalWindow?.showQuitTimeout() }
         lifecycle = .running
         secureKeyboard?.refresh()
     }
@@ -222,9 +223,7 @@ extension TerminalApplicationDelegate {
             self?.secureKeyboard?.refresh(excluding: excluded)
             self?.refreshPanePicker()
         }
-        controller.onClose = { [weak self] closed in
-            self?.removeController(closed)
-        }
+        controller.onClose = { [weak self] closed in self?.removeController(closed) }
         controller.onChildTermination = { [weak termination] in termination?.track($0) }
         controllers.append(controller)
         if let source, let window = controller.window {

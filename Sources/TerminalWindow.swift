@@ -160,6 +160,31 @@ final class TerminalWindow: NSWindow {
 }
 
 extension TerminalWindow {
+    func showQuitTimeout(
+        keyWindow: NSWindow? = NSApp.keyWindow,
+        announce: @MainActor (NSWindow, String) -> Void = announceTerminalStatus
+    ) {
+        guard contentView === chrome else { return }
+        // Detach the input views but keep the split geometry for a later quit attempt.
+        makeFirstResponder(nil)
+        let status = splitDirection == nil ? "This session is closed." : "Both sessions are closed."
+        let label = NSTextField(
+            wrappingLabelWithString:
+                "Quit timed out. \(status)\nPress Command-N to open a new window.")
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let notice = NSView(frame: chrome.frame)
+        notice.addSubview(label)
+        contentView = notice
+        backgroundColor = .windowBackgroundColor
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: notice.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: notice.safeAreaLayoutGuide.centerYAnchor),
+            label.widthAnchor.constraint(equalTo: notice.widthAnchor, constant: -32),
+        ])
+        if self === keyWindow { announce(self, label.stringValue) }
+    }
+
     func applyTheme(_ theme: TerminalTheme) {
         guard self.theme != theme else { return }
         self.theme = theme
@@ -193,4 +218,13 @@ extension NSWindow {
         tabGroup?.selectedWindow = self
         makeKeyAndOrderFront(nil)
     }
+}
+
+@MainActor
+func announceTerminalStatus(in window: NSWindow, message: String) {
+    NSAccessibility.post(
+        element: window, notification: .announcementRequested,
+        userInfo: [
+            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
 }

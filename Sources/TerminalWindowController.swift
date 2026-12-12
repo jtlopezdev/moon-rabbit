@@ -33,7 +33,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
     var canCloseFocusedPane: Bool { paneActionWindow != nil }
     var canSplit: Bool { panes.count == 1 && canPerformPaneCommands }
-    var canFocusOtherPane: Bool { panes.count > 1 && paneActionWindow != nil }
+    var canFocusOtherPane: Bool { paneActionWindow != nil && openSibling(of: activePane) != nil }
 
     init(
         session: any TerminalSession,
@@ -109,7 +109,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func applyTheme(_ theme: TerminalTheme) {
-        guard let window = terminalWindow, window.theme != theme else { return }
+        guard !activePane.session.isClosed, let window = terminalWindow, window.theme != theme
+        else { return }
         window.applyTheme(theme)
         for pane in panes { pane.session.applyTheme(theme) }
         updateBackground(for: activePane)
@@ -168,10 +169,13 @@ extension TerminalWindowController {
         return pane
     }
 
+    private func openSibling(of pane: TerminalPane) -> TerminalPane? {
+        panes.first { $0 !== pane && !$0.session.isClosed }
+    }
+
     func focusOtherPane() {
-        if canFocusOtherPane, let other = panes.first(where: { $0 !== activePane }) {
-            window?.makeFirstResponder(other.view)
-        }
+        guard let window = paneActionWindow, let other = openSibling(of: activePane) else { return }
+        window.makeFirstResponder(other.view)
     }
 
     private func responderFocused(_ view: NSView) {
@@ -207,7 +211,7 @@ extension TerminalWindowController {
 
     func closeFocusedPane() {
         guard let window = paneActionWindow else { return }
-        guard panes.count == 2 else { return window.performClose(nil) }
+        guard openSibling(of: activePane) != nil else { return window.performClose(nil) }
         let pane = activePane
         let close: @MainActor () -> Void = { [weak self] in self?.removePane(pane) }
         if closeConfirmation.permitsClose(
@@ -219,7 +223,7 @@ extension TerminalWindowController {
 
     private func removePane(_ target: TerminalPane) {
         guard let window = terminalWindow, panes.contains(where: { $0 === target }),
-            let survivor = panes.first(where: { $0 !== target }), !survivor.session.isClosed
+            let survivor = openSibling(of: target)
         else { return }
         panes = [survivor]
         activePane = survivor
