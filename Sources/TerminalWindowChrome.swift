@@ -84,10 +84,12 @@ final class TerminalSplitView: NSSplitView {
     }
 
     override func drawDivider(in rect: NSRect) {
-        guard let focusedPane, let theme = (window as? TerminalWindow)?.theme else { return }
+        guard let focusedPane, let window = window as? TerminalWindow else { return }
         let direction: SplitDirection = isVertical ? .right : .below
         let edge = direction.accentEdge(in: rect, nextTo: focusedPane.frame)
-        theme.accentColor.setFill()
+        let color = window.theme.focusEdgeColor(
+            against: window.backgroundColor, appearance: effectiveAppearance)
+        color.setFill()
         rect.divided(atDistance: 2, from: edge).slice.fill()
     }
 }

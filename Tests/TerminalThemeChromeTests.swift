@@ -112,6 +112,7 @@ extension TerminalWindowTests {
 
         // Set window-owned presentation distinct from the active pane's current values.
         window.setFocusedPane(left.view)
+        window.backgroundColor = .blue
         let divider = try dividerColor(split, leading: true)
         try expectRoutedSessionPresentation(in: window, from: right)
         #expect(try dividerColor(split, leading: true) == divider)
@@ -150,7 +151,6 @@ extension TerminalWindowTests {
         in window: TerminalWindow, from session: CompositionSession
     ) throws {
         window.title = "Existing window title"
-        window.backgroundColor = .blue
         session.latestProgramStatuses = [
             ProgramStatus(id: "", state: .blocked, isAcknowledged: false)
         ]
@@ -208,12 +208,5 @@ extension TerminalWindowTests {
             #expect(alpha == ((leading ? x < 2 : x >= 8) ? 1 : 0))
         }
         return try #require(pixels.colorAt(x: leading ? 0 : 9, y: 2))
-    }
-
-    private func renderDivider(_ split: NSSplitView, in rect: NSRect) throws -> NSBitmapImageRep {
-        try bitmap(width: Int(rect.width), height: Int(rect.height)) {
-            NSGraphicsContext.current?.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
-            split.drawDivider(in: rect)
-        }
     }
 }

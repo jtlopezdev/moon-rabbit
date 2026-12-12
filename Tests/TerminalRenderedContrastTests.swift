@@ -133,7 +133,7 @@ extension TerminalWindowTests {
         return strongest
     }
 
-    private func contrastColor(_ pixel: NSColor) throws -> TerminalContrast {
+    func contrastColor(_ pixel: NSColor) throws -> TerminalContrast {
         let color = try #require(pixel.usingColorSpace(.sRGB))
         return TerminalContrast(
             red: Double(color.redComponent), green: Double(color.greenComponent),

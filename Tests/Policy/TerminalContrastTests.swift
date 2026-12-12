@@ -3,34 +3,6 @@ import Testing
 
 @testable import MoonRabbit
 
-struct TerminalContrast {
-    static let textMinimum = 4.5
-    static let nonTextMinimum = 3.0
-
-    private let luminance: Double
-
-    init(_ rgb: UInt32) {
-        self.init(
-            red: Double((rgb >> 16) & 255) / 255,
-            green: Double((rgb >> 8) & 255) / 255,
-            blue: Double(rgb & 255) / 255)
-    }
-
-    init(red: Double, green: Double, blue: Double) {
-        luminance =
-            0.2126 * Self.linear(red) + 0.7152 * Self.linear(green)
-            + 0.0722 * Self.linear(blue)
-    }
-
-    func ratio(against other: Self) -> Double {
-        (max(luminance, other.luminance) + 0.05) / (min(luminance, other.luminance) + 0.05)
-    }
-
-    private static func linear(_ component: Double) -> Double {
-        component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-    }
-}
-
 struct TerminalContrastTests {
     @Test
     func contrastUsesWCAGRelativeLuminanceAndUnroundedRatios() {
@@ -52,6 +24,49 @@ struct TerminalContrastTests {
         for (rgb, expected) in primaries {
             #expect(abs(TerminalContrast(rgb).ratio(against: white) - expected) < 0.001)
         }
+    }
+
+    @Test(arguments: TerminalTheme.allCases, [false, true])
+    func focusEdgeUsesTheAccentUntilItLosesContrast(_ theme: TerminalTheme, dark: Bool) {
+        let palette = theme.palette
+        let accent = dark ? palette.accent.dark : palette.accent.light
+        let defaultColor = dark ? palette.background.dark : palette.background.light
+        #expect(palette.focusEdge(dark: dark, against: TerminalContrast(defaultColor)) == accent)
+        let collision = TerminalContrast(accent)
+        let edge = palette.focusEdge(dark: dark, against: collision)
+        #expect(TerminalContrast(edge).ratio(against: collision) >= TerminalContrast.nonTextMinimum)
+    }
+
+    @Test(arguments: TerminalTheme.allCases)
+    func fallbackInksSpanEnoughContrastForAnyBacking(_ theme: TerminalTheme) {
+        let pair = theme.palette.background
+        let span = TerminalContrast(pair.light).ratio(against: TerminalContrast(pair.dark))
+        // For an intermediate luminance the two contrast ratios multiply to the span.
+        #expect(span >= TerminalContrast.nonTextMinimum * TerminalContrast.nonTextMinimum)
+    }
+
+    @Test
+    func focusEdgeRequiresContrastBeforeAndAfterPixelRounding() {
+        let palette = TerminalTheme.moonRabbit.palette
+        let gray = 0x7313 / 65535.0
+        let losesContrast = TerminalContrast(red: gray, green: gray, blue: gray)
+        let gainsContrast = TerminalContrast(
+            red: 0x5ace / 65535.0, green: 0x79ed / 65535.0, blue: 0x70e4 / 65535.0)
+        let accent = TerminalContrast(palette.accent.dark)
+        #expect(accent.ratio(against: losesContrast) > 3)
+        #expect(accent.ratio(against: gainsContrast) < 3)
+        #expect(palette.focusEdge(dark: true, against: losesContrast) == palette.background.light)
+        #expect(palette.focusEdge(dark: true, against: gainsContrast) == palette.background.light)
+    }
+
+    @Test
+    func focusEdgeChecksUnroundedRatiosAndChoosesTheStrongerThemeInk() {
+        let palette = TerminalTheme.moonRabbit.palette
+        #expect(palette.focusEdge(dark: true, against: TerminalContrast(0x727272)) == 0xebc987)
+        #expect(palette.focusEdge(dark: true, against: TerminalContrast(0x737373)) == 0xf6f0fa)
+        #expect(palette.focusEdge(dark: false, against: TerminalContrast(0x252525)) == 0x92652a)
+        #expect(palette.focusEdge(dark: false, against: TerminalContrast(0x262626)) == 0xf6f0fa)
+        #expect(palette.focusEdge(dark: false, against: TerminalContrast(0x808080)) == 0x23263f)
     }
 
     @Test(arguments: TerminalTheme.allCases, [false, true])

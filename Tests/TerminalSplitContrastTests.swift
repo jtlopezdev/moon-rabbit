@@ -1,0 +1,157 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import SwiftTerm
+import Testing
+
+@testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test(arguments: [false, true], [SplitDirection.right, .below])
+    func splitFocusRemainsVisibleOnProgramBackgrounds(dark: Bool, direction: SplitDirection)
+        async throws
+    {
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        let app = AppFixture(shellFixture(splitColorScript(dark: dark)))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        window.appearance = appearance
+        let first = controller.terminal
+        if direction == .right {
+            _ = try app.splitRight(in: controller)
+        } else {
+            try app.press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
+        }
+        let second = controller.terminal
+        try #require(first !== second)
+        try #require(controller.terminalWindow?.splitDirection == direction)
+        for pane in [second, first] {
+            if pane === first { try app.pressFocusPaneShortcut(in: window) }
+            try #require(controller.terminal === pane && window.firstResponder === pane)
+            try await checkSplitBackgrounds(
+                in: controller, appearance: appearance, first: pane === first)
+        }
+    }
+
+    @Test
+    func focusEdgeSurvivesRoundingOfADeepColorBackground() async throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        let appearance = try #require(NSAppearance(named: .darkAqua))
+        window.appearance = appearance
+        let pane = try app.splitRight(in: controller)
+        let split = try #require(pane.superview?.superview as? NSSplitView)
+        pane.feed(text: "\u{1b}]11;#731373137313\u{7}")
+        let gray: CGFloat = 0x7313 / 65535
+        let expected = NSColor(srgbRed: gray, green: gray, blue: gray, alpha: 1)
+        try await waitFor("the 16-bit OSC 11 background") {
+            appearanceMatches(appearance, in: controller, background: expected)
+        }
+        _ = try checkFocusEdge(split, first: false)
+    }
+
+    @Test
+    func onlyChangedActiveBackgroundsInvalidateTheDivider() throws {
+        let sessions = CompositionSessions()
+        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
+        let app = AppFixture(plan, makeSession: sessions.make)
+        defer { app.close() }
+        let window = try #require(app.delegate.controllers.first?.window)
+        let left = try #require(sessions.created.first)
+        try app.press("d", keyCode: 2, in: window)
+        let right = try #require(sessions.created.last)
+        try #require(window.firstResponder === right.view)
+        let split = try #require(right.view.superview?.superview as? NSSplitView)
+        let layer = try #require(split.layer)
+        window.display()
+        layer.displayIfNeeded()
+        try #require(!layer.needsDisplay())
+        left.changeBackground(to: .black)
+        #expect(!layer.needsDisplay())
+        right.changeBackground(to: .red)
+        #expect(window.backgroundColor == .red)
+        #expect(layer.needsDisplay())
+        window.display()
+        layer.displayIfNeeded()
+        try #require(!layer.needsDisplay())
+        right.changeBackground(to: .red)
+        #expect(!layer.needsDisplay())
+    }
+
+    private func splitColorScript(dark: Bool) -> String {
+        let accent = dark ? "#EBC987" : "#92652A"
+        return #"""
+            IFS= read -r line || exit
+            printf '\033]11;\#(accent)\007'
+            IFS= read -r line || exit
+            printf '\033]111\007'
+            IFS= read -r line
+            """#
+    }
+
+    private func checkSplitBackgrounds(
+        in controller: TerminalWindowController, appearance: NSAppearance, first: Bool
+    ) async throws {
+        let pane = controller.terminal
+        let split = try #require(pane.superview?.superview as? NSSplitView)
+        try await waitFor("the default background") {
+            appearanceMatches(appearance, in: controller)
+        }
+        let original = try checkFocusEdge(split, first: first)
+        pane.send(txt: "change\n")
+        try await waitFor("OSC 11 to match the focus accent") {
+            appearanceMatches(
+                appearance, in: controller, background: TerminalTheme.moonRabbit.accentColor)
+        }
+        _ = try checkFocusEdge(split, first: first)
+        pane.send(txt: "reset\n")
+        try await waitFor("OSC 111 to restore the theme") {
+            appearanceMatches(appearance, in: controller)
+        }
+        #expect(try checkFocusEdge(split, first: first) == original)
+    }
+
+    private func checkFocusEdge(_ split: NSSplitView, first: Bool) throws -> NSColor {
+        let window = try #require(split.window)
+        let start = try #require(split.arrangedSubviews.first?.frame)
+        let end = try #require(split.arrangedSubviews.last?.frame)
+        let width = split.dividerThickness
+        let rect =
+            split.isVertical
+            ? NSRect(x: start.maxX, y: 0, width: width, height: 4)
+            : NSRect(x: 0, y: min(start.maxY, end.maxY), width: 4, height: width)
+        let image = try renderDivider(split, in: rect, over: window.backgroundColor)
+        func pixel(_ distance: Int) throws -> NSColor {
+            // Bitmap rows run from the top, independent of the split view's coordinates.
+            let y = split.isFlipped ? Int(width) - 1 - distance : distance
+            return try #require(
+                image.colorAt(x: split.isVertical ? distance : 2, y: split.isVertical ? 2 : y))
+        }
+        let last = Int(width) - 1
+        let edge = try pixel(first ? 0 : last)
+        let backing = try pixel(last / 2)
+        #expect(try pixel(first ? last : 0) == backing)
+        let ratio = try contrastColor(edge).ratio(against: contrastColor(backing))
+        #expect(ratio >= TerminalContrast.nonTextMinimum, "Focus on first pane \(first)")
+        return edge
+    }
+
+    func renderDivider(_ split: NSSplitView, in rect: NSRect, over backing: NSColor? = nil) throws
+        -> NSBitmapImageRep
+    {
+        try bitmap(width: Int(rect.width), height: Int(rect.height)) {
+            split.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSGraphicsContext.current?.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
+                if let backing {
+                    backing.setFill()
+                    rect.fill()
+                }
+                split.drawDivider(in: rect)
+            }
+        }
+    }
+}
