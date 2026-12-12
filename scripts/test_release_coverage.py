@@ -41,6 +41,7 @@ class ReleaseCoverageTests(unittest.TestCase):
         result = self.inspect()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("__llvm_prf_cnts", result.stderr)
+        self.assertIn(str(self.log), result.stderr)
         self.assertNotIn("__llvm_covmap", self.log.read_text())
 
     def test_coverage_mapping_without_profile_counters_is_rejected(self):

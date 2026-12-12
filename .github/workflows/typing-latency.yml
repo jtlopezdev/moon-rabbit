@@ -60,6 +60,9 @@ jobs:
       - name: Build both Release apps
         shell: bash
         run: |
+          # A PR branch may predate the checker. Use one copy for both builds.
+          checker=head/scripts/check-release-coverage
+          [[ -f "$checker" ]] || checker=base/scripts/check-release-coverage
           for revision in base head; do
             (
               cd "$revision"
@@ -72,7 +75,7 @@ jobs:
                 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
             )
             executable="$RUNNER_TEMP/$revision/Build/Products/Release/Moon Rabbit.app/Contents/MacOS/Moon Rabbit"
-            bash head/scripts/check-release-coverage "$executable" "$RUNNER_TEMP/$revision-sections.txt"
+            bash "$checker" "$executable" "$RUNNER_TEMP/$revision-sections.txt"
           done
       - name: Check for a repeatable typing slowdown
         shell: bash

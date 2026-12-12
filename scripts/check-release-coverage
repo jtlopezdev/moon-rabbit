@@ -16,6 +16,9 @@ awk -v executable="$executable" '
     }
     END {
         if (!code) print "error: Missing __text section in", executable
-        exit (!code || instrumented)
+        if (!code || instrumented) {
+            print "See", FILENAME
+            exit 1
+        }
     }
 ' "$log" >&2
