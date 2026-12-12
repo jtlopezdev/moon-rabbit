@@ -107,6 +107,47 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
                 self.rejects(f"let value = {expression}", "policy_effect")
         self.assertEqual(self.check("let value = Date()", directory="Tests").returncode, 0)
 
+    def test_policy_rejects_reference_clock_and_home_directory_reads_once(self):
+        for expression in (
+            "Date.timeIntervalSinceReferenceDate", "Foundation.Date.timeIntervalSinceReferenceDate",
+            "Date.self.timeIntervalSinceReferenceDate", "(Date).timeIntervalSinceReferenceDate",
+            "`Date`.timeIntervalSinceReferenceDate", "Date().timeIntervalSinceReferenceDate",
+            "NSDate.timeIntervalSinceReferenceDate", "Foundation.NSDate.timeIntervalSinceReferenceDate",
+            "NSDate().timeIntervalSinceReferenceDate",
+            "Foundation.NSDate.init(timeIntervalSinceNow: 60).timeIntervalSinceReferenceDate",
+            "NSHomeDirectory()", "Foundation.NSHomeDirectory()", "`NSHomeDirectory`()",
+            "NSHomeDirectory", "Foundation.NSHomeDirectory", "(NSHomeDirectory)()",
+        ):
+            with self.subTest(expression=expression):
+                source = f"import Foundation\nfunc sample() {{ _ = {expression} }}"
+                result = self.check(source)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stderr.count("(policy_effect)"), 1, result.stderr)
+                boundary = self.check(source, directory="Sources")
+                self.assertEqual(boundary.returncode, 0, boundary.stderr)
+
+    def test_policy_allows_injected_dates_home_paths_and_unrelated_members(self):
+        result = self.check("""
+import Foundation
+enum Catalog {
+    enum Date { static let timeIntervalSinceReferenceDate = 0.0 }
+    static func NSHomeDirectory() -> String { "sample" }
+}
+func sample(_ date: Date, _ objectDate: NSDate, _ seconds: TimeInterval, _ home: String) {
+    _ = date.timeIntervalSinceReferenceDate
+    _ = objectDate.timeIntervalSinceReferenceDate
+    _ = NSDate(timeIntervalSinceReferenceDate: seconds).timeIntervalSinceReferenceDate
+    _ = Date(timeIntervalSince1970: 0).timeIntervalSinceReferenceDate
+    _ = Foundation.Date.init(timeIntervalSinceReferenceDate: seconds).timeIntervalSinceReferenceDate
+    _ = Date.distantPast.timeIntervalSinceReferenceDate
+    _ = Catalog.Date.timeIntervalSinceReferenceDate
+    _ = Catalog.NSHomeDirectory()
+    _ = Catalog.NSHomeDirectory
+    _ = home
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_implicit_platform_values_with_an_explicit_type_stay_at_the_boundary(self):
         for declaration in (
             "let calendar: Calendar = .current",

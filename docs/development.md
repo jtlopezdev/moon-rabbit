@@ -39,6 +39,8 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 | SwiftLint limits | Cyclomatic complexity ≤ 5 (including switch cases), function body ≤ 25 lines, closure body ≤ 15, type body ≤ 150, file ≤ 250, parameters ≤ 5 |
 | Swift source rules | The syntax checker rejects formatter suppressions, unchecked concurrency, and empty Swift Testing functions. Under `Sources/`, it rejects writable global and type properties. In policy it allows Swift, Foundation, and CoreGraphics imports, rejects class and actor declarations, and flags common reads of the clock, randomness, file contents, and other platform state. |
 
+Read the clock and home directory at the app boundary and pass the values into policy. For example, `Date.timeIntervalSinceReferenceDate` reads the clock, while `date.timeIntervalSinceReferenceDate` converts a supplied date. The source rules inspect syntax, so aliases can hide reads and local names that shadow Foundation APIs can trigger findings.
+
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
 ### Policy mutation testing
