@@ -182,14 +182,14 @@ extension TerminalWindowTests {
         let app = AppFixture(ProgramBadgeFixture.shell)
         let probe = NotificationProbe()
         defer {
-            probe.finishPost()
+            probe.posts.releaseAll()
             app.close()
         }
-        probe.holdPost = true
+        probe.posts.isHolding = true
         probe.install(in: app)
         let controller = try #require(app.delegate.controllers.first)
         controller.terminal.send(txt: "done\n")
-        try await waitFor("notification posting to suspend") { probe.postCompletion != nil }
+        try await waitFor("notification posting to suspend") { probe.posts.count == 1 }
         if quitting {
             app.delegate.applicationWillTerminate(
                 Notification(name: NSApplication.willTerminateNotification))
@@ -199,7 +199,7 @@ extension TerminalWindowTests {
         }
         let removalsBeforePosting = quitting ? 1 : 0
         #expect(probe.removed.count == removalsBeforePosting)
-        probe.finishPost()
+        probe.posts.releaseAll()
         try await waitFor("late alert to be withdrawn") {
             probe.removed.count == removalsBeforePosting + 1
         }

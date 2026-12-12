@@ -131,19 +131,15 @@ final class SwiftTermSession: TerminalSession {
     }
 
     private func observeNotifications() {
-        let reports = TerminalNotificationReports()
+        let reports = TerminalNotificationReports { [weak self] message in
+            guard let self, !isClosed else { return }
+            onNotification?(message)
+        }
         notificationObservation = terminal.observeOscEvents(
             codes: TerminalNotificationReports.codes,
             payloadPrefixLimit: TerminalNotificationReports.payloadPrefixLimit
-        ) { [weak self] event in
-            guard let message = reports.receive(code: event.code, payload: event.payload) else {
-                return
-            }
-            // SwiftTerm delivers copied events in order on its observer queue.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, !isClosed else { return }
-                onNotification?(message)
-            }
+        ) { event in
+            reports.receive(code: event.code, payload: event.payload)
         }
     }
 

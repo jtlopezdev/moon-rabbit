@@ -137,6 +137,10 @@ sleep 3; printf '\033]777;notify;Build;All tests passed\007'
 sleep 3; printf '\033]99;;All tests passed\033\\'
 ```
 
+Each pane can have up to eight complete terminal messages waiting for the main queue and eight more awaiting a permission check or submission to macOS. A full stage drops incoming messages until space opens. Repeated messages remain distinct. **Needs Input** and **Result Ready** alerts are independent of these limits.
+
+Moon Rabbit checks pane visibility when the main queue handles each message. Viewing the pane invalidates requests still awaiting authorization or posting. They keep their slots until the system calls finish. Previously delivered alerts remain in Notification Center.
+
 ## Agent smoke tests
 
 In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also exercises all three clients on pull requests that change application sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.

@@ -58,15 +58,15 @@ extension TerminalWindowTests {
         let app = AppFixture(terminalNotificationShell)
         let probe = NotificationProbe()
         defer {
-            probe.finishPost()
+            probe.posts.releaseAll()
             app.close()
         }
-        probe.holdPost = true
+        probe.posts.isHolding = true
         probe.install(in: app)
         let controller = try #require(app.delegate.controllers.first)
         controller.terminal.send(txt: "one\n")
         try await waitFor("the standard notification post to suspend") {
-            probe.postCompletion != nil
+            probe.posts.count == 1
         }
         if quitting {
             app.delegate.applicationWillTerminate(
@@ -75,7 +75,7 @@ extension TerminalWindowTests {
             controller.window?.close()
         }
         #expect(probe.removed.count == 1)
-        probe.finishPost()
+        probe.posts.releaseAll()
         try await waitFor("the late native request to be withdrawn") { probe.removed.count == 2 }
         let request = try #require(probe.posted.first)
         #expect(probe.removed == [request.identifier, request.identifier])

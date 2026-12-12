@@ -184,7 +184,11 @@ final class TerminalNotifications {
     }
 
     func request(_ message: TerminalNotificationMessage, from pane: TerminalPane) {
-        guard let exposure = sourceExposure(of: pane), exposure != .viewed else { return }
+        // A visit invalidates old reports, but suspended system calls still occupy their slots.
+        let pending = pendingMessages[pane.notificationID]?.count ?? 0
+        guard TerminalNotificationMessage.hasCapacity(pending: pending),
+            let exposure = sourceExposure(of: pane), exposure != .viewed
+        else { return }
         let token = pane.unviewedNotificationToken()
         let notice = TerminalNotice(
             paneID: pane.notificationID, title: message.title, body: message.body,
