@@ -89,7 +89,7 @@ final class SwiftTermSession: TerminalSession {
     private func handleFileLink(_ request: TerminalLinkRequest) -> Bool {
         links.handle(request) { [weak self] in
             guard let self, self.foregroundActivity() == .shell else { return nil }
-            return self.shellDirectory()
+            return self.directorySample().current
         }
     }
 
@@ -126,7 +126,8 @@ final class SwiftTermSession: TerminalSession {
             inheriting: parentEnvironment, overriding: plan.environment)
         terminal.startProcess(
             executable: plan.executable, args: plan.arguments, environment: environment,
-            execName: plan.argumentZero, currentDirectory: plan.directory)
+            execName: plan.argumentZero, currentDirectory: plan.directory,
+            fallbackDirectory: plan.fallbackDirectory)
     }
 
     private func observeNotifications() {
@@ -169,7 +170,7 @@ final class SwiftTermSession: TerminalSession {
         terminal.process.closeActivity(login: loginShell)
     }
 
-    func shellDirectory() -> String? { terminal.process.shellDirectory() }
+    func directorySample() -> ShellDirectorySample { terminal.process.directorySample() }
 }
 
 extension SwiftTermSession {
@@ -208,18 +209,21 @@ extension SwiftTermSession: LocalProcessTerminalViewDelegate {
     }
 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
+        finishProcess(.exited(exitCode))
+    }
+
+    func processFailedToStart(source: TerminalView, error: LocalProcessError) {
+        guard !isClosed else { return }
+        finishProcess(.launchFailed)
+    }
+
+    private func finishProcess(_ event: TerminalSessionEvent) {
         loginShell = nil
         terminal.discardPromisedFiles()
         clipboard.deactivate()
         links.shellExited()
         programAttention.stop()
-        onEvent?(.exited(exitCode))
-    }
-
-    func processFailedToStart(source: TerminalView, error: LocalProcessError) {
-        guard !isClosed else { return }
-        clipboard.deactivate()
-        onEvent?(.launchFailed)
+        onEvent?(event)
     }
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {

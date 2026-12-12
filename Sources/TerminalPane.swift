@@ -41,7 +41,7 @@ protocol TerminalSession: AnyObject {
     func launch(_ plan: ShellLaunchPlan)
     // Each pane launches once. Natural exit leaves its contents available until close.
     @discardableResult func close() -> TerminalChildReaped?
-    func shellDirectory() -> String?
+    func directorySample() -> ShellDirectorySample
     func foregroundActivity() -> TerminalForeground
     func closeActivity() -> TerminalCloseActivity
 }
@@ -71,6 +71,7 @@ final class TerminalPane {
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
     private var lastKnownDirectory: String?
+    private var observedLiveDirectory = false
     private(set) var hasUnreadBell = false
     private(set) var terminalNotificationToken: UUID?
 
@@ -123,6 +124,9 @@ final class TerminalPane {
     func receive(_ event: TerminalSessionEvent) {
         switch event {
         case .exited(let code):
+            // The picker refresh below must see the final launch destination
+            // even when a silent child exits before the first title poll.
+            _ = recordShellDirectory()
             title = .shellEnded(.exited(code))
             notify?(self, .attentionChanged)
         case .launchFailed:
@@ -167,13 +171,20 @@ final class TerminalPane {
 
     @discardableResult
     func sampleShellDirectory() -> String? {
-        guard !session.isClosed, session.isRunning, let directory = session.shellDirectory()
+        let previous = lastKnownDirectory
+        let current = recordShellDirectory()
+        if lastKnownDirectory != previous { notify?(self, .contextChanged) }
+        return current
+    }
+
+    private func recordShellDirectory() -> String? {
+        guard !session.isClosed else { return nil }
+        let sample = session.directorySample()
+        guard let directory = sample.destination(observedLiveDirectory: observedLiveDirectory)
         else { return nil }
-        if lastKnownDirectory != directory {
-            lastKnownDirectory = directory
-            notify?(self, .contextChanged)
-        }
-        return directory
+        if sample.current != nil { observedLiveDirectory = true }
+        lastKnownDirectory = directory
+        return sample.hasChild ? directory : nil
     }
 
     func captureWorkspaceDirectory() -> String? {

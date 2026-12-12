@@ -6,7 +6,8 @@ struct ShellLaunchPlan: Equatable {
     let arguments: [String]
     let argumentZero: String
     let directory: String
-    let environment: [String: String]
+    private(set) var environment: [String: String]
+    private(set) var fallbackDirectory: String?
 
     var shellName: String { executable.split(separator: "/").last.map(String.init) ?? "Shell" }
 
@@ -38,12 +39,21 @@ struct ShellLaunchPlan: Equatable {
             directory: directory, environment: environment)
     }
 
+    // An explicitly opened folder is required. A restored or inherited
+    // location can disappear between validation and the child's chdir.
+    func inheriting(_ location: String?) -> Self {
+        guard let location, location != directory else { return self }
+        var plan = startingIn(location)
+        plan.fallbackDirectory = directory
+        return plan
+    }
+
     func enablingHistory(_ integration: ShellHistoryIntegration, zshDirectory: String?) -> Self {
         guard arguments.isEmpty else { return self }
         let additions = integration.environment(for: argumentZero, zshDirectory: zshDirectory)
-        return Self(
-            executable: executable, arguments: arguments, argumentZero: argumentZero,
-            directory: directory, environment: environment.merging(additions) { _, new in new })
+        var plan = self
+        plan.environment.merge(additions) { _, new in new }
+        return plan
     }
 
 }

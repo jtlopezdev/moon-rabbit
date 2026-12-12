@@ -64,14 +64,23 @@ extension TerminalWindowTests {
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
         let terminal = try #require(session.view as? LocalProcessTerminalView)
-        try await verifyDrainingForeground(in: session, terminal: terminal)
+        let plan = shellFixture("/bin/stty -echo && printf 'ready\\n'; IFS= read -r finish")
+        let pane = TerminalPane(session: session)
+        pane.prepare(plan)
+        try await withDrainingShell(plan, in: session, terminal: terminal) {
+            #expect(pane.sampleShellDirectory() == nil)
+            #expect(pane.captureWorkspaceDirectory() == plan.directory)
+            #expect(session.foregroundActivity() == .unknown)
+            #expect(session.closeActivity().requiresConfirmation(needsInput: false))
+        }
 
         try await waitFor("the process to finish draining") { !terminal.process.running }
         #expect(session.foregroundActivity() == .inactive)
     }
 
-    private func verifyDrainingForeground(
-        in session: SwiftTermSession, terminal: LocalProcessTerminalView
+    private func withDrainingShell(
+        _ plan: ShellLaunchPlan, in session: SwiftTermSession,
+        terminal: LocalProcessTerminalView, verify: () -> Void
     ) async throws {
         let entered = DispatchSemaphore(value: 0)
         let finished = DispatchSemaphore(value: 0)
@@ -84,7 +93,7 @@ extension TerminalWindowTests {
             terminal.setProcessOutputHandler(nil)
             finished.signal()
         }
-        session.launch(shellFixture("/bin/stty -echo && printf 'ready\\n'; IFS= read -r finish"))
+        session.launch(plan)
         try await waitFor("the PTY output to reach the callback") { wasSignaled(entered) }
         #expect(session.foregroundActivity() == .shell)
         terminal.send(txt: "finish\n")
@@ -92,9 +101,7 @@ extension TerminalWindowTests {
             terminal.process.shellPid == 0
         }
         try #require(terminal.process.running)
-        let foreground = session.foregroundActivity()
-        #expect(foreground == .unknown)
-        #expect(session.closeActivity().requiresConfirmation(needsInput: false))
+        verify()
     }
 
     private func wasSignaled(_ semaphore: DispatchSemaphore) -> Bool {
