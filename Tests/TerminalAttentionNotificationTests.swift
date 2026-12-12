@@ -142,6 +142,7 @@ extension TerminalWindowTests {
         try await waitFor("both attention kinds") { probe.posted.count == 2 }
         let result = try #require(probe.posted.first { $0.content.title == "Result Ready" })
         let question = try #require(probe.posted.first { $0.content.title == "Needs Input" })
+        #expect(result.identifier != question.identifier)
         try await ProgramBadgeFixture.writeLine("acknowledge-result", in: terminal)
         await drainTerminalCallbacks()
         #expect(probe.removed == [result.identifier])
