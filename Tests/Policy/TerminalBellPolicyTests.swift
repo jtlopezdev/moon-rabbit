@@ -37,10 +37,12 @@ struct TerminalBellPolicyTests {
     @Test
     func programIndicatorsTakePrecedenceOverUnreadBells() {
         #expect(
-            terminalTabBadge(program: .needsInput, hasUnreadBell: true) == .program(.needsInput))
+            terminalTabBadge(panes: [.needsInput], split: nil, hasUnreadBell: true)
+                == .needsInput(source: nil))
         #expect(
-            terminalTabBadge(program: .resultReady, hasUnreadBell: true) == .program(.resultReady))
-        #expect(terminalTabBadge(program: nil, hasUnreadBell: true) == .bell)
-        #expect(terminalTabBadge(program: nil, hasUnreadBell: false) == nil)
+            terminalTabBadge(panes: [.resultReady], split: nil, hasUnreadBell: true) == .resultReady
+        )
+        #expect(terminalTabBadge(panes: [nil], split: nil, hasUnreadBell: true) == .bell)
+        #expect(terminalTabBadge(panes: [nil], split: nil, hasUnreadBell: false) == nil)
     }
 }

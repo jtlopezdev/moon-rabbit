@@ -103,13 +103,13 @@ The Find test checks the search field's accessible name and value while typing. 
 
 | WCAG 2.2 criterion | Blocking check |
 | --- | --- |
-| 1.4.1 Use of Color | Needs Input and Result Ready have distinct icon shapes and accessible names in every theme. |
+| 1.4.1 Use of Color | Needs Input and Result Ready have distinct icon shapes and accessible names in every theme. The Needs Input badge names the waiting pane or both panes in a split. |
 | 1.4.3 Contrast (Minimum) | Resolved default themes retain their 7:1 text requirement. Terminal samples must reach 4.5:1 in Core Graphics pixels and Metal’s resolved colors. Tests cover standard ANSI, indexed, truecolor, dim, inverse, and default text in every theme and appearance in Debug and optimized Release builds. |
 | 1.4.4 Resize Text | Keyboard zoom reaches 200% and resizes the running shell. |
 | 1.4.11 Non-text Contrast | Theme badges must reach 3:1 against the theme background. The split focus edge must reach 3:1 against the active window background, including after an OSC 11 change and OSC 111 reset. When the accent loses contrast, the edge uses the more legible of the theme’s two background colors. |
 | 2.1.1 Keyboard, 2.1.2 No Keyboard Trap, 2.4.3 Focus Order, and 2.4.7 Focus Visible | Native actions exercise tab activation, pane focus, Find dismissal, and split pane closure. Tests query AppKit for the resulting accessible focus and check the position of the split focus indicator. |
 | 4.1.2 Name, Role, Value | The source checker rejects blank literal accessibility names. Tests verify AppKit names and roles, terminal text ranges, and focused elements. |
-| 4.1.3 Status Messages | The source checker rejects statically invalid announcement payloads. Find tests require announcements for invalid regular expressions and searches with no matches. |
+| 4.1.3 Status Messages | The source checker rejects statically invalid announcement payloads. Find tests require announcements for invalid regular expressions and searches with no matches. Split tests verify the subtitle, tab badge tooltip and accessible name as the waiting pane changes, including during typing. |
 
 The tab test renders the same attributed title in both appearances at 25% foreground opacity to simulate dimming. At least 5% of the fixed glyph sample must reach 4.5:1. The test also checks that AppKit still chooses the font and foreground. When changing window chrome, also sample the rendered title and both selected and unselected tabs on macOS. Measure with the terminal key, then with another ordinary window key and main. Check the initial background, an OSC 11 change and an OSC 111 reset. Repeat in both appearances with Increase Contrast off and on. Record the effective setting and restore its original value.
 

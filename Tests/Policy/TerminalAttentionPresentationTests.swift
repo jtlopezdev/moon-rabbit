@@ -5,45 +5,38 @@ import Testing
 struct TerminalAttentionPresentationTests {
     @Test(arguments: [true, false])
     func splitNameMatchesTheNotifyingPane(isPrimary: Bool) {
+        let sideBySide = TerminalAttentionPresentation(
+            customTitle: nil,
+            splitPosition: SplitDirection.right.panePositionLabel(isPrimary: isPrimary))
+        let stacked = TerminalAttentionPresentation(
+            customTitle: "Review",
+            splitPosition: SplitDirection.below.panePositionLabel(isPrimary: isPrimary))
+        let directory = "/private/repos/Moon Rabbit"
         let right = isPrimary ? "Moon Rabbit · Left pane" : "Moon Rabbit · Right pane"
         let below = isPrimary ? "Review · Top pane" : "Review · Bottom pane"
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: nil, directory: "/private/repos/Moon Rabbit",
-                splitPosition: SplitDirection.right.panePositionLabel(isPrimary: isPrimary))
-                == right)
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: "Review", directory: "/private/repos/Moon Rabbit",
-                splitPosition: SplitDirection.below.panePositionLabel(isPrimary: isPrimary))
-                == below)
+        #expect(sideBySide.notificationBody(directory: directory) == right)
+        #expect(stacked.notificationBody(directory: directory) == below)
     }
 
     @Test
-    func notificationSourceFallsBackWhenNamesAreMissingOrUnusable() {
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: "\n\u{202E}", directory: "/private/repos/Project", splitPosition: nil)
-                == "Project")
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: nil, directory: nil, splitPosition: nil) == "Terminal")
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: nil, directory: "/private/repos/\n", splitPosition: nil) == "Terminal")
+    func detachedPaneUsesOnlyItsOwnDirectoryOrTheTerminalFallback() {
+        let detached = TerminalAttentionPresentation.detached
+        #expect(detached.notificationBody(directory: "/private/repos/Project") == "Project")
+        #expect(detached.notificationBody(directory: nil) == "Terminal")
+        #expect(detached.notificationBody(directory: "/private/repos/\n") == "Terminal")
     }
 
     @Test
     func notificationSourceIsSingleLineAndBounded() {
+        let unusable = TerminalAttentionPresentation(customTitle: "\n\u{202E}", splitPosition: nil)
+        #expect(unusable.notificationBody(directory: "/private/repos/Project") == "Project")
         let longName = String(repeating: "界", count: 64)
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: longName + "beyond the limit", directory: "/elsewhere",
-                splitPosition: nil) == longName)
-        #expect(
-            TerminalAttentionPresentation.notificationBody(
-                customTitle: "Review\n\u{2028}Me", directory: nil, splitPosition: nil)
-                == "Review  Me")
+        let long = TerminalAttentionPresentation(
+            customTitle: longName + "beyond the limit", splitPosition: nil)
+        #expect(long.notificationBody(directory: "/elsewhere") == longName)
+        let multiline = TerminalAttentionPresentation(
+            customTitle: "Review\n\u{2028}Me", splitPosition: nil)
+        #expect(multiline.notificationBody(directory: nil) == "Review  Me")
     }
 
     @Test

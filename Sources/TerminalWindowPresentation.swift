@@ -4,10 +4,11 @@
 import AppKit
 
 extension TerminalWindowController {
-    func updatePresentation(for event: TerminalSessionEvent, from pane: TerminalPane) {
+    func receive(_ event: TerminalSessionEvent, from pane: TerminalPane) {
+        pane.receive(event) { attentionPresentation(for: pane) }
         switch event {
         case .bell:
-            updateTabBadge()
+            receiveBell(from: pane)
         case .programStatusesChanged, .exited, .launchFailed:
             updateTabBadge()
             updateTitle(for: pane)
@@ -20,27 +21,31 @@ extension TerminalWindowController {
         }
     }
 
-    func splitPositionLabel(of pane: TerminalPane) -> String? {
-        terminalWindow?.splitDirection?.panePositionLabel(isPrimary: terminalPanes.first === pane)
+    func attentionPresentation(for pane: TerminalPane) -> TerminalAttentionPresentation {
+        guard let window = terminalWindow else { return .detached }
+        return TerminalAttentionPresentation(
+            customTitle: window.customTabTitle,
+            splitPosition: window.splitDirection?.panePositionLabel(
+                isPrimary: terminalPanes.first === pane))
     }
 
     func updateTabBadge() {
-        let indicators = terminalPanes.compactMap(\.tabIndicator)
-        let program = TerminalTabIndicator.across(indicators)
+        guard let window = terminalWindow else { return }
         let badge = terminalTabBadge(
-            program: program, hasUnreadBell: terminalPanes.contains(where: \.hasUnreadBell))
-        terminalWindow?.setTabBadge(badge)
+            panes: terminalPanes.map(\.tabIndicator), split: window.splitDirection,
+            hasUnreadBell: terminalPanes.contains(where: \.hasUnreadBell))
+        window.setTabBadge(badge)
     }
 
-    func receiveBell(from pane: TerminalPane) -> Bool {
-        guard !pane.session.isClosed else { return false }
+    private func receiveBell(from pane: TerminalPane) {
+        guard !pane.session.isClosed else { return }
         terminalWindow?.watchTabSelection()
         let action = TerminalBellAction.receive(
             in: exposure(of: pane), alreadyUnread: pane.hasUnreadBell)
-        guard action != .ignore else { return false }
+        guard action != .ignore else { return }
         pane.recordUnreadBell()
         if action == .markUnreadAndBounce { terminalAttention.requestDockAttention() }
-        return true
+        updateTabBadge()
     }
 
     func exposure(of pane: TerminalPane) -> TerminalPaneExposure {

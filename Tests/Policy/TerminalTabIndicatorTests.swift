@@ -11,16 +11,23 @@ struct TerminalTabIndicatorTests {
     }
 
     @Test(arguments: [
-        ([] as [TerminalTabIndicator], nil as TerminalTabIndicator?),
-        ([.needsInput], .needsInput),
-        ([.resultReady, .resultReady], .resultReady),
-        ([.resultReady, .needsInput], .needsInput),
-        ([.needsInput, .resultReady], .needsInput),
+        ([] as [TerminalTabIndicator?], nil as SplitDirection?, nil as String?),
+        ([nil], nil, nil),
+        ([.needsInput], nil, "Needs Input"),
+        ([.resultReady, .resultReady], .right, "Result Ready"),
+        ([.resultReady, .needsInput], .right, "Needs Input · Right pane"),
+        ([.needsInput, .resultReady], .right, "Needs Input · Left pane"),
+        ([nil, .needsInput], .right, "Needs Input · Right pane"),
+        ([.needsInput, nil], .below, "Needs Input · Top pane"),
+        ([nil, .needsInput], .below, "Needs Input · Bottom pane"),
+        ([.needsInput, .needsInput], .right, "Needs Input · Both panes"),
+        ([.needsInput, .needsInput], .below, "Needs Input · Both panes"),
     ])
-    func choosesAStatusAcrossPanes(
-        panes: [TerminalTabIndicator], expected: TerminalTabIndicator?
+    func badgeNamesOnlyThePanesWaitingForInput(
+        panes: [TerminalTabIndicator?], split: SplitDirection?, expected: String?
     ) {
-        #expect(TerminalTabIndicator.across(panes) == expected)
+        let badge = terminalTabBadge(panes: panes, split: split, hasUnreadBell: false)
+        #expect(badge?.label == expected)
     }
 
     @Test(arguments: TerminalTheme.allCases)

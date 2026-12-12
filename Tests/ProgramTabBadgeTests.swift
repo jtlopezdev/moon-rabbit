@@ -150,7 +150,7 @@ extension TerminalWindowTests {
         left.send(txt: "done\n")
         try await awaitIndicator("Result Ready", in: window)
         right.send(txt: "block-child\n")
-        try await awaitIndicator("Needs Input", in: window)
+        try await awaitIndicator("Needs Input · Right pane", in: window)
         #expect(controller.needsInput)
         right.send(txt: "clear-child\n")
         try await awaitIndicator("Result Ready", in: window)
@@ -165,11 +165,11 @@ extension TerminalWindowTests {
     private func verifyAcknowledgedRootPreservesBlockedChild(
         in terminal: LocalProcessTerminalView, window: NSWindow
     ) async throws {
-        try await awaitIndicator("Needs Input", in: window)
+        try await awaitIndicator("Needs Input · Right pane", in: window)
         terminal.pasteText("answer")
         let child = try #require(terminal.sessionStatuses.first(where: { $0.id == "prompt" }))
         #expect(child.state == .blocked)
-        #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
+        #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input · Right pane")
         terminal.feed(text: "\u{1B}]7501;id=prompt:state=clear\u{7}")
         try await waitFor("the cleared child to leave no badge") { window.tab.accessoryView == nil }
     }

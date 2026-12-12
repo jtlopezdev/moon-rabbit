@@ -19,7 +19,7 @@ If your copy has **Moon Rabbit > Check for Updates…**, you can install updates
 
 ## Work with coding agents
 
-Run a coding agent in one pane and keep another open for your shell commands. When your agent reports that it’s waiting for you, Moon Rabbit shows **Needs Input** on the tab or in the window title. Press **⌘⇧U** to jump to the next pane that needs input, across tabs and windows.
+Run a coding agent in one pane and keep another open for your shell commands. When your agent reports that it’s waiting for you, Moon Rabbit shows **Needs Input** on the tab or in the window title. In a split, the title and tab badge tooltip identify the waiting pane, for example **Needs Input · Left pane** or **Needs Input · Both panes**. Press **⌘⇧U** to jump to the next pane that needs input, across tabs and windows.
 
 **Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In the default theme, a rabbit tab badge means **Needs Input** and a star means **Result Ready**.
 

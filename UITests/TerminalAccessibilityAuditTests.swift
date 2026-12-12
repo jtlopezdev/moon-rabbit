@@ -55,6 +55,17 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         XCTAssertEqual((waitingTab.value as? NSNumber)?.boolValue, false)
         XCTAssertEqual((tabs.element(boundBy: 1).value as? NSNumber)?.boolValue, true)
         try audit(app)
+
+        waitingTab.click()
+        splitWindow(app)
+        let first = tabs.element(boundBy: 0)
+        XCTAssertTrue(first.images["Needs Input · Left pane"].waitForExistence(timeout: 5))
+        app.typeText("blocked\n")
+        XCTAssertTrue(first.images["Needs Input · Both panes"].waitForExistence(timeout: 5))
+        app.typeText("idle\n")
+        XCTAssertTrue(first.images["Needs Input · Left pane"].waitForExistence(timeout: 5))
+        XCTAssertEqual(first.images.count, 1)
+        try audit(app)
     }
 
     @MainActor

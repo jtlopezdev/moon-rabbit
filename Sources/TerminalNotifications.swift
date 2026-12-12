@@ -131,12 +131,7 @@ final class TerminalNotifications {
 
     func didBecomeActive() { activation &+= 1 }
 
-    func attentionChanged(in pane: TerminalPane) {
-        observeAttention(in: pane)
-        if pane.session.isClosed { cancelMessages(for: pane.notificationID) }
-    }
-
-    private func observeAttention(in pane: TerminalPane) {
+    func attentionChanged(in pane: TerminalPane, presentation: TerminalAttentionPresentation) {
         let id = pane.notificationID
         let episodes = pane.attentionEpisodes
         var current = observations[id] ?? [:]
@@ -153,11 +148,14 @@ final class TerminalNotifications {
                 current[kind] = nil
             case .observe(let episode, let deliver):
                 cancel(previous?.delivery)
-                let delivery = deliver ? enqueue(kind, episode: episode, for: pane) : nil
+                let delivery =
+                    deliver
+                    ? enqueue(kind, episode: episode, for: pane, presentation: presentation) : nil
                 current[kind] = Observation(episode: episode, delivery: delivery)
             }
         }
         observations[id] = current.isEmpty ? nil : current
+        if pane.session.isClosed { cancelMessages(for: id) }
     }
 
     func stop() {
@@ -170,10 +168,11 @@ final class TerminalNotifications {
         for paneID in pendingMessages.keys { cancelMessages(for: paneID) }
     }
 
-    private func enqueue(_ kind: TerminalTabIndicator, episode: UInt64, for pane: TerminalPane)
-        -> Delivery
-    {
-        let notice = pane.attentionNotice(for: kind)
+    private func enqueue(
+        _ kind: TerminalTabIndicator, episode: UInt64, for pane: TerminalPane,
+        presentation: TerminalAttentionPresentation
+    ) -> Delivery {
+        let notice = pane.attentionNotice(for: kind, presentation: presentation)
         let generation = activation
         return enqueue(
             notice,
