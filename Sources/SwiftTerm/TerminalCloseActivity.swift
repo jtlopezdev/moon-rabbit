@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Darwin
-import Foundation
 import SwiftTerm
 import Synchronization
 
@@ -13,11 +12,16 @@ final class TerminalLoginShell: Sendable {
     private let watch = AtomicLazyReference<TerminalProcessWatch>()
 
     init(executable: String) {
-        let shell = URL(filePath: executable).resolvingSymlinksInPath()
+        let shell = Self.imagePath(executable)
         // macOS /bin/sh launches the interpreter selected by /var/select/sh.
-        self.executable =
-            shell.path == "/bin/sh"
-            ? URL(filePath: "/var/select/sh").resolvingSymlinksInPath().path : shell.path
+        self.executable = shell == "/bin/sh" ? Self.imagePath("/var/select/sh") : shell
+    }
+
+    // Match proc_pidpath, including /private prefixes that Foundation can strip.
+    private static func imagePath(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(validatingCString: resolved) ?? path
     }
 
     func observeOutput(readJob: @Sendable () -> TerminalForegroundJob?) {

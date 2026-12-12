@@ -44,7 +44,7 @@ final class TerminalCloseConfirmation {
         of panes: [TerminalPane], in window: NSWindow, prompt: TerminalClosePrompt,
         approved: TerminalCloseApproval = .init(), onApproval: @escaping @MainActor () -> Void
     ) -> Bool {
-        let work = Set(panes.compactMap(\.protectedWork))
+        let work = Set(panes.lazy.compactMap(\.protectedWork))
         guard !work.isSubset(of: approved.current) else { return true }
         let approval = TerminalCloseApproval(work)
         ask(prompt, in: window) { [weak self, weak window] accepted in
