@@ -7,28 +7,6 @@ import Testing
 extension TerminalFileDropTests {
     @Test
     @MainActor
-    func filePromiseTakesPrecedenceOverTheSameItemsFileURL() throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let delegate = FilePromiseProviderFixture()
-        let provider = NSFilePromiseProvider(fileType: "public.png", delegate: delegate)
-        let image = NSPasteboardItem()
-        for type in provider.writableTypes(for: board) {
-            if let value = provider.pasteboardPropertyList(forType: type) {
-                try #require(image.setPropertyList(value, forType: type))
-            }
-        }
-        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-        let fallback = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
-        try #require(image.setString(fallback.absoluteString, forType: .fileURL))
-        try #require(board.writeObjects([image, directory as NSURL]))
-        let drop = TerminalDropItems(board)
-        #expect(drop.promises.count == 1)
-        #expect(drop.paths == [directory.path])
-    }
-
-    @Test
-    @MainActor
     func discardingPromisesSuppressesAlreadyQueuedDelivery() async throws {
         let promises = TerminalFilePromises()
         defer { promises.removeAll() }
@@ -37,16 +15,16 @@ extension TerminalFileDropTests {
         var deliveries: [URL] = []
 
         try #require(
-            promises.receive([discarded]) {
-                deliveries.append($0)
+            promises.receive([.promise(discarded)]) {
+                deliveries.append(contentsOf: $0)
                 return true
             })
         let discardedFile = try #require(discarded.file)
         try #require(FileManager.default.fileExists(atPath: discardedFile.path))
         promises.removeAll()
         try #require(
-            promises.receive([retained]) {
-                deliveries.append($0)
+            promises.receive([.promise(retained)]) {
+                deliveries.append(contentsOf: $0)
                 return true
             })
         let retainedFile = try #require(retained.file)
@@ -66,13 +44,13 @@ extension TerminalFileDropTests {
         defer { promises.removeAll() }
         let failed = ScreenshotPromiseFixture(
             data: Data([1]), name: "Partial.png", failure: CocoaError(.fileWriteUnknown))
-        let declined = ScreenshotPromiseFixture(name: "Declined.png")
+        let declined = ScreenshotPromiseFixture(name: "Declined\n.png")
         let accepted = ScreenshotPromiseFixture()
         var deliveries: [URL] = []
         try #require(
-            promises.receive([failed, declined, accepted]) { file in
-                deliveries.append(file)
-                guard file == accepted.file else { return false }
+            promises.receive([.promise(failed), .promise(declined), .promise(accepted)]) { files in
+                deliveries.append(contentsOf: files)
+                guard let file = accepted.file, files == [file] else { return false }
                 return (try? Data([2]).write(to: file, options: [.atomic])) != nil
             })
         let partialFile = try #require(failed.file)
@@ -84,8 +62,7 @@ extension TerminalFileDropTests {
             !FileManager.default.fileExists(atPath: partialFile.path)
                 && !FileManager.default.fileExists(atPath: declinedFile.path)
         }
-        #expect(deliveries.count == 2)
-        #expect(Set(deliveries) == [declinedFile, acceptedFile])
+        #expect(deliveries == [acceptedFile])
         #expect((try? Data(contentsOf: acceptedFile)) == Data([2]))
     }
 }
@@ -192,10 +169,17 @@ extension TerminalWindowTests {
             dropTranscript(terminal).contains("drop-ready")
         }
         let promise = DeferredScreenshotPromiseFixture()
-        try #require(terminal.receivePromisedFiles([promise]))
+        weak var target: TerminalInputTarget?
+        do {
+            let original = try #require(terminal.inputTargets.snapshot())
+            try #require(terminal.receivePromisedFiles([promise]))
+            target = original
+        }
         let folder = try #require(promise.destination)
+        try #require(target != nil)
 
         controller.closeSession()
+        #expect(target == nil)
         controller.closeSession()
         try #require(FileManager.default.fileExists(atPath: folder.path))
         try promise.finishWriting()

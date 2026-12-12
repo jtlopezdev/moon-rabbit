@@ -3,53 +3,44 @@
 
 import AppKit
 
+enum TerminalDropItem {
+    case file(URL)
+    case promise(NSFilePromiseReceiver)
+}
+
 @MainActor
 final class TerminalFilePromises {
     static let draggedTypes = NSFilePromiseReceiver.readableDraggedTypes.map {
         NSPasteboard.PasteboardType($0)
     }
     private let queue = OperationQueue()
-    private var folders: [URL: TerminalDropFolder] = [:]
+    private var pending: [URL: @MainActor ([URL]) -> Bool] = [:]
+    private var retained: [TerminalDropFolder] = []
 
     func receive(
-        _ receivers: [NSFilePromiseReceiver], onFile: @escaping @MainActor (URL) -> Bool
+        _ items: [TerminalDropItem], onFiles: @escaping @MainActor ([URL]) -> Bool
     ) -> Bool {
-        guard let folder = try? TerminalDropFolder() else { return false }
-        folders[folder.url] = folder
+        guard let folder = try? TerminalDropFolder(itemCount: items.count) else { return false }
+        // The session owns the delivery. A late writer only needs its staging folder.
+        pending[folder.url] = onFiles
         let reception = TerminalDropReception(folder: folder) { [weak self] folder in
-            self?.finishReceiving(folder)
+            guard let self, let paste = self.pending.removeValue(forKey: folder.url) else { return }
+            if folder.deliver(to: paste) { self.retained.append(folder) }
         }
-        for receiver in receivers {
-            receiver.receivePromisedFiles(
-                atDestination: folder.url, options: [:], operationQueue: queue
-            ) {
-                @Sendable [weak self, reception] file, error in
-                guard error == nil else { return }
-                Task { @MainActor in
-                    let folder = reception.folder
-                    guard self?.folders[folder.url] != nil else { return }
-                    folder.deliver(file, onFile: onFile)
-                }
-            }
+        for (index, item) in items.enumerated() {
+            reception.receive(item, at: index, on: queue)
         }
         return true
     }
 
-    private func finishReceiving(_ folder: TerminalDropFolder) {
-        guard folder.hasPastedFiles else {
-            folders.removeValue(forKey: folder.url)
-            return
-        }
-        folder.removeUnpastedFiles()
-    }
-
     func removeAll() {
-        folders.removeAll()
+        pending.removeAll()
+        retained.removeAll()
     }
 }
 
-// AppKit shares a destination across all receivers in one drag. Hold it until
-// the last reader and queued delivery release it, including on failure or close.
+// A receiver can call its reader more than once. Commit the ordered batch only
+// when AppKit releases every reader and all queued results have been recorded.
 private final class TerminalDropReception: Sendable {
     let folder: TerminalDropFolder
     let finish: @MainActor @Sendable (TerminalDropFolder) -> Void
@@ -62,6 +53,23 @@ private final class TerminalDropReception: Sendable {
         self.finish = finish
     }
 
+    @MainActor
+    func receive(_ item: TerminalDropItem, at index: Int, on queue: OperationQueue) {
+        switch item {
+        case .file(let url):
+            folder.add(url, at: index)
+        case .promise(let receiver):
+            receiver.receivePromisedFiles(
+                atDestination: folder.url, options: [:], operationQueue: queue
+            ) { @Sendable [self] file, error in
+                guard error == nil else { return }
+                Task { @MainActor in
+                    self.folder.addPromisedFile(file, at: index)
+                }
+            }
+        }
+    }
+
     deinit {
         Task { @MainActor [folder, finish] in finish(folder) }
     }
@@ -70,22 +78,40 @@ private final class TerminalDropReception: Sendable {
 @MainActor
 private final class TerminalDropFolder {
     let url: URL
-    private var pastedEntries: Set<String> = []
-    var hasPastedFiles: Bool { !pastedEntries.isEmpty }
+    private var results: [[(file: URL, entry: String?)]]
 
-    init() throws {
+    init(itemCount: Int) throws {
         let folder = FileManager.default.temporaryDirectory
             .resolvingSymlinksInPath()
             .appending(path: "moon-rabbit-drop-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         url = folder
+        results = Array(repeating: [], count: itemCount)
     }
 
-    func deliver(_ file: URL, onFile: @MainActor (URL) -> Bool) {
-        guard file.isFileURL, let name = stagedEntryName(for: file), onFile(file)
+    func add(_ file: URL, at index: Int) {
+        results[index].append((file, nil))
+    }
+
+    func addPromisedFile(_ file: URL, at index: Int) {
+        guard file.isFileURL, let entry = stagedEntryName(for: file),
+            TerminalFileDrop.pasteText(for: [file.path]) != nil
         else { return }
-        pastedEntries.insert(name)
+        results[index].append((file, entry))
+    }
+
+    func deliver(to paste: @MainActor ([URL]) -> Bool) -> Bool {
+        // A promised file can disappear while other items are still being written.
+        let files = results.joined().filter {
+            $0.entry == nil || FileManager.default.fileExists(atPath: $0.file.path)
+        }
+        defer { results.removeAll() }
+        guard !files.isEmpty, paste(files.map(\.file)) else { return false }
+        let retained = Set(files.compactMap(\.entry))
+        guard !retained.isEmpty else { return false }
+        removeUnpastedFiles(preserving: retained)
+        return true
     }
 
     private func stagedEntryName(for file: URL) -> String? {
@@ -107,7 +133,7 @@ private final class TerminalDropFolder {
         return nil
     }
 
-    func removeUnpastedFiles() {
+    private func removeUnpastedFiles(preserving pastedEntries: Set<String>) {
         guard
             let entries = try? FileManager.default.contentsOfDirectory(
                 at: url, includingPropertiesForKeys: nil)

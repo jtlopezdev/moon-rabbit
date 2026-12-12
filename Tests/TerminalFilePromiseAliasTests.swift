@@ -12,8 +12,8 @@ extension TerminalFileDropTests {
         let receiver = DeferredScreenshotPromiseFixture()
         var deliveries: [URL] = []
         try #require(
-            promises.receive([receiver]) {
-                deliveries.append($0)
+            promises.receive([.promise(receiver)]) {
+                deliveries.append(contentsOf: $0)
                 return true
             })
         let destination = try #require(receiver.destination)

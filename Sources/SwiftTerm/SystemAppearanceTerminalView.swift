@@ -8,6 +8,8 @@ import SwiftTerm
 final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     private var theme: TerminalTheme?
     private let filePromises = TerminalFilePromises()
+    private(set) lazy var inputTargets = TerminalInputTargets(
+        foregroundJob: process.makeForegroundJobReader())
     weak var links: TerminalLinks?
     var onClipboardWrite: (@MainActor (Data) -> Void)?
     var onLinkRequest: (@MainActor (TerminalLinkRequest) -> Bool)?
@@ -50,30 +52,29 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard allowsDrop(sender) else { return false }
         let drop = TerminalDropItems(sender.draggingPasteboard)
-        let text = TerminalFileDrop.pasteText(for: drop.paths)
-        guard text != nil || !drop.promises.isEmpty, window?.makeFirstResponder(self) == true
+        guard !drop.items.isEmpty, window?.makeFirstResponder(self) == true
         else { return false }
-        let receivingPromises = receivePromisedFiles(drop.promises)
-        if let text {
-            pasteText(receivingPromises ? text + " " : text)
+        if let text = drop.immediateText {
+            inputTargets.insertFiles { pasteText(text) }
+            return true
         }
-        return text != nil || receivingPromises
+        return receiveDrop(drop.items)
     }
 
     private func allowsDrop(_ sender: any NSDraggingInfo) -> Bool {
         process.running && sender.draggingSourceOperationMask.contains(.copy)
     }
 
-    func receivePromisedFiles(_ receivers: [NSFilePromiseReceiver]) -> Bool {
-        guard !receivers.isEmpty, process.running,
-            let target = process.foregroundJob()
+    func receiveDrop(_ items: [TerminalDropItem]) -> Bool {
+        guard !items.isEmpty, process.running,
+            let target = inputTargets.snapshot()
         else { return false }
-        return filePromises.receive(receivers) { [weak self] file in
+        return filePromises.receive(items) { [weak self] files in
             guard let self, self.process.running,
-                self.process.foregroundJob() == target,
-                let text = TerminalFileDrop.pasteText(for: [file.path])
+                let text = TerminalFileDrop.pasteText(for: files.map(\.path)),
+                self.inputTargets.snapshot() === target
             else { return false }
-            self.pasteText(text + " ")
+            self.inputTargets.insertFiles { self.pasteText(text + " ") }
             return true
         }
     }
@@ -125,16 +126,28 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
 
 @MainActor
 struct TerminalDropItems {
-    let paths: [String]
-    let promises: [NSFilePromiseReceiver]
+    let items: [TerminalDropItem]
+
+    var immediateText: String? {
+        var paths: [String] = []
+        for item in items {
+            guard case .file(let file) = item else { return nil }
+            paths.append(file.path)
+        }
+        return TerminalFileDrop.pasteText(for: paths)
+    }
 
     init(_ board: NSPasteboard) {
         // AppKit picks the first matching class for each item.
-        let items =
+        let objects =
             board.readObjects(
                 forClasses: [NSFilePromiseReceiver.self, NSURL.self],
                 options: [.urlReadingFileURLsOnly: true]) ?? []
-        paths = items.compactMap { ($0 as? URL)?.path }
-        promises = items.compactMap { $0 as? NSFilePromiseReceiver }
+        items = objects.compactMap { object in
+            if let receiver = object as? NSFilePromiseReceiver { return .promise(receiver) }
+            guard let url = object as? URL, TerminalFileDrop.pasteText(for: [url.path]) != nil
+            else { return nil }
+            return .file(url)
+        }
     }
 }

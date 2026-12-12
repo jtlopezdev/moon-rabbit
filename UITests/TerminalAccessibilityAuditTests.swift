@@ -83,29 +83,6 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture(pickerOnly: Bool = false) throws -> XCUIApplication {
-        continueAfterFailure = false
-        let products = Bundle.main.bundleURL.deletingLastPathComponent()
-        let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
-        let fixture = try XCTUnwrap(
-            Bundle(url: fixtureURL), "Build the MoonRabbitAccessibility scheme.")
-        XCTAssertEqual(fixture.bundleIdentifier, "local.moonrabbit.accessibility")
-        let app = XCUIApplication(url: fixtureURL)
-        addTeardownBlock { @MainActor in app.terminate() }
-        app.launchArguments = [
-            "-terminalWorkspace", "", "-terminalTheme", "moonRabbit",
-            "-ApplePersistenceIgnoreState", "YES",
-        ]
-        app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = accessibilityShellScript
-        if pickerOnly { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
-        app.launch()
-        if !pickerOnly {
-            XCTAssertTrue(app.windows["Accessibility fixture"].waitForExistence(timeout: 10))
-        }
-        return app
-    }
-
-    @MainActor
     private func splitWindow(_ app: XCUIApplication) {
         app.typeKey("d", modifierFlags: .command)
         XCTAssertTrue(app.textViews.element(boundBy: 1).waitForExistence(timeout: 5))
@@ -170,6 +147,21 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
+    func testMixedFileDrag() throws {
+        let app = try launchFixture(.mixedDrag)
+        let terminal = app.textViews.firstMatch
+        expectTerminalOutput("fixture ready", in: app)
+        let source = app.groups["Mixed drag source"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.click(forDuration: 0.2, thenDragTo: end)
+        expectTerminalOutput("Promised.png", in: app)
+        app.typeKey(.return, modifierFlags: [])
+        expectTerminalOutput("received Promised.png,ls", in: app)
+    }
+
+    @MainActor
     func testSwitchPaneSearchMovesKeyboardFocusToExactPane() throws {
         let app = try launchFixture()
         app.typeText("blocked\n")
@@ -212,7 +204,7 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func testSwitchPaneAccessibility() throws {
-        let app = try launchFixture(pickerOnly: true)
+        let app = try launchFixture(.picker)
         XCTAssertTrue(app.searchFields["Search panes"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Needs Input"].exists)
         XCTAssertTrue(app.staticTexts["Result Ready"].exists)
