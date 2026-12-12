@@ -5,8 +5,13 @@ import Foundation
 
 struct TerminalNotificationMessage: Equatable, Sendable {
     static let payloadLimit = 2048
+    static let pendingLimitPerStage = 8
     let title: String
     let body: String
+
+    static func hasCapacity(pending: Int) -> Bool {
+        pending < pendingLimitPerStage
+    }
 
     static func decode(code: Int, payload: [UInt8]) -> Self? {
         guard payload.count <= payloadLimit, let text = String(bytes: payload, encoding: .utf8)

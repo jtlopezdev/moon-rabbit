@@ -30,21 +30,20 @@ extension TerminalWindowTests {
         let app = AppFixture(sourceNotificationShell)
         let probe = NotificationProbe()
         defer {
-            probe.finishAuthorization()
+            probe.authorizations.releaseAll()
             app.close()
         }
         probe.active = true
-        probe.holdAuthorization = true
+        probe.authorizations.isHolding = true
         probe.install(in: app)
         let panes = try sourceNotificationSplit(in: app)
         panes.original.send(txt: "titled\n")
         try await waitFor("authorization to suspend for the hidden pane") {
-            probe.authorizationCompletion != nil
+            probe.authorizations.count == 1
         }
         try #require(panes.window.makeFirstResponder(panes.original))
         try #require(panes.window.makeFirstResponder(panes.split))
-        probe.holdAuthorization = false
-        probe.finishAuthorization()
+        probe.authorizations.releaseAll()
         panes.original.send(txt: "one\n")
         try await waitFor("a report from the new hidden interval") {
             probe.posted.contains { $0.content.body == "One result" }
@@ -58,20 +57,20 @@ extension TerminalWindowTests {
         let app = AppFixture(sourceNotificationShell)
         let probe = NotificationProbe()
         defer {
-            probe.finishPost()
+            probe.posts.releaseAll()
             app.close()
         }
         probe.active = true
-        probe.holdPost = true
+        probe.posts.isHolding = true
         let center = probe.install(in: app)
         let panes = try sourceNotificationSplit(in: app)
         panes.original.send(txt: "titled\n")
         try await waitFor("the system post to suspend for the hidden pane") {
-            probe.postCompletion != nil
+            probe.posts.count == 1
         }
         try #require(panes.window.makeFirstResponder(panes.original))
         try #require(panes.window.makeFirstResponder(panes.split))
-        probe.finishPost()
+        probe.posts.releaseAll()
         try await waitFor("the late terminal report to be withdrawn") { probe.removed.count == 1 }
         let request = try #require(probe.posted.first)
         #expect(probe.removed == [request.identifier])

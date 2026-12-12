@@ -7,15 +7,15 @@ import UserNotifications
 final class NotificationProbe {
     var active = false
     weak var keyTab: NSWindow?
-    var holdAuthorization = false
-    private(set) var authorizationCompletion: CheckedContinuation<Void, Never>?
-    var holdPost = false
-    private(set) var postCompletion: CheckedContinuation<Void, Never>?
+    let authorizations = NotificationGate()
+    let posts = NotificationGate()
+    var postError: (any Error)?
+    private(set) var postAttempts = 0
     private(set) var authorizationChecks = 0
     private(set) var requested: [UNAuthorizationOptions] = []
     private(set) var posted: [UNNotificationRequest] = []
     private(set) var removed: [String] = []
-    private let authorization: UNAuthorizationStatus
+    var authorization: UNAuthorizationStatus
     private let permission: @MainActor () async throws -> Bool
 
     init(
@@ -48,30 +48,42 @@ final class NotificationProbe {
         return center
     }
 
-    func finishAuthorization() {
-        let completion = authorizationCompletion
-        authorizationCompletion = nil
-        completion?.resume()
-    }
-
     private func authorizationStatus() async -> UNAuthorizationStatus {
         authorizationChecks += 1
-        if holdAuthorization {
-            await withCheckedContinuation { authorizationCompletion = $0 }
-        }
+        await authorizations.waitIfHeld()
         return authorization
     }
 
-    func finishPost() {
-        let completion = postCompletion
-        postCompletion = nil
-        completion?.resume()
+    private func add(_ request: UNNotificationRequest) async throws {
+        postAttempts += 1
+        await posts.waitIfHeld()
+        if let postError { throw postError }
+        posted.append(request)
+    }
+}
+
+@MainActor
+final class NotificationGate {
+    var isHolding = false
+    private(set) var resumed = 0
+    private(set) var cancelled = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    var count: Int { waiters.count }
+
+    func waitIfHeld() async {
+        guard isHolding else { return }
+        await withCheckedContinuation { waiters.append($0) }
+        resumed += 1
+        if Task.isCancelled { cancelled += 1 }
     }
 
-    private func add(_ request: UNNotificationRequest) async {
-        if holdPost {
-            await withCheckedContinuation { postCompletion = $0 }
-        }
-        posted.append(request)
+    func resumeOne(last: Bool) {
+        let waiter = last ? waiters.removeLast() : waiters.removeFirst()
+        waiter.resume()
+    }
+
+    func releaseAll() {
+        isHolding = false
+        while let waiter = waiters.popLast() { waiter.resume() }
     }
 }

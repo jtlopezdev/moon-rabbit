@@ -34,23 +34,23 @@ extension TerminalWindowTests {
         let app = AppFixture(ProgramBadgeFixture.shell)
         let probe = NotificationProbe()
         defer {
-            probe.finishAuthorization()
+            probe.authorizations.releaseAll()
             app.close()
         }
         probe.install(in: app)
-        probe.holdAuthorization = true
+        probe.authorizations.isHolding = true
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.terminalWindow)
         try await requestInputInBottomPane(in: app, controller: controller, window: window)
-        try await waitFor("pending attention") { probe.authorizationCompletion != nil }
+        try await waitFor("pending attention") { probe.authorizations.count == 1 }
         #expect(window.subtitle == "Needs Input · Bottom pane")
-        probe.holdAuthorization = false
+        probe.authorizations.isHolding = false
         window.setCustomTabTitle("Release")
         try app.pressFocusPaneShortcut(in: window)
         try app.press("w", keyCode: 13, in: window)
         try expectCenteredWindowTitle(
             "Release – Needs Input", in: window, truncating: .byTruncatingHead)
-        probe.finishAuthorization()
+        probe.authorizations.releaseAll()
         try await waitFor("the original request to post") { !probe.posted.isEmpty }
         await drainTerminalCallbacks()
         #expect(probe.authorizationChecks == 1 && probe.removed.isEmpty)

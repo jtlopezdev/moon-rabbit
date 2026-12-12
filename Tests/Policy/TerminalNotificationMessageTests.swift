@@ -40,6 +40,14 @@ struct TerminalNotificationMessageTests {
     }
 
     @Test
+    func acceptsNewReportsOnlyWhileThereIsRoom() {
+        #expect(TerminalNotificationMessage.hasCapacity(pending: 0))
+        #expect(TerminalNotificationMessage.hasCapacity(pending: 7))
+        #expect(!TerminalNotificationMessage.hasCapacity(pending: 8))
+        #expect(!TerminalNotificationMessage.hasCapacity(pending: 9))
+    }
+
+    @Test
     func boundsThePayloadInUTF8Bytes() {
         let body = String(repeating: "é", count: 1024)
         #expect(
