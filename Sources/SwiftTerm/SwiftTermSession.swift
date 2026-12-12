@@ -76,7 +76,8 @@ final class SwiftTermSession: TerminalSession {
         links = TerminalLinks(terminal: terminal, open: openRelativeFile)
         terminal.links = links
         programAttention = TerminalProgramAttention(
-            terminal: terminal, foregroundJob: terminal.process.makeForegroundJobReader())
+            terminal: terminal, onUserInput: terminal.inputTargets.invalidate,
+            foregroundJob: terminal.process.makeForegroundJobReader())
         terminal.processDelegate = self
         terminal.requiresReportedDirectoryForRelativeFileLinks = true
         terminal.onLinkRequest = { [weak self] request in

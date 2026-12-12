@@ -9,20 +9,20 @@ final class TerminalClipboard {
     private weak var terminal: SystemAppearanceTerminalView?
     private let pasteboard: NSPasteboard
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
-    private let foregroundJob: @Sendable () -> TerminalForegroundJob?
+    private let inputTargets: TerminalInputTargets
     private weak var sheet: NSWindow?
     var isActivePane: (@MainActor () -> Bool)?
 
     init(
         terminal: SystemAppearanceTerminalView, pasteboard: NSPasteboard,
         isTargetWindow: @escaping @MainActor (NSWindow) -> Bool,
-        foregroundJob: (@Sendable () -> TerminalForegroundJob?)? = nil
+        inputTargets: TerminalInputTargets? = nil
     ) {
-        let foregroundJob = foregroundJob ?? terminal.process.makeForegroundJobReader()
+        let inputTargets = inputTargets ?? terminal.inputTargets
         self.terminal = terminal
         self.pasteboard = pasteboard
         self.isTargetWindow = isTargetWindow
-        self.foregroundJob = foregroundJob
+        self.inputTargets = inputTargets
         terminal.selectionPasteboard = pasteboard
         terminal.textPasteApproval = (
             requirements: TerminalPastePolicy.additionalApproval(for:),
@@ -32,7 +32,7 @@ final class TerminalClipboard {
             }
         )
         terminal.clipboardReadRequestHandler = { [weak self] _ in
-            guard let target = foregroundJob() else { return nil }
+            guard let target = inputTargets.snapshot() else { return nil }
             return { [weak self] reply in
                 guard let self else { return reply(nil) }
                 self.confirmRead(from: target, reply: reply)
@@ -65,7 +65,7 @@ final class TerminalClipboard {
     }
 
     private func confirmRead(
-        from target: TerminalForegroundJob, reply: @escaping @MainActor (Data?) -> Void
+        from target: TerminalInputTarget, reply: @escaping @MainActor (Data?) -> Void
     ) {
         let changeCount = pasteboard.changeCount
         confirm("Let this session read the clipboard?", button: "Allow Once", to: target) {
@@ -75,7 +75,7 @@ final class TerminalClipboard {
                 return
             }
             let data = pasteboard.string(forType: .string)?.data(using: .utf8)
-            guard pasteboard.changeCount == changeCount, self?.currentTarget() == target else {
+            guard pasteboard.changeCount == changeCount, self?.currentTarget() === target else {
                 return reply(nil)
             }
             reply(data)
@@ -83,11 +83,11 @@ final class TerminalClipboard {
     }
 
     private func confirm(
-        _ message: String, button: String, to target: TerminalForegroundJob,
+        _ message: String, button: String, to target: TerminalInputTarget,
         reply: @escaping @MainActor (Bool) -> Void
     ) {
         guard let window = terminal?.window, isTargetWindow(window), window.attachedSheet == nil,
-            currentTarget() == target
+            currentTarget() === target
         else { return reply(false) }
         let alert = NSAlert()
         alert.messageText = message
@@ -98,13 +98,13 @@ final class TerminalClipboard {
         alert.beginSheetModal(for: window) { [weak self, weak sheet] response in
             guard let self, let sheet, self.sheet === sheet else { return reply(false) }
             self.sheet = nil
-            reply(response == .alertFirstButtonReturn && self.currentTarget() == target)
+            reply(response == .alertFirstButtonReturn && self.currentTarget() === target)
         }
     }
 
-    private func currentTarget() -> TerminalForegroundJob? {
+    private func currentTarget() -> TerminalInputTarget? {
         // A standalone terminal can confirm reads. Only an owned active pane can write.
         guard terminal?.window != nil, isActivePane?() != false else { return nil }
-        return foregroundJob()
+        return inputTargets.snapshot()
     }
 }
