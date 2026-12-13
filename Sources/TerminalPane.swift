@@ -60,7 +60,7 @@ enum TerminalPaneNotification {
 
 @MainActor
 final class TerminalPane {
-    private enum Title {
+    private enum Title: Equatable {
         case directory
         case fixed(String)
         case shellEnded(TerminalTabTitle.ShellEnd)
@@ -131,7 +131,6 @@ final class TerminalPane {
             notify?(self, .contextChanged)
         case .titleChanged(let title):
             changeTitle(to: title)
-            notify?(self, .contextChanged)
         case .programStatusesChanged:
             publishAttention(presentation())
         case .directoryReported, .backgroundChanged, .bell:
@@ -165,12 +164,15 @@ final class TerminalPane {
 
     private func changeTitle(to value: String) {
         guard !session.isClosed, session.isRunning else { return }
+        let previous = (title, lastKnownDirectory)
         if let explicit = TerminalTabTitle.explicit(value) {
             title = .fixed(explicit)
         } else {
-            sampleShellDirectory()
+            // The picker must never match the old title against the new folder.
+            _ = recordShellDirectory()
             title = .directory
         }
+        if previous != (title, lastKnownDirectory) { notify?(self, .contextChanged) }
     }
 
     @discardableResult
