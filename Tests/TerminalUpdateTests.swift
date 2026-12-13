@@ -25,6 +25,7 @@ extension TerminalWindowTests {
 
         let menu = try #require(app.application.mainMenu?.items.first?.submenu)
         let item = try #require(menu.item(withTitle: "Check for Updates…"))
+        expectMenuLabel(item, role: .menuItem)
         #expect(item.keyEquivalent.isEmpty)
         menu.performActionForItem(at: menu.index(of: item))
         try await waitFor("Sparkle’s update window") { updateOffer(in: app.application) != nil }
