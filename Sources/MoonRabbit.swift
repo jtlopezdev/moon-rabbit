@@ -17,9 +17,8 @@ enum MoonRabbit {
             if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
         #endif
         TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
-        let delegate = TerminalApplicationDelegate(launchPlan: startupLaunchPlan()) {
-            SwiftTermSession(frame: $0)
-        }
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: startupLaunchPlan(), makeSession: startupSession)
         delegate.updater = TerminalUpdater(
             feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
         let notificationCenter = TerminalNotificationCenter()
