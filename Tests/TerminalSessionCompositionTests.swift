@@ -201,6 +201,7 @@ final class CompositionSession: TerminalSession {
         onEvent?(.backgroundChanged)
     }
     func find(_ sender: NSMenuItem) {}
+    func prepareFileInsertion() -> TerminalFileInsertion? { nil }
     func clearScrollback() {}
     func scrollbackExportData() -> Data { Data() }
     func zoomText(_ zoom: TerminalTextZoom) {}

@@ -57,6 +57,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     let fontMenu: TerminalFontMenu
     var terminalAttention = TerminalAttentionEnvironment()
     var windowSelection = { TerminalWindowSelection.read(in: .shared) }
+    var chooseFilePaths: FilePathChooser = { NSOpenPanel().choosePaths(in: $0, reply: $1) }
     private(set) var controllers: [TerminalWindowController] = []
     var isRunning: Bool { if case .running = lifecycle { true } else { false } }
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
