@@ -263,6 +263,10 @@ MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneEscapeReturnsToI
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneAccessibility()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneEscapeReturnsToFindField()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalCommandsWithTheAboutPanelKey()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchAndClosePanesFromTheKeyboard()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testEscapeFromCloseConfirmationPreservesWaitingInput()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn()
 TESTS
     check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
         -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \
