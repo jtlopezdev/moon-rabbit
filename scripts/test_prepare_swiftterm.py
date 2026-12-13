@@ -87,6 +87,26 @@ class PrepareSwiftTermTests(unittest.TestCase):
         self.source.write_text("// unstaged\n")
         self.source.with_name("Additional.swift").write_text("// local\n")
 
+    def test_xcode_cloud_fetches_the_pin_without_a_cache_and_propagates_failures(self):
+        hook = SCRIPTS.parent / "ci_scripts/ci_post_clone.sh"
+        # Route the real fetch to a file-only origin outside the clean checkout.
+        build = self.root / ".build"
+        upstream = self.root.parent / "upstream"
+        self.origin.rename(upstream)
+        build.rename(self.root.parent / "previous build")
+        config = self.root.parent / "gitconfig"
+        self.git(upstream, "config", "--file", str(config), f"url.{upstream.as_uri()}.insteadOf",
+                 "https://github.com/jtlopezdev/SwiftTerm.git")
+        environment = self.environment | {"CI_PRIMARY_REPOSITORY_PATH": str(self.root), "GIT_CONFIG_GLOBAL": str(config)}
+        subprocess.run([hook], cwd=self.root.parent, env=environment, check=True, capture_output=True, timeout=10)
+        self.assertEqual(self.git(self.cache, "rev-parse", "HEAD"), self.initial)
+        self.assertEqual(self.source.read_text(), "// Initial\n")
+        self.edit_checkout()
+        before = self.snapshot()
+        result = subprocess.run([hook], cwd=self.root.parent, env=environment, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.snapshot(), before)
+
     def test_matching_marker_does_not_hide_edits(self):
         self.edit_checkout()
         self.assert_preserved()
