@@ -91,10 +91,13 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.staticTexts["A command may still be running in this session."].exists)
         XCTAssertTrue(sheet.buttons["Close"].isEnabled)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
-        try audit(app)
+        // A sheet disables and dims the host window. Audit its active controls now
+        // and check the complete window once AppKit returns focus to it.
+        try audit(app, for: [.action, .elementDetection, .hitRegion])
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
+        try audit(app)
         app.typeText("cancelled\n")
         expectTerminalOutput("fixture received cancelled", in: app)
         try expectReplies(["cancelled"], in: app.textViews.element)
