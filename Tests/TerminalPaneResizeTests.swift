@@ -84,6 +84,8 @@ extension TerminalWindowTests {
         try app.splitPane(.below, in: controller)
         let split = try #require(controller.terminal.superview?.superview as? NSSplitView)
         let chrome = try #require(window.contentView).bounds.height - split.bounds.height
+        // Exercise these exact divider bounds independently of the system title bar height.
+        window.minSize.height = 0
         window.setContentSize(
             NSSize(width: 320, height: chrome + split.dividerThickness + available))
         window.layoutTerminalPanes(dividerFraction: nil, minimumViewportSizes: [])
