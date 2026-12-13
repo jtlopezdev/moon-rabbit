@@ -12,6 +12,14 @@ import sys
 TESTS_PER_HOST = 48
 
 
+def fixture_slots(identifier):
+    # Xcode enumerates a parameterized method once. Multi-argument window tests
+    # currently run up to ten cases, each of which can create windows and sheets.
+    if "/TerminalWindowTests/" not in identifier or ":" not in identifier:
+        return 1
+    return 10 if identifier.count(":") > 1 else 2
+
+
 def partition_tests(enumeration):
     values = enumeration["values"]
     if enumeration["errors"] or len(values) != 1:
@@ -32,9 +40,7 @@ def host_batches(identifiers):
     batches = [[]]
     remaining = TESTS_PER_HOST
     for identifier in identifiers:
-        # Xcode lists a parameterized method once, without its case count.
-        # Reserve an extra slot for repeated AppKit fixtures in the window suite.
-        slots = 2 if "/TerminalWindowTests/" in identifier and ":" in identifier else 1
+        slots = fixture_slots(identifier)
         if remaining < slots:
             batches.append([])
             remaining = TESTS_PER_HOST

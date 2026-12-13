@@ -43,6 +43,13 @@ class TestBatches(unittest.TestCase):
         ]
         self.assertEqual(partition_tests(enumeration(policy + windows)), [policy, windows])
 
+    def test_multi_argument_window_matrix_needs_room_for_all_its_fixtures(self):
+        prefix = [f"MoonRabbitTests/PolicyTests/test{index}(a:b:)" for index in range(TESTS_PER_HOST - 10)]
+        matrix = "MoonRabbitTests/TerminalWindowTests/closingAReplacedLoginShellRequiresConsent(_:reportsWorking:)"
+        single = "MoonRabbitTests/TerminalWindowTests/next()"
+        self.assertEqual(partition_tests(enumeration(prefix + [matrix, single])), [prefix + [matrix], [single]])
+        self.assertEqual(partition_tests(enumeration(prefix + [single, matrix])), [prefix + [single], [matrix]])
+
     def test_an_empty_or_duplicated_enumeration_fails(self):
         for identifiers in ([], ["test()", "test()"]):
             with self.subTest(identifiers=identifiers), self.assertRaises(ValueError):
