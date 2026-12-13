@@ -30,6 +30,16 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    func expectCenteredTitle(_ value: String, in app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        let titles = window.staticTexts.matching(NSPredicate(format: "value == %@", value))
+        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(window.title, value)
+        XCTAssertEqual(titles.count, 1)
+        XCTAssertEqual(titles.element.frame.midX, window.frame.midX, accuracy: 1)
+    }
+
+    @MainActor
     func narrowWindow(_ window: XCUIElement) {
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.998, dy: 0.5))
         let target = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
