@@ -8,7 +8,7 @@ import SwiftSyntax
 private let accessibleNameSetters: Set<String> = [
     "setAccessibilityDescription", "setAccessibilityLabel", "setAccessibilityTitle",
 ]
-private let accessibleNameGetters: Set<String> = [
+private let accessibleNameMembers: Set<String> = [
     "accessibilityDescription", "accessibilityLabel", "accessibilityTitle",
 ]
 private let accessibleNameArguments = [
@@ -20,7 +20,7 @@ private let otherAnnouncementKeys: Set<String> = ["priority", "uiElements"]
 
 extension FunctionDeclSyntax {
     var returnsBlankAccessibleName: Bool {
-        guard accessibleNameGetters.contains(name.name),
+        guard accessibleNameMembers.contains(name.name),
             modifiers.contains(where: { $0.name.text == "override" }),
             signature.parameterClause.parameters.isEmpty,
             let statements = body?.statements
@@ -34,28 +34,41 @@ extension FunctionDeclSyntax {
     }
 }
 
+extension SequenceExprSyntax {
+    var assignsBlankAccessibleName: Bool {
+        // The parser leaves assignments as an unfolded expression sequence.
+        // Only a literal right-hand side is decidable here.
+        guard elements.count == 3,
+            let member = elements.first?.unparenthesized.as(MemberAccessExprSyntax.self),
+            accessibleNameMembers.contains(member.declName.baseName.name),
+            elements.dropFirst().first?.is(AssignmentExprSyntax.self) == true
+        else { return false }
+        return elements.last?.isBlankAccessibilityString == true
+    }
+}
+
 extension FunctionCallExprSyntax {
     var hasBlankAccessibleName: Bool {
-        let name = calledExpression.accessibilityMemberName
-        if let name, accessibleNameSetters.contains(name) {
+        let callee = calledExpression.unparenthesized
+        if let name = callee.accessibilityMemberName, accessibleNameSetters.contains(name) {
             return arguments.first?.expression.isBlankAccessibilityString == true
         }
-        guard let type = calledExpression.accessibilityInitializerName,
+        guard let type = callee.accessibilityInitializerName,
             let label = accessibleNameArguments[type]
         else { return false }
         return argument(labeled: label)?.isBlankAccessibilityString == true
     }
 
     var hasInvalidAccessibilityAnnouncement: Bool {
-        guard let member = calledExpression.as(MemberAccessExprSyntax.self),
+        guard let member = calledExpression.unparenthesized.as(MemberAccessExprSyntax.self),
             member.declName.baseName.name == "post",
             member.base?.appKitTypeName == "NSAccessibility",
             argument(labeled: "notification")?.appKitMemberName(in: "NSAccessibility.Notification")
                 == "announcementRequested"
         else { return false }
-        guard let info = argument(labeled: "userInfo"), !info.is(NilLiteralExprSyntax.self) else {
-            return true
-        }
+        guard let info = argument(labeled: "userInfo")?.unparenthesized,
+            !info.is(NilLiteralExprSyntax.self)
+        else { return true }
         guard let dictionary = info.as(DictionaryExprSyntax.self) else { return false }
         return dictionary.hasMissingOrBlankAnnouncement
     }
@@ -85,6 +98,16 @@ extension DictionaryExprSyntax {
 }
 
 extension ExprSyntax {
+    fileprivate var unparenthesized: ExprSyntax {
+        var expression = self
+        while let tuple = expression.as(TupleExprSyntax.self),
+            tuple.elements.count == 1, let element = tuple.elements.first
+        {
+            expression = element.expression
+        }
+        return expression
+    }
+
     fileprivate var accessibilityInitializerName: String? {
         guard let member = self.as(MemberAccessExprSyntax.self),
             member.declName.baseName.name == "init"
@@ -93,16 +116,19 @@ extension ExprSyntax {
     }
 
     fileprivate var appKitTypeName: String? {
-        if let name = self.as(DeclReferenceExprSyntax.self)?.baseName.name { return name }
-        guard let member = self.as(MemberAccessExprSyntax.self),
+        let type = unparenthesized
+        if let name = type.as(DeclReferenceExprSyntax.self)?.baseName.name { return name }
+        guard let member = type.as(MemberAccessExprSyntax.self),
             member.base?.trimmedDescription == "AppKit"
         else { return nil }
         return member.declName.baseName.name
     }
 
     fileprivate func appKitMemberName(in type: String) -> String? {
-        guard let member = self.as(MemberAccessExprSyntax.self) else { return nil }
-        if let owner = member.base?.trimmedDescription, owner != type && owner != "AppKit.\(type)" {
+        guard let member = unparenthesized.as(MemberAccessExprSyntax.self) else { return nil }
+        if let owner = member.base?.unparenthesized.trimmedDescription,
+            owner != type && owner != "AppKit.\(type)"
+        {
             return nil
         }
         return member.declName.baseName.name
@@ -114,12 +140,17 @@ extension ExprSyntax {
     }
 
     fileprivate var isBlankAccessibilityString: Bool {
-        self.as(StringLiteralExprSyntax.self)?.representedLiteralValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+        guard let value = unparenthesized.as(StringLiteralExprSyntax.self)?.representedLiteralValue
+        else { return false }
+        return value.unicodeScalars.allSatisfy { scalar in
+            let properties = scalar.properties
+            return properties.isWhitespace || properties.isDefaultIgnorableCodePoint
+                || properties.generalCategory == .control
+        }
     }
 
     fileprivate var isInvalidAnnouncementText: Bool {
-        switch kind {
+        switch unparenthesized.kind {
         case .arrayExpr, .booleanLiteralExpr, .dictionaryExpr, .floatLiteralExpr,
             .integerLiteralExpr, .nilLiteralExpr:
             return true

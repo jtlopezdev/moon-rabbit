@@ -85,9 +85,7 @@ private final class SourceRuleVisitor: SyntaxVisitor {
         if node.body?.statements.isEmpty == true, node.attributes.contains(where: isTestAttribute) {
             report("A Swift Testing test needs a test body.", .emptySwiftTest, at: node)
         }
-        if node.returnsBlankAccessibleName {
-            report("Supply a nonblank accessibility name.", .emptyAccessibleName, at: node)
-        }
+        if node.returnsBlankAccessibleName { reportBlankName(at: node) }
         return .visitChildren
     }
 
@@ -123,11 +121,14 @@ private final class SourceRuleVisitor: SyntaxVisitor {
         return .visitChildren
     }
 
+    override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
+        if node.assignsBlankAccessibleName { reportBlankName(at: node) }
+        return .visitChildren
+    }
+
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
         if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
-        if node.hasBlankAccessibleName {
-            report("Supply a nonblank accessibility name.", .emptyAccessibleName, at: node)
-        }
+        if node.hasBlankAccessibleName { reportBlankName(at: node) }
         if node.hasInvalidAccessibilityAnnouncement {
             report(
                 "Supply nonblank text under the accessibility announcement key.",
@@ -160,6 +161,10 @@ private final class SourceRuleVisitor: SyntaxVisitor {
         let content = comment.dropFirst(2)
         let command = content.prefix { $0 != ":" }.trimmingCharacters(in: .whitespaces)
         return command == "swift-format-ignore" || command == "swift-format-ignore-file"
+    }
+
+    private func reportBlankName(at node: some SyntaxProtocol) {
+        report("Supply a nonblank accessibility name.", .emptyAccessibleName, at: node)
     }
 
     private func reportUnchecked(at node: some SyntaxProtocol) {

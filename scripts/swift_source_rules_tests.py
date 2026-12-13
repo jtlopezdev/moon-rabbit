@@ -357,8 +357,20 @@ nonisolated let constant = 1
     def test_blank_accessible_names_are_rejected(self):
         for expression in (
             'control.setAccessibilityLabel("")',
+            '(control.setAccessibilityLabel)("")',
             r'control.cell?.setAccessibilityTitle(" \t\n")',
             r'control.setAccessibilityDescription("\u{20}")',
+            'image.accessibilityDescription = ""',
+            '(image.accessibilityDescription) = ""',
+            r'((image.accessibilityDescription)) = ("\u{2066}")',
+            'button.image?.accessibilityDescription = ((""))',
+            'control.setAccessibilityLabel((" "))',
+            r'button.image?.accessibilityDescription = "  \t"',
+            'item.accessibilityTitle = #"  "#',
+            'control.accessibilityLabel = /* missing */ ""',
+            r'control.setAccessibilityLabel("\u{2068} \u{2069}")',
+            r'NSImage(systemSymbolName: "bell", accessibilityDescription: "\u{200D}\u{FE0F}")',
+            r'override func accessibilityTitle() -> String? { "\u{0}" }',
             'NSImage(systemSymbolName: "bell", accessibilityDescription: #"  "#)',
             'AppKit.NSAccessibilityCustomAction(name: "", handler: action)',
             'AppKit.NSAccessibilityCustomRotor.init(label: "", itemSearchDelegate: search)',
@@ -373,6 +385,19 @@ nonisolated let constant = 1
             'control.setAccessibilityLabel(nil)',
             'control.setAccessibilityLabel("Find")',
             'control.setAccessibilityLabel(label)',
+            '(control.setAccessibilityLabel)(label)',
+            'image.accessibilityDescription = nil',
+            'image.accessibilityDescription = text',
+            '(image.accessibilityDescription) = (nil)',
+            '((image.accessibilityDescription)) = (text)',
+            '(accessibilityDescription) = ""',
+            'image.accessibilityDescription = "" + name',
+            'image.accessibilityDescription = ("" + name)',
+            'item.accessibilityDescription == ""',
+            'let accessibilityDescription = ""',
+            'item.title = ""',
+            r'control.accessibilityLabel = "\u{2068}المجلد\u{2069}"',
+            r'control.setAccessibilityLabel("👩\u{200D}💻")',
             r'control.setAccessibilityLabel("\(label)")',
             'NSImage(systemSymbolName: "bell", accessibilityDescription: nil)',
             'Catalog.NSImage(accessibilityDescription: "")',
@@ -391,13 +416,31 @@ nonisolated let constant = 1
             ", userInfo: [:]",
             ", userInfo: [.priority: 50]",
             ", userInfo: [.announcement: 42]",
+            ", userInfo: [.announcement: ((42))]",
+            ', userInfo: ([.announcement: ""])',
             r', userInfo: [.announcement: " \n "]',
+            ', userInfo: [.announcement: ("")]',
+            r', userInfo: [.announcement: "\u{202E}\u{2066}\u{2069}"]',
         ):
             with self.subTest(arguments=arguments):
                 self.rejects(
                     "NSAccessibility.post(element: window, notification: .announcementRequested"
                     + arguments + ")", "invalid_accessibility_announcement", directory="Tests",
                 )
+
+    def test_parenthesized_announcements_are_checked(self):
+        for call in (
+            'NSAccessibility.post(element: view, notification: (.announcementRequested), '
+            'userInfo: [.announcement: ""])',
+            'NSAccessibility.post(element: view, notification: .announcementRequested, '
+            'userInfo: [(.announcement): ""])',
+            '(NSAccessibility.post)(element: view, notification: .announcementRequested, '
+            'userInfo: [.announcement: ""])',
+            '(NSAccessibility).post(element: view, notification: .announcementRequested, '
+            'userInfo: [.announcement: ""])',
+        ):
+            with self.subTest(call=call):
+                self.rejects(call, "invalid_accessibility_announcement", directory="Tests")
 
     def test_valid_and_dynamic_announcement_payloads_are_allowed(self):
         for call in (
@@ -411,6 +454,10 @@ nonisolated let constant = 1
             "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [key: text])",
             "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [keys.priority: text])",
             "NSAccessibility.post(element: window, notification: names.announcementRequested)",
+            'NSAccessibility.post(element: window, notification: (names.announcementRequested), '
+            'userInfo: [(.announcement): ""])',
+            '(NSAccessibility.post)(element: window, notification: (.announcementRequested), '
+            'userInfo: [(.announcement): (text)])',
             "other.post(element: window, notification: .announcementRequested)",
         ):
             with self.subTest(call=call):
