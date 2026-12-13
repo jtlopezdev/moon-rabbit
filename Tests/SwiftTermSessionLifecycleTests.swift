@@ -68,54 +68,6 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func closingBeforeLaunchPermanentlyDisablesLaunch() {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
-        #expect(session.canLaunch)
-
-        session.close()
-        #expect(!session.canLaunch)
-        session.launch(waitingShell)
-        #expect(!session.isRunning)
-    }
-
-    @Test
-    func aNaturalExitConsumesThePanesOnlyLaunch() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        var status: Int32?
-        session.onEvent = { event in
-            if case .exited(let code) = event { status = code }
-        }
-        defer { session.close() }
-
-        session.launch(shellFixture("exit 0"))
-        try await waitFor("the child to exit") { status == 0 }
-        #expect(!session.canLaunch)
-        session.launch(waitingShell)
-        #expect(!session.isRunning)
-    }
-
-    @Test
-    func closingARunningSessionTwiceDeliversOneExit() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        var exitCount = 0
-        session.onEvent = { event in
-            if case .exited = event { exitCount += 1 }
-        }
-        defer { session.close() }
-
-        session.launch(waitingShell)
-        try #require(session.isRunning)
-        #expect(!session.canLaunch)
-        session.close()
-        session.close()
-        try await waitFor("closed shell exit") { exitCount > 0 }
-        #expect(exitCount == 1)
-        #expect(!session.isRunning)
-        #expect(!session.canLaunch)
-    }
-
-    @Test
     func clearsAJobThatExitsBeforeTheMainActorReceivesItsBlockedReport() async throws {
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
@@ -233,9 +185,5 @@ extension TerminalWindowTests {
             try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")
             usleep(1_000)
         }
-    }
-
-    private var waitingShell: ShellLaunchPlan {
-        shellFixture("IFS= read -r line")
     }
 }

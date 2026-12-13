@@ -1,9 +1,31 @@
 import AppKit
+import Synchronization
 import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test
+    func delayedChildKeepsOneWatchAndCountsEveryAttempt() throws {
+        let session = CompositionSession(frame: .zero)
+        let reaped = Mutex(false)
+        session.childReaped = { reaped.withLock { $0 } }
+        let probe = ShellProbe(makeSession: { _ in session })
+        session.launch(compositionLaunchPlan)
+        session.launch(compositionLaunchPlan)
+        #expect(session.launchCalls == 2)
+
+        let watch = try #require(session.close())
+        #expect(!watch() && probe.endings.isEmpty)
+        #expect(session.close() == nil)
+        #expect(session.closeCalls == 2)
+        reaped.withLock { $0 = true }
+        #expect(watch() && probe.endings.isEmpty)
+        session.exit(7)
+        session.exit(0)
+        #expect(probe.endings == [.exited(7)])
+    }
+
     @Test
     func appOpensNativeTabsWithIndependentInjectedSessions() throws {
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
@@ -15,6 +37,7 @@ extension TerminalWindowTests {
         let firstWindow = try #require(app.delegate.controllers.first?.window)
         #expect(first.view.window === firstWindow)
         #expect(first.launchPlan == plan)
+        #expect(first.launchCalls == 1)
 
         first.directory = "/private/var"
         try app.press("t", keyCode: 17, in: firstWindow)
@@ -23,6 +46,7 @@ extension TerminalWindowTests {
         let tabWindow = try #require(app.delegate.controllers.last?.window)
         #expect(tab.view.window === tabWindow)
         #expect(tab.launchPlan == plan.inheriting("/private/var"))
+        #expect(sessions.created.map(\.launchCalls) == [1, 1])
         #expect(firstWindow.tabGroup?.selectedWindow === tabWindow)
 
         tab.onEvent?(.titleChanged("Injected title"))
@@ -138,110 +162,6 @@ extension TerminalWindowTests {
         ShellLaunchPlan(
             executable: "/bin/sh", arguments: [], argumentZero: "sh", directory: "/private/tmp")
     }
-}
-
-@MainActor
-final class CompositionSessions {
-    private(set) var created: [CompositionSession] = []
-    private let directory: String?
-
-    init(directory: String? = nil) {
-        self.directory = directory
-    }
-
-    func make(_ frame: NSRect) -> any TerminalSession {
-        let session = CompositionSession(frame: frame)
-        session.directory = directory
-        created.append(session)
-        return session
-    }
-}
-
-@MainActor
-final class CompositionSession: TerminalSession {
-    private var episodes = AttentionEpisodes()
-    let view: NSView
-    let minimumViewportSize = CGSize.zero
-    private(set) var launchPlan: ShellLaunchPlan?
-    private var didExit = false
-    private(set) var isClosed = false
-    private(set) var closeCalls = 0
-    var optionAsMetaKey = true
-    var isActivePane: (@MainActor () -> Bool)?
-    var hasScrollableHistory = false
-    var hasTextSelection = false
-    var latestProgramStatuses: [ProgramStatus] = [] {
-        didSet { episodes = episodes.observing(latestProgramStatuses) }
-    }
-    private(set) var attentionSnapshotReads = 0
-    private(set) var directoryReads = 0
-    var onEvent: ((TerminalSessionEvent) -> Void)?
-    var onNotification: ((TerminalNotificationMessage) -> Void)?
-    var childReaped: TerminalChildReaped?
-    var directory: String?
-    var launchDirectory: String?
-    var backgroundColor = NSColor.windowBackgroundColor
-
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] {
-        attentionSnapshotReads += 1
-        return episodes.current
-    }
-
-    var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }
-    var canLaunch: Bool { launchPlan == nil && !isClosed }
-
-    init(frame: NSRect) {
-        view = CompositionTerminalView(frame: frame)
-    }
-
-    func installAppearance(theme: TerminalTheme) {}
-    func applyTheme(_ theme: TerminalTheme) {}
-    func changeBackground(to color: NSColor) {
-        backgroundColor = color
-        onEvent?(.backgroundChanged)
-    }
-    func find(_ sender: NSMenuItem) {}
-    func prepareFileInsertion() -> TerminalFileInsertion? { nil }
-    func clearScrollback() {}
-    func scrollbackExportData() -> Data { Data() }
-    func zoomText(_ zoom: TerminalTextZoom) {}
-    func applyFont(_ font: NSFont) {}
-    func performHistoryAction(_ action: TerminalHistoryAction) {}
-
-    func launch(_ plan: ShellLaunchPlan) {
-        launchPlan = plan
-    }
-
-    func exit(_ code: Int32) {
-        didExit = true
-        onEvent?(.exited(code))
-    }
-
-    @discardableResult
-    func close() -> TerminalChildReaped? {
-        closeCalls += 1
-        isClosed = true
-        return childReaped
-    }
-
-    func directorySample() -> ShellDirectorySample {
-        directoryReads += 1
-        return ShellDirectorySample(
-            launch: launchDirectory ?? launchPlan?.directory,
-            current: isRunning ? directory : nil, hasChild: isRunning)
-    }
-
-    func foregroundActivity() -> TerminalForeground {
-        isRunning ? .shell : .inactive
-    }
-
-    func closeActivity() -> TerminalCloseActivity {
-        TerminalCloseActivity(foreground: foregroundActivity())
-    }
-}
-
-private final class CompositionTerminalView: NSView {
-    override var acceptsFirstResponder: Bool { true }
 }
 
 @MainActor
