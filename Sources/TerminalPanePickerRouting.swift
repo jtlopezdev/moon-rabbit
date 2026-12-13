@@ -20,9 +20,9 @@ extension TerminalApplicationDelegate {
         panePicker?.present(paneChoices(), from: windowSelection().key)
     }
 
-    func refreshPanePicker() {
+    func refreshPanePicker(using update: TerminalPaneAttention? = nil) {
         guard let panePicker, panePicker.isOpen else { return }
-        panePicker.refresh(paneChoices())
+        panePicker.refresh(paneChoices(using: update))
     }
 
     private func revealPickedPane(_ id: UUID) -> Bool {
@@ -33,15 +33,17 @@ extension TerminalApplicationDelegate {
         return true
     }
 
-    private func paneChoices() -> [TerminalPaneChoice] {
+    private func paneChoices(using update: TerminalPaneAttention? = nil) -> [TerminalPaneChoice] {
         controllersInTabOrder.flatMap { controller in
-            controller.terminalPanes.compactMap { controller.paneChoice(for: $0) }
+            controller.terminalPanes.compactMap { controller.paneChoice(for: $0, using: update) }
         }
     }
 }
 
 extension TerminalWindowController {
-    fileprivate func paneChoice(for pane: TerminalPane) -> TerminalPaneChoice? {
+    fileprivate func paneChoice(
+        for pane: TerminalPane, using update: TerminalPaneAttention?
+    ) -> TerminalPaneChoice? {
         guard let window = terminalWindow, !pane.session.isClosed else { return nil }
         let presentation = attentionPresentation(for: pane)
         return TerminalPaneChoice(
@@ -49,7 +51,7 @@ extension TerminalWindowController {
             title: presentation.customTitle ?? pane.tabTitle(homeDirectory: homeDirectory).label,
             folder: pane.localFolderLabel(homeDirectory: homeDirectory),
             position: presentation.splitPosition,
-            status: pane.tabIndicator, canReveal: window.canRevealTerminalTab)
+            status: pane.tabIndicator(using: update), canReveal: window.canRevealTerminalTab)
     }
 
 }

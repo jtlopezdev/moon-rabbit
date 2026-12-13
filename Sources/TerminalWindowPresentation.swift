@@ -5,14 +5,18 @@ import AppKit
 
 extension TerminalWindowController {
     func receive(_ event: TerminalSessionEvent, from pane: TerminalPane) {
-        pane.receive(event) { attentionPresentation(for: pane) }
+        pane.receive(event) { update in
+            // Apply the badge before notifying the picker so a nested update wins.
+            updateTabBadge(using: update)
+            return attentionPresentation(for: pane)
+        }
         switch event {
         case .bell:
             receiveBell(from: pane)
-        case .programStatusesChanged, .exited, .launchFailed:
+        case .launchFailed:
             updateTabBadge()
             updateTitle(for: pane)
-        case .titleChanged:
+        case .titleChanged, .programStatusesChanged, .exited:
             updateTitle(for: pane)
         case .directoryReported:
             receiveDirectoryReport(from: pane)
@@ -29,10 +33,11 @@ extension TerminalWindowController {
                 isPrimary: terminalPanes.first === pane))
     }
 
-    func updateTabBadge() {
+    func updateTabBadge(using update: TerminalPaneAttention? = nil) {
         guard let window = terminalWindow else { return }
         let badge = terminalTabBadge(
-            panes: terminalPanes.map(\.tabIndicator), split: window.splitDirection,
+            panes: terminalPanes.map { $0.tabIndicator(using: update) },
+            split: window.splitDirection,
             hasUnreadBell: terminalPanes.contains(where: \.hasUnreadBell))
         window.setTabBadge(badge)
     }

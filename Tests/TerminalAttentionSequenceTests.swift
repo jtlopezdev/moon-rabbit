@@ -116,7 +116,7 @@ extension CompositionSession {
 }
 
 @MainActor
-private struct AttentionFeedback {
+struct AttentionFeedback {
     let app: AppFixture
     let probe = NotificationProbe()
     private let previousDockLabel: String?

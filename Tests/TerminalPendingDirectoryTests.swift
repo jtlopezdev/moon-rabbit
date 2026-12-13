@@ -35,24 +35,24 @@ extension TerminalWindowTests {
         let session = CompositionSession(frame: .zero)
         var changes: [TerminalTabTitle] = []
         let pane = titlePane(session) { changes.append($0) }
-        pane.receive(.titleChanged("Build")) { .detached }
-        pane.receive(.titleChanged(" Build ")) { .detached }
+        pane.receive(.titleChanged("Build"))
+        pane.receive(.titleChanged(" Build "))
         #expect(changes == [.standard(label: "Build", toolTip: "/private/tmp")])
         #expect(session.directoryReads == 0)
 
         changes.removeAll()
         session.directory = "/private/var"
-        pane.receive(.titleChanged(" ")) { .detached }
+        pane.receive(.titleChanged(" "))
         #expect(changes == [.standard(label: "var", toolTip: "/private/var")])
         #expect(session.directoryReads == 1)
 
         changes.removeAll()
         session.directory = nil
-        pane.receive(.titleChanged("")) { .detached }
+        pane.receive(.titleChanged(""))
         #expect(pane.captureWorkspaceDirectory() == "/private/var")
         session.exit(0)
-        pane.receive(.exited(0)) { .detached }
-        pane.receive(.titleChanged("Late")) { .detached }
+        pane.receive(.exited(0))
+        pane.receive(.titleChanged("Late"))
         #expect(changes.isEmpty)
         #expect(pane.tabTitle(homeDirectory: "/") == .shellEnded(.exited(0)))
     }
@@ -63,21 +63,21 @@ extension TerminalWindowTests {
         var changes: [TerminalTabTitle] = []
         let pane = titlePane(session) { changes.append($0) }
         session.directory = "/private/tmp"
-        pane.receive(.titleChanged("")) { .detached }
+        pane.receive(.titleChanged(""))
         #expect(changes.isEmpty)
         #expect(session.directoryReads == 1)
         session.directory = nil
         #expect(pane.sampleShellDirectory() == nil)
 
         session.directory = "/other/tmp"
-        pane.receive(.titleChanged("")) { .detached }
+        pane.receive(.titleChanged(""))
         #expect(changes == [.standard(label: "tmp", toolTip: "/other/tmp")])
-        pane.receive(.titleChanged("tmp")) { .detached }
+        pane.receive(.titleChanged("tmp"))
         session.directory = "/private/var"
         pane.sampleShellDirectory()
         #expect(pane.tabTitle(homeDirectory: "/").label == "tmp")
-        pane.receive(.titleChanged("var")) { .detached }
-        pane.receive(.titleChanged("")) { .detached }
+        pane.receive(.titleChanged("var"))
+        pane.receive(.titleChanged(""))
         session.directory = "/private/etc"
         pane.sampleShellDirectory()
         #expect(pane.tabTitle(homeDirectory: "/").label == "etc")
