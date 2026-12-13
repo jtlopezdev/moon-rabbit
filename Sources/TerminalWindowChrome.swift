@@ -80,6 +80,8 @@ final class TerminalPaneChrome: NSView {
 
     static func minimumPaneExtent(for direction: SplitDirection, viewportExtent: CGFloat) -> CGFloat
     {
+        // Vertical padding yields to Find before it shrinks the terminal viewport.
+        if direction == .below, viewportExtent <= findViewport.height { return findViewport.height }
         let inset = direction.usesVerticalDivider ? horizontalInset : verticalInset
         return 2 * inset + max(direction.extent(in: findViewport), viewportExtent)
     }
@@ -92,9 +94,10 @@ final class TerminalPaneChrome: NSView {
         addSubview(terminal)
         // AppKit applies these limits to divider drags, accessibility actions and window resizes.
         let width = Self.minimumPaneExtent(for: .right, viewportExtent: 0)
+        let height = Self.minimumPaneExtent(for: .below, viewportExtent: 0)
         for limit in [
             widthAnchor.constraint(greaterThanOrEqualToConstant: width),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: Self.findViewport.height),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: height),
         ] {
             limit.priority = .defaultHigh
             limit.isActive = true

@@ -75,8 +75,8 @@ extension TerminalWindowTests {
         menu.performActionForItem(at: menu.index(of: item))
     }
 
-    @Test
-    func resizeStopsAtAnOddShortSplitHeight() throws {
+    @Test(arguments: [104, 121])
+    func resizeStopsAtEachShortSplitLimit(available: CGFloat) throws {
         let app = AppFixture(splitFixture)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -84,14 +84,18 @@ extension TerminalWindowTests {
         try app.splitPane(.below, in: controller)
         let split = try #require(controller.terminal.superview?.superview as? NSSplitView)
         let chrome = try #require(window.contentView).bounds.height - split.bounds.height
-        window.setContentSize(NSSize(width: 320, height: chrome + 131))
+        window.setContentSize(
+            NSSize(width: 320, height: chrome + split.dividerThickness + available))
         window.layoutTerminalPanes(dividerFraction: nil, minimumViewportSizes: [])
-        try #require(split.bounds.height - split.dividerThickness == 121)
+        try #require(split.bounds.height - split.dividerThickness == available)
         let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
-        menu.update()
         for title in ["Grow Pane", "Shrink Pane"] {
             let item = try #require(menu.item(withTitle: title))
+            menu.update()
+            if available > 104 { try resizeToLimit(item) }
             #expect(!item.isEnabled)
+            let primary = try #require(split.arrangedSubviews.first)
+            #expect(primary.frame.height == (title == "Grow Pane" ? 52 : available - 52))
         }
     }
 
@@ -111,8 +115,20 @@ extension TerminalWindowTests {
             let action = try #require(item.action)
             try #require(app.application.sendAction(action, to: app.delegate, from: item))
             #expect(window.splitDividerFraction == limit)
+            try expectDividerLimit(limit, in: controller.terminal)
         }
         try expectFindAtLimit(in: controller.terminal, app: app)
+    }
+
+    private func expectDividerLimit(_ limit: Double, in pane: NSView) throws {
+        let split = try #require(pane.superview?.superview as? TerminalSplitView)
+        let divider = try #require(
+            split.accessibilitySplitters()?.first as? any NSAccessibilityProtocol)
+        let initial = try #require(split.primaryExtent)
+        let size = split.direction.extent(in: split.bounds.size) - split.dividerThickness
+        divider.setAccessibilityValue(NSNumber(value: limit < 0.5 ? 36 : size - 36))
+        split.layoutSubtreeIfNeeded()
+        #expect(split.primaryExtent == initial)
     }
 
     func expectFindAtLimit(
