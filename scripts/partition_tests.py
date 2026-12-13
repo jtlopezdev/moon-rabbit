@@ -20,7 +20,7 @@ def fixture_slots(identifier):
     return 10 if identifier.count(":") > 1 else 2
 
 
-def partition_tests(enumeration):
+def discovered_tests(enumeration):
     values = enumeration["values"]
     if enumeration["errors"] or len(values) != 1:
         raise ValueError("Expected one successful test enumeration.")
@@ -33,7 +33,11 @@ def partition_tests(enumeration):
         raise ValueError("Expected nonempty, single-line test identifiers.")
     if len(set(identifiers)) != len(identifiers):
         raise ValueError("The test enumeration contains duplicate identifiers.")
-    return host_batches(identifiers)
+    return identifiers
+
+
+def partition_tests(enumeration):
+    return host_batches(discovered_tests(enumeration))
 
 
 def host_batches(identifiers):

@@ -1,0 +1,83 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Plan independent macOS desktops for the tests discovered in one UI test build."""
+
+import json
+import math
+from pathlib import Path
+import sys
+
+from partition_tests import discovered_tests
+
+
+# Rounded median seconds on macos-26 across the six full 24-test runs through PR #180.
+# These estimates only determine scheduling. Xcode discovers the tests to run.
+SECONDS = {
+    "testCancelClipboardRequestsWithEscapeAndReturn": 25,
+    "testEscapeCancelsOpeningALocalFile": 9,
+    "testEscapeFromCloseConfirmationPreservesWaitingInput": 12,
+    "testEscapeFromReplacePreservesTheExistingExport": 21,
+    "testFindFeedbackInSplitWindow": 11,
+    "testInsertFilePathsWithoutDragging": 19,
+    "testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement": 16,
+    "testJumpToWaitingTerminalFromAboutPanel": 10,
+    "testJumpToWaitingTerminalFromFind": 9,
+    "testMixedFileDrag": 9,
+    "testReleaseOutsideCloseKeepsTheTerminalAndItsInput": 17,
+    "testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn": 19,
+    "testReplaceSavesTheReviewedScrollback": 19,
+    "testReturnCancelsOpeningALocalFile": 14,
+    "testScrollAndCancelALongFileDestinationFromTheKeyboard": 13,
+    "testSplitTerminalWindow": 5,
+    "testSwitchAndClosePanesFromTheKeyboard": 12,
+    "testSwitchPaneAccessibility": 3,
+    "testSwitchPaneEscapeReturnsToFindField": 7,
+    "testSwitchPaneEscapeReturnsToInvokingPane": 9,
+    "testSwitchPaneSearchMovesKeyboardFocusToExactPane": 10,
+    "testTabWithNeedsInputBadge": 12,
+    "testTerminalCommandsWithTheAboutPanelKey": 12,
+    "testTerminalWindow": 6
+}
+DEFAULT_SECONDS = 12
+TARGET_SECONDS = 180
+MAX_RUNNERS = 4
+
+
+def estimate(identifier):
+    name = identifier.rsplit("/", 1)[-1].removesuffix("()")
+    return SECONDS.get(name, DEFAULT_SECONDS)
+
+
+def plan(enumeration):
+    tests = discovered_tests(enumeration)
+    if enumeration["values"][0]["disabledTests"]:
+        raise ValueError("Accessibility tests must all be enabled.")
+    if any(not test.startswith("MoonRabbitUITests/") or test.count("/") != 2 for test in tests):
+        raise ValueError("Expected fully qualified MoonRabbitUITests identifiers.")
+
+    count = min(MAX_RUNNERS, len(tests), math.ceil(sum(map(estimate, tests)) / TARGET_SECONDS))
+    groups = [[] for _ in range(count)]
+    totals = [0] * count
+    for test in sorted(tests, key=lambda name: (-estimate(name), name)):
+        index = min(range(count), key=totals.__getitem__)
+        groups[index].append(test)
+        totals[index] += estimate(test)
+    if any(not group for group in groups) or sorted(sum(groups, [])) != sorted(tests):
+        raise ValueError("Each accessibility test must have exactly one runner.")
+    return groups
+
+
+def main():
+    directory = Path(sys.argv[1])
+    enumeration = json.loads((directory / "tests.json").read_text(encoding="utf-8"))
+    groups = plan(enumeration)
+    indices = list(range(1, len(groups) + 1))
+    for index, tests in zip(indices, groups):
+        (directory / f"group-{index}").write_text("\n".join(tests) + "\n", encoding="utf-8")
+    (directory / "all").write_text("\n".join(sorted(sum(groups, []))) + "\n", encoding="utf-8")
+    print(json.dumps(indices))
+
+
+if __name__ == "__main__":
+    main()
