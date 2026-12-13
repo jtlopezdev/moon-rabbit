@@ -154,12 +154,11 @@ extension TerminalWindowTests {
         controller.terminal.send(txt: "query\n")
         try await waitFor("clipboard read dialog") { window.attachedSheet != nil }
         try await awaitIndicator("Result Ready", in: window)
-        let sheet = try #require(window.attachedSheet)
         if !unchanged {
             pasteboard.clearContents()
             pasteboard.setString("other!", forType: .string)
         }
-        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        try await answerClipboardPrompt(.read, allow: true, in: window)
         if !unchanged { controller.terminal.send(txt: String(repeating: "x", count: 17)) }
         try await waitForOutput(unchanged ? "read-approved" : "read-blocked", in: controller)
         try await awaitIndicator(unchanged ? "Result Ready" : nil, in: window)
