@@ -80,23 +80,25 @@ extension TerminalWindowTests {
         #expect(field.searchMenuTemplate?.item(withTitle: title)?.state == .off)
     }
 
-    @Test(arguments: [false, true], [false, true])
-    func compactFindShowsFailuresAndClearsThemOnEdit(split: Bool, keyWindow: Bool) async throws {
+    @Test(arguments: [nil, SplitDirection.right, .below], [false, true])
+    func compactFindShowsFailuresAndClearsThemOnEdit(split: SplitDirection?, keyWindow: Bool)
+        async throws
+    {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
         let app = AppFixture(shellFixture("printf 'q find-ready\\n'; IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        let terminal = split ? try app.splitRight(in: controller) : controller.terminal
+        try splitForFind(split, in: controller, app: app)
+        let terminal = controller.terminal
         var announcements: [String] = []
-        terminal.findBarProvider = {
-            TerminalFindControls(
-                windowIsKey: { _ in keyWindow },
-                announce: { _, text in announcements.append(text) })
+        observeFindFeedback(in: terminal, board: board, keyWindow: keyWindow) {
+            announcements.append($0)
         }
         try await waitFor("Find output") { terminal.visibleRowsText(0..<1) == ["q find-ready"] }
-        if split {
-            window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
-        }
+        window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
+        #expect(window.frame.size == window.minSize)
         try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
@@ -105,36 +107,45 @@ extension TerminalWindowTests {
         #expect(!bar.showsMatchCount)
         try verifyFindFeedback(in: bar, editor: editor, app: app)
         #expect(terminal.getSelection() == "q")
-        #expect(announcements == (keyWindow ? ["Invalid regular expression", "No matches"] : []))
+        #expect(announcements == (keyWindow ? [invalidPatternMessage, "No matches"] : []))
     }
 
-    private func verifyFindFeedback(in bar: NSView, editor: NSTextView, app: AppFixture) throws {
+    private func verifyFindFeedback(
+        in bar: any TerminalFindBar, editor: NSTextView, app: AppFixture
+    ) throws {
         let edits = [
-            ("[", kVK_ANSI_LeftBracket, ["Invalid regular expression"]),
+            ("[", kVK_ANSI_LeftBracket, [invalidPatternMessage]),
             ("z", kVK_ANSI_Z, ["No matches"]),
             ("q", kVK_ANSI_Q, []),
         ]
         for (key, code, expected) in edits {
             editor.selectAll(nil)
             try app.type(key, keyCode: UInt16(code), in: editor)
-            if key == "z" { try app.type("\r", keyCode: UInt16(kVK_Return), in: editor) }
+            if !expected.isEmpty { try app.type("\r", keyCode: UInt16(kVK_Return), in: editor) }
+            #expect(bar.window?.firstResponder === editor)
             bar.window?.contentView?.layoutSubtreeIfNeeded()
+            let field = try #require(findSearchField(in: bar))
+            let pane = try #require(bar.superview)
+            try expectFindFits(bar: bar, field: field, in: pane)
             let labels = visibleFindFeedback(in: bar)
             #expect(labels.compactMap { $0.cell?.accessibilityValue() as? String } == expected)
             for label in labels { try expectFindFeedbackFits(label, in: bar) }
         }
     }
 
-    private func expectFindFeedbackFits(_ label: NSTextField, in bar: NSView) throws {
+    func expectFindFeedbackFits(_ label: NSTextField, in bar: NSView) throws {
         let cell = try #require(label.cell)
+        let pane = try #require(bar.superview)
+        #expect(pane.bounds.contains(label.convert(label.bounds, to: pane)))
         let size = NSSize(width: label.bounds.width, height: .greatestFiniteMagnitude)
         #expect(bar.bounds.contains(label.convert(label.bounds, to: bar)))
+        #expect(label.visibleRect.contains(label.bounds))
         #expect(
             label.bounds.height
                 >= cell.cellSize(forBounds: NSRect(origin: .zero, size: size)).height)
     }
 
-    private func visibleFindFeedback(in view: NSView) -> [NSTextField] {
+    func visibleFindFeedback(in view: NSView) -> [NSTextField] {
         guard !view.isHidden else { return [] }
         if let label = view as? NSTextField, label.cell?.accessibilityRole() == .staticText {
             return [label]
@@ -200,7 +211,7 @@ extension TerminalWindowTests {
         app.application.postEvent(event, atStart: true)
     }
 
-    private func chooseFindItem(_ title: String, in field: NSSearchField) throws {
+    func chooseFindItem(_ title: String, in field: NSSearchField) throws {
         let menu = try #require(field.searchMenuTemplate)
         let item = try #require(menu.item(withTitle: title))
         menu.performActionForItem(at: menu.index(of: item))
