@@ -371,6 +371,8 @@ check_release() {
     echo '==> Optimized terminal tests'
     release_test_selection="$results/release-test-selection"
     cat > "$release_test_selection" <<'TESTS'
+MoonRabbitTests/AccessibilityBundleTests/appDeclaresEnglishForItsInstructions()
+MoonRabbitTests/AccessibilityBundleTests/checkAppResourcesForMediaAndWebPages()
 MoonRabbitTests/TerminalWindowTests/clipboardRequestCapturesContextBeforeMainActorDelivery()
 MoonRabbitTests/TerminalWindowTests/hostCallbackStackDepthStaysBounded(callback:)
 MoonRabbitTests/TerminalWindowTests/paneReceiverGetsTitleStatusAndEachInputInOrder()
