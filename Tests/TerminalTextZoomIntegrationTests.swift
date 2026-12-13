@@ -57,7 +57,7 @@ extension TerminalWindowTests {
         #expect(zoomTranscript(terminal).contains("zoom-ready"))
     }
 
-    private func doubleTextSize(
+    func doubleTextSize(
         in window: NSWindow, app: AppFixture, terminal: LocalProcessTerminalView
     )
         throws
