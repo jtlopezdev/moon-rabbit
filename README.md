@@ -1,5 +1,10 @@
 # <img src="docs/images/moon-rabbit-icon.png" alt="" width="48" height="48"> Moon Rabbit
 
+[![Latest Moon Rabbit release](https://img.shields.io/github/v/release/jtlopezdev/moon-rabbit)](https://github.com/jtlopezdev/moon-rabbit/releases/latest)
+[![Quality checks on main](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml?query=branch%3Amain+event%3Apush)
+[![Accessibility tested in CI](https://img.shields.io/badge/Accessibility-CI%20tested-6554C0)](docs/development.md#accessibility-checks)
+[![Builds Powered by GetMac](https://getmac.io/badge.svg)](https://getmac.io)
+
 Moon Rabbit is a native macOS terminal that opens your usual shell. Give each project a tab, run tests alongside a Git diff, and come back to the same layout and folders the next time you open the app.
 
 If a coding agent needs an answer while you’re working elsewhere, press **⌘⇧U** to jump straight to the question, even in another window.
@@ -62,11 +67,6 @@ open MoonRabbit.xcodeproj
 Select the **MoonRabbit** scheme and press **⌘R**.
 
 ## Development checks
-
-[![Latest Moon Rabbit release](https://img.shields.io/github/v/release/jtlopezdev/moon-rabbit)](https://github.com/jtlopezdev/moon-rabbit/releases/latest)
-[![Quality checks on main](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml?query=branch%3Amain+event%3Apush)
-[![Accessibility tested in CI](https://img.shields.io/badge/Accessibility-CI%20tested-6554C0)](docs/development.md#accessibility-checks)
-[![Builds Powered by GetMac](https://getmac.io/badge.svg)](https://getmac.io)
 
 With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. First-party executable-line coverage must reach 95% overall, 90% per source file, and 100% for every file in `Sources/Policy/`.
 
