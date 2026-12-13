@@ -47,14 +47,38 @@ extension TerminalWindowTests {
 
     func expectRowTarget(_ row: Int, in table: NSTableView) throws {
         let frame = table.rect(ofRow: row)
-        // Sample the corners just inside a 24-point target in the middle of the row.
-        for xOffset in [-11.5, 11.5] {
-            for yOffset in [-11.5, 11.5] {
-                let point = NSPoint(x: frame.midX + xOffset, y: frame.midY + yOffset)
-                #expect(table.row(at: point) == row)
-                try expectHit(in: table, at: point)
-            }
+        for point in targetSamples(in: frame) {
+            #expect(table.row(at: point) == row)
+            try expectHit(in: table, at: point)
         }
+    }
+
+    func expectButtonTarget(_ button: NSButton) throws {
+        let window = try #require(button.window)
+        let cell = try #require(button.cell)
+        let bounds = button.bounds
+        let target = NSRect(x: bounds.midX - 12, y: bounds.midY - 12, width: 24, height: 24)
+        #expect(button.visibleRect.contains(target), "\(button.title) \(button.visibleRect)")
+        for point in targetSamples(in: bounds) {
+            try expectHit(in: button, at: point)
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: button.convert(point, to: nil),
+                    modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: 1, pressure: 1))
+            let hit = cell.hitTest(for: event, in: bounds, of: button)
+            #expect(hit.contains(.trackableArea), "\(button.title) at \(point) \(bounds)")
+        }
+    }
+
+    private func targetSamples(in frame: NSRect) -> [NSPoint] {
+        // Center and corners half a point inside the 24-point target.
+        let offsets: [CGFloat] = [-11.5, 11.5]
+        return [NSPoint(x: frame.midX, y: frame.midY)]
+            + offsets.flatMap { x in
+                offsets.map { y in NSPoint(x: frame.midX + x, y: frame.midY + y) }
+            }
     }
 
     private func expectHit(in view: NSView, at point: NSPoint) throws {

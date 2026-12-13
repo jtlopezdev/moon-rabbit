@@ -55,7 +55,7 @@ extension TerminalWindowTests {
         try await waitFor("blocked program report") { controller.needsInput }
         window.performClose(nil)
         let sheet = try #require(window.attachedSheet)
-        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        try await cancelDestructiveAction("Close", in: sheet)
         try await waitFor("dismissed confirmation") { window.attachedSheet == nil }
         #expect(window.isVisible)
         #expect(controller.terminal.process.running)
@@ -72,10 +72,19 @@ extension TerminalWindowTests {
 
         #expect(app.delegate.requestTermination { reply = $0 } == .terminateLater)
         let sheet = try #require(window.attachedSheet)
-        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        try await cancelDestructiveAction("Quit", in: sheet)
         try await waitFor("dismissed quit confirmation") { reply != nil }
         #expect(reply == false)
         #expect(controller.terminal.process.running)
+    }
+
+    private func cancelDestructiveAction(_ title: String, in sheet: NSWindow) async throws {
+        try await waitFor("the confirmation to be visible") { sheet.isVisible }
+        let content = try #require(sheet.contentView)
+        let action = try accessibleAlertButton(title, in: content)
+        let cancel = try accessibleAlertButton("Cancel", in: content)
+        #expect(action.hasDestructiveAction && !cancel.hasDestructiveAction)
+        cancel.performClick(nil)
     }
 
     @Test
