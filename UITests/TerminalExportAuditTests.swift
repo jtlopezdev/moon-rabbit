@@ -32,13 +32,14 @@ extension TerminalAccessibilityAuditTests {
         in app: XCUIApplication, panel: XCUIElement, file: URL, original: Data
     ) throws {
         app.typeKey(.return, modifierFlags: [])
-        let replace = app.buttons["Replace"]
+        // The Touch Bar also exposes Replace while the sheet is visible.
+        let replace = panel.buttons["Replace"]
         XCTAssertTrue(replace.waitForExistence(timeout: 5))
         XCTAssertTrue(replace.isEnabled)
         XCTAssertEqual(try Data(contentsOf: file), original)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(replace.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(panel.buttons["Save"].isEnabled)
+        XCTAssertTrue(panel.buttons["Save"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertEqual(try Data(contentsOf: file), original)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
