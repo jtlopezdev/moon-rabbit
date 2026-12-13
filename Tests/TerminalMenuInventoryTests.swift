@@ -140,6 +140,7 @@ extension TerminalWindowTests {
             "splitPane:": false,
             "closeFromMenu:": false,
             "exportScrollback:": false,
+            "insertFilePaths:": false,
             "clearScrollback:": false,
             "findInTerminal:": false,
             "useSelectionForFind:": false,

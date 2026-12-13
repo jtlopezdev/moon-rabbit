@@ -71,6 +71,7 @@ Choose **Moon Rabbit > Enable Desktop Notifications…** to allow alerts. When t
 
 ## Files, clipboard, and input
 
+- **Insert paths** with **Edit > Insert File Paths…**. Choose one or more files or folders, then choose **Insert**. Moon Rabbit quotes their paths in the focused pane and leaves the command for you to finish.
 - **Drop files** from Finder or drag the floating macOS screenshot thumbnail into a pane to insert paths in drag order. Wait for the paths to appear before typing. New input cancels a pending drop. If your agent treats images as attachments, wait for the attachment to appear before sending your prompt.
 - **Open relative paths** with Command-click. If the local shell hasn’t reported its folder, review the full path before opening it.
 - **Clipboard access** requires confirmation for pastes Moon Rabbit flags as unsafe. If a program asks to read the clipboard, choose **Allow Once** to share its current contents. Programs can copy to the clipboard from the focused pane in the active window.
