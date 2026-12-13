@@ -73,13 +73,17 @@ final class TerminalTitlebar: NSView {
 }
 
 final class TerminalPaneChrome: NSView {
+    // Keep the editable part of Find and one line of feedback inside a restored or resized pane.
+    private static let findViewport = CGSize(width: 96, height: 52)
     private static let horizontalInset: CGFloat = 14
     private static let verticalInset: CGFloat = 11
 
     static func minimumPaneExtent(for direction: SplitDirection, viewportExtent: CGFloat) -> CGFloat
     {
+        // Vertical padding yields to Find before it shrinks the terminal viewport.
+        if direction == .below, viewportExtent <= findViewport.height { return findViewport.height }
         let inset = direction.usesVerticalDivider ? horizontalInset : verticalInset
-        return 2 * inset + max(1, viewportExtent)
+        return 2 * inset + max(direction.extent(in: findViewport), viewportExtent)
     }
 
     private let terminal: NSView
@@ -88,6 +92,16 @@ final class TerminalPaneChrome: NSView {
         self.terminal = terminal
         super.init(frame: terminal.frame)
         addSubview(terminal)
+        // AppKit applies these limits to divider drags, accessibility actions and window resizes.
+        let width = Self.minimumPaneExtent(for: .right, viewportExtent: 0)
+        let height = Self.minimumPaneExtent(for: .below, viewportExtent: 0)
+        for limit in [
+            widthAnchor.constraint(greaterThanOrEqualToConstant: width),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: height),
+        ] {
+            limit.priority = .defaultHigh
+            limit.isActive = true
+        }
         #if MOON_RABBIT_ACCESSIBILITY_TESTS
             MixedFileDragSource.install(in: self)
         #endif
@@ -98,7 +112,7 @@ final class TerminalPaneChrome: NSView {
     override func layout() {
         super.layout()
         // In a short stacked pane, give Find and one line of feedback room before adding padding.
-        let verticalPadding = max(0, (bounds.height - 52) / 2)
+        let verticalPadding = max(0, (bounds.height - Self.findViewport.height) / 2)
         let frame = bounds.insetBy(
             dx: min(Self.horizontalInset, bounds.width / 2),
             dy: min(Self.verticalInset, verticalPadding))
@@ -118,7 +132,6 @@ final class TerminalSplitView: NSSplitView {
 
     override func drawDivider(in rect: NSRect) {
         guard let focusedPane, let window = window as? TerminalWindow else { return }
-        let direction: SplitDirection = isVertical ? .right : .below
         let edge = direction.accentEdge(in: rect, nextTo: focusedPane.frame)
         let colors = window.theme.indicatorColors(
             against: window.backgroundColor, appearance: effectiveAppearance)

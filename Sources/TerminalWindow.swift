@@ -15,13 +15,10 @@ final class TerminalWindow: NSWindow {
     private let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
     var splitDirection: SplitDirection? {
-        guard split.arrangedSubviews.count == 2 else { return nil }
-        return split.isVertical ? .right : .below
+        split.arrangedSubviews.count == 2 ? split.direction : nil
     }
     var splitDividerFraction: Double? {
-        guard let direction = splitDirection, let primary = split.arrangedSubviews.first
-        else { return nil }
-        return splitGeometry(direction).fraction(of: direction.extent(in: primary.frame.size))
+        split.primaryExtent.flatMap(split.geometry.fraction(of:))
     }
     var onFirstResponderChanged: ((NSResponder?) -> Void)?
     var onReveal: (() -> Void)?
@@ -123,23 +120,25 @@ final class TerminalWindow: NSWindow {
 
     func layoutTerminalPanes(dividerFraction: Double?, minimumViewportSizes: [CGSize]) {
         chrome.layoutSubtreeIfNeeded()
-        guard let direction = splitDirection else { return }
+        guard splitDirection != nil else { return }
         split.adjustSubviews()
-        let minimumExtent = minimumViewportSizes.map(direction.extent(in:)).max() ?? 0
-        if let position = splitGeometry(direction).position(
-            for: dividerFraction, nativeMinimum: split.minPossiblePositionOfDivider(at: 0),
-            nativeMaximum: split.maxPossiblePositionOfDivider(at: 0),
-            minimumPaneExtent: TerminalPaneChrome.minimumPaneExtent(
-                for: direction, viewportExtent: minimumExtent))
-        {
-            split.setPosition(position, ofDividerAt: 0)
-        }
-        chrome.layoutSubtreeIfNeeded()
+        let position = split.position(
+            for: .fraction(dividerFraction), minimumViewportSizes: minimumViewportSizes)
+        setDividerPosition(position)
     }
 
-    private func splitGeometry(_ direction: SplitDirection) -> SplitDividerGeometry {
-        SplitDividerGeometry(
-            direction: direction, size: split.bounds.size, thickness: split.dividerThickness)
+    func resizePosition(for action: PaneResize, primary: Bool, minimumViewportSizes: [CGSize])
+        -> CGFloat?
+    {
+        guard let current = split.primaryExtent else { return nil }
+        return split.position(
+            for: .resize(action, primary: primary, from: current),
+            minimumViewportSizes: minimumViewportSizes)
+    }
+
+    func setDividerPosition(_ position: CGFloat?) {
+        if let position { split.setPosition(position, ofDividerAt: 0) }
+        chrome.layoutSubtreeIfNeeded()
     }
 
     func removeSplitPane(_ terminal: NSView) {
