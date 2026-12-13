@@ -38,7 +38,10 @@ extension TerminalWindowTests {
         #"""
         /bin/stty -echo || exit 1
         printf 'go go\n'
-        IFS= read -r input && printf 'got <%s>\n' "$input"
+        for line in 1 2; do
+            IFS= read -r input || exit 1
+            printf 'got <%s>\n' "$input"
+        done
         IFS= read -r done
         """#
     }
@@ -82,20 +85,30 @@ extension TerminalWindowTests {
         app: AppFixture
     ) async throws {
         let window = try #require(active.window)
-        #expect(window.accessibilityFocusedUIElement as? NSView === active)
-        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: active)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: active)
-        try await waitFor("a reply from the active pane") {
-            active.visibleRowsText(0..<2) == ["go go", "got <x>"]
-        }
+        try await expectReply("x", key: kVK_ANSI_X, in: active, app: app)
         #expect(inactive.visibleRowsText(0..<2) == ["go go", ""])
-        try app.press("O", keyCode: UInt16(kVK_ANSI_O), in: window, modifiers: [.command, .shift])
-        #expect(window.accessibilityFocusedUIElement as? NSView === inactive)
-        try app.type("y", keyCode: UInt16(kVK_ANSI_Y), in: inactive)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: inactive)
-        try await waitFor("only the second reply in the other pane") {
-            inactive.visibleRowsText(0..<2) == ["go go", "got <y>"]
-        }
+        try app.pressFocusPaneShortcut(in: window)
+        try await expectReply("y", key: kVK_ANSI_Y, in: inactive, app: app)
         #expect(active.visibleRowsText(0..<2) == ["go go", "got <x>"])
+        try app.pressFocusPaneShortcut(in: window)
+        try await expectReply("z", key: kVK_ANSI_Z, in: active, row: 2, app: app)
+        #expect(active.visibleRowsText(0..<3) == ["go go", "got <x>", "got <z>"])
+        #expect(inactive.visibleRowsText(0..<3) == ["go go", "got <y>", ""])
+    }
+
+    private func expectReply(
+        _ text: String, key: Int, in terminal: LocalProcessTerminalView,
+        row: Int = 1, app: AppFixture
+    ) async throws {
+        let window = try #require(terminal.window)
+        #expect(window.firstResponder === terminal)
+        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
+        try app.type(text, keyCode: UInt16(key), in: terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        let reply = row..<(row + 1)
+        try await waitFor("the reply to \(text)") {
+            terminal.visibleRowsText(reply).first?.isEmpty == false
+        }
+        #expect(terminal.visibleRowsText(reply) == ["got <\(text)>"])
     }
 }
