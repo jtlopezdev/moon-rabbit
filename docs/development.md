@@ -20,6 +20,8 @@ The full check launches the Release app in a sandbox with in-memory preferences 
 
 ### Quality in GitHub Actions
 
+GitHub-hosted runners handle the required checks, release verification, signing and distribution. [Xcode Cloud](#xcode-cloud-compatibility-builds) checks compatibility with newer SDKs and compilers. The advisory [typing benchmark](#performance-diagnostics) runs on GitHub by default and can use GetMac independently of Quality.
+
 | Trigger | GitHub Tahoe | GitHub Sequoia |
 | --- | --- | --- |
 | Pull request | Debug with selected agent smokes, accessibility, Release and selected policy mutations | Checked Release app startup |
@@ -50,10 +52,10 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 Use Xcode Cloud to catch SDK and compiler changes ahead of the pinned GitHub build. Its results are advisory. Keep the GitHub Quality run for the exact commit on `main` that the signed build verifies.
 
 1. Run `make tools`, open `MoonRabbit.xcodeproj` in Xcode 27 or later and sign in with an Apple Account on the developer team. Open the Report navigator (⌘9) and select **Cloud**. The [shared manifest](../MoonRabbit.xcodeproj/xcshareddata/xcodecloud/manifest.json) identifies the existing MoonRabbit product. See [Apple’s setup guide](https://developer.apple.com/documentation/xcode/getting-started-with-xcode-cloud) for a new product.
-2. Start **macOS Compatibility** manually on a branch containing [ci_post_clone.sh](../ci_scripts/ci_post_clone.sh) and the shared `MoonRabbitCompatibility` scheme. The workflow has one macOS **Build** action and uses **Latest Release** for both Xcode and macOS. The scheme builds the app without instrumenting SwiftTerm's sandboxed build tool for test coverage. Leave distribution and release credentials out of this workflow.
+2. **macOS Compatibility** builds `main` daily at 3:17 AM Central and checks pull requests targeting `main` when Swift, project, scheme, xcconfig, shell or dependency setup files change. New pushes cancel superseded PR builds. The workflow has one macOS **Build** action using the shared `MoonRabbitCompatibility` scheme and **Latest Release** for Xcode and macOS. The scheme builds the app without instrumenting SwiftTerm's sandboxed build tool for test coverage. Leave distribution and release credentials out of this workflow.
 3. Check the post-clone log and package resolution. The hook runs `scripts/prepare-swiftterm` to populate `.build/Dependencies/SwiftTerm` from `Config/SwiftTermRevision`. Xcode resolves the other packages using the committed `Package.resolved`. To exercise the hook locally, run `CI_PRIMARY_REPOSITORY_PATH="$PWD" ./ci_scripts/ci_post_clone.sh` from the repository root.
-4. After the first successful build, [schedule the workflow](https://developer.apple.com/documentation/xcode/configuring-start-conditions) nightly on `main` once the hook has merged. Try a separate macOS **Test** action with `MoonRabbitAccessibility` manually before scheduling it. Confirm every test in the accessibility selection in `scripts/check` ran and passed. A standard Test action on `MoonRabbit` does not reproduce the fresh test hosts, coverage merge or agent smokes.
-5. Check [compute usage](https://developer.apple.com/xcode-cloud/get-started/) in App Store Connect. The included 25 hours cover 1,500 task-minutes per month across the team. Count parallel actions separately. Budget up to 40 minutes per nightly run and use the remaining time for manual investigations or a weekly beta build when available.
+4. **macOS Accessibility** runs a separate macOS **Test** action with `MoonRabbitAccessibility`. Compare its results with the accessibility selection in `scripts/check`. GitHub Quality still verifies each expected test ran and passed. A standard Test action on `MoonRabbit` does not reproduce the fresh test hosts, coverage merge or agent smokes.
+5. Edit [start conditions](https://developer.apple.com/documentation/xcode/configuring-start-conditions) in **Integrate > Manage Workflows**. The manifest identifies the product. Apple stores the triggers. Check [compute usage](https://developer.apple.com/xcode-cloud/get-started/) in App Store Connect. The included 25 hours cover 1,500 task-minutes per month across the team. Count parallel actions separately.
 
 ### Policy mutation testing
 
@@ -184,7 +186,9 @@ The test runs OpenCode in stock zsh with an isolated profile, its standalone ser
 
 ## Performance diagnostics
 
-When investigating performance, use **Actions > Typing latency > Run workflow** to compare a branch with a baseline. Changes to the benchmark, the SwiftTerm pin, or the session adapter also trigger a comparison. The workflow builds and measures both revisions in the same GetMac VM using Xcode 26.6. [GetMac runner image](https://getmac.io/docs/runner-images/workflow-labels)
+Changes to the benchmark, the SwiftTerm pin, or the session adapter trigger a comparison. To compare another branch with a baseline, use **Actions > Typing latency > Run workflow**. The workflow builds and measures both revisions on the same VM using Xcode 26.6.
+
+The benchmark defaults to GitHub’s `macos-26`. To use [GetMac](https://getmac.io/docs/runner-images/workflow-labels), set the repository variable `TYPING_LATENCY_RUNNER` to `getmac-tahoe` under **Settings > Secrets and variables > Actions > Variables**. Delete the variable to return future runs to GitHub. Other values also select GitHub. Exhausting GetMac credits does not switch runners automatically.
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 

@@ -24,12 +24,12 @@ concurrency:
 
 jobs:
   compare:
-    runs-on: getmac-tahoe
+    runs-on: ${{ vars.TYPING_LATENCY_RUNNER == 'getmac-tahoe' && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      - name: Verify GetMac toolchain
+      - name: Verify pinned Xcode
         shell: bash
         run: |
           developer_dir="$DEVELOPER_DIR"

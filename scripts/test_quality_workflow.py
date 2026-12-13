@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Exercise the inline Bash gates without granting the final job checkout access."""
+"""Check runner selection and exercise the inline Bash gates without checkout access."""
 
 from itertools import takewhile
 from pathlib import Path
@@ -25,6 +25,23 @@ def run_step(name, *, workflow=WORKFLOW, **environment):
         ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
         env=environment, capture_output=True, text=True, timeout=5,
     )
+
+
+class RunnerSelectionTests(unittest.TestCase):
+    def test_latency_defaults_to_github_and_only_accepts_the_getmac_label(self):
+        # GitHub evaluates runs-on before any step runs. Pin the allowed expression directly.
+        workflow = WORKFLOW.with_name("typing-latency.yml").read_text()
+        self.assertEqual(
+            [line.strip() for line in workflow.splitlines() if line.lstrip().startswith("runs-on:")],
+            ["runs-on: ${{ vars.TYPING_LATENCY_RUNNER == 'getmac-tahoe' && 'getmac-tahoe' || 'macos-26' }}"],
+        )
+
+    def test_quality_and_release_workflows_do_not_depend_on_getmac(self):
+        for name in ("quality.yml", "policy-mutation.yml", "signed-build.yml", "release-label.yml"):
+            with self.subTest(workflow=name):
+                workflow = WORKFLOW.with_name(name).read_text()
+                self.assertNotIn("getmac", workflow.lower())
+                self.assertNotIn("TYPING_LATENCY_RUNNER", workflow)
 
 
 class MutationWorkflowTests(unittest.TestCase):
