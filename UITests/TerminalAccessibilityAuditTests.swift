@@ -215,8 +215,15 @@ extension TerminalAccessibilityAuditTests {
     func testSwitchPaneAccessibility() throws {
         let app = try launchFixture(.picker)
         XCTAssertTrue(app.searchFields["Search panes"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Needs Input"].exists)
-        XCTAssertTrue(app.staticTexts["Result Ready"].exists)
+        let rows = app.tables["Terminal panes"].tableRows
+        XCTAssertEqual(rows.count, 2)
+        let left = rows.element(boundBy: 0).staticTexts
+        let right = rows.element(boundBy: 1).staticTexts
+        XCTAssertTrue(left["Agent review"].exists && right["Agent review"].exists)
+        XCTAssertTrue(left["Left pane"].exists && right["Right pane"].exists)
+        XCTAssertTrue(left["Needs Input"].exists && right["Result Ready"].exists)
+        XCTAssertTrue(left["~/worktrees/review/moon-rabbit"].exists)
+        XCTAssertTrue(right["~/worktrees/changes/moon-rabbit"].exists)
         try audit(app)
     }
 

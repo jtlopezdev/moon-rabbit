@@ -13,20 +13,25 @@ final class TerminalPanePicker: NSWindowController {
     private let search = NSSearchField()
     private let table = NSTableView()
     private let feedback = NSTextField(labelWithString: "")
+    private let announce: @MainActor (NSWindow, String) -> Void
     private let reveal: @MainActor (UUID) -> Bool
     private var origin: Origin?
     private var choices: [TerminalPaneChoice] = []
     private var rows: [TerminalPaneChoice] = []
     var isOpen: Bool { origin != nil }
 
-    init(reveal: @escaping @MainActor (UUID) -> Bool) {
+    init(
+        announce: @escaping @MainActor (NSWindow, String) -> Void = announceTerminalStatus,
+        reveal: @escaping @MainActor (UUID) -> Bool
+    ) {
+        self.announce = announce
         self.reveal = reveal
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 330),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.title = "Switch Pane"
-        panel.contentMinSize = NSSize(width: 360, height: 220)
+        panel.contentMinSize = NSSize(width: 320, height: 220)
         panel.isExcludedFromWindowsMenu = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.delegate = self
@@ -105,7 +110,7 @@ final class TerminalPanePicker: NSWindowController {
         feedback.stringValue = message
         feedback.isHidden = message.isEmpty
         guard !message.isEmpty, let window else { return }
-        announceTerminalStatus(in: window, message: message)
+        announce(window, message)
     }
 
     private func makeContent() -> NSView {
