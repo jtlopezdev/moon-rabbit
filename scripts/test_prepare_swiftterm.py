@@ -87,6 +87,18 @@ class PrepareSwiftTermTests(unittest.TestCase):
         self.source.write_text("// unstaged\n")
         self.source.with_name("Additional.swift").write_text("// local\n")
 
+    def test_xcode_cloud_prepares_the_primary_checkout_and_propagates_failures(self):
+        hook = SCRIPTS.parent / "ci_scripts/ci_post_clone.sh"
+        environment = self.environment | {"CI_PRIMARY_REPOSITORY_PATH": str(self.root)}
+        self.pin.write_text(self.next)
+        subprocess.run([hook], cwd=self.root.parent, env=environment, check=True, capture_output=True, timeout=10)
+        self.assertEqual(self.git(self.cache, "rev-parse", "HEAD"), self.next)
+        self.edit_checkout()
+        before = self.snapshot()
+        result = subprocess.run([hook], cwd=self.root.parent, env=environment, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.snapshot(), before)
+
     def test_matching_marker_does_not_hide_edits(self):
         self.edit_checkout()
         self.assert_preserved()

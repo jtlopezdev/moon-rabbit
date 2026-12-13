@@ -84,7 +84,7 @@ jobs:
               exit 1
             fi
           else
-            arguments+=(--debug-only)
+            arguments+=(--debug-without-accessibility)
           fi
           if [[ "$SMOKE_SELECTED" == true ]]; then
             arguments+=(--retain-debug-build)
@@ -228,10 +228,33 @@ jobs:
             ${{ runner.temp }}/claude-smoke.log
             ${{ runner.temp }}/opencode-smoke.log
 
+  accessibility:
+    name: Accessibility UI audits
+    if: github.event_name != 'push' && !inputs.package_preview
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run and verify accessibility tests
+        run: bash scripts/check --accessibility-only 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
+      - name: Save accessibility diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-accessibility-diagnostics-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .build/check.*/Tests-Accessibility.xcresult/
+            .build/check.*/accessibility-test-selection
+            ${{ runner.temp }}/accessibility.log
+
   release:
     name: ${{ github.event_name == 'push' && 'Release, optimized tests, and Debug' || 'Release app and optimized tests' }}
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: ${{ github.event_name == 'push' && 'macos-26' || 'getmac-tahoe' }}
+    runs-on: macos-26
     timeout-minutes: ${{ github.event_name == 'push' && 35 || 20 }}
     outputs:
       main_debug: ${{ steps.main_debug.outcome }}
@@ -359,7 +382,7 @@ jobs:
 
   quality:
     if: always()
-    needs: [debug, release, sequoia, policy_changes, policy_mutation]
+    needs: [debug, accessibility, release, sequoia, policy_changes, policy_mutation]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -367,6 +390,7 @@ jobs:
       - name: Require the expected job results
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
+          ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
           MAIN_DEBUG_RESULT: ${{ needs.release.outputs.main_debug }}
           RELEASE_RESULT: ${{ needs.release.result }}
           SEQUOIA_RESULT: ${{ needs.sequoia.result }}
@@ -376,8 +400,10 @@ jobs:
         run: |
           expected_debug=success
           expected_release=success
+          expected_accessibility=success
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             expected_debug=skipped
+            expected_accessibility=skipped
             if [[ "$GITHUB_REF" != refs/heads/main || "$MAIN_DEBUG_RESULT" != success ]]; then
               echo "::error::Expected successful Debug checks on main, got $MAIN_DEBUG_RESULT."
               exit 1
@@ -389,6 +415,11 @@ jobs:
               exit 1
             fi
             expected_release=skipped
+            expected_accessibility=skipped
+          fi
+          if [[ "$ACCESSIBILITY_RESULT" != "$expected_accessibility" ]]; then
+            echo "::error::Accessibility finished as $ACCESSIBILITY_RESULT. Expected $expected_accessibility."
+            exit 1
           fi
           if [[ "$DEBUG_RESULT" != "$expected_debug" || "$RELEASE_RESULT" != "$expected_release" ]]; then
             echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected $expected_debug and $expected_release."

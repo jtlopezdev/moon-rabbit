@@ -14,7 +14,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --release-only | --release-build-only] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --release-only | --release-build-only] [--retain-debug-build]"
 }
 
 check_bundle_identifier() {
@@ -393,7 +393,7 @@ phase=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--release-only|--release-build-only)
+        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--release-only|--release-build-only)
             [[ "$phase" == all ]] || usage
             phase="${1#--}"
             ;;
@@ -405,14 +405,24 @@ while (( $# > 0 )); do
     esac
     shift
 done
-if "$retain_debug_build" && [[ "$phase" != all && "$phase" != debug-only ]]; then
+run_debug=false
+run_accessibility=false
+run_release=false
+case "$phase" in
+    all) run_debug=true; run_accessibility=true; run_release=true ;;
+    debug-only) run_debug=true; run_accessibility=true ;;
+    debug-without-accessibility) run_debug=true ;;
+    accessibility-only) run_accessibility=true ;;
+    release-only|release-build-only) run_release=true ;;
+esac
+if "$retain_debug_build" && ! "$run_debug"; then
     usage
 fi
 
 mkdir -p .build
 results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
 
-if [[ "$phase" != release-only && "$phase" != release-build-only ]]; then
+if "$run_debug" || [[ "$phase" == lint ]]; then
     check_sources
 fi
 if [[ "$phase" == lint ]]; then
@@ -452,11 +462,13 @@ xcode_options=(
 # Xcode also instruments the SwiftTerm generator. Its plugin sandbox can write to TMPDIR.
 export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
 
-if [[ "$phase" != release-only && "$phase" != release-build-only ]]; then
+if "$run_debug"; then
     check_debug
+fi
+if "$run_accessibility"; then
     check_accessibility
 fi
-if [[ "$phase" != debug-only ]]; then
+if "$run_release"; then
     check_release
     printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 fi
@@ -467,7 +479,7 @@ if "$retain_debug_build"; then
 fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     {
-        if [[ "$phase" != debug-only ]]; then
+        if "$run_release"; then
             printf 'release_app=%s\nrelease_symbols=%s\n' "$checked_app" "$checked_symbols"
         fi
         if [[ "$phase" != release-build-only ]]; then

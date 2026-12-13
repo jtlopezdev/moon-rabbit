@@ -30,7 +30,7 @@ class QualityWorkflowTests(unittest.TestCase):
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
-            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped",
+            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped", "ACCESSIBILITY_RESULT": "skipped",
             "MAIN_DEBUG_RESULT": "success", "RELEASE_RESULT": "success",
             "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
             "POLICY_SELECTED": "", "POLICY_MUTATION_RESULT": "skipped",
@@ -47,12 +47,14 @@ class QualityWorkflowTests(unittest.TestCase):
                 with self.subTest(key=key, result=result):
                     self.gate(1, **{key: result})
         self.gate(1, DEBUG_RESULT="success")
+        self.gate(1, ACCESSIBILITY_RESULT="success")
         self.gate(1, GITHUB_REF="refs/heads/topic")
         self.gate(1, PREVIEW_REQUESTED="true", RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
 
     def test_pr_requires_parallel_debug_and_selected_mutations(self):
         pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/1/merge",
-                  MAIN_DEBUG_RESULT="skipped", DEBUG_RESULT="success", POLICY_SELECTION_RESULT="success")
+                  MAIN_DEBUG_RESULT="skipped", DEBUG_RESULT="success", ACCESSIBILITY_RESULT="success",
+                  POLICY_SELECTION_RESULT="success")
         self.gate(0, **pr, POLICY_SELECTED="false")
         self.gate(0, **pr, POLICY_SELECTED="true", POLICY_MUTATION_RESULT="success")
         self.gate(1, **pr, POLICY_SELECTED="true")
@@ -62,12 +64,21 @@ class QualityWorkflowTests(unittest.TestCase):
                 self.gate(1, **(pr | {key: "skipped"}), POLICY_SELECTED="false")
 
     def test_only_manual_main_preview_skips_release_and_sequoia(self):
-        manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success", MAIN_DEBUG_RESULT="")
+        manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success",
+                      ACCESSIBILITY_RESULT="success", MAIN_DEBUG_RESULT="")
         self.gate(0, **manual)
-        preview = dict(**manual, RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
+        preview = manual | dict(RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
         self.gate(1, **preview)
         self.gate(0, **preview, PREVIEW_REQUESTED="true")
+        self.gate(1, **(preview | dict(ACCESSIBILITY_RESULT="failure")), PREVIEW_REQUESTED="true")
         self.gate(1, **preview, PREVIEW_REQUESTED="true", GITHUB_REF="refs/heads/topic")
+
+    def test_standalone_accessibility_is_required_for_prs_and_regular_manual_runs(self):
+        for event in ("pull_request", "workflow_dispatch"):
+            for result in ("", "failure", "cancelled", "skipped"):
+                with self.subTest(event=event, result=result):
+                    self.gate(1, GITHUB_EVENT_NAME=event, DEBUG_RESULT="success", MAIN_DEBUG_RESULT="skipped",
+                              ACCESSIBILITY_RESULT=result, POLICY_SELECTION_RESULT="success", POLICY_SELECTED="false")
 
     def test_artifact_handoff_requires_an_id_and_the_producing_attempt(self):
         archive = "moon-rabbit-sequoia-2.zip"
