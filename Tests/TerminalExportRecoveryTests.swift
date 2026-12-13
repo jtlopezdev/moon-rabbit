@@ -78,7 +78,13 @@ extension TerminalWindowTests {
         await drainTerminalCallbacks()
         #expect(window.attachedSheet == nil && chooser.proposals == [nil])
         try expectUnchangedFolder(at: destination)
-        #expect(app.delegate.scrollbackExports.failedWriteCount == 1)
+        expectCancelledExportIsIdle(app.delegate.scrollbackExports)
+    }
+
+    private func expectCancelledExportIsIdle(_ exports: TerminalScrollbackExports) {
+        #expect(exports.failedWriteCount == 1)
+        #expect(
+            !exports.deferQuitIfWriting { _ in Issue.record("A cancelled export deferred quit") })
     }
 
     private func expectUnchangedFolder(at destination: URL) throws {
