@@ -39,7 +39,7 @@ extension SequenceExprSyntax {
         // The parser leaves assignments as an unfolded expression sequence.
         // Only a literal right-hand side is decidable here.
         guard elements.count == 3,
-            let member = elements.first?.as(MemberAccessExprSyntax.self),
+            let member = elements.first?.unparenthesized.as(MemberAccessExprSyntax.self),
             accessibleNameMembers.contains(member.declName.baseName.name),
             elements.dropFirst().first?.is(AssignmentExprSyntax.self) == true
         else { return false }
@@ -66,9 +66,9 @@ extension FunctionCallExprSyntax {
             argument(labeled: "notification")?.appKitMemberName(in: "NSAccessibility.Notification")
                 == "announcementRequested"
         else { return false }
-        guard let info = argument(labeled: "userInfo"), !info.is(NilLiteralExprSyntax.self) else {
-            return true
-        }
+        guard let info = argument(labeled: "userInfo")?.unparenthesized,
+            !info.is(NilLiteralExprSyntax.self)
+        else { return true }
         guard let dictionary = info.as(DictionaryExprSyntax.self) else { return false }
         return dictionary.hasMissingOrBlankAnnouncement
     }
@@ -98,6 +98,16 @@ extension DictionaryExprSyntax {
 }
 
 extension ExprSyntax {
+    fileprivate var unparenthesized: ExprSyntax {
+        var expression = self
+        while let tuple = expression.as(TupleExprSyntax.self),
+            tuple.elements.count == 1, let element = tuple.elements.first
+        {
+            expression = element.expression
+        }
+        return expression
+    }
+
     fileprivate var accessibilityInitializerName: String? {
         guard let member = self.as(MemberAccessExprSyntax.self),
             member.declName.baseName.name == "init"
@@ -127,12 +137,8 @@ extension ExprSyntax {
     }
 
     fileprivate var isBlankAccessibilityString: Bool {
-        if let group = self.as(TupleExprSyntax.self), group.elements.count == 1 {
-            return group.elements.first?.expression.isBlankAccessibilityString == true
-        }
-        guard let value = self.as(StringLiteralExprSyntax.self)?.representedLiteralValue else {
-            return false
-        }
+        guard let value = unparenthesized.as(StringLiteralExprSyntax.self)?.representedLiteralValue
+        else { return false }
         return value.unicodeScalars.allSatisfy { scalar in
             let properties = scalar.properties
             return properties.isWhitespace || properties.isDefaultIgnorableCodePoint
@@ -141,7 +147,7 @@ extension ExprSyntax {
     }
 
     fileprivate var isInvalidAnnouncementText: Bool {
-        switch kind {
+        switch unparenthesized.kind {
         case .arrayExpr, .booleanLiteralExpr, .dictionaryExpr, .floatLiteralExpr,
             .integerLiteralExpr, .nilLiteralExpr:
             return true
