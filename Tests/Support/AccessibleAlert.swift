@@ -2,9 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
+
+extension AppFixture {
+    func sendEscape(to window: NSWindow) throws {
+        let event = try keyEvent("\u{1B}", keyCode: UInt16(kVK_Escape), in: window, modifiers: [])
+        application.sendEvent(event)
+    }
+}
 
 extension TerminalWindowTests {
     func accessibleAlertButton(_ title: String, in content: NSView) throws -> NSButton {

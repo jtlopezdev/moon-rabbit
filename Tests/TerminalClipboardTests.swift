@@ -72,7 +72,7 @@ extension TerminalWindowTests {
         try await waitForOutput("paste-ready", in: controller)
         controller.terminal.feed(text: "\u{1B}]7501;state=done\u{7}")
 
-        try await cancelUnsafePastes(in: controller, window: window)
+        try await cancelUnsafePastes(in: controller, window: window, app: app)
         try await awaitIndicator("Result Ready", in: window)
         controller.terminal.pasteText("safe")
         try await waitFor("the sent paste to clear the result") { window.tab.accessoryView == nil }
@@ -126,13 +126,13 @@ extension TerminalWindowTests {
         #expect(!clipboardOutput(controller.terminal).contains("stale-approval"))
     }
 
-    private func cancelUnsafePastes(in controller: TerminalWindowController, window: NSWindow)
-        async throws
-    {
+    private func cancelUnsafePastes(
+        in controller: TerminalWindowController, window: NSWindow, app: AppFixture
+    ) async throws {
         for text in ["discarded\n", "discarded\r", "discarded\r\n"] {
             controller.terminal.pasteText(text)
             let sheet = try #require(window.attachedSheet)
-            window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+            try app.sendEscape(to: sheet)
             try await waitFor("paste dialog closes") { window.attachedSheet == nil }
         }
     }
