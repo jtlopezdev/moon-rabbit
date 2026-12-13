@@ -16,9 +16,15 @@ final class TerminalEventRecorder: LocalProcessTerminalViewDelegate {
     }
 
     var events: [Event] = []
+    private(set) var bells: [BellStyle] = []
     private let session: SwiftTermSession
 
     init(_ session: SwiftTermSession) { self.session = session }
+
+    func bellRang(source: LocalProcessTerminalView, style: BellStyle) {
+        // Keep native tests silent while recording the requests that would play a system beep.
+        bells.append(style)
+    }
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         events.append(.title(title))

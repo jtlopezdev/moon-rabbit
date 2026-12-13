@@ -1,10 +1,37 @@
 import AppKit
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func defaultBellCoalescesABurstWithoutFlashing() async throws {
+        let session = try #require(
+            startupSession(TerminalWindow.defaultContentRect) as? SwiftTermSession)
+        defer { session.close() }
+        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let recorder = TerminalEventRecorder(session)
+        terminal.processDelegate = recorder
+        terminal.wantsLayer = true
+        let layer = try #require(terminal.layer)
+        try #require(terminal.bellStyle.playsSound && !terminal.bellStyle.flashes)
+        terminal.feed(text: "ready")
+        await drainTerminalCallbacks()
+        #expect(recorder.bells.isEmpty)
+
+        terminal.feed(text: String(repeating: "\u{7}", count: 64) + ">")
+        #expect(recorder.bells.isEmpty)
+        // Inspect the layer before the short flash animation could finish.
+        terminal.eventQueue.drain()
+        #expect(recorder.bells == [.sound])
+        #expect(layer.sublayers?.contains { $0.animation(forKey: "visualBell") != nil } != true)
+        await drainTerminalCallbacks()
+        #expect(recorder.bells == [.sound])
+        #expect(terminal.visibleRowsText(0..<1) == ["ready>"])
+        #expect(terminal.accessibilityValue() as? String == "ready>")
+    }
+
     @Test
     func terminalAttentionSamplesTheAppsActualActivation() {
         let environment = TerminalAttentionEnvironment()
