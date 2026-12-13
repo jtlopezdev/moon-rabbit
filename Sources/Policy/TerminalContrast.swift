@@ -42,7 +42,14 @@ extension TerminalContrast {
 }
 
 extension TerminalThemePalette {
-    func focusEdge(dark: Bool, against backing: TerminalContrast) -> UInt32 {
+    func indicatorColors(dark: Bool, against backing: TerminalContrast) -> (
+        fill: UInt32, text: UInt32
+    ) {
+        let fill = indicatorFill(dark: dark, against: backing)
+        return (fill, contrastingBackground(against: TerminalContrast(fill)))
+    }
+
+    private func indicatorFill(dark: Bool, against backing: TerminalContrast) -> UInt32 {
         let preferred = dark ? accent.dark : accent.light
         let ink = TerminalContrast(preferred)
         // OSC 11 can supply 16-bit channels. An 8-bit backing can cross the cutoff.
@@ -51,6 +58,10 @@ extension TerminalThemePalette {
             return preferred
         }
         // Every theme's background pair spans at least 9:1, so one ink reaches 3:1.
+        return contrastingBackground(against: backing)
+    }
+
+    private func contrastingBackground(against backing: TerminalContrast) -> UInt32 {
         let lightRatio = TerminalContrast(background.light).ratio(against: backing)
         let darkRatio = TerminalContrast(background.dark).ratio(against: backing)
         return lightRatio > darkRatio ? background.light : background.dark

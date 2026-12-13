@@ -61,7 +61,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func launchFixture(_ mode: TerminalFixtureMode = .terminal) throws -> XCUIApplication {
+    func launchFixture(_ mode: TerminalFixtureMode = .terminal, script: String? = nil) throws
+        -> XCUIApplication
+    {
         continueAfterFailure = false
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
@@ -75,6 +77,7 @@ extension TerminalAccessibilityAuditTests {
             "-ApplePersistenceIgnoreState", "YES",
         ]
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
+        app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script
         if mode == .mixedDrag {
             app.launchEnvironment["MOON_RABBIT_MIXED_DRAG"] = "1"
             app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = mixedFileDragScript

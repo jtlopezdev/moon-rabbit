@@ -104,28 +104,28 @@ extension TerminalWindowTests {
     }
 
     @Test(arguments: [SplitDirection.right, .below], [0.001, 0.999])
-    func nearCollapsedRestoredSplitsFitAVisibleTerminalGrid(
+    func nearCollapsedRestoredSplitsFitAVisibleTerminalGridAndFind(
         direction: SplitDirection, fraction: Double
     ) throws {
         let defaults = AppFixture.isolatedDefaults()
         let saved = TerminalWorkspaceSnapshot.Split(
-            direction: direction, directory: "/private/etc", selectsSecondary: false,
+            direction: direction, directory: "/private/etc", selectsSecondary: fraction > 0.5,
             dividerFraction: fraction)
-        try seedWorkspace(
-            .init(groups: [.init(directories: ["/private/var"], selectedTab: 0, splits: [0: saved])]
-            ),
-            in: defaults)
+        let group = TerminalWorkspaceSnapshot.Group(
+            directories: ["/private/var"], selectedTab: 0, splits: [0: saved])
+        try seedWorkspace(.init(groups: [group]), in: defaults)
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
         let tab = try #require(app.delegate.controllers.first)
         try #require(tab.paneViews.count == 2)
-        let terminal = try #require(
-            tab.paneViews[fraction < 0.5 ? 0 : 1] as? LocalProcessTerminalView)
+        let terminal = tab.terminal
+        try #require(terminal === tab.paneViews[fraction < 0.5 ? 0 : 1])
         let split = try #require(terminal.superview?.superview as? NSSplitView)
         let gridSize = terminal.getOptimalFrameSize().size
-        #expect(terminal.bounds.width >= gridSize.width)
-        #expect(terminal.bounds.height >= gridSize.height)
+        #expect(
+            terminal.bounds.width >= gridSize.width && terminal.bounds.height >= gridSize.height)
         #expect(abs(try splitGeometry(in: split).fraction - fraction) < 0.20)
+        try expectFindAtLimit(in: terminal, app: app)
     }
 
     private func seedSplitWorkspaceTabs(in defaults: UserDefaults) {

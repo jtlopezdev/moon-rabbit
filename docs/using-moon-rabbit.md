@@ -8,6 +8,8 @@ Drop a folder onto Moon Rabbit’s Dock icon to open a new window there. From an
 
 Each tab holds one or two panes. New tabs and splits use the active shell’s local folder when available, falling back to your home folder. Hover over a tab to see the active pane’s folder. Choose **Window > Rename Tab…** to keep the same name as you change folders or switch panes. Clear the name to restore automatic titles.
 
+To resize a split without dragging the divider, choose **Window > Grow Pane** or **Window > Shrink Pane**. Both commands act on the focused pane. Press **⌘⇧O** to focus the other pane.
+
 To find a pane across windows, press **⌘⇧P**. You can combine search terms. For example, `review left` can find the left pane of a tab named Review. Panes that need input appear first, followed by ready results. Use the arrow keys and Return to choose a pane, or Escape to go back.
 
 ## Keyboard shortcuts
@@ -71,6 +73,7 @@ Choose **Moon Rabbit > Enable Desktop Notifications…** to allow alerts. When t
 
 ## Files, clipboard, and input
 
+- **Insert paths** with **Edit > Insert File Paths…**. Choose one or more files or folders, then choose **Insert**. Moon Rabbit quotes their paths in the focused pane and leaves the command for you to finish.
 - **Drop files** from Finder or drag the floating macOS screenshot thumbnail into a pane to insert paths in drag order. Wait for the paths to appear before typing. New input cancels a pending drop. If your agent treats images as attachments, wait for the attachment to appear before sending your prompt.
 - **Open relative paths** with Command-click. If the local shell hasn’t reported its folder, review the full path before opening it.
 - **Clipboard access** requires confirmation for pastes Moon Rabbit flags as unsafe. If a program asks to read the clipboard, choose **Allow Once** to share its current contents. Programs can copy to the clipboard from the focused pane in the active window.

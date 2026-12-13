@@ -9,12 +9,16 @@ extension TerminalTheme {
     var attentionColor: NSColor { color(palette.attention) }
     var accentColor: NSColor { color(palette.accent) }
 
-    func focusEdgeColor(against backing: NSColor, appearance: NSAppearance) -> NSColor {
-        guard let rgb = backing.usingColorSpace(.sRGB) else { return accentColor }
+    func indicatorColors(against backing: NSColor, appearance: NSAppearance)
+        -> (fill: NSColor, text: NSColor)
+    {
+        guard let rgb = backing.usingColorSpace(.sRGB) else {
+            return (accentColor, backgroundColor)
+        }
         let contrast = TerminalContrast(
             red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)
-        return Self.color(
-            rgb: palette.focusEdge(dark: appearance.usesDarkPalette, against: contrast))
+        let colors = palette.indicatorColors(dark: appearance.usesDarkPalette, against: contrast)
+        return (Self.color(rgb: colors.fill), Self.color(rgb: colors.text))
     }
 
     private func color(_ ink: TerminalThemePalette.Ink) -> NSColor {

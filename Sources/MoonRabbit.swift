@@ -17,9 +17,8 @@ enum MoonRabbit {
             if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
         #endif
         TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
-        let delegate = TerminalApplicationDelegate(launchPlan: startupLaunchPlan()) {
-            SwiftTermSession(frame: $0)
-        }
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: startupLaunchPlan(), makeSession: startupSession)
         delegate.updater = TerminalUpdater(
             feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
         let notificationCenter = TerminalNotificationCenter()
@@ -57,6 +56,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     let fontMenu: TerminalFontMenu
     var terminalAttention = TerminalAttentionEnvironment()
     var windowSelection = { TerminalWindowSelection.read(in: .shared) }
+    var chooseFilePaths: FilePathChooser = { NSOpenPanel().choosePaths(in: $0, reply: $1) }
     private(set) var controllers: [TerminalWindowController] = []
     var isRunning: Bool { if case .running = lifecycle { true } else { false } }
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
