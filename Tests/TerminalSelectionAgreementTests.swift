@@ -134,17 +134,40 @@ extension TerminalWindowTests {
         try #require(pane.selectionPasteboard === board)
         let before = board.changeCount
         let selected = try extendSelectionIntoHistory(in: pane, board: board)
-        expectSelectedHistory(selected, in: pane)
+        #expect(try firstHistoryRow(in: pane) == selected.row)
+        expectSelectedHistory(selected.text, in: pane)
         #expect(board.changeCount == before)
         #expect(window.firstResponder === pane)
-        try expectFreshCopy(selected, in: window, app: app, board: board)
+        try expectFreshCopy(selected.text, in: window, app: app, board: board)
+        try await expectSelectionStopped(selected, in: pane, board: board)
+    }
+
+    private func expectSelectionStopped(
+        _ selected: (row: Int, text: String), in pane: LocalProcessTerminalView,
+        board: NSPasteboard
+    ) async throws {
+        let copied = board.changeCount
         await drainTerminalCallbacks()
-        expectSelectedHistory(selected, in: pane)
+        try verifyStationaryHistory(selected, in: pane)
+        #expect(board.changeCount == copied)
+        #expect(board.string(forType: .string) == selected.text)
+    }
+
+    private func verifyStationaryHistory(
+        _ selected: (row: Int, text: String), in pane: LocalProcessTerminalView
+    ) throws {
+        // Keep processing the same run-loop mode for two more 50 ms scroll intervals.
+        let deadline = ContinuousClock.now + .milliseconds(120)
+        while ContinuousClock.now < deadline {
+            RunLoop.current.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.01))
+        }
+        #expect(try firstHistoryRow(in: pane) == selected.row)
+        expectSelectedHistory(selected.text, in: pane)
     }
 
     private func extendSelectionIntoHistory(
         in pane: LocalProcessTerminalView, board: NSPasteboard
-    ) throws -> String {
+    ) throws -> (row: Int, text: String) {
         let cell = try #require(pane.cellDimension)
         let start = NSPoint(x: 4.5 * cell.width, y: pane.bounds.maxY - 3.5 * cell.height)
         let top = NSPoint(x: 0.5 * cell.width, y: pane.bounds.maxY - 0.5 * cell.height)
@@ -157,7 +180,7 @@ extension TerminalWindowTests {
             let second = try self.waitForSelectionScroll(
                 in: pane, before: first.row, anchor: anchor)
             #expect(board.changeCount == before)
-            return second.text
+            return second
         }
     }
 
