@@ -11,13 +11,15 @@ extension TerminalWindowTests {
         defer { app.close() }
         let terminal = try #require(app.delegate.controllers.first?.terminal)
         let window = try #require(terminal.window)
-        try await waitFor("the reversed default foreground in the window chrome") {
+        try await waitFor("the reversed default foreground in the terminal margins") {
             window.backgroundColor.usingColorSpace(.sRGB)
                 == TerminalTheme.moonRabbit.foregroundColor.usingColorSpace(.sRGB)
         }
 
+        try expectTitlebarBackground(.moonRabbit, in: window)
         let theme = TerminalTheme.mercuryMist
         try selectTheme(theme, in: themeMenu(in: app))
+        try expectTitlebarBackground(theme, in: window)
         let foreground = theme.foregroundColor.usingColorSpace(.sRGB)
         #expect(window.backgroundColor.usingColorSpace(.sRGB) == foreground)
         let layerColor = try #require(terminal.layer?.backgroundColor)
@@ -28,6 +30,34 @@ extension TerminalWindowTests {
         try await waitFor("the shell background after turning off reverse video") {
             window.backgroundColor.usingColorSpace(.sRGB) == restored
         }
+        try expectTitlebarBackground(theme, in: window)
+    }
+
+    @Test
+    func themeMenuInvalidatesTheTitlebarOverAFixedProgramBackground() async throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        controller.terminal.feed(text: "\u{1b}]11;#2468AC\u{7}")
+        let fixed = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
+        try await waitFor("the program background") {
+            window.backgroundColor.usingColorSpace(.sRGB) == fixed
+        }
+        let menu = try themeMenu(in: app)
+        let backing = try expectTitlebarBackground(.moonRabbit, in: window)
+        // Isolate this view's invalidation from the rest of the window.
+        backing.wantsLayer = true
+        window.display()
+        let layer = try #require(backing.layer)
+        layer.displayIfNeeded()
+        try #require(!layer.needsDisplay())
+        try selectTheme(.moonRabbit, in: menu)
+        #expect(!layer.needsDisplay())
+        try selectTheme(.mercuryMist, in: menu)
+        #expect(window.backgroundColor.usingColorSpace(.sRGB) == fixed)
+        #expect(layer.needsDisplay())
+        try expectTitlebarBackground(.mercuryMist, in: window)
     }
 
     private var reversedBackgroundFixture: ShellLaunchPlan {

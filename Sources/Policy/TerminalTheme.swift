@@ -9,10 +9,10 @@ struct TerminalTheme: RawRepresentable, CaseIterable, Equatable {
     static let moonRabbit = Self(
         "moonRabbit", "Moon Rabbit",
         palette: .init(
-            foreground: (light: 0x403555, dark: 0xf4eafa),
-            background: (light: 0xf6f0fa, dark: 0x23263f),
-            attention: (light: 0xa34370, dark: 0xf4aac9),
-            accent: (light: 0x92652a, dark: 0xebc987)))
+            foreground: (light: 0x412d55, dark: 0xf7e8fa),
+            background: (light: 0xf9edf6, dark: 0x201d3b),
+            attention: (light: 0xa83268, dark: 0xff99bc),
+            accent: (light: 0x895611, dark: 0xffd47d)))
 
     static let mercuryMist = Self(
         "mercuryMist", "Mercury Mist",

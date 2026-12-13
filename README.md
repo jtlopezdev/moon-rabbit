@@ -23,7 +23,7 @@ Run a coding agent in one pane and keep another open for your shell commands. Wh
 
 Press **⌘⇧U** to jump to the next waiting pane across tabs and windows. If you’re searching in the only waiting pane, the shortcut returns the keyboard to the terminal and keeps your Find query. If nothing needs input, focus stays where it is.
 
-**Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In every theme, a rabbit on the tab means **Needs Input** and a sparkle means **Result Ready**.
+**Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In every theme, a rabbit-eared question bubble on the tab means **Needs Input** and an open envelope means **Result Ready**.
 
 The Dock badge counts panes that need input. Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission for alerts. When the app is in the background, Moon Rabbit can send a notification with the tab or folder name for a new **Needs Input** or **Result Ready** status. Terminal programs can also send alerts when their pane is out of view. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.
 
@@ -53,7 +53,7 @@ Drop an image file or the floating macOS screenshot thumbnail into the pane to i
 - **Output and running commands.** Each pane keeps up to 20,000 lines of past output, even after the shell exits. Moon Rabbit asks before closing or quitting when it detects a foreground command, a program that replaced the login shell, a suspended job, or a tool waiting for you. If the job changes while you decide or while an export finishes, Moon Rabbit asks again.
 - **File paths.** Drop a file from Finder into a shell pane to paste its path.
 - **Terminal bells.** A bell from an inactive pane marks its tab until you view that pane. An unread bell also requests Dock attention once when Moon Rabbit is in the background.
-- **Themes.** Choose a theme from **View > Theme**. Moon Rabbit remembers your choice and follows your Mac’s light or dark appearance.
+- **Themes.** Choose a theme from **View > Theme**. Moon Rabbit remembers your choice and follows your Mac’s light or dark appearance. The title and tab bars keep the theme background even when a program changes the terminal colors.
 - **Terminal font.** Choose a monospace font installed on your Mac from **View > Terminal Font**. Moon Rabbit remembers the family across launches and keeps each pane’s text size when you change it.
 - **Secure Keyboard Entry.** Choose **Moon Rabbit > Secure Keyboard Entry** to protect keystrokes from system event monitors while a terminal pane has keyboard focus. A dash in the menu means protection is suspended or a change is pending. The setting starts off each time you launch Moon Rabbit.
 

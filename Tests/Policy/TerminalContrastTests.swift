@@ -48,25 +48,32 @@ struct TerminalContrastTests {
     @Test
     func focusEdgeRequiresContrastBeforeAndAfterPixelRounding() {
         let palette = TerminalTheme.moonRabbit.palette
-        let gray = 0x7313 / 65535.0
-        let losesContrast = TerminalContrast(red: gray, green: gray, blue: gray)
-        let gainsContrast = TerminalContrast(
-            red: 0x5ace / 65535.0, green: 0x79ed / 65535.0, blue: 0x70e4 / 65535.0)
+        let losesContrast = TerminalContrast(
+            red: 0x8811 / 65535.0, green: 0x7801 / 65535.0, blue: 0x7801 / 65535.0)
+        let gray = 0x7be8 / 65535.0
+        let gainsContrast = TerminalContrast(red: gray, green: gray, blue: gray)
         let accent = TerminalContrast(palette.accent.dark)
         #expect(accent.ratio(against: losesContrast) > 3)
+        #expect(accent.ratio(against: TerminalContrast(0x887878)) < 3)
         #expect(accent.ratio(against: gainsContrast) < 3)
-        #expect(palette.focusEdge(dark: true, against: losesContrast) == palette.background.light)
-        #expect(palette.focusEdge(dark: true, against: gainsContrast) == palette.background.light)
+        #expect(accent.ratio(against: TerminalContrast(0x7b7b7b)) > 3)
+        #expect(palette.focusEdge(dark: true, against: losesContrast) == palette.background.dark)
+        #expect(palette.focusEdge(dark: true, against: gainsContrast) == palette.background.dark)
     }
 
     @Test
     func focusEdgeChecksUnroundedRatiosAndChoosesTheStrongerThemeInk() {
         let palette = TerminalTheme.moonRabbit.palette
-        #expect(palette.focusEdge(dark: true, against: TerminalContrast(0x727272)) == 0xebc987)
-        #expect(palette.focusEdge(dark: true, against: TerminalContrast(0x737373)) == 0xf6f0fa)
-        #expect(palette.focusEdge(dark: false, against: TerminalContrast(0x252525)) == 0x92652a)
-        #expect(palette.focusEdge(dark: false, against: TerminalContrast(0x262626)) == 0xf6f0fa)
-        #expect(palette.focusEdge(dark: false, against: TerminalContrast(0x808080)) == 0x23263f)
+        let cases: [(dark: Bool, backing: UInt32, expected: UInt32)] = [
+            (true, 0x7b7b7b, palette.accent.dark),
+            (true, 0x7c7c7c, palette.background.dark),
+            (false, 0x131313, palette.accent.light),
+            (false, 0x141414, palette.background.light),
+            (false, 0x808080, palette.background.dark),
+        ]
+        for (dark, backing, expected) in cases {
+            #expect(palette.focusEdge(dark: dark, against: TerminalContrast(backing)) == expected)
+        }
     }
 
     @Test(arguments: TerminalTheme.allCases, [false, true])

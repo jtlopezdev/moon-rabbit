@@ -19,6 +19,20 @@ extension NSWindowTab {
     }
 }
 
+// Programs can change the pane background to any color. Keep the native title and tabs
+// over the theme background, even during reverse video or an OSC 11 override.
+final class TerminalTitlebarBackground: NSView {
+    override func draw(_: NSRect) {
+        guard let window = window as? TerminalWindow else { return }
+        window.theme.backgroundColor.setFill()
+        // The dirty rectangle can extend past the safe-area boundary into the split divider.
+        bounds.fill()
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+}
+
 final class TerminalTitlebar: NSView {
     private let label = NSTextField(labelWithString: "")
 

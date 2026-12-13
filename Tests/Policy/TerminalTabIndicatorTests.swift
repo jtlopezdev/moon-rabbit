@@ -34,14 +34,25 @@ struct TerminalTabIndicatorTests {
     func statusMarksHaveDistinctFourteenPointSilhouettes() {
         let completed = TerminalBadgePixels.resultReady.rows
         let waiting = TerminalBadgePixels.needsInput.rows
-        // The rabbit’s two ears reach the top. The sparkle’s rays cross at the center.
-        #expect(waiting.first == "...##....##...")
-        #expect(completed.contains("...#########.."))
         #expect(completed != waiting)
+        // The question bubble has two ears, a cutout hook and dot, and a left-hand tail.
+        #expect(waiting.first == "..##......##..")
+        #expect(
+            waiting.dropFirst(4).starts(with: [
+                ".####....####.", "####..##..####", "########..####", "#######..#####",
+                "######..######",
+            ]))
+        #expect(waiting.contains(".#####..#####."))
+        #expect(waiting.last == "..#...........")
+        // A lined sheet projects above the open envelope's two corners.
+        #expect(
+            completed.dropFirst().starts(with: [
+                "..##########..", "..##......##..", "..##########..",
+            ]))
+        #expect(completed.contains("#..########..#"))
+        #expect(completed.contains("#####....#####"))
         for rows in [completed, waiting] {
             #expect(rows.count == 14)
-            #expect(rows.joined().contains("#"))
-            #expect(rows.joined().contains("."))
             #expect(rows.allSatisfy { $0.utf8.count == 14 && $0.allSatisfy { ".#".contains($0) } })
         }
     }

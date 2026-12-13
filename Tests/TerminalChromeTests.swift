@@ -100,6 +100,7 @@ extension TerminalWindowTests {
         try await waitFor("the native tab row to close with the second tab") {
             first.tabGroup?.isTabBarVisible != true
         }
+        try expectTitlebarBackground(.moonRabbit, in: first)
     }
 
     @Test
@@ -157,7 +158,7 @@ extension TerminalWindowTests {
         throws
     {
         let window = try #require(controller.window)
-        #expect(!window.titlebarAppearsTransparent)
+        try expectTitlebarBackground(.moonRabbit, in: window)
         let content = try #require(window.contentView)
         content.layoutSubtreeIfNeeded()
         let terminalFrame = controller.terminal.convert(controller.terminal.bounds, to: content)
