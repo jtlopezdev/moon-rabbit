@@ -53,10 +53,15 @@ extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases, [false, true])
     func terminalRendersStyledTextAtMinimumContrast(_ theme: TerminalTheme, dark: Bool) async throws
     {
-        let app = AppFixture(shellFixture(contrastShell))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        // Keep native geometry for accessibility without presenting a window for each sample.
+        let controller = TerminalWindowController()
         let window = try #require(controller.window)
+        defer {
+            controller.window?.close()
+            #expect(controller.activePane.session.isClosed)
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+        controller.activePane.session.launch(shellFixture(contrastShell))
         let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
         window.appearance = appearance
         controller.applyTheme(theme)
@@ -67,6 +72,7 @@ extension TerminalWindowTests {
             (terminal.accessibilityValue() as? String)?.contains("contrast-ready") == true
                 && appearanceMatches(appearance, in: controller, theme: theme)
         }
+        #expect(!window.isVisible)
         // Use the normal frame preparation path without waiting for a visible display link.
         let viewState = try #require(terminal.captureFrameViewState())
         _ = terminal.prepareFrame(viewState: viewState)
