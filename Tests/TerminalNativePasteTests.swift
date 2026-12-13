@@ -24,8 +24,7 @@ extension TerminalWindowTests {
 
         try pasteThroughMenu(in: window, app: app)
         if !bracketed {
-            let sheet = try #require(window.attachedSheet)
-            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            try await answerClipboardPrompt(.paste, allow: true, in: window)
         }
         #expect(window.attachedSheet == nil)
         try await expectOnlyOnePaste(in: terminal)
