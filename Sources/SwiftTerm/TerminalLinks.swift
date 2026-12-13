@@ -5,7 +5,7 @@ import AppKit
 import SwiftTerm
 
 @MainActor
-final class TerminalLinks {
+final class TerminalLinks: NSObject {
     private enum AlertLifetime {
         case shell
         case pane
@@ -109,6 +109,7 @@ final class TerminalLinks {
         text.font = label.font
         text.setAccessibilityLabel("File path")
         text.string = path
+        text.delegate = self
         return scroll
     }
 
@@ -139,5 +140,16 @@ final class TerminalLinks {
     func deactivate() {
         terminal = nil
         dismiss()
+    }
+}
+
+extension TerminalLinks: NSTextViewDelegate {
+    // The read-only destination otherwise consumes Return as a newline.
+    func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard command == #selector(NSResponder.insertNewline(_:)),
+            let cancel = textView.window?.defaultButtonCell
+        else { return false }
+        cancel.performClick(textView)
+        return true
     }
 }
