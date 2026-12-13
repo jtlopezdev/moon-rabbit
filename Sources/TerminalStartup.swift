@@ -39,6 +39,20 @@ func startupLaunchPlan() -> ShellLaunchPlan {
 #if MOON_RABBIT_ACCESSIBILITY_TESTS
     import AppKit
 
+    @MainActor
+    func accessibilityScrollbackChooser() -> ScrollbackDestinationChooser {
+        guard let path = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_EXISTING_EXPORT"]
+        else { return chooseScrollbackExportDestination }
+        let fixture = URL(fileURLWithPath: path)
+        return { window, _, reply in
+            // Exercise the native replacement prompt. Even an unexpected approval
+            // can write only to the existing file owned by this test.
+            chooseScrollbackExportDestination(window, previous: fixture) { destination in
+                reply(destination == nil ? nil : fixture)
+            }
+        }
+    }
+
     private let accessibilityShellScript = #"""
         printf '\033]0;Accessibility fixture\007fixture ready\nreview target 314159\n'
         while IFS= read -r command; do

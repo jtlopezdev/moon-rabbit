@@ -19,6 +19,15 @@ enum TerminalFixtureMode {
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
+    func temporaryFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    @MainActor
     func openAboutPanel(in app: XCUIApplication) -> XCUIElement {
         let applicationMenu = app.menuBars.menuBarItems.element(boundBy: 1)
         applicationMenu.click()
@@ -86,7 +95,8 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func launchFixture(
-        _ mode: TerminalFixtureMode = .terminal, script: String? = nil, clipboardName: String? = nil
+        _ mode: TerminalFixtureMode = .terminal, script: String? = nil,
+        clipboardName: String? = nil, existingExport: URL? = nil
     ) throws
         -> XCUIApplication
     {
@@ -105,6 +115,7 @@ extension TerminalAccessibilityAuditTests {
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script
         app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
+        app.launchEnvironment["MOON_RABBIT_AUDIT_EXISTING_EXPORT"] = existingExport?.path
         if mode == .mixedDrag {
             app.launchEnvironment["MOON_RABBIT_MIXED_DRAG"] = "1"
             app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = mixedFileDragScript

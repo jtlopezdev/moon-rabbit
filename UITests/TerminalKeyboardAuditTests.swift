@@ -145,7 +145,7 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func expectReplies(_ commands: [String], in pane: XCUIElement) throws {
+    func expectReplies(_ commands: [String], in pane: XCUIElement) throws {
         let text = try XCTUnwrap(pane.value as? String)
         let responses = text.components(separatedBy: "\n").filter {
             $0.hasPrefix("fixture received ")

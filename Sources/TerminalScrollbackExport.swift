@@ -17,7 +17,11 @@ final class TerminalScrollbackExports {
     private var writesInProgress = 0
     private var quitReply: TerminalCloseConfirmation.Reply?
     private(set) var failedWriteCount: UInt64 = 0
-    var chooseDestination: ScrollbackDestinationChooser = chooseScrollbackExportDestination
+    #if MOON_RABBIT_ACCESSIBILITY_TESTS
+        var chooseDestination = accessibilityScrollbackChooser()
+    #else
+        var chooseDestination: ScrollbackDestinationChooser = chooseScrollbackExportDestination
+    #endif
     var isDeferringQuit: Bool { quitReply != nil }
 
     func present(_ snapshot: Data, in window: NSWindow, retrying previous: URL? = nil) {
