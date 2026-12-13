@@ -78,6 +78,7 @@ extension TerminalWindowTests {
                 try await Task.sleep(for: .seconds(30))
             },
             foregroundJob: { TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11) })
+        terminal.setHostEventReceiver(try #require(attention?.receiver))
         terminal.feed(text: "\u{1b}]7501;state=blocked\u{7}")
         try #require(attention?.attentionEpisodes[.needsInput] != nil)
         attention?.watch()

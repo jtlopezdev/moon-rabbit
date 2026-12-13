@@ -154,7 +154,7 @@ extension TerminalWindowTests {
         let fraction = try setOffCenterDivider(in: split)
         let reaped = Mutex(false)
         sessions.created[0].childReaped = { reaped.withLock { $0 } }
-        let previous = Data("previous workspace".utf8)
+        let previous = Data(#"{"version":1,"directories":["/private/etc"],"selectedTab":0}"#.utf8)
         defaults.set(previous, forKey: "terminalWorkspace")
         try timeOutQuit(app)
         #expect(defaults.data(forKey: "terminalWorkspace") == previous)
