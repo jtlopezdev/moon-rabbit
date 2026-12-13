@@ -23,10 +23,7 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     private func makeFileFolder(longPath: Bool) throws -> URL {
-        let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
-        addTeardownBlock { try FileManager.default.removeItem(at: base) }
+        let base = try temporaryFolder()
         guard longPath else { return base }
         let part = String(repeating: "W", count: 180)
         let deep = base.appendingPathComponent(part).appendingPathComponent(part)
