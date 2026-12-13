@@ -81,7 +81,7 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         let message =
             switch status {
             case .notFound: "No matches"
-            case .message(let message): message
+            case .message(let message): options.regex ? "\(message). Turn it off." : message
             case .none, .found, .matches: ""
             }
         guard feedback.stringValue != message else { return }

@@ -99,9 +99,11 @@ final class TerminalPaneChrome: NSView {
 
     override func layout() {
         super.layout()
+        // In a short stacked pane, give Find and one line of feedback room before adding padding.
+        let verticalPadding = max(0, (bounds.height - 52) / 2)
         let frame = bounds.insetBy(
             dx: min(Self.horizontalInset, bounds.width / 2),
-            dy: min(Self.verticalInset, bounds.height / 2))
+            dy: min(Self.verticalInset, verticalPadding))
         if terminal.frame != frame { terminal.frame = frame }
     }
 }
