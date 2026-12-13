@@ -188,7 +188,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct PanePickerControls {
+struct PanePickerControls {
     let picker: TerminalPanePicker
     let panel: NSWindow
     let search: NSSearchField

@@ -7,14 +7,14 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func longPickerLabelsLeaveRoomForSplitPositionAndStatus() throws {
+    @Test(arguments: [CGFloat(280), 296, 336])
+    func longPickerLabelsLeaveRoomForSplitPositionAndStatus(width: CGFloat) throws {
         let folder = "~/" + String(repeating: "worktree/", count: 28) + "repository"
         let choice = TerminalPaneChoice(
             id: UUID(), title: String(repeating: "Long title ", count: 20), folder: folder,
             position: "Right pane", status: .resultReady, canReveal: false)
         let cell = TerminalPanePickerCell(choice)
-        let bounds = CGRect(x: 0, y: 0, width: 336, height: 46)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: 46)
         cell.frame = bounds
         cell.layoutSubtreeIfNeeded()
         let stack = try #require(cell.subviews.first as? NSStackView)
