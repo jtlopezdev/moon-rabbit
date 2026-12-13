@@ -114,7 +114,7 @@ extension TerminalWindowTests {
         try expectFindAtLimit(in: controller.terminal, app: app)
     }
 
-    private func expectFindAtLimit(in pane: LocalProcessTerminalView, app: AppFixture) throws {
+    func expectFindAtLimit(in pane: LocalProcessTerminalView, app: AppFixture) throws {
         let window = try #require(pane.window)
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

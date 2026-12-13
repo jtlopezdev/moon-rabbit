@@ -133,7 +133,7 @@ final class TerminalWindow: NSWindow {
         guard let current = split.primaryExtent else { return nil }
         return split.position(
             for: .resize(action, primary: primary, from: current),
-            minimumViewportSizes: minimumViewportSizes + [TerminalPaneChrome.findViewport])
+            minimumViewportSizes: minimumViewportSizes)
     }
 
     func setDividerPosition(_ position: CGFloat?) {

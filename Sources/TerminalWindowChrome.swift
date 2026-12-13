@@ -73,15 +73,15 @@ final class TerminalTitlebar: NSView {
 }
 
 final class TerminalPaneChrome: NSView {
-    // Keep the editable part of Find and one line of feedback inside a resized pane.
-    static let findViewport = CGSize(width: 96, height: 52)
+    // Keep the editable part of Find and one line of feedback inside a restored or resized pane.
+    private static let findViewport = CGSize(width: 96, height: 52)
     private static let horizontalInset: CGFloat = 14
     private static let verticalInset: CGFloat = 11
 
     static func minimumPaneExtent(for direction: SplitDirection, viewportExtent: CGFloat) -> CGFloat
     {
         let inset = direction.usesVerticalDivider ? horizontalInset : verticalInset
-        return 2 * inset + max(1, viewportExtent)
+        return 2 * inset + max(direction.extent(in: findViewport), viewportExtent)
     }
 
     private let terminal: NSView
