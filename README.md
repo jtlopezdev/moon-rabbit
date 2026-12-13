@@ -16,8 +16,6 @@ If a coding agent needs an answer while you’re working elsewhere, press **⌘�
   <img src="docs/images/moon-rabbit-terminal.png" alt="Moon Rabbit showing Git history and test results side by side. The Documentation tab has a Result Ready envelope and Code review has a Needs Input question bubble.">
 </picture>
 
-*In this build from source, the envelope marks a finished task and the question bubble marks a waiting agent. The default theme in 0.4.0 uses a star and a rabbit instead.*
-
 ## Get started
 
 1. Under **Assets** on the [release page](https://github.com/jtlopezdev/moon-rabbit/releases/latest), download **Moon Rabbit for Apple silicon (.dmg)**. Open it and drag **Moon Rabbit.app** to **Applications**.
