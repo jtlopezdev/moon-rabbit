@@ -66,6 +66,7 @@ extension TerminalWindowTests {
             !field.visibleRect.isEmpty
                 && terminal.bounds.contains(field.convert(field.bounds, to: terminal)))
         #expect(terminal.accessibilitySelectedText() == target)
+        #expect(terminal.getSelection() == target)
         try app.type("\u{1B}", keyCode: UInt16(kVK_Escape), in: editor)
         #expect(bar.isHidden)
         #expect(window.firstResponder === terminal)
@@ -117,8 +118,10 @@ extension TerminalWindowTests {
 }
 
 extension TerminalWindowTests {
-    @Test
-    func doubledTextReflowsAndFindReturnsToTheNarrowSplitForEditing() async throws {
+    @Test(arguments: [NSScroller.Style.legacy, .overlay])
+    func doubledTextReflowsAndFindReturnsToTheNarrowSplitForEditing(scroller: NSScroller.Style)
+        async throws
+    {
         let find = NSPasteboard.withUniqueName()
         defer { find.releaseGlobally() }
         let app = AppFixture(shellFixture(zoomedPrompt))
@@ -127,6 +130,7 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         let left = controller.terminal
         let right = try app.splitRight(in: controller)
+        right.scrollerStyle = scroller
         right.findPasteboard = find
         try await waitFor("both split prompts") {
             [left, right].allSatisfy {
