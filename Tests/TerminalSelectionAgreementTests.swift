@@ -54,7 +54,7 @@ extension TerminalWindowTests {
         try expectAccessibleMiddle(in: terminal, text: text, columns: columns, cell: cell)
     }
 
-    private func expectFreshCopy(
+    func expectFreshCopy(
         _ text: String, in window: NSWindow, app: AppFixture, board: NSPasteboard
     ) throws {
         let previous = board.changeCount

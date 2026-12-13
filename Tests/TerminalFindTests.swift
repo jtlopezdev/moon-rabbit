@@ -211,17 +211,4 @@ extension TerminalWindowTests {
         app.application.postEvent(event, atStart: true)
     }
 
-    func chooseFindItem(_ title: String, in field: NSSearchField) throws {
-        let menu = try #require(field.searchMenuTemplate)
-        let item = try #require(menu.item(withTitle: title))
-        menu.performActionForItem(at: menu.index(of: item))
-    }
-
-    func activeFindBar(in terminal: NSView) throws -> any TerminalFindBar {
-        try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
-    }
-
-    func findSearchField(in view: NSView) -> NSSearchField? {
-        (view as? NSSearchField) ?? view.subviews.lazy.compactMap(findSearchField).first
-    }
 }
