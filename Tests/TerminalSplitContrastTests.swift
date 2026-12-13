@@ -45,9 +45,10 @@ extension TerminalWindowTests {
         window.appearance = appearance
         let pane = try app.splitRight(in: controller)
         let split = try #require(pane.superview?.superview as? NSSplitView)
-        pane.feed(text: "\u{1b}]11;#731373137313\u{7}")
-        let gray: CGFloat = 0x7313 / 65535
-        let expected = NSColor(srgbRed: gray, green: gray, blue: gray, alpha: 1)
+        // The gold accent clears 3:1 at 16 bits but falls below it over the rounded #887878.
+        pane.feed(text: "\u{1b}]11;#881178017801\u{7}")
+        let expected = NSColor(
+            srgbRed: 0x8811 / 65535, green: 0x7801 / 65535, blue: 0x7801 / 65535, alpha: 1)
         try await waitFor("the 16-bit OSC 11 background") {
             appearanceMatches(appearance, in: controller, background: expected)
         }
@@ -83,7 +84,8 @@ extension TerminalWindowTests {
     }
 
     private func splitColorScript(dark: Bool) -> String {
-        let accent = dark ? "#EBC987" : "#92652A"
+        let colors = TerminalTheme.moonRabbit.palette.accent
+        let accent = String(format: "#%06X", dark ? colors.dark : colors.light)
         return #"""
             IFS= read -r line || exit
             printf '\033]11;\#(accent)\007'
@@ -107,11 +109,14 @@ extension TerminalWindowTests {
             appearanceMatches(
                 appearance, in: controller, background: TerminalTheme.moonRabbit.accentColor)
         }
+        let window = try #require(controller.window)
+        try expectTitlebarBackground(.moonRabbit, in: window)
         _ = try checkFocusEdge(split, first: first)
         pane.send(txt: "reset\n")
         try await waitFor("OSC 111 to restore the theme") {
             appearanceMatches(appearance, in: controller)
         }
+        try expectTitlebarBackground(.moonRabbit, in: window)
         #expect(try checkFocusEdge(split, first: first) == original)
     }
 

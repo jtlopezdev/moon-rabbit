@@ -30,11 +30,27 @@ struct TerminalTabIndicatorTests {
         #expect(badge?.label == expected)
     }
 
-    @Test(arguments: TerminalTheme.allCases)
-    func eachThemeHasTwoDifferentFourteenPointMarks(_ theme: TerminalTheme) {
-        let completed = theme.resultReadyPixels.rows
-        let waiting = theme.needsInputPixels.rows
+    @Test
+    func statusMarksHaveDistinctFourteenPointSilhouettes() {
+        let completed = TerminalBadgePixels.resultReady.rows
+        let waiting = TerminalBadgePixels.needsInput.rows
         #expect(completed != waiting)
+        // The question bubble has two ears, a cutout hook and dot, and a left-hand tail.
+        #expect(waiting.first == "..##......##..")
+        #expect(
+            waiting.dropFirst(4).starts(with: [
+                ".####....####.", "####..##..####", "########..####", "#######..#####",
+                "######..######",
+            ]))
+        #expect(waiting.contains(".#####..#####."))
+        #expect(waiting.last == "..#...........")
+        // A lined sheet projects above the open envelope's two corners.
+        #expect(
+            completed.dropFirst().starts(with: [
+                "..##########..", "..##......##..", "..##########..",
+            ]))
+        #expect(completed.contains("#..########..#"))
+        #expect(completed.contains("#####....#####"))
         for rows in [completed, waiting] {
             #expect(rows.count == 14)
             #expect(rows.allSatisfy { $0.utf8.count == 14 && $0.allSatisfy { ".#".contains($0) } })

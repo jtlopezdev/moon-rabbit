@@ -11,6 +11,7 @@ final class TerminalWindow: NSWindow {
     private(set) var customTabTitle: String?
     private var automaticTitle = TerminalTabTitle.standard(label: "", toolTip: "")
     private let chrome = NSView()
+    private let titlebarBackground = TerminalTitlebarBackground()
     private let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
     var splitDirection: SplitDirection? {
@@ -104,13 +105,14 @@ final class TerminalWindow: NSWindow {
         setFrame(standardFrame, display: false)
         // The top accessory draws the title. AppKit otherwise exposes a second, undrawn label.
         titleVisibility = .hidden
+        titlebarAppearsTransparent = true
         titlebarSeparatorStyle = .none
         contentView = chrome
         let accessory = NSTitlebarAccessoryViewController()
         accessory.layoutAttribute = .top
         accessory.view = titlebar
         addTitlebarAccessoryViewController(accessory)
-        installSplitView()
+        installContentViews()
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
     }
 
@@ -146,13 +148,19 @@ final class TerminalWindow: NSWindow {
         split.adjustSubviews()
     }
 
-    private func installSplitView() {
+    private func installContentViews() {
+        titlebarBackground.translatesAutoresizingMaskIntoConstraints = false
+        chrome.addSubview(titlebarBackground)
         split.isVertical = true
         split.dividerStyle = .paneSplitter
         split.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(split)
         let area = chrome.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
+            titlebarBackground.topAnchor.constraint(equalTo: chrome.topAnchor),
+            titlebarBackground.bottomAnchor.constraint(equalTo: area.topAnchor),
+            titlebarBackground.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
+            titlebarBackground.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
             split.topAnchor.constraint(equalTo: area.topAnchor),
             split.bottomAnchor.constraint(equalTo: area.bottomAnchor),
             split.leftAnchor.constraint(equalTo: area.leftAnchor),
@@ -190,6 +198,7 @@ extension TerminalWindow {
     func applyTheme(_ theme: TerminalTheme) {
         guard self.theme != theme else { return }
         self.theme = theme
+        titlebarBackground.needsDisplay = true
         split.needsDisplay = true
         (tab.accessoryView as? TerminalTabBadge)?.applyTheme(theme)
     }

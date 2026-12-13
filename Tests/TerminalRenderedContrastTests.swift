@@ -5,8 +5,8 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test
-    func tabTitleRetainsContrastWhenDimmedAcrossAppearances() throws {
+    @Test(arguments: TerminalTheme.allCases)
+    func tabTitleRetainsContrastWhenDimmedAcrossAppearances(_ theme: TerminalTheme) throws {
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -19,17 +19,18 @@ extension TerminalWindowTests {
         #expect(attributes[.font] == nil)
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let appearance = try #require(NSAppearance(named: name))
-            let ratio = try dimmedTabContrast(title, appearance: appearance)
+            let ratio = try dimmedTabContrast(
+                title, over: theme.backgroundColor, appearance: appearance)
             #expect(ratio >= TerminalContrast.textMinimum, "Dimmed tab in \(name)")
         }
     }
 
-    private func dimmedTabContrast(_ title: NSAttributedString, appearance: NSAppearance) throws
-        -> Double
-    {
+    private func dimmedTabContrast(
+        _ title: NSAttributedString, over background: NSColor, appearance: NSAppearance
+    ) throws -> Double {
         let pixels = try bitmap(width: 40, height: 40) {
             appearance.performAsCurrentDrawingAppearance {
-                NSColor.windowBackgroundColor.setFill()
+                background.setFill()
                 NSRect(x: 0, y: 0, width: 40, height: 40).fill()
                 NSGraphicsContext.current?.cgContext.scaleBy(x: 2, y: 2)
                 // Simulate dimming without depending on private AppKit tab subviews.
