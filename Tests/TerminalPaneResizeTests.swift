@@ -115,7 +115,10 @@ extension TerminalWindowTests {
         try expectFindAtLimit(in: controller.terminal, app: app)
     }
 
-    func expectFindAtLimit(in pane: LocalProcessTerminalView, app: AppFixture) throws {
+    func expectFindAtLimit(
+        in pane: LocalProcessTerminalView, app: AppFixture,
+        whileEditing changeLayout: () throws -> Void = {}
+    ) throws {
         let window = try #require(pane.window)
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -126,7 +129,18 @@ extension TerminalWindowTests {
         let editor = try #require(field.currentEditor() as? NSTextView)
         try chooseFindItem("Regular Expression", in: field)
         try app.type("[", keyCode: UInt16(kVK_ANSI_LeftBracket), in: editor)
+        try changeLayout()
+        try expectInvalidFindVisible(in: pane, editor: editor)
+    }
+
+    func expectInvalidFindVisible(in pane: NSView, editor: NSTextView) throws {
+        let window = try #require(pane.window)
         window.contentView?.layoutSubtreeIfNeeded()
+        let bar = try activeFindBar(in: pane)
+        let field = try #require(findSearchField(in: bar))
+        #expect(window.firstResponder === editor)
+        #expect(field.currentEditor() === editor)
+        #expect(field.stringValue == "[")
         try expectFindFits(bar: bar, field: field, in: pane)
         let feedback = try #require(visibleFindFeedback(in: bar).first)
         #expect(feedback.stringValue == invalidPatternMessage)

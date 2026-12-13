@@ -90,6 +90,15 @@ final class TerminalPaneChrome: NSView {
         self.terminal = terminal
         super.init(frame: terminal.frame)
         addSubview(terminal)
+        // AppKit applies these limits to divider drags, accessibility actions and window resizes.
+        let width = Self.minimumPaneExtent(for: .right, viewportExtent: 0)
+        for limit in [
+            widthAnchor.constraint(greaterThanOrEqualToConstant: width),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: Self.findViewport.height),
+        ] {
+            limit.priority = .defaultHigh
+            limit.isActive = true
+        }
         #if MOON_RABBIT_ACCESSIBILITY_TESTS
             MixedFileDragSource.install(in: self)
         #endif
