@@ -228,22 +228,92 @@ jobs:
             ${{ runner.temp }}/claude-smoke.log
             ${{ runner.temp }}/opencode-smoke.log
 
-  accessibility:
-    name: Accessibility UI audits
-    if: github.event_name != 'push' && !inputs.package_preview
+  accessibility_build:
+    name: Build and partition accessibility tests
+    if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
     runs-on: macos-26
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      archive: ${{ steps.archive.outputs.name }}
+      groups: ${{ steps.build.outputs.groups }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify pinned Xcode
+        run: bash scripts/verify-quality-xcode
+      - name: Build and discover UI tests
+        id: build
+        run: bash scripts/check --accessibility-build
+      - name: Archive accessibility test products
+        id: archive
+        env:
+          PRODUCTS: ${{ steps.build.outputs.products }}
+        run: |
+          archive="accessibility-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.zip"
+          ditto -c -k --keepParent "$PRODUCTS" "$RUNNER_TEMP/$archive"
+          printf 'name=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - name: Upload accessibility test products
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/${{ steps.archive.outputs.name }}
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
+      - name: Check accessibility artifact handoff
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARCHIVE: ${{ steps.archive.outputs.name }}
+          TEST_GROUPS: ${{ steps.build.outputs.groups }}
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ || "$ARCHIVE" != "accessibility-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.zip" ]] ||
+             [[ -z "$TEST_GROUPS" ]] || ! jq -e 'type == "array" and length > 0 and . == [range(1; length + 1)]' <<< "$TEST_GROUPS" >/dev/null; then
+            echo '::error::Missing or invalid accessibility test products.'
+            exit 1
+          fi
+
+  accessibility:
+    name: Accessibility UI audits (group ${{ matrix.group }})
+    needs: accessibility_build
+    if: needs.accessibility_build.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.accessibility_build.outputs.groups) }}
+    runs-on: ${{ vars.ACCESSIBILITY_RUNNER == 'getmac-tahoe' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify pinned Xcode
+        run: bash scripts/verify-quality-xcode
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.accessibility_build.outputs.artifact }}
+          path: ${{ runner.temp }}/audits
+          skip-decompress: true
       - name: Run and verify accessibility tests
-        run: bash scripts/check --accessibility-only 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
+        env:
+          ARCHIVE: ${{ needs.accessibility_build.outputs.archive }}
+          TEST_GROUP: ${{ matrix.group }}
+        run: |
+          staging="$RUNNER_TEMP/audits"
+          ditto -x -k "$staging/$ARCHIVE" "$staging"
+          bash scripts/check --accessibility-group "$staging/accessibility" "$TEST_GROUP" 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
+          {
+            echo '### Accessibility timings'
+            echo '```'
+            cat .build/check.*/accessibility-timings
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Save accessibility diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quality-accessibility-diagnostics-${{ github.run_attempt }}
+          name: quality-accessibility-diagnostics-${{ matrix.group }}-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           path: |
@@ -266,18 +336,7 @@ jobs:
           persist-credentials: false
       - name: Verify pinned Xcode
         id: xcode
-        run: |
-          developer_dir="$DEVELOPER_DIR"
-          if [[ ! -d "$developer_dir" ]]; then
-            developer_dir="$(env -u DEVELOPER_DIR xcode-select --print-path)"
-          fi
-          version="$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)"
-          printf '%s\n' "$version"
-          if [[ "$version" != $'Xcode 26.6\nBuild version 17F113' ]]; then
-            echo '::error::Release checks require Xcode 26.6 (17F113).'
-            exit 1
-          fi
-          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
+        run: bash scripts/verify-quality-xcode
       - name: Run Release checks
         id: checks
         env:
@@ -323,7 +382,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'push' && steps.xcode.outcome == 'success' }}
         run: |
           make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
-          bash scripts/check --debug-only 2>&1 | tee "$RUNNER_TEMP/quality.log"
+          bash scripts/check --debug-without-accessibility 2>&1 | tee "$RUNNER_TEMP/quality.log"
       - name: Check main Debug result handoff
         if: github.event_name == 'push'
         env:
@@ -382,7 +441,7 @@ jobs:
 
   quality:
     if: always()
-    needs: [debug, accessibility, release, sequoia, policy_changes, policy_mutation]
+    needs: [debug, accessibility_build, accessibility, release, sequoia, policy_changes, policy_mutation]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -390,6 +449,7 @@ jobs:
       - name: Require the expected job results
         env:
           DEBUG_RESULT: ${{ needs.debug.result }}
+          ACCESSIBILITY_BUILD_RESULT: ${{ needs.accessibility_build.result }}
           ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
           MAIN_DEBUG_RESULT: ${{ needs.release.outputs.main_debug }}
           RELEASE_RESULT: ${{ needs.release.result }}
@@ -403,7 +463,6 @@ jobs:
           expected_accessibility=success
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             expected_debug=skipped
-            expected_accessibility=skipped
             if [[ "$GITHUB_REF" != refs/heads/main || "$MAIN_DEBUG_RESULT" != success ]]; then
               echo "::error::Expected successful Debug checks on main, got $MAIN_DEBUG_RESULT."
               exit 1
@@ -416,6 +475,10 @@ jobs:
             fi
             expected_release=skipped
             expected_accessibility=skipped
+          fi
+          if [[ "$ACCESSIBILITY_BUILD_RESULT" != "$expected_accessibility" ]]; then
+            echo "::error::Accessibility build finished as $ACCESSIBILITY_BUILD_RESULT. Expected $expected_accessibility."
+            exit 1
           fi
           if [[ "$ACCESSIBILITY_RESULT" != "$expected_accessibility" ]]; then
             echo "::error::Accessibility finished as $ACCESSIBILITY_RESULT. Expected $expected_accessibility."
