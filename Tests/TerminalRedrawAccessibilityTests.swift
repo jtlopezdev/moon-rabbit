@@ -99,12 +99,13 @@ extension TerminalWindowTests {
         let prefix = String(repeating: "a", count: columns) + "界"
         terminal.insertText(prefix, replacementRange: NSRange(location: NSNotFound, length: 0))
         try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: terminal)
-        try await expectEditedCharacter("x", after: prefix, in: terminal)
+        let original = try await editedCell("x", after: prefix, in: terminal)
 
         try app.type("\u{7f}", keyCode: UInt16(kVK_Delete), in: terminal)
-        try await expectErasedCharacter(after: prefix, in: terminal)
+        try await expectErasedCharacter(after: prefix, at: original, in: terminal)
         try app.type("y", keyCode: UInt16(kVK_ANSI_Y), in: terminal)
-        try await expectEditedCharacter("y", after: prefix, in: terminal)
+        let replacement = try await editedCell("y", after: prefix, in: terminal)
+        #expect(replacement == original)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
         try await waitFor("the shell to receive the edited line") {
             (terminal.accessibilityValue() as? String)?.hasSuffix("received " + prefix + "y")
@@ -112,7 +113,9 @@ extension TerminalWindowTests {
         }
     }
 
-    private func expectErasedCharacter(after prefix: String, in terminal: LocalProcessTerminalView)
+    private func expectErasedCharacter(
+        after prefix: String, at original: NSRect, in terminal: LocalProcessTerminalView
+    )
         async throws
     {
         try await waitFor("Delete to erase x and move the caret beside 界") {
@@ -126,15 +129,12 @@ extension TerminalWindowTests {
         #expect(text == prefix || text == prefix + " ")
         let caret = NSRange(location: prefix.utf16.count, length: 0)
         #expect(terminal.accessibilitySelectedTextRange() == caret)
-        let wide = terminal.accessibilityFrame(
-            for: NSRange(location: caret.location - 1, length: 1))
-        let frame = terminal.accessibilityFrame(for: caret)
-        #expect(abs(frame.minX - wide.maxX) < 0.01 && abs(frame.midY - wide.midY) < 0.01)
+        #expect(terminal.accessibilityFrame(for: caret) == original)
     }
 
-    private func expectEditedCharacter(
+    private func editedCell(
         _ character: String, after prefix: String, in terminal: LocalProcessTerminalView
-    ) async throws {
+    ) async throws -> NSRect {
         try await waitFor("the PTY to echo \(character)") {
             terminal.visibleRowsText(1..<2) == ["界" + character]
         }
@@ -156,6 +156,7 @@ extension TerminalWindowTests {
         #expect(abs(first.minY - frame.maxY) < 0.01)
         #expect(abs(wide.midY - frame.midY) < 0.01)
         #expect(abs(end.minX - frame.maxX) < 0.01 && abs(end.midY - frame.midY) < 0.01)
+        return frame
     }
 
     private var wrappedInputScript: String {
