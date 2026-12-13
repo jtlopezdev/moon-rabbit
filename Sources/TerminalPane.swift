@@ -34,6 +34,7 @@ protocol TerminalSession: AnyObject {
     func applyTheme(_ theme: TerminalTheme)
     func applyFont(_ font: NSFont)
     func find(_ sender: NSMenuItem)
+    func prepareFileInsertion() -> TerminalFileInsertion?
     func clearScrollback()
     func scrollbackExportData() -> Data
     func zoomText(_ zoom: TerminalTextZoom)
