@@ -7,23 +7,23 @@ import Testing
 
 @MainActor
 extension LocalProcessTerminalView {
-    func dragSelection(
-        from start: NSPoint, to end: NSPoint, modifiers: NSEvent.ModifierFlags = []
-    ) throws {
+    func dragSelection<Result>(
+        from start: NSPoint, to end: NSPoint, modifiers: NSEvent.ModifierFlags = [],
+        whileDragging: () throws -> Result = {}
+    ) throws -> Result {
         let window = try #require(self.window)
-        let events: [(NSEvent.EventType, NSPoint, (NSEvent) -> Void)] = [
-            (.leftMouseDown, start, mouseDown),
-            (.leftMouseDragged, end, mouseDragged),
-            (.leftMouseUp, end, mouseUp),
-        ]
-        for (type, point, handle) in events {
-            let event = try #require(
+        func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+            try #require(
                 NSEvent.mouseEvent(
                     with: type, location: convert(point, to: nil), modifierFlags: modifiers,
                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
                     eventNumber: 0, clickCount: 1, pressure: 0))
-            handle(event)
         }
+        let release = try event(.leftMouseUp, at: end)
+        mouseDown(with: try event(.leftMouseDown, at: start))
+        defer { mouseUp(with: release) }
+        mouseDragged(with: try event(.leftMouseDragged, at: end))
+        return try whileDragging()
     }
 
     var sessionStatuses: [ProgramStatus] {

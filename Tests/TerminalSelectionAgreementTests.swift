@@ -115,3 +115,80 @@ extension TerminalWindowTests {
         }
     }
 }
+
+extension TerminalWindowTests {
+    @Test
+    func heldEdgeSelectionKeepsVisibleHistoryAccessibleUntilCopy() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let script = "/usr/bin/jot -w 'row %d 界' 200; printf 'ready'; IFS= read -r line"
+        let app = AppFixture(shellFixture(script)) {
+            SwiftTermSession(frame: $0, clipboardPasteboard: board)
+        }
+        defer { app.close() }
+        let pane = try #require(app.delegate.controllers.first?.terminal)
+        let window = try #require(pane.window)
+        try await waitFor("the numbered rows to scroll") {
+            (pane.accessibilityValue() as? String)?.hasSuffix("ready") == true
+        }
+        try #require(pane.selectionPasteboard === board)
+        let before = board.changeCount
+        let selected = try extendSelectionIntoHistory(in: pane, board: board)
+        expectSelectedHistory(selected, in: pane)
+        #expect(board.changeCount == before)
+        #expect(window.firstResponder === pane)
+        try expectFreshCopy(selected, in: window, app: app, board: board)
+        await drainTerminalCallbacks()
+        expectSelectedHistory(selected, in: pane)
+    }
+
+    private func extendSelectionIntoHistory(
+        in pane: LocalProcessTerminalView, board: NSPasteboard
+    ) throws -> String {
+        let cell = try #require(pane.cellDimension)
+        let start = NSPoint(x: 4.5 * cell.width, y: pane.bounds.maxY - 3.5 * cell.height)
+        let top = NSPoint(x: 0.5 * cell.width, y: pane.bounds.maxY - 0.5 * cell.height)
+        let anchor = try firstHistoryRow(in: pane) + 3
+        let before = board.changeCount
+        return try pane.dragSelection(from: start, to: top) {
+            let dragged = try self.firstHistoryRow(in: pane)
+            try #require(dragged > 2)
+            let first = try self.waitForSelectionScroll(in: pane, before: dragged, anchor: anchor)
+            let second = try self.waitForSelectionScroll(
+                in: pane, before: first.row, anchor: anchor)
+            #expect(board.changeCount == before)
+            return second.text
+        }
+    }
+
+    private func firstHistoryRow(in pane: LocalProcessTerminalView) throws -> Int {
+        let row = try #require(pane.visibleRowsText(0..<1).first)
+        let number = try #require(row.split(separator: " ").dropFirst().first)
+        return try #require(Int(number))
+    }
+
+    private func waitForSelectionScroll(
+        in pane: LocalProcessTerminalView, before first: Int, anchor: Int
+    ) throws -> (row: Int, text: String) {
+        let deadline = ContinuousClock.now + .seconds(3)
+        // No more pointer events. Only a tracking-mode timer can extend the selection.
+        while ContinuousClock.now < deadline {
+            RunLoop.current.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.01))
+            let index = try firstHistoryRow(in: pane)
+            if index < first {
+                let text = (index..<anchor).map { "row \($0) 界\n" }.joined() + "row "
+                expectSelectedHistory(text, in: pane)
+                return (index, text)
+            }
+        }
+        throw WaitFailure.timeout("selection autoscroll in event tracking mode")
+    }
+
+    private func expectSelectedHistory(_ text: String, in pane: LocalProcessTerminalView) {
+        let range = NSRange(location: 0, length: text.utf16.count)
+        #expect(pane.getSelection() == text)
+        #expect(pane.accessibilitySelectedText() == text)
+        #expect(pane.accessibilitySelectedTextRange() == range)
+        #expect(pane.accessibilityString(for: range) == text)
+    }
+}
