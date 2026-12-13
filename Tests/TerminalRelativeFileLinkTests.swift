@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -38,12 +39,15 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
-        try await waitFor("the long destination to appear") { sheet.isVisible }
+        try await waitFor("the long destination to receive focus") {
+            sheet.isVisible && sheet.firstResponder is NSTextView
+        }
         let content = try #require(sheet.contentView)
-        try verifyLongPath(file.path, in: content, sheet: sheet)
+        try verifyLongPath(file.path, in: content, app: app)
         let cancel = try accessibleAlertButton("Cancel", in: content)
         #expect(sheet.defaultButtonCell?.controlView === cancel)
-        cancel.performClick(nil)
+        let enter = try app.keyEvent("\r", keyCode: UInt16(kVK_Return), in: sheet, modifiers: [])
+        app.application.sendEvent(enter)
         try await waitFor("Cancel to return to the terminal") {
             controller.window?.attachedSheet == nil
         }
@@ -58,7 +62,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func verifyLongPath(_ path: String, in content: NSView, sheet: NSWindow) throws {
+    private func verifyLongPath(_ path: String, in content: NSView, app: AppFixture) throws {
         let text = try #require(firstSubview(NSTextView.self, in: content))
         #expect(!text.isEditable && text.isSelectable)
         #expect(text.accessibilityLabel() == "File path")
@@ -67,11 +71,11 @@ extension TerminalWindowTests {
         #expect(scroll.visibleRect.contains(scroll.bounds))
         #expect(scroll.contentSize.height < text.bounds.height)
         #expect(text.visibleRect.minY == 0)
-        try #require(sheet.makeFirstResponder(text))
-        text.moveToEndOfDocument(nil)
+        let flags: NSEvent.ModifierFlags = [.command, .numericPad, .function]
+        try app.type("\u{F701}", keyCode: UInt16(kVK_DownArrow), in: text, modifiers: flags)
         #expect(text.selectedRange() == NSRange(location: path.utf16.count, length: 0))
         #expect(text.visibleRect.maxY >= text.bounds.maxY - 1)
-        text.moveToBeginningOfDocument(nil)
+        try app.type("\u{F700}", keyCode: UInt16(kVK_UpArrow), in: text, modifiers: flags)
         #expect(text.visibleRect.minY == 0)
     }
 
