@@ -154,7 +154,7 @@ extension TerminalWindowTests {
         ]
     }
 
-    private func menuItems(in menu: NSMenu) -> [NSMenuItem] {
+    func menuItems(in menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { item in
             [item] + (item.submenu.map { menuItems(in: $0) } ?? [])
         }
