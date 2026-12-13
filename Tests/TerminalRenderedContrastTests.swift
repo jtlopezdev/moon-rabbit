@@ -196,9 +196,10 @@ extension TerminalWindowTests {
         return terminal.convert(window.convertFromScreen(frame), from: nil)
     }
 
-    private func glyphContrasts(
+    func glyphContrasts(
         in pixels: NSBitmapImageRep, columns: Range<Int>, against background: TerminalContrast
     ) throws -> [Double] {
+        try #require(pixels.pixelsHigh > 2 && !columns.isEmpty)
         var ratios = [Double]()
         for x in columns {
             for y in 1..<(pixels.pixelsHigh - 1) {
