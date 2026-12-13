@@ -43,7 +43,7 @@ extension TerminalWindowTests {
             sheet.firstResponder is NSTextView
         }
         let content = try #require(sheet.contentView)
-        try verifyLongPath(file.path, in: content, app: app)
+        try verifyLongDestination(file.path, label: "File path", in: content, app: app)
         let cancel = try accessibleAlertButton("Cancel", in: content)
         #expect(sheet.defaultButtonCell?.controlView === cancel)
         try await cancelDestination(in: sheet, app: app, useEscape: useEscape)
@@ -76,31 +76,6 @@ extension TerminalWindowTests {
             SwiftTermSession(
                 frame: frame, openRelativeFile: { _, _ in Issue.record("Unexpected file open") })
         }
-    }
-
-    private func verifyLongPath(_ path: String, in content: NSView, app: AppFixture) throws {
-        let text = try #require(firstSubview(NSTextView.self, in: content))
-        #expect(!text.isEditable && text.isSelectable)
-        #expect(text.accessibilityLabel() == "File path")
-        #expect(text.accessibilityValue() == path)
-        let scroll = try #require(text.enclosingScrollView)
-        #expect(scroll.visibleRect.contains(scroll.bounds))
-        let viewport = scroll.accessibilityFrame()
-        let sheet = try #require(text.window)
-        #expect(sheet.frame.contains(viewport))
-        let glyphs = text.accessibilityFrame(for: NSRange(location: 0, length: path.utf16.count))
-        #expect(!glyphs.isEmpty && glyphs.height > viewport.height)
-        #expect(glyphs.minX >= viewport.minX - 1)
-        #expect(glyphs.maxX <= viewport.maxX + 1)
-        #expect(scroll.contentSize.height < text.bounds.height)
-        #expect(text.visibleRect.minY == 0)
-        let flags: NSEvent.ModifierFlags = [.command, .numericPad, .function]
-        try app.type("\u{F701}", keyCode: UInt16(kVK_DownArrow), in: text, modifiers: flags)
-        #expect(text.selectedRange() == NSRange(location: path.utf16.count, length: 0))
-        #expect(text.visibleRect.minX == 0)
-        #expect(text.visibleRect.maxY >= text.bounds.maxY - 1)
-        try app.type("\u{F700}", keyCode: UInt16(kVK_UpArrow), in: text, modifiers: flags)
-        #expect(text.visibleRect.minY == 0)
     }
 
     @Test(arguments: [true, false])

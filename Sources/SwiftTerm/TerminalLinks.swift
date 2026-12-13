@@ -109,7 +109,6 @@ final class TerminalLinks: NSObject {
         text.font = label.font
         text.setAccessibilityLabel("File path")
         text.string = path
-        text.delegate = self
         return scroll
     }
 
@@ -117,6 +116,12 @@ final class TerminalLinks: NSObject {
         _ alert: NSAlert, in window: NSWindow, lifetime: AlertLifetime,
         reply: @escaping @MainActor (NSApplication.ModalResponse) -> Void
     ) {
+        if let scroll = alert.accessoryView as? NSScrollView,
+            let text = scroll.documentView as? NSTextView, !text.isEditable, text.delegate == nil
+        {
+            if text.accessibilityLabel() == nil { text.setAccessibilityLabel("Link destination") }
+            text.delegate = self
+        }
         let sheet = alert.window
         presentation = Presentation(sheet: sheet, lifetime: lifetime)
         alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) {
@@ -148,9 +153,9 @@ extension TerminalLinks: NSTextViewDelegate {
     // The read-only destination otherwise consumes Return as a newline.
     func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
         guard command == #selector(NSResponder.insertNewline(_:)),
-            let cancel = textView.window?.defaultButtonCell
+            let button = textView.window?.defaultButtonCell
         else { return false }
-        cancel.performClick(textView)
+        button.performClick(textView)
         return true
     }
 }
