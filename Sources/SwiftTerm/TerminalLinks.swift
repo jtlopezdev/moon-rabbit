@@ -119,7 +119,8 @@ final class TerminalLinks: NSObject {
     ) {
         let sheet = alert.window
         presentation = Presentation(sheet: sheet, lifetime: lifetime)
-        alert.beginSheetModal(for: window) { [weak self, weak sheet] response in
+        alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) {
+            [weak self, weak sheet] response in
             guard let self, let sheet, self.presentation?.sheet === sheet else { return }
             self.presentation = nil
             reply(response)

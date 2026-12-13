@@ -53,6 +53,14 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    func testEscapeCancelsOpeningALocalFile() throws {
+        let (app, file) = try launchFileLink()
+        _ = presentFileLink(file.lastPathComponent, in: app)
+        expectFileDetails(file.path, in: app.sheets.firstMatch)
+        try cancelFileLink(with: .escape, in: app)
+    }
+
+    @MainActor
     func testScrollAndCancelALongFileDestinationFromTheKeyboard() throws {
         let (app, file) = try launchFileLink(longPath: true)
         _ = presentFileLink(file.lastPathComponent, in: app)
@@ -78,9 +86,10 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func cancelFileLink(in app: XCUIApplication) throws {
+    private func cancelFileLink(with key: XCUIKeyboardKey = .return, in app: XCUIApplication) throws
+    {
         let sheet = app.sheets.firstMatch
-        app.typeKey(.return, modifierFlags: [])
+        app.typeKey(key, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
         app.typeText("resumed\n")

@@ -5,8 +5,12 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test(arguments: [false, true])
-    func liveLinkConfirmationRequiresTheOpenButton(approve: Bool) async throws {
+    enum LinkAnswer: CaseIterable {
+        case cancel, escape, open
+    }
+
+    @Test(arguments: LinkAnswer.allCases)
+    func liveLinkConfirmationRequiresTheOpenButton(answer: LinkAnswer) async throws {
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let terminal = try #require(app.delegate.controllers.first?.terminal)
@@ -19,12 +23,19 @@ extension TerminalWindowTests {
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         let content = try #require(sheet.contentView)
-        let button = try #require(alertButton(approve ? "Open Link" : "Cancel", in: content))
+        let cancel = try accessibleAlertButton("Cancel", in: content)
+        let open = try accessibleAlertButton("Open Link", in: content)
+        #expect(sheet.defaultButtonCell?.controlView === cancel && open.keyEquivalent.isEmpty)
         #expect(opened.isEmpty)
-        button.performClick(nil)
+        switch answer {
+        case .cancel: cancel.performClick(nil)
+        case .escape: try app.sendEscape(to: sheet)
+        case .open: open.performClick(nil)
+        }
         try await waitFor("the link confirmation to close") { window.attachedSheet == nil }
         await drainTerminalCallbacks()
-        #expect(opened == (approve ? [target] : []))
+        #expect(opened == (answer == .open ? [target] : []))
+        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
     }
 
     @Test
