@@ -1,18 +1,22 @@
 import AppKit
 import Carbon.HIToolbox
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func findFitsTheActivePaneAtMinimumWindowWidth(split: Bool) throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         let terminal = split ? try app.splitRight(in: controller) : controller.terminal
+        terminal.findPasteboard = board
+        terminal.scrollerStyle = .overlay
         window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
         try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -23,6 +27,9 @@ extension TerminalWindowTests {
         editor.selectAll(nil)
         try app.type("q", keyCode: UInt16(kVK_ANSI_Q), in: editor)
         #expect(terminal.bounds.width <= (split ? 120 : 260))
+        terminal.applyScrollerState(.init(isEnabled: true, doubleValue: 0.5, knobProportion: 0.2))
+        terminal.showOverlayScroller()
+        try expectOverlayTarget(in: terminal)
         try expectFindFits(bar: bar, field: field, in: terminal)
     }
 
@@ -30,19 +37,16 @@ extension TerminalWindowTests {
         throws
     {
         let cell = try #require(field.cell as? NSSearchFieldCell)
+        try expectSearchTargets(in: field)
         #expect(cell.accessibilityLabel() == "Find in Terminal")
         #expect(cell.searchButtonCell?.accessibilityLabel() == "Find Options")
         let barFrame = bar.convert(bar.bounds, to: terminal)
         let fieldFrame = field.convert(field.bounds, to: terminal)
-        let textFrame = field.convert(cell.searchTextRect(forBounds: field.bounds), to: terminal)
         #expect(
             terminal.bounds.contains(barFrame),
             "Pane \(NSStringFromRect(terminal.bounds)), Find bar \(NSStringFromRect(barFrame))")
         #expect(
             terminal.bounds.contains(fieldFrame), "Search field \(NSStringFromRect(fieldFrame))")
-        #expect(
-            textFrame.intersection(terminal.bounds).width >= 24,
-            "Editable search text \(NSStringFromRect(textFrame))")
     }
 
     @Test

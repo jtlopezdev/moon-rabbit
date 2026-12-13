@@ -74,16 +74,20 @@ final class TerminalTitlebar: NSView {
 
 final class TerminalPaneChrome: NSView {
     // Keep the editable part of Find and one line of feedback inside a restored or resized pane.
-    private static let findViewport = CGSize(width: 96, height: 52)
+    private static let findViewport = CGSize(width: 112, height: 52)
     private static let horizontalInset: CGFloat = 14
+    private static let compactHorizontalInset: CGFloat = 6
     private static let verticalInset: CGFloat = 11
 
     static func minimumPaneExtent(for direction: SplitDirection, viewportExtent: CGFloat) -> CGFloat
     {
-        // Vertical padding yields to Find before it shrinks the terminal viewport.
-        if direction == .below, viewportExtent <= findViewport.height { return findViewport.height }
+        // Two panes with six-point side margins and the divider must fit a 260-point window.
+        let minimum = direction.extent(in: findViewport)
+        if viewportExtent <= minimum {
+            return direction.usesVerticalDivider ? minimum + 2 * compactHorizontalInset : minimum
+        }
         let inset = direction.usesVerticalDivider ? horizontalInset : verticalInset
-        return 2 * inset + max(direction.extent(in: findViewport), viewportExtent)
+        return 2 * inset + viewportExtent
     }
 
     private let terminal: NSView
@@ -111,10 +115,11 @@ final class TerminalPaneChrome: NSView {
 
     override func layout() {
         super.layout()
-        // In a short stacked pane, give Find and one line of feedback room before adding padding.
+        // Give Find and one line of feedback room before adding padding.
+        let horizontalPadding = max(0, (bounds.width - Self.findViewport.width) / 2)
         let verticalPadding = max(0, (bounds.height - Self.findViewport.height) / 2)
         let frame = bounds.insetBy(
-            dx: min(Self.horizontalInset, bounds.width / 2),
+            dx: min(Self.horizontalInset, horizontalPadding),
             dy: min(Self.verticalInset, verticalPadding))
         if terminal.frame != frame { terminal.frame = frame }
     }
