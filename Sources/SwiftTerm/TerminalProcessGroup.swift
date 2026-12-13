@@ -5,8 +5,6 @@ import Darwin
 import SwiftTerm
 
 extension TerminalForegroundJob {
-    var leaderPID: pid_t { isShell ? shellPID : group }
-
     var hasExited: Bool {
         // Signal zero tests group existence without delivering a signal.
         Darwin.kill(-group, 0) == -1 && errno == ESRCH

@@ -42,16 +42,8 @@ extension TerminalWindowTests {
             app.close()
             try? FileManager.default.removeItem(at: fixture.gate)
         }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = try await openAlternateScreen(in: app, gate: fixture.gate)
         let terminal = controller.terminal
-        try await waitFor("the normal history to finish printing") {
-            scrollbackText(terminal).contains("live-tail")
-        }
-        try Data().write(to: fixture.gate)
-        terminal.send(txt: "alternate\n")
-        try await waitFor("the alternate screen to open") {
-            scrollbackText(terminal).contains("alternate marker") && !terminal.canScroll
-        }
         let item = try clearScrollbackItem(in: app)
         item.menu?.update()
         #expect(!item.isEnabled)
@@ -60,6 +52,51 @@ extension TerminalWindowTests {
         #expect(
             String(decoding: terminal.getBufferAsData(kind: .normal), as: UTF8.self)
                 .contains("archive-marker"))
+    }
+
+    @Test
+    func clearScrollbackRechecksTheDisplayedBufferAfterValidation() async throws {
+        let fixture = ClearScrollbackFixture()
+        let app = AppFixture(fixture.plan)
+        defer {
+            app.close()
+            try? FileManager.default.removeItem(at: fixture.gate)
+        }
+        let controller = try await openAlternateScreen(in: app, gate: fixture.gate)
+        let terminal = controller.terminal
+        try #require(terminal.findNext("alternate marker", scrollToResult: false))
+        try #require(terminal.getSelection() == "alternate marker")
+        let normal = terminal.getBufferAsData(kind: .normal)
+        let visible = terminal.getBufferAsData()
+        try #require(String(decoding: normal, as: UTF8.self).contains("archive-marker"))
+
+        // The child can switch buffers between validation and the session call.
+        controller.activePane.session.clearScrollback()
+        #expect(terminal.getBufferAsData(kind: .normal) == normal)
+        #expect(terminal.getBufferAsData() == visible)
+        #expect(terminal.getSelection() == "alternate marker")
+    }
+
+    private func openAlternateScreen(in app: AppFixture, gate: URL) async throws
+        -> TerminalWindowController
+    {
+        let controller = try #require(app.delegate.controllers.first)
+        let terminal = controller.terminal
+        let session = controller.activePane.session
+        try await waitFor("the normal history to finish printing") {
+            scrollbackText(terminal).contains("live-tail") && session.hasScrollableHistory
+        }
+        let item = try clearScrollbackItem(in: app)
+        item.menu?.update()
+        try #require(item.isEnabled)
+        // A single gate both releases the child and chooses its next screen.
+        try Data("alternate".utf8).write(to: gate, options: .atomic)
+        try await waitFor("the alternate screen to open") {
+            scrollbackText(terminal).contains("alternate marker") && !terminal.canScroll
+        }
+        try #require(controller.activePane.session === session)
+        try #require(!session.hasScrollableHistory)
+        return controller
     }
 
     @Test
@@ -134,10 +171,10 @@ private struct ClearScrollbackFixture {
             printf 'live-tail\n'
             while [ ! -e "$1" ]; do /bin/sleep .02; done
             printf 'new-live-tail\n'
-            if IFS= read -r line && [ "$line" = alternate ]; then
+            if [ -s "$1" ]; then
                 printf '\033[?1049h\033[Halternate marker\n'
-                IFS= read -r line
             fi
+            IFS= read -r line
             """#
         return ShellLaunchPlan(
             executable: "/bin/sh",
