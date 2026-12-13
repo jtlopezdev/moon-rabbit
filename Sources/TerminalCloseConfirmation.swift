@@ -132,16 +132,3 @@ extension NSWindow {
         isVisible && !isMiniaturized && attachedSheet == nil
     }
 }
-
-extension NSAlert {
-    @MainActor
-    func present(in owner: NSWindow?) {
-        if let owner, owner.isVisible {
-            beginSheetModal(for: owner, completionHandler: nil)
-        } else {
-            // Establish the alert as the focus target before entering AppKit’s modal loop.
-            window.makeKeyAndOrderFront(nil)
-            _ = runModal()
-        }
-    }
-}

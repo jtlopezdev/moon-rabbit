@@ -92,28 +92,14 @@ final class TerminalClipboard {
         let alert = NSAlert()
         alert.messageText = message
         alert.addButton(withTitle: button).keyEquivalent = ""
-        let cancel = alert.addButton(withTitle: "Cancel")
-        cancel.keyEquivalent = "\r"
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
         let sheet = alert.window
         self.sheet = sheet
-        let escape = cancelOnEscape(cancel, in: sheet)
-        alert.beginSheetModal(for: window) { [weak self, weak sheet] response in
-            if let escape { NSEvent.removeMonitor(escape) }
+        alert.beginSheet(for: window, escapeResponse: .alertSecondButtonReturn) {
+            [weak self, weak sheet] response in
             guard let self, let sheet, self.sheet === sheet else { return reply(false) }
             self.sheet = nil
             reply(response == .alertFirstButtonReturn && self.currentTarget() === target)
-        }
-    }
-
-    // Making Cancel the Return default replaces its native Escape shortcut.
-    private func cancelOnEscape(_ cancel: NSButton, in sheet: NSWindow) -> Any? {
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak sheet, weak cancel] event in
-            guard let sheet, event.window === sheet, let cancel,
-                event.charactersIgnoringModifiers == "\u{1B}",
-                event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
-            else { return event }
-            cancel.performClick(nil)
-            return nil
         }
     }
 
