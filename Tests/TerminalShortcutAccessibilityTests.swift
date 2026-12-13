@@ -28,9 +28,10 @@ extension TerminalWindowTests {
         try #require(
             commands.contains { $0.allowsKeyEquivalentWhenHidden && $0.keyEquivalent == "=" })
         let printable = CharacterSet.alphanumerics.union(.symbols).union(.punctuationCharacters)
+        // Option can compose printable text, including right Option-B (∫) on a US keyboard.
         for item in commands where item.keyEquivalent.rangeOfCharacter(from: printable) != nil {
             let modifiers = item.keyEquivalentModifierMask.intersection([
-                .command, .option, .control, .function,
+                .command, .control, .function,
             ])
             #expect(!modifiers.isEmpty, "\(item.title) claims \(item.keyEquivalent)")
         }
@@ -47,9 +48,7 @@ extension TerminalWindowTests {
         let find = NSPasteboard.withUniqueName()
         defer { find.releaseGlobally() }
         right.findPasteboard = find
-        try await waitFor("both children to enable mouse tracking") {
-            [left, right].allSatisfy { $0.currentMouseMode == .buttonEventTracking }
-        }
+        try await requireMouseTracking(in: [left, right])
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: right)
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: right)
         try await dismissSearches(in: window, app: app, terminal: right)
@@ -63,6 +62,13 @@ extension TerminalWindowTests {
             left.visibleRowsText(0..<1) == ["received <P>"]
                 && right.visibleRowsText(0..<1) == ["received <ffxy>"]
         }
+    }
+
+    private func requireMouseTracking(in panes: [LocalProcessTerminalView]) async throws {
+        try await waitFor("both children to enable mouse tracking") {
+            panes.allSatisfy { $0.currentMouseMode == .buttonEventTracking }
+        }
+        try #require(panes.allSatisfy { $0.allowMouseReporting })
     }
 
     private var mouseTrackingPrompt: String {
