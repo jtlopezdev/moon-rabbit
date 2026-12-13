@@ -1,11 +1,12 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Exercise the inline Bash gates without granting the final job checkout access."""
+"""Check runner selection and exercise the inline Bash gates without checkout access."""
 
 from itertools import takewhile
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import textwrap
 import unittest
 
@@ -13,9 +14,9 @@ import unittest
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/quality.yml"
 
 
-def run_step(name, **environment):
+def run_step(name, *, workflow=WORKFLOW, **environment):
     # Extract just the named literal block. Refuse to follow a missing run into another step.
-    step = WORKFLOW.read_text().split(f"      - name: {name}\n")[1].split("\n      - ")[0]
+    step = workflow.read_text().split(f"      - name: {name}\n")[1].split("\n      - ")[0]
     lines = step.split("        run: |\n")[1].splitlines()
     script = textwrap.dedent("\n".join(takewhile(lambda line: line.startswith("          ") or not line, lines)))
     if not script.strip():
@@ -26,11 +27,61 @@ def run_step(name, **environment):
     )
 
 
+class RunnerSelectionTests(unittest.TestCase):
+    def test_latency_defaults_to_github_and_only_accepts_the_getmac_label(self):
+        # GitHub evaluates runs-on before any step runs. Pin the allowed expression directly.
+        workflow = WORKFLOW.with_name("typing-latency.yml").read_text()
+        self.assertEqual(
+            [line.strip() for line in workflow.splitlines() if line.lstrip().startswith("runs-on:")],
+            ["runs-on: ${{ vars.TYPING_LATENCY_RUNNER == 'getmac-tahoe' && 'getmac-tahoe' || 'macos-26' }}"],
+        )
+
+    def test_quality_and_release_workflows_do_not_depend_on_getmac(self):
+        for name in ("quality.yml", "policy-mutation.yml", "signed-build.yml", "release-label.yml"):
+            with self.subTest(workflow=name):
+                workflow = WORKFLOW.with_name(name).read_text()
+                self.assertNotIn("getmac", workflow.lower())
+                self.assertNotIn("TYPING_LATENCY_RUNNER", workflow)
+
+
+class MutationWorkflowTests(unittest.TestCase):
+    def test_only_a_verified_toolchain_reaches_the_mutation_step(self):
+        for has_preferred, version, accepted in (
+            (False, "Xcode 27.2\nBuild version 27B52", True),
+            (False, "Xcode 27.2\nBuild version unknown", False),
+            (True, "Xcode 26.6\nBuild version 17F113", True),
+            (True, "Xcode 26.6\nBuild version unknown", False),
+        ):
+            with self.subTest(version=version), TemporaryDirectory() as directory:
+                root = Path(directory)
+                preferred = root / "Xcode 26.6"
+                selected = root / "Xcode Default"
+                toolchain = preferred if has_preferred else selected
+                toolchain.mkdir()
+                (toolchain / "version").write_text(version)
+                for name, script in (
+                    ("xcode-select", 'echo "$SELECTED"'),
+                    ("xcodebuild", '/bin/cat "$DEVELOPER_DIR/version"'),
+                ):
+                    tool = root / name
+                    tool.write_text(f"#!/bin/bash\n{script}\n")
+                    tool.chmod(0o755)
+                output = root / "env"
+                output.touch()
+                result = run_step("Verify supported Xcode", workflow=WORKFLOW.with_name("policy-mutation.yml"),
+                                  PATH=directory, PREFERRED_DEVELOPER_DIR=str(preferred),
+                                  SELECTED=str(selected), GITHUB_ENV=str(output))
+                self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
+                self.assertEqual(output.read_text(), f"DEVELOPER_DIR={toolchain}\n" if accepted else "")
+                if not accepted:
+                    self.assertIn("::error::", result.stdout)
+
+
 class QualityWorkflowTests(unittest.TestCase):
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
-            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped",
+            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped", "ACCESSIBILITY_RESULT": "skipped",
             "MAIN_DEBUG_RESULT": "success", "RELEASE_RESULT": "success",
             "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
             "POLICY_SELECTED": "", "POLICY_MUTATION_RESULT": "skipped",
@@ -47,12 +98,14 @@ class QualityWorkflowTests(unittest.TestCase):
                 with self.subTest(key=key, result=result):
                     self.gate(1, **{key: result})
         self.gate(1, DEBUG_RESULT="success")
+        self.gate(1, ACCESSIBILITY_RESULT="success")
         self.gate(1, GITHUB_REF="refs/heads/topic")
         self.gate(1, PREVIEW_REQUESTED="true", RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
 
     def test_pr_requires_parallel_debug_and_selected_mutations(self):
         pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/1/merge",
-                  MAIN_DEBUG_RESULT="skipped", DEBUG_RESULT="success", POLICY_SELECTION_RESULT="success")
+                  MAIN_DEBUG_RESULT="skipped", DEBUG_RESULT="success", ACCESSIBILITY_RESULT="success",
+                  POLICY_SELECTION_RESULT="success")
         self.gate(0, **pr, POLICY_SELECTED="false")
         self.gate(0, **pr, POLICY_SELECTED="true", POLICY_MUTATION_RESULT="success")
         self.gate(1, **pr, POLICY_SELECTED="true")
@@ -62,12 +115,21 @@ class QualityWorkflowTests(unittest.TestCase):
                 self.gate(1, **(pr | {key: "skipped"}), POLICY_SELECTED="false")
 
     def test_only_manual_main_preview_skips_release_and_sequoia(self):
-        manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success", MAIN_DEBUG_RESULT="")
+        manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success",
+                      ACCESSIBILITY_RESULT="success", MAIN_DEBUG_RESULT="")
         self.gate(0, **manual)
-        preview = dict(**manual, RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
+        preview = manual | dict(RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
         self.gate(1, **preview)
         self.gate(0, **preview, PREVIEW_REQUESTED="true")
+        self.gate(1, **(preview | dict(ACCESSIBILITY_RESULT="failure")), PREVIEW_REQUESTED="true")
         self.gate(1, **preview, PREVIEW_REQUESTED="true", GITHUB_REF="refs/heads/topic")
+
+    def test_standalone_accessibility_is_required_for_prs_and_regular_manual_runs(self):
+        for event in ("pull_request", "workflow_dispatch"):
+            for result in ("", "failure", "cancelled", "skipped"):
+                with self.subTest(event=event, result=result):
+                    self.gate(1, GITHUB_EVENT_NAME=event, DEBUG_RESULT="success", MAIN_DEBUG_RESULT="skipped",
+                              ACCESSIBILITY_RESULT=result, POLICY_SELECTION_RESULT="success", POLICY_SELECTED="false")
 
     def test_artifact_handoff_requires_an_id_and_the_producing_attempt(self):
         archive = "moon-rabbit-sequoia-2.zip"
