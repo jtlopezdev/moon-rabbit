@@ -41,20 +41,12 @@ extension TerminalWindowTests {
 
     @Test
     func shellReceivesParentLocaleAndAgentSocketWithLocalTerminalCapabilities() async throws {
-        let session = SwiftTermSession(
-            frame: TerminalWindow.defaultContentRect,
+        try await runShellProbe(
+            shellCapabilityFixture,
             parentEnvironment: [
                 "SSH_AUTH_SOCK": "/tmp/fixture=agent socket", "LANG": "fr_FR.UTF-8",
                 "LC_NUMERIC": "C", "TERM": "parent", "COLORTERM": "parent",
             ])
-        defer { session.close() }
-        var status: Int32?
-        session.onEvent = { event in
-            if case .exited(let code) = event { status = code }
-        }
-        session.launch(shellCapabilityFixture)
-        try await waitFor("child environment check") { status != nil }
-        #expect(status == 0)
     }
 
     private var shellCapabilityFixture: ShellLaunchPlan {
