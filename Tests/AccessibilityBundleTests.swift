@@ -28,7 +28,9 @@ struct AccessibilityBundleTests {
         let help = root.appending(path: "en.lproj/Help")
         try manager.createDirectory(at: help, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: root) }
-        let review = ["lesson.mp4", "introduction.m4a", "help.html"]
+        let review = [
+            "lesson.mp4", "introduction.m4a", "help.html", "help.xhtml", "help.webarchive",
+        ]
         for name in review + ["history.zsh", "notes.txt", "logo.icns"] {
             try Data().write(to: help.appending(path: name))
         }
@@ -37,6 +39,9 @@ struct AccessibilityBundleTests {
     }
 
     private func resourcesForReview(in directory: URL) throws -> [URL] {
+        let reviewTypes: [UTType] = [
+            .audiovisualContent, .html, .webArchive, try #require(UTType("public.xhtml")),
+        ]
         let contents = FileManager.default.enumerator(
             at: directory, includingPropertiesForKeys: [.contentTypeKey]
         ) { _, error in
@@ -48,7 +53,7 @@ struct AccessibilityBundleTests {
             let url = try #require(entry as? URL)
             let values = try url.resourceValues(forKeys: [.contentTypeKey])
             guard let type = values.contentType else { return nil }
-            return type.conforms(to: .audiovisualContent) || type.conforms(to: .html) ? url : nil
+            return reviewTypes.contains(where: type.conforms(to:)) ? url : nil
         }
     }
 }
