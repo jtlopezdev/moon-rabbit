@@ -114,8 +114,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws
-    {
+    func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws {
         let fullScreenFrame = systemFullScreenButtonFrame(in: app)
         continueAfterFailure = true
         defer { continueAfterFailure = false }
