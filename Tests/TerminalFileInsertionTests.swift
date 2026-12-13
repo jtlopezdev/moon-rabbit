@@ -107,12 +107,13 @@ extension TerminalWindowTests {
     }
 
     private func dismissPathError(_ message: String, in window: NSWindow) async throws {
-        try await waitFor("the file path error") { window.attachedSheet != nil }
-        let content = try #require(window.attachedSheet?.contentView)
-        let labels = textValues(in: content)
+        try await waitFor("the file path error") { window.attachedSheet?.isVisible == true }
+        let sheet = try #require(window.attachedSheet)
+        let content = try #require(sheet.contentView)
+        let labels = staticTextValues(in: sheet)
         #expect(labels.contains("Couldn’t Insert File Paths"))
         #expect(labels.contains(message))
-        let button = try #require(alertButton("OK", in: content))
+        let button = try accessibleAlertButton("OK", in: content)
         button.performClick(nil)
         try await waitFor("the error to close") { window.attachedSheet == nil }
     }
