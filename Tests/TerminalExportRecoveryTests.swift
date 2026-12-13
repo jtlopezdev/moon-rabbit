@@ -93,45 +93,27 @@ extension TerminalWindowTests {
         try await waitFor("the retry save panel") { window.attachedSheet is NSSavePanel }
         let panel = try #require(window.attachedSheet as? NSSavePanel)
         defer { panel.cancel(nil) }
+        let folder = destination.deletingLastPathComponent().standardizedFileURL
+        try await waitFor("the retry folder to resolve") {
+            panel.directoryURL?.standardizedFileURL == folder
+        }
         #expect(panel.nameFieldStringValue == destination.lastPathComponent)
-        #expect(
-            panel.directoryURL?.standardizedFileURL
-                == destination.deletingLastPathComponent().standardizedFileURL)
         #expect(panel.allowedContentTypes == [.plainText])
     }
 
     private func exportRecoveryButton(retry: Bool, for destination: URL, in window: NSWindow)
         async throws -> NSButton
     {
-        try await waitFor("a visible export failure") { window.attachedSheet != nil }
+        try await waitFor("a visible export failure") { window.attachedSheet?.isVisible == true }
         let sheet = try #require(window.attachedSheet)
         let content = try #require(sheet.contentView)
         let text = staticTextValues(in: sheet)
         #expect(text.contains("Couldn’t Export Scrollback"))
         #expect(text.contains { $0.contains(destination.lastPathComponent) })
         #expect(text.contains { $0.contains("Try another name or folder.") })
-        let save = try #require(alertButton("Save As…", in: content))
-        let cancel = try #require(alertButton("Cancel", in: content))
-        for button in [save, cancel] {
-            #expect(!button.isHiddenOrHasHiddenAncestor && !button.visibleRect.isEmpty)
-            #expect(button.isEnabled && button.cell?.accessibilityRole() == .button)
-            #expect(button.accessibilityTitle() == button.title)
-        }
+        let save = try accessibleAlertButton("Save As…", in: content)
+        let cancel = try accessibleAlertButton("Cancel", in: content)
         #expect(cancel.keyEquivalent == "\u{1b}")
         return retry ? save : cancel
-    }
-
-    private func staticTextValues(in parent: any NSAccessibilityProtocol) -> [String] {
-        guard let children = parent.accessibilityChildren() else { return [] }
-        return children.compactMap { $0 as? any NSAccessibilityProtocol }.flatMap {
-            child -> [String] in
-            if child.accessibilityRole() == .staticText,
-                let text = child.accessibilityValue() as? String
-            {
-                #expect(!child.accessibilityFrame().isEmpty)
-                return [text]
-            }
-            return staticTextValues(in: child)
-        }
     }
 }
