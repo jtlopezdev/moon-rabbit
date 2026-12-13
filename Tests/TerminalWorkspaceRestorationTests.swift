@@ -19,8 +19,11 @@ extension TerminalWindowTests {
         #expect(restored.windows.map(\.tab.toolTip) == expected.order)
         try await expectWorkspaceShells(in: restored, directories: expected.order)
         #expect(restored.windows.map(\.tab.title) == ["etc", "Review"])
+        #expect(restored.windows.map { $0.accessibilityTitle() } == ["etc", "Review"])
         try await app.selectOtherNativeTab(restored.windows[0])
+        #expect(restored.selectedWindow?.accessibilityTitle() == "etc")
         try await app.selectOtherNativeTab(restored.windows[1])
+        #expect(restored.selectedWindow?.accessibilityTitle() == "Review")
 
         app.delegate.applicationDidFinishLaunching(
             Notification(
