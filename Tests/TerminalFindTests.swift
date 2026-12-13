@@ -26,7 +26,7 @@ extension TerminalWindowTests {
         try expectFindFits(bar: bar, field: field, in: terminal)
     }
 
-    private func expectFindFits(bar: any TerminalFindBar, field: NSSearchField, in terminal: NSView)
+    func expectFindFits(bar: any TerminalFindBar, field: NSSearchField, in terminal: NSView)
         throws
     {
         let cell = try #require(field.cell as? NSSearchFieldCell)
@@ -90,7 +90,7 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        try splitForFind(split, in: controller, app: app)
+        try app.splitPane(split, in: controller)
         let terminal = controller.terminal
         var announcements: [String] = []
         observeFindFeedback(in: terminal, board: board, keyWindow: keyWindow) {

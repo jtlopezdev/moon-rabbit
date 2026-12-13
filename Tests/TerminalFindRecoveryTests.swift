@@ -25,20 +25,6 @@ extension TerminalWindowTests {
         "Invalid regular expression. Turn it off."
     }
 
-    func splitForFind(
-        _ direction: SplitDirection?, in controller: TerminalWindowController, app: AppFixture
-    ) throws {
-        let window = try #require(controller.window)
-        switch direction {
-        case .right: _ = try app.splitRight(in: controller)
-        case .below:
-            try app.press(
-                "D", keyCode: UInt16(kVK_ANSI_D), in: window, modifiers: [.command, .shift])
-        case nil: break
-        }
-        try #require(controller.terminalWindow?.splitDirection == direction)
-    }
-
     func observeFindFeedback(
         in pane: LocalProcessTerminalView, board: NSPasteboard, keyWindow: Bool,
         record: @escaping @MainActor (String) -> Void
@@ -58,7 +44,7 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        try splitForFind(split, in: controller, app: app)
+        try app.splitPane(split, in: controller)
         let pane = controller.terminal
         var messages: [String] = []
         observeFindFeedback(in: pane, board: board, keyWindow: true) { messages.append($0) }

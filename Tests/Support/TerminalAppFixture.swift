@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftTerm
 import Testing
 
@@ -169,6 +170,17 @@ struct AppFixture {
             return [view]
         }
         return view.subviews.flatMap { unselectedTabControls(in: $0, titled: title) }
+    }
+
+    func splitPane(_ direction: SplitDirection?, in controller: TerminalWindowController) throws {
+        switch direction {
+        case .right: _ = try splitRight(in: controller)
+        case .below:
+            let window = try #require(controller.window)
+            try press("D", keyCode: UInt16(kVK_ANSI_D), in: window, modifiers: [.command, .shift])
+        case nil: break
+        }
+        try #require(controller.terminalWindow?.splitDirection == direction)
     }
 
     func splitRight(in controller: TerminalWindowController) throws -> LocalProcessTerminalView {
