@@ -8,17 +8,16 @@ extension TerminalWindowTests {
     @Test
     func useSelectionForFindTakesTextFromTheFocusedPane() async throws {
         let app = AppFixture(findSelectionShell)
-        let board = NSPasteboard.withUniqueName()
-        defer {
-            app.close()
-            board.releaseGlobally()
-        }
+        defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         let original = controller.terminal
         let split = try app.splitRight(in: controller)
-        try await selectFindRange(0..<5, in: original, board: board)
-        try await selectFindRange(6..<10, in: split, board: board)
+        let board = original.findPasteboard
+        try #require(board.name != .find && board.name != .general)
+        try #require(split.findPasteboard.name == board.name)
+        try await selectFindRange(0..<5, in: original)
+        try await selectFindRange(6..<10, in: split)
         let item = try useSelectionForFindItem(in: app)
         item.menu?.update()
         #expect(item.isEnabled)
@@ -34,14 +33,11 @@ extension TerminalWindowTests {
     @Test
     func useSelectionForFindRequiresATerminalSelectionAndNoSheet() async throws {
         let app = AppFixture(findSelectionShell)
-        let board = NSPasteboard.withUniqueName()
-        defer {
-            app.close()
-            board.releaseGlobally()
-        }
+        defer { app.close() }
         let terminal = try #require(app.delegate.controllers.first?.terminal)
         let window = try #require(terminal.window)
-        terminal.findPasteboard = board
+        let board = terminal.findPasteboard
+        try #require(board.name != .find && board.name != .general)
         try #require(board.setString("prior search", forType: .string))
         let item = try useSelectionForFindItem(in: app)
         item.menu?.update()
@@ -49,7 +45,7 @@ extension TerminalWindowTests {
         try sendUseSelectionForFind(item, in: app)
         #expect(board.string(forType: .string) == "prior search")
 
-        try await selectFindRange(0..<5, in: terminal, board: board)
+        try await selectFindRange(0..<5, in: terminal)
         let alert = NSAlert()
         alert.beginSheetModal(for: window, completionHandler: nil)
         let sheet = try #require(window.attachedSheet)
@@ -66,9 +62,8 @@ extension TerminalWindowTests {
     }
 
     private func selectFindRange(
-        _ columns: Range<Int>, in terminal: LocalProcessTerminalView, board: NSPasteboard
+        _ columns: Range<Int>, in terminal: LocalProcessTerminalView
     ) async throws {
-        terminal.findPasteboard = board
         try await waitFor("the shell to print the selectable text") {
             String(decoding: terminal.getBufferAsData(), as: UTF8.self).contains("alpha beta")
         }

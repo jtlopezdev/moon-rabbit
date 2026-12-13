@@ -1,9 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 @MainActor
 func textValues(in view: NSView) -> [String] {
@@ -78,6 +78,7 @@ func waitForAgentSmoke(
 struct AppFixture {
     let application = NSApplication.shared
     let delegate: TerminalApplicationDelegate
+    let findPasteboard: NSPasteboard
     private let previousMenu: NSMenu?
     private let previousWindowsMenu: NSMenu?
 
@@ -88,20 +89,31 @@ struct AppFixture {
         directoryTitlePolling: TerminalDirectoryTitlePolling = .init(),
         makeSession: @escaping TerminalSessionFactory = startupSession
     ) {
-        self.init(
-            unlaunched: TerminalApplicationDelegate(
-                launchPlan: plan, closeConfirmation: closeConfirmation, defaults: defaults,
-                directoryTitlePolling: directoryTitlePolling, makeSession: makeSession))
+        // Share queries between this app's panes without touching the user's Find pasteboard.
+        let board = NSPasteboard.withUniqueName()
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: plan, closeConfirmation: closeConfirmation, defaults: defaults,
+            directoryTitlePolling: directoryTitlePolling
+        ) { frame in
+            let session = makeSession(frame)
+            (session.view as? LocalProcessTerminalView)?.findPasteboard = board
+            return session
+        }
+        self.init(unlaunched: delegate, findPasteboard: board)
         finishLaunching()
     }
 
-    init(unlaunched delegate: TerminalApplicationDelegate) {
+    init(
+        unlaunched delegate: TerminalApplicationDelegate,
+        findPasteboard: NSPasteboard = .withUniqueName()
+    ) {
         #expect(
             !(application.delegate is TerminalApplicationDelegate), "Expected an isolated test host"
         )
         previousMenu = application.mainMenu
         previousWindowsMenu = application.windowsMenu
         self.delegate = delegate
+        self.findPasteboard = findPasteboard
     }
 
     func finishLaunching() {
@@ -118,6 +130,7 @@ struct AppFixture {
 
     func close() {
         for controller in delegate.controllers { controller.window?.close() }
+        findPasteboard.releaseGlobally()
         application.mainMenu = previousMenu
         application.windowsMenu = previousWindowsMenu
     }

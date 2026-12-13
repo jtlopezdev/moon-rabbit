@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 @MainActor
 final class SecureKeyboardFixture {
@@ -23,6 +24,7 @@ final class SecureKeyboardFixture {
         let app = Self.openApp(probe: probe)
         do {
             let controller = try #require(app.delegate.controllers.first)
+            controller.terminal.findPasteboard = app.findPasteboard
             window = try #require(controller.window)
             terminal = controller.terminalView
             item = try #require(

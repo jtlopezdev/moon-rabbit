@@ -138,9 +138,6 @@ extension TerminalWindowTests {
         whileEditing changeLayout: () throws -> Void = {}
     ) throws {
         let window = try #require(pane.window)
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        pane.findPasteboard = board
         try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let bar = try activeFindBar(in: pane)
         let field = try #require(findSearchField(in: bar))
