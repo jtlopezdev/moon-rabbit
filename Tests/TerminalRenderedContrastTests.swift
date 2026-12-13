@@ -73,30 +73,49 @@ extension TerminalWindowTests {
                 && appearanceMatches(appearance, in: controller, theme: theme)
         }
         #expect(!window.isVisible)
-        // Use the normal frame preparation path without waiting for a visible display link.
-        let viewState = try #require(terminal.captureFrameViewState())
-        _ = terminal.prepareFrame(viewState: viewState)
-        try expectContrast(in: terminal, viewState: viewState, theme: theme, dark: dark)
+        try expectContrast(in: terminal, theme: theme, dark: dark)
     }
 
     private func expectContrast(
-        in terminal: LocalProcessTerminalView, viewState: FrameViewState, theme: TerminalTheme,
-        dark: Bool
+        in terminal: LocalProcessTerminalView, theme: TerminalTheme, dark: Bool
     ) throws {
-        let styles = ["ANSI", "indexed", "truecolor", "dim", "inverse", "default"]
-        let metalRuns = try resolvedMetalRuns(
-            in: terminal, viewState: viewState, rows: styles.count)
+        let styles = ["ANSI", "indexed", "truecolor", "dim", "inverse", "default", "selection"]
+        let selected = styles.count - 1
+        terminal.setSelectionRange(
+            start: Position(col: 0, row: selected), end: Position(col: 2, row: selected))
+        try #require(terminal.accessibilitySelectedText() == " M")
+        // Use the normal frame preparation path without waiting for a visible display link.
+        let viewState = try #require(terminal.captureFrameViewState())
+        _ = terminal.prepareFrame(viewState: viewState)
+        let metal = try resolvedMetalRuns(in: terminal, viewState: viewState, rows: styles.count)
+        let selection = try contrastColor(#require(metal[selected].selectionBackground))
+        let pixels = try styles.indices.map { try renderedContrast(in: terminal, line: $0) }
         for (line, style) in styles.enumerated() {
             let sample = "\(theme.title), \(dark ? "dark" : "light"), \(style)"
-            let ratio = try renderedContrast(in: terminal, line: line)
-            #expect(ratio >= TerminalContrast.textMinimum, "Core Graphics: \(sample)")
-            let run = metalRuns[line]
+            #expect(pixels[line].ratio >= TerminalContrast.textMinimum, "Core Graphics: \(sample)")
+            let run = metal[line]
             let foreground = try contrastColor(run.foreground)
-            let background = try contrastColor(run.background)
+            let background = try line == selected ? selection : contrastColor(run.background)
             #expect(
                 foreground.ratio(against: background) >= TerminalContrast.textMinimum,
                 "Metal: \(sample)")
         }
+        try expectIndicators(
+            in: viewState, selection: selection, fill: pixels[selected].background,
+            adjacent: pixels[selected - 1].background)
+    }
+
+    private func expectIndicators(
+        in viewState: FrameViewState, selection: TerminalContrast, fill: TerminalContrast,
+        adjacent: TerminalContrast
+    ) throws {
+        let background = try contrastColor(viewState.effectiveBackgroundColor.nativeColor)
+        let caret = try contrastColor(viewState.caretColor.nativeColor)
+        let text = try contrastColor(viewState.caretTextColor.nativeColor)
+        #expect(fill.ratio(against: adjacent) >= TerminalContrast.nonTextMinimum, "Core Graphics")
+        #expect(selection.ratio(against: background) >= TerminalContrast.nonTextMinimum, "Metal")
+        #expect(caret.ratio(against: background) >= TerminalContrast.nonTextMinimum)
+        #expect(text.ratio(against: caret) >= TerminalContrast.textMinimum)
     }
 
     private func resolvedMetalRuns(
@@ -124,7 +143,7 @@ extension TerminalWindowTests {
         printf '\033[38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
         printf '\033[2;38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
         printf '\033[7;38;2;110;112;115;48;2;110;111;115m M\033[0m\n'
-        printf ' M\ncontrast-ready'
+        printf ' M\n M\ncontrast-ready'
         IFS= read -r line
         """#
     }
@@ -147,8 +166,9 @@ extension TerminalWindowTests {
         }
     }
 
-    private func renderedContrast(in terminal: LocalProcessTerminalView, line: Int) throws -> Double
-    {
+    private func renderedContrast(in terminal: LocalProcessTerminalView, line: Int) throws -> (
+        ratio: Double, background: TerminalContrast
+    ) {
         let window = try #require(terminal.window)
         let range = terminal.accessibilityRange(forLine: line)
         try #require(terminal.accessibilityString(for: range) == " M\n")
@@ -162,7 +182,11 @@ extension TerminalWindowTests {
         let left = Int(ceil(glyph.minX - crop.minX))
         let right = Int(floor(glyph.maxX - crop.minX))
         let ratios = try glyphContrasts(in: pixels, columns: left..<right, against: background)
-        return try #require(ratios.max())
+            .sorted()
+        try #require(!ratios.isEmpty)
+        // The heavy M must contain both the neighboring space's fill and solid ink.
+        #expect(ratios[ratios.count * 5 / 100] == 1, "Missing background on line \(line)")
+        return (ratios[ratios.count * 95 / 100], background)
     }
 
     private func contrastCell(at index: Int, in terminal: NSView, window: NSWindow) throws -> NSRect

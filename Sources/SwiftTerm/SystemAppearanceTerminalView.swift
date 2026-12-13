@@ -120,6 +120,15 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
                 foreground: theme.foregroundColor, background: theme.backgroundColor)
         }
         updateColorScheme(effectiveAppearance.usesDarkPalette ? .dark : .light)
+        refreshSelectionColors()
+    }
+
+    func refreshSelectionColors() {
+        guard let theme else { return }
+        let colors = theme.indicatorColors(
+            against: effectiveBackgroundColor, appearance: effectiveAppearance)
+        if selectedTextBackgroundColor != colors.fill { selectedTextBackgroundColor = colors.fill }
+        if selectedTextForegroundColor != colors.text { selectedTextForegroundColor = colors.text }
     }
 }
 
