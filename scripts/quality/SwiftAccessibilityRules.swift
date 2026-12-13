@@ -49,18 +49,18 @@ extension SequenceExprSyntax {
 
 extension FunctionCallExprSyntax {
     var hasBlankAccessibleName: Bool {
-        let name = calledExpression.accessibilityMemberName
-        if let name, accessibleNameSetters.contains(name) {
+        let callee = calledExpression.unparenthesized
+        if let name = callee.accessibilityMemberName, accessibleNameSetters.contains(name) {
             return arguments.first?.expression.isBlankAccessibilityString == true
         }
-        guard let type = calledExpression.accessibilityInitializerName,
+        guard let type = callee.accessibilityInitializerName,
             let label = accessibleNameArguments[type]
         else { return false }
         return argument(labeled: label)?.isBlankAccessibilityString == true
     }
 
     var hasInvalidAccessibilityAnnouncement: Bool {
-        guard let member = calledExpression.as(MemberAccessExprSyntax.self),
+        guard let member = calledExpression.unparenthesized.as(MemberAccessExprSyntax.self),
             member.declName.baseName.name == "post",
             member.base?.appKitTypeName == "NSAccessibility",
             argument(labeled: "notification")?.appKitMemberName(in: "NSAccessibility.Notification")
@@ -116,16 +116,19 @@ extension ExprSyntax {
     }
 
     fileprivate var appKitTypeName: String? {
-        if let name = self.as(DeclReferenceExprSyntax.self)?.baseName.name { return name }
-        guard let member = self.as(MemberAccessExprSyntax.self),
+        let type = unparenthesized
+        if let name = type.as(DeclReferenceExprSyntax.self)?.baseName.name { return name }
+        guard let member = type.as(MemberAccessExprSyntax.self),
             member.base?.trimmedDescription == "AppKit"
         else { return nil }
         return member.declName.baseName.name
     }
 
     fileprivate func appKitMemberName(in type: String) -> String? {
-        guard let member = self.as(MemberAccessExprSyntax.self) else { return nil }
-        if let owner = member.base?.trimmedDescription, owner != type && owner != "AppKit.\(type)" {
+        guard let member = unparenthesized.as(MemberAccessExprSyntax.self) else { return nil }
+        if let owner = member.base?.unparenthesized.trimmedDescription,
+            owner != type && owner != "AppKit.\(type)"
+        {
             return nil
         }
         return member.declName.baseName.name

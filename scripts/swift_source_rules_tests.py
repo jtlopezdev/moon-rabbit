@@ -357,6 +357,7 @@ nonisolated let constant = 1
     def test_blank_accessible_names_are_rejected(self):
         for expression in (
             'control.setAccessibilityLabel("")',
+            '(control.setAccessibilityLabel)("")',
             r'control.cell?.setAccessibilityTitle(" \t\n")',
             r'control.setAccessibilityDescription("\u{20}")',
             'image.accessibilityDescription = ""',
@@ -384,6 +385,7 @@ nonisolated let constant = 1
             'control.setAccessibilityLabel(nil)',
             'control.setAccessibilityLabel("Find")',
             'control.setAccessibilityLabel(label)',
+            '(control.setAccessibilityLabel)(label)',
             'image.accessibilityDescription = nil',
             'image.accessibilityDescription = text',
             '(image.accessibilityDescription) = (nil)',
@@ -426,6 +428,20 @@ nonisolated let constant = 1
                     + arguments + ")", "invalid_accessibility_announcement", directory="Tests",
                 )
 
+    def test_parenthesized_announcements_are_checked(self):
+        for call in (
+            'NSAccessibility.post(element: view, notification: (.announcementRequested), '
+            'userInfo: [.announcement: ""])',
+            'NSAccessibility.post(element: view, notification: .announcementRequested, '
+            'userInfo: [(.announcement): ""])',
+            '(NSAccessibility.post)(element: view, notification: .announcementRequested, '
+            'userInfo: [.announcement: ""])',
+            '(NSAccessibility).post(element: view, notification: .announcementRequested, '
+            'userInfo: [.announcement: ""])',
+        ):
+            with self.subTest(call=call):
+                self.rejects(call, "invalid_accessibility_announcement", directory="Tests")
+
     def test_valid_and_dynamic_announcement_payloads_are_allowed(self):
         for call in (
             "NSAccessibility.post(element: view, notification: .valueChanged)",
@@ -438,6 +454,10 @@ nonisolated let constant = 1
             "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [key: text])",
             "NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [keys.priority: text])",
             "NSAccessibility.post(element: window, notification: names.announcementRequested)",
+            'NSAccessibility.post(element: window, notification: (names.announcementRequested), '
+            'userInfo: [(.announcement): ""])',
+            '(NSAccessibility.post)(element: window, notification: (.announcementRequested), '
+            'userInfo: [(.announcement): (text)])',
             "other.post(element: window, notification: .announcementRequested)",
         ):
             with self.subTest(call=call):
