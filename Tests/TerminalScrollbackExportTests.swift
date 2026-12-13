@@ -167,7 +167,7 @@ extension TerminalWindowTests {
         return try String(contentsOf: destination, encoding: .utf8)
     }
 
-    private var scrollbackExportShell: ShellLaunchPlan {
+    var scrollbackExportShell: ShellLaunchPlan {
         shellFixture(
             #"""
             /bin/stty -echo || exit 1
@@ -193,7 +193,7 @@ extension TerminalWindowTests {
             """#)
     }
 
-    private func waitForTranscript(_ marker: String, in terminal: LocalProcessTerminalView)
+    func waitForTranscript(_ marker: String, in terminal: LocalProcessTerminalView)
         async throws
     {
         try await waitFor("the shell to print \(marker)") {
@@ -223,10 +223,12 @@ extension TerminalWindowTests {
 @MainActor
 final class ExportDestinationProbe {
     private(set) weak var window: NSWindow?
+    private(set) var proposals: [URL?] = []
     private var reply: ScrollbackDestinationReply?
 
-    func choose(in window: NSWindow, reply: @escaping ScrollbackDestinationReply) {
+    func choose(in window: NSWindow, previous: URL?, reply: @escaping ScrollbackDestinationReply) {
         self.window = window
+        proposals.append(previous)
         self.reply = reply
     }
 
