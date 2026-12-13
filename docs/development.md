@@ -123,6 +123,8 @@ Changes to screen-reader navigation or announcements need the [VoiceOver evaluat
 
 ## Shell environment and program status
 
+For login shells, Moon Rabbit sets `SHELL` to the validated account shell path or the `/bin/zsh` fallback. It preserves the configured path through symlinks and ignores the parent’s `SHELL`. Startup files can change the value. Explicit command launches only get `SHELL` if their launch plan supplies it.
+
 New shells inherit the app’s SSH agent socket (`SSH_AUTH_SOCK`) and locale settings (`LANG` and `LC_*`). Moon Rabbit defaults `LANG` to `en_US.UTF-8` when it’s empty or unset, and supplies `TERM` and `COLORTERM`.
 
 Tools can report when they’re waiting for input or have finished a task using OSC 7501. [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)

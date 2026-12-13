@@ -72,7 +72,7 @@ Drop an image file or the floating macOS screenshot thumbnail into the pane to i
   source "/Applications/Moon Rabbit.app/Contents/Resources/ShellIntegration/history.bash"
   ```
 
-- **Login shell.** Moon Rabbit opens the login shell set for your Mac account and falls back to `zsh` if that shell is unavailable.
+- **Login shell.** Moon Rabbit opens the login shell set for your Mac account and falls back to `/bin/zsh` if that shell is unavailable. It sets `SHELL` to the path it launches so programs can find your login shell.
 - **Needs Input badges.** The badge clears when a local foreground job exits and the shell takes over. When the shell is already in control, or the job is running through SSH or tmux, the badge depends on an update from the tool or shell.
 
 </details>

@@ -23,12 +23,13 @@ struct LoginAccountTests {
     @Test
     func acceptsASymlinkToAnExecutableLoginShell() throws {
         let fileManager = FileManager.default
-        let link = fileManager.temporaryDirectory.appending(path: UUID().uuidString)
+        let link = fileManager.temporaryDirectory.appending(path: "shell link=\(UUID())")
         try fileManager.createSymbolicLink(at: link, withDestinationURL: URL(filePath: "/bin/sh"))
         defer { try? fileManager.removeItem(at: link) }
 
         let plan = LoginAccount.launchPlan(shell: link.path, homeDirectory: "/home")
         #expect(plan.executable == link.path)
+        #expect(plan.environment["SHELL"] == link.path)
         #expect(plan.argumentZero == "-\(link.lastPathComponent)")
     }
 

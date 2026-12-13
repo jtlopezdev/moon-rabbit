@@ -37,7 +37,7 @@ struct ShellHistoryIntegrationTests {
             .enablingHistory(integration, zshDirectory: nil)
         let tab = plan.startingIn("/project")
         #expect(tab.directory == "/project")
-        #expect(tab.environment == ["ZDOTDIR": "/bundle/zsh"])
+        #expect(tab.environment == ["SHELL": "/bin/zsh", "ZDOTDIR": "/bundle/zsh"])
         #expect(tab.executable == "/bin/zsh" && tab.argumentZero == "-zsh")
     }
 
