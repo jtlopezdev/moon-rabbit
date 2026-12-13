@@ -26,7 +26,7 @@ extension TerminalWindowTests {
         try expectFindFits(bar: bar, field: field, in: terminal)
     }
 
-    private func expectFindFits(bar: any TerminalFindBar, field: NSSearchField, in terminal: NSView)
+    func expectFindFits(bar: any TerminalFindBar, field: NSSearchField, in terminal: NSView)
         throws
     {
         let cell = try #require(field.cell as? NSSearchFieldCell)
@@ -134,7 +134,7 @@ extension TerminalWindowTests {
                 >= cell.cellSize(forBounds: NSRect(origin: .zero, size: size)).height)
     }
 
-    private func visibleFindFeedback(in view: NSView) -> [NSTextField] {
+    func visibleFindFeedback(in view: NSView) -> [NSTextField] {
         guard !view.isHidden else { return [] }
         if let label = view as? NSTextField, label.cell?.accessibilityRole() == .staticText {
             return [label]

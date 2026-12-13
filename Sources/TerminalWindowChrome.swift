@@ -73,6 +73,8 @@ final class TerminalTitlebar: NSView {
 }
 
 final class TerminalPaneChrome: NSView {
+    // Keep the editable part of Find and one line of feedback inside a resized pane.
+    static let findViewport = CGSize(width: 96, height: 52)
     private static let horizontalInset: CGFloat = 14
     private static let verticalInset: CGFloat = 11
 
@@ -116,7 +118,6 @@ final class TerminalSplitView: NSSplitView {
 
     override func drawDivider(in rect: NSRect) {
         guard let focusedPane, let window = window as? TerminalWindow else { return }
-        let direction: SplitDirection = isVertical ? .right : .below
         let edge = direction.accentEdge(in: rect, nextTo: focusedPane.frame)
         let colors = window.theme.indicatorColors(
             against: window.backgroundColor, appearance: effectiveAppearance)

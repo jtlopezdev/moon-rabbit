@@ -124,6 +124,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         switch item.action {
         case #selector(splitPane(_:)): return activeController?.canSplit == true
         case #selector(focusOtherPane(_:)): return activeController?.canFocusOtherPane == true
+        case #selector(resizePane(_:)): return paneResizeTarget(for: item) != nil
         case #selector(findInTerminal(_:)), #selector(zoomTerminalText(_:)),
             #selector(navigateTerminalHistory(_:)):
             return activeController?.canPerformPaneCommands == true
@@ -144,6 +145,7 @@ extension TerminalApplicationDelegate {
         window.addItem(
             withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: "O"
         ).target = self
+        addPaneResizeItems(to: window)
         window.addItem(
             withTitle: "Switch Pane…", action: #selector(showPanePicker(_:)), keyEquivalent: "P"
         ).target = self

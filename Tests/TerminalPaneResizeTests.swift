@@ -1,0 +1,155 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import Testing
+
+@testable import MoonRabbit
+@testable import SwiftTerm
+
+extension TerminalWindowTests {
+    @Test(arguments: [SplitDirection.right, .below])
+    func windowMenuResizesEitherPaneWithoutDragging(_ direction: SplitDirection) async throws {
+        let app = AppFixture(splitFixture)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.terminalWindow)
+        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
+        let grow = try #require(menu.item(withTitle: "Grow Pane"))
+        let shrink = try #require(menu.item(withTitle: "Shrink Pane"))
+        menu.update()
+        #expect(!grow.isEnabled && !shrink.isEnabled)
+        let first = controller.terminal
+        try app.splitPane(direction, in: controller)
+        let second = controller.terminal
+        try #require(window.splitDirection == direction && second !== first)
+        try await resize(grow, shrink, focused: second, sibling: first, along: direction)
+        try app.pressFocusPaneShortcut(in: window)
+        try await resize(grow, shrink, focused: first, sibling: second, along: direction)
+    }
+
+    private func resize(
+        _ grow: NSMenuItem, _ shrink: NSMenuItem, focused: LocalProcessTerminalView,
+        sibling: LocalProcessTerminalView, along direction: SplitDirection
+    ) async throws {
+        let window = try #require(focused.window)
+        let initial = direction.extent(in: focused.frame.size)
+        let other = direction.extent(in: sibling.frame.size)
+        let grid = focused.terminalDimensions
+        let otherGrid = sibling.terminalDimensions
+        try performResize(grow)
+        #expect(direction.extent(in: focused.frame.size) > initial)
+        #expect(direction.extent(in: sibling.frame.size) < other)
+        expectLargerGrid(focused.terminalDimensions, than: grid, along: direction)
+        expectLargerGrid(otherGrid, than: sibling.terminalDimensions, along: direction)
+        #expect(window.firstResponder === focused)
+        #expect(window.accessibilityFocusedUIElement as? NSView === focused)
+        try await expectSplitGrid(focused, marker: "larger")
+        try await expectSplitGrid(sibling, marker: "smaller")
+        try performResize(shrink)
+        #expect(abs(direction.extent(in: focused.frame.size) - initial) <= 1)
+        #expect(abs(direction.extent(in: sibling.frame.size) - other) <= 1)
+        #expect(window.firstResponder === focused)
+        #expect(focused.terminalDimensions == grid)
+        #expect(sibling.terminalDimensions == otherGrid)
+        try await expectSplitGrid(focused, marker: "restored-f")
+        try await expectSplitGrid(sibling, marker: "restored-s")
+    }
+
+    private func expectLargerGrid(
+        _ larger: TerminalDimensions, than smaller: TerminalDimensions,
+        along direction: SplitDirection
+    ) {
+        if direction == .right {
+            #expect(larger.cols > smaller.cols && larger.rows == smaller.rows)
+        } else {
+            #expect(larger.rows > smaller.rows && larger.cols == smaller.cols)
+        }
+    }
+
+    private func performResize(_ item: NSMenuItem) throws {
+        let menu = try #require(item.menu)
+        menu.update()
+        try #require(item.isEnabled)
+        menu.performActionForItem(at: menu.index(of: item))
+    }
+
+    @Test
+    func resizeStopsAtAnOddShortSplitHeight() throws {
+        let app = AppFixture(splitFixture)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.terminalWindow)
+        try app.splitPane(.below, in: controller)
+        let split = try #require(controller.terminal.superview?.superview as? NSSplitView)
+        let chrome = try #require(window.contentView).bounds.height - split.bounds.height
+        window.setContentSize(NSSize(width: 320, height: chrome + 131))
+        window.layoutTerminalPanes(dividerFraction: nil, minimumViewportSizes: [])
+        try #require(split.bounds.height - split.dividerThickness == 121)
+        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
+        menu.update()
+        for title in ["Grow Pane", "Shrink Pane"] {
+            let item = try #require(menu.item(withTitle: title))
+            #expect(!item.isEnabled)
+        }
+    }
+
+    @Test(arguments: [SplitDirection.right, .below])
+    func resizeMenuStopsAtEachLimitAndRejectsStaleActions(_ direction: SplitDirection) throws {
+        let app = AppFixture(splitFixture)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.terminalWindow)
+        try app.splitPane(direction, in: controller)
+        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
+        for title in ["Grow Pane", "Shrink Pane"] {
+            let item = try #require(menu.item(withTitle: title))
+            try resizeToLimit(item)
+            let limit = try #require(window.splitDividerFraction)
+            #expect(title == "Grow Pane" ? limit < 0.5 : limit > 0.5)
+            let action = try #require(item.action)
+            try #require(app.application.sendAction(action, to: app.delegate, from: item))
+            #expect(window.splitDividerFraction == limit)
+        }
+        try expectFindAtLimit(in: controller.terminal, app: app)
+    }
+
+    private func expectFindAtLimit(in pane: LocalProcessTerminalView, app: AppFixture) throws {
+        let window = try #require(pane.window)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        pane.findPasteboard = board
+        try app.press("f", keyCode: 3, in: window)
+        let bar = try activeFindBar(in: pane)
+        let field = try #require(findSearchField(in: bar))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        try app.type("z", keyCode: 6, in: editor)
+        window.contentView?.layoutSubtreeIfNeeded()
+        try expectFindFits(bar: bar, field: field, in: pane)
+        let feedback = try #require(visibleFindFeedback(in: bar).first)
+        #expect(feedback.stringValue == "No matches")
+        #expect(pane.bounds.contains(feedback.convert(feedback.bounds, to: pane)))
+    }
+
+    private func resizeToLimit(_ item: NSMenuItem) throws {
+        let menu = try #require(item.menu)
+        menu.update()
+        try #require(item.isEnabled)
+        for _ in 0..<12 where item.isEnabled {
+            try performResize(item)
+            menu.update()
+        }
+        #expect(!item.isEnabled)
+    }
+}
+
+extension AppFixture {
+    func splitPane(_ direction: SplitDirection, in controller: TerminalWindowController) throws {
+        if direction == .right {
+            _ = try splitRight(in: controller)
+        } else {
+            let window = try #require(controller.window)
+            try press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
+        }
+    }
+}
