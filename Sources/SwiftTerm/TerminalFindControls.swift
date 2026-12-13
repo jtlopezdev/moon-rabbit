@@ -37,7 +37,6 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
     required init?(coder: NSCoder) { nil }
 
     private func configureSearchField() {
-        field.controlSize = .small
         field.placeholderString = "Find"
         field.cell?.setAccessibilityLabel("Find in Terminal")
         field.delegate = self
@@ -70,8 +69,8 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
             preferredWidth,
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor),
             feedback.widthAnchor.constraint(equalTo: field.widthAnchor),
         ])

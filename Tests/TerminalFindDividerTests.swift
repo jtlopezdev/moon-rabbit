@@ -30,6 +30,7 @@ extension TerminalWindowTests {
         window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
         #expect(window.frame.size == window.minSize)
         try expectInvalidFindVisible(in: pane, editor: editor)
+        #expect(split.visibleRect.contains(split.bounds))
         #expect(controller.terminal === pane)
     }
 }

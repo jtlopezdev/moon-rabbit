@@ -10,6 +10,20 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func narrowPanesGiveFindRoomBeforeRestoringTheUsualInsets() {
+        let terminal = NSView()
+        let pane = TerminalPaneChrome(terminal: terminal)
+        for (width, expected) in [
+            (110, 110), (112, 112), (124, 112), (125, 112), (140, 112), (141, 113),
+        ] {
+            pane.setFrameSize(NSSize(width: width, height: 150))
+            pane.layoutSubtreeIfNeeded()
+            #expect(terminal.frame.width == CGFloat(expected))
+            #expect(pane.bounds.contains(terminal.frame))
+        }
+    }
+
+    @Test
     func growingShortPanesNeverShrinksTheFindViewport() {
         let terminal = NSView()
         let pane = TerminalPaneChrome(terminal: terminal)

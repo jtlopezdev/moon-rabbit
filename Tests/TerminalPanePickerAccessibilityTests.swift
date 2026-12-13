@@ -87,6 +87,7 @@ extension TerminalWindowTests {
         try picker.key("\u{f701}", code: kVK_DownArrow, in: app)
         try expectPickerRow(picker, values: ["Review", "Right pane", "/private/tmp"])
         picker.enterQuery("Left pane")
+        try expectSearchTargets(in: picker.search)
         try expectPickerRow(picker, values: ["Review", "Left pane", "Needs Input", "/private/tmp"])
         #expect(origin.firstResponder === right && controller.terminal === right)
         try picker.key("\u{1B}", code: kVK_Escape, in: app)
@@ -126,6 +127,7 @@ extension TerminalWindowTests {
         let frame = picker.table.rect(ofRow: row)
         #expect(frame.height >= 24 && frame.width >= 24)
         #expect(picker.table.visibleRect.contains(frame))
+        try expectRowTarget(row, in: picker.table)
         let cell = try #require(picker.table.view(atColumn: 0, row: row, makeIfNecessary: true))
         #expect(accessibleValues(in: cell) == values)
     }
