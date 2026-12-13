@@ -20,6 +20,7 @@ extension TerminalWindowTests {
         #expect(!button.isHiddenOrHasHiddenAncestor && !button.visibleRect.isEmpty)
         #expect(button.isEnabled && button.cell?.accessibilityRole() == .button)
         #expect(button.accessibilityTitle() == button.title)
+        try expectButtonTarget(button)
         return button
     }
 
