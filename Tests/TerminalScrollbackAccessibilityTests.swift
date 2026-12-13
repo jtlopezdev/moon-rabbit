@@ -14,17 +14,12 @@ extension TerminalWindowTests {
     @Test
     func findKeepsReadableHistoryThroughNewOutputAndCopiesItBackToTheShell() async throws {
         let board = NSPasteboard.withUniqueName()
-        let find = NSPasteboard.withUniqueName()
-        defer {
-            board.releaseGlobally()
-            find.releaseGlobally()
-        }
+        defer { board.releaseGlobally() }
         let app = AppFixture(shellFixture(scrollingOutput)) {
             SwiftTermSession(frame: $0, clipboardPasteboard: board)
         }
         defer { app.close() }
         let terminal = try #require(app.delegate.controllers.first?.terminal)
-        terminal.findPasteboard = find
         try await waitFor("history to scroll out of view") { terminal.window?.title == "Live" }
         let live = try #require(terminal.accessibilityValue() as? String)
         try #require(live.contains("live>") && !live.contains(readingTarget))
@@ -119,8 +114,6 @@ extension TerminalWindowTests {
     func doubledTextReflowsAndFindReturnsToTheNarrowSplitForEditing(scroller: NSScroller.Style)
         async throws
     {
-        let find = NSPasteboard.withUniqueName()
-        defer { find.releaseGlobally() }
         let app = AppFixture(shellFixture(zoomedPrompt))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -128,7 +121,6 @@ extension TerminalWindowTests {
         let left = controller.terminal
         let right = try app.splitRight(in: controller)
         right.scrollerStyle = scroller
-        right.findPasteboard = find
         try await waitFor("both split prompts") {
             [left, right].allSatisfy {
                 ($0.accessibilityValue() as? String) == readingTarget + "\n> "

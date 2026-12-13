@@ -45,9 +45,6 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         let left = controller.terminal
         let right = try app.splitRight(in: controller)
-        let find = NSPasteboard.withUniqueName()
-        defer { find.releaseGlobally() }
-        right.findPasteboard = find
         try await requireMouseTracking(in: [left, right])
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: right)
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: right)

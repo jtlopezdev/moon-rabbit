@@ -40,10 +40,9 @@ extension TerminalWindowTests {
     }
 
     func observeFindFeedback(
-        in pane: LocalProcessTerminalView, board: NSPasteboard, keyWindow: Bool,
+        in pane: LocalProcessTerminalView, keyWindow: Bool,
         record: @escaping @MainActor (String) -> Void
     ) {
-        pane.findPasteboard = board
         pane.findBarProvider = {
             TerminalFindControls(
                 windowIsKey: { _ in keyWindow }, announce: { _, text in record(text) })
@@ -52,8 +51,6 @@ extension TerminalWindowTests {
 
     @Test(arguments: [SplitDirection.right, .below])
     func findSuggestionRecoversTheSameQueryWithoutTakingFocus(split: SplitDirection) async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
         let app = AppFixture(shellFixture("printf 'review [ready]\\n'; IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -61,7 +58,7 @@ extension TerminalWindowTests {
         try app.splitPane(split, in: controller)
         let pane = controller.terminal
         var messages: [String] = []
-        observeFindFeedback(in: pane, board: board, keyWindow: true) { messages.append($0) }
+        observeFindFeedback(in: pane, keyWindow: true) { messages.append($0) }
         try await waitFor("the literal bracket") {
             pane.visibleRowsText(0..<1) == ["review [ready]"]
         }

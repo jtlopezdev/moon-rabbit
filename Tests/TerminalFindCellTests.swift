@@ -86,13 +86,11 @@ extension TerminalWindowTests {
 private struct FindCellFixture {
     let app: AppFixture
     let board = NSPasteboard.withUniqueName()
-    let find = NSPasteboard.withUniqueName()
 
     init(_ script: String) {
         app = AppFixture(shellFixture(script)) { [board] in
             SwiftTermSession(frame: $0, clipboardPasteboard: board)
         }
-        app.delegate.controllers.first?.terminal.findPasteboard = find
     }
 
     func terminal() throws -> LocalProcessTerminalView {
@@ -101,7 +99,6 @@ private struct FindCellFixture {
 
     func close() {
         app.close()
-        find.releaseGlobally()
         board.releaseGlobally()
     }
 }

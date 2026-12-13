@@ -8,14 +8,11 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func findFitsTheActivePaneAtMinimumWindowWidth(split: Bool) throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         let terminal = split ? try app.splitRight(in: controller) : controller.terminal
-        terminal.findPasteboard = board
         terminal.scrollerStyle = .overlay
         window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
         try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
@@ -88,8 +85,6 @@ extension TerminalWindowTests {
     func compactFindShowsFailuresAndClearsThemOnEdit(split: SplitDirection?, keyWindow: Bool)
         async throws
     {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
         let app = AppFixture(shellFixture("printf 'q find-ready\\n'; IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -97,7 +92,7 @@ extension TerminalWindowTests {
         try app.splitPane(split, in: controller)
         let terminal = controller.terminal
         var announcements: [String] = []
-        observeFindFeedback(in: terminal, board: board, keyWindow: keyWindow) {
+        observeFindFeedback(in: terminal, keyWindow: keyWindow) {
             announcements.append($0)
         }
         try await waitFor("Find output") { terminal.visibleRowsText(0..<1) == ["q find-ready"] }
