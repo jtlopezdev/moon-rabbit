@@ -6,6 +6,7 @@
 from itertools import takewhile
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import textwrap
 import unittest
 
@@ -13,9 +14,9 @@ import unittest
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/quality.yml"
 
 
-def run_step(name, **environment):
+def run_step(name, *, workflow=WORKFLOW, **environment):
     # Extract just the named literal block. Refuse to follow a missing run into another step.
-    step = WORKFLOW.read_text().split(f"      - name: {name}\n")[1].split("\n      - ")[0]
+    step = workflow.read_text().split(f"      - name: {name}\n")[1].split("\n      - ")[0]
     lines = step.split("        run: |\n")[1].splitlines()
     script = textwrap.dedent("\n".join(takewhile(lambda line: line.startswith("          ") or not line, lines)))
     if not script.strip():
@@ -24,6 +25,39 @@ def run_step(name, **environment):
         ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
         env=environment, capture_output=True, text=True, timeout=5,
     )
+
+
+class MutationWorkflowTests(unittest.TestCase):
+    def test_only_a_verified_toolchain_reaches_the_mutation_step(self):
+        for has_preferred, version, accepted in (
+            (False, "Xcode 27.2\nBuild version 27B52", True),
+            (False, "Xcode 27.2\nBuild version unknown", False),
+            (True, "Xcode 26.6\nBuild version 17F113", True),
+            (True, "Xcode 26.6\nBuild version unknown", False),
+        ):
+            with self.subTest(version=version), TemporaryDirectory() as directory:
+                root = Path(directory)
+                preferred = root / "Xcode 26.6"
+                selected = root / "Xcode Default"
+                toolchain = preferred if has_preferred else selected
+                toolchain.mkdir()
+                (toolchain / "version").write_text(version)
+                for name, script in (
+                    ("xcode-select", 'echo "$SELECTED"'),
+                    ("xcodebuild", '/bin/cat "$DEVELOPER_DIR/version"'),
+                ):
+                    tool = root / name
+                    tool.write_text(f"#!/bin/bash\n{script}\n")
+                    tool.chmod(0o755)
+                output = root / "env"
+                output.touch()
+                result = run_step("Verify supported Xcode", workflow=WORKFLOW.with_name("policy-mutation.yml"),
+                                  PATH=directory, PREFERRED_DEVELOPER_DIR=str(preferred),
+                                  SELECTED=str(selected), GITHUB_ENV=str(output))
+                self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
+                self.assertEqual(output.read_text(), f"DEVELOPER_DIR={toolchain}\n" if accepted else "")
+                if not accepted:
+                    self.assertIn("::error::", result.stdout)
 
 
 class QualityWorkflowTests(unittest.TestCase):

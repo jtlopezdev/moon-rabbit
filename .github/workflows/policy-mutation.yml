@@ -16,8 +16,6 @@ concurrency:
 jobs:
   mutation:
     runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,8 +23,14 @@ jobs:
           persist-credentials: false
       - name: Verify supported Xcode
         shell: bash
+        env:
+          PREFERRED_DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
         run: |
-          version=$(xcodebuild -version)
+          developer_dir="$PREFERRED_DEVELOPER_DIR"
+          if [[ ! -d "$developer_dir" ]]; then
+            developer_dir=$(xcode-select --print-path)
+          fi
+          version=$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)
           printf '%s\n' "$version"
           case "$version" in
             $'Xcode 26.6\nBuild version 17F113'|$'Xcode 27.2\nBuild version 27B52') ;;
@@ -35,6 +39,7 @@ jobs:
               exit 1
               ;;
           esac
+          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
       - name: Check policy mutations
         id: mutation
         run: make test-policy-mutations
