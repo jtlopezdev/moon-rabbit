@@ -15,7 +15,10 @@ static int launch_app(char *app, const char *probe) {
         perror("setting Release startup probe");
         return 1;
     }
-    char *arguments[] = {app, "-terminalTheme", "moonRabbit", "-terminalWorkspace", "", NULL};
+    char *arguments[] = {
+        app, "-terminalTheme", "moonRabbit", "-terminalWorkspace", "",
+        "-terminalWorkspace.recovery.v2", "", NULL
+    };
     execv(app, arguments);
     perror("starting Release app");
     return 1;

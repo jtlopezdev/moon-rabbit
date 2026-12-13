@@ -109,8 +109,8 @@ extension TerminalAccessibilityAuditTests {
         let app = XCUIApplication(url: fixtureURL)
         addTeardownBlock { @MainActor in app.terminate() }
         app.launchArguments = [
-            "-terminalWorkspace", "", "-terminalTheme", "moonRabbit",
-            "-ApplePersistenceIgnoreState", "YES",
+            "-terminalWorkspace", "", "-terminalWorkspace.recovery.v2", "",
+            "-terminalTheme", "moonRabbit", "-ApplePersistenceIgnoreState", "YES",
         ]
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script

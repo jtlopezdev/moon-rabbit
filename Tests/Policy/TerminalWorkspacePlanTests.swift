@@ -4,6 +4,21 @@ import Testing
 @testable import MoonRabbit
 
 struct TerminalWorkspacePlanTests {
+    @Test(arguments: [
+        "broken", #"{"version":3,"groups":[{"directories":["/new"]}]}"#,
+        #"{"version":2,"groups":[]}"#, #"{"version":2,"groups":[false,{"directories":[]}]}"#,
+    ])
+    func workspaceWithoutRestorableGroupsCannotBeReplaced(json: String) {
+        #expect(TerminalWorkspaceSnapshot(restoring: Data(json.utf8)) == nil)
+    }
+
+    @Test
+    func aSurvivingTabAllowsRestorationEvenWithoutADirectory() throws {
+        let json = #"{"version":2,"groups":[false,{"directories":[null]}]}"#
+        let saved = try #require(TerminalWorkspaceSnapshot(restoring: Data(json.utf8)))
+        #expect(saved.groups.map(\.directories) == [[nil]])
+    }
+
     @Test(arguments: [-1, 1, Int.max])
     func invalidSelectionFallsBackToFirstTab(_ selection: Int) throws {
         let snapshot = TerminalWorkspaceSnapshot(

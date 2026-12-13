@@ -27,6 +27,9 @@ static NSString *const isolationKey = @"MoonRabbit.ReleaseStartup.Isolated";
 
 - (id)objectForKey:(NSString *)key {
     @synchronized (self) {
+        if ([key isEqualToString:workspaceKey]) {
+            _readWorkspace = YES;
+        }
         return _values[key];
     }
 }
@@ -37,13 +40,8 @@ static NSString *const isolationKey = @"MoonRabbit.ReleaseStartup.Isolated";
 }
 
 - (NSData *)dataForKey:(NSString *)key {
-    @synchronized (self) {
-        if ([key isEqualToString:workspaceKey]) {
-            _readWorkspace = YES;
-        }
-        id value = _values[key];
-        return [value isKindOfClass:NSData.class] ? value : nil;
-    }
+    id value = [self objectForKey:key];
+    return [value isKindOfClass:NSData.class] ? value : nil;
 }
 
 - (BOOL)readWorkspace {
