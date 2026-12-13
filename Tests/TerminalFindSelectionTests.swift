@@ -57,6 +57,40 @@ extension TerminalWindowTests {
         #expect(!terminal.subviews.contains { $0 is any TerminalFindBar })
     }
 
+    @Test
+    func useSelectionForFindRejectsAnEmptyBlockAfterValidation() async throws {
+        let app = AppFixture(findSelectionShell)
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let board = terminal.findPasteboard
+        try #require(board.name != .find && board.name != .general)
+        try #require(board.setString("prior search", forType: .string))
+        try await selectFindRange(0..<5, in: terminal)
+        let item = try useSelectionForFindItem(in: app)
+        item.menu?.update()
+        try #require(item.isEnabled)
+        try selectBlankBlock(in: terminal)
+        try #require(terminal.window?.firstResponder === terminal)
+        let previous = board.changeCount
+        try sendUseSelectionForFind(item, in: app)
+        #expect(!terminal.subviews.contains { $0 is any TerminalFindBar })
+        #expect(board.changeCount == previous)
+        #expect(board.string(forType: .string) == "prior search")
+        try #require(terminal.window?.firstResponder === terminal)
+        item.menu?.update()
+        #expect(!item.isEnabled)
+    }
+
+    private func selectBlankBlock(in terminal: LocalProcessTerminalView) throws {
+        let cell = try #require(terminal.cellDimension)
+        let y = terminal.bounds.maxY - cell.height / 2
+        // Option-drag the space between alpha and beta. Block copy trims trailing spaces.
+        try terminal.dragSelection(
+            from: NSPoint(x: 5.5 * cell.width, y: y), to: NSPoint(x: 6.5 * cell.width, y: y),
+            modifiers: .option)
+        try #require(terminal.selectionActive && terminal.getSelection() == "")
+    }
+
     private var findSelectionShell: ShellLaunchPlan {
         shellFixture("printf 'alpha beta\n'; IFS= read -r line")
     }
