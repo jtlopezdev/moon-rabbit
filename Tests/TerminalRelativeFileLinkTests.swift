@@ -9,7 +9,7 @@ extension TerminalWindowTests {
     func relativeFileClickOffersTheShellFolderWhenThereIsNoDirectoryReport() async throws {
         let fixture = try RelativeFileFixture()
         defer { fixture.remove() }
-        let app = AppFixture(fixture.plan)
+        let app = confirmationOnly(fixture.plan)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
@@ -34,7 +34,7 @@ extension TerminalWindowTests {
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let file = parent.appendingPathComponent(fixture.file.lastPathComponent)
         try FileManager.default.copyItem(at: fixture.file, to: file)
-        let app = AppFixture(fixture.plan.startingIn(parent.path))
+        let app = confirmationOnly(fixture.plan.startingIn(parent.path))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
@@ -47,7 +47,15 @@ extension TerminalWindowTests {
         try await waitFor("Cancel to return to the terminal") {
             controller.window?.attachedSheet == nil
         }
+        await drainTerminalCallbacks()
         #expect(controller.window?.firstResponder === controller.terminal)
+    }
+
+    private func confirmationOnly(_ plan: ShellLaunchPlan) -> AppFixture {
+        AppFixture(plan) { frame in
+            SwiftTermSession(
+                frame: frame, openRelativeFile: { _, _ in Issue.record("Unexpected file open") })
+        }
     }
 
     private func verifyLongPath(_ path: String, in content: NSView, sheet: NSWindow) throws {
