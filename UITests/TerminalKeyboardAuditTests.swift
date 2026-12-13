@@ -81,10 +81,49 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func testEscapeFromCloseConfirmationPreservesWaitingInput() throws {
+        let app = try launchWaitingTerminal()
+        app.typeKey("w", modifierFlags: .command)
+        let sheet = try closeConfirmation(in: app)
+        app.typeKey(.escape, modifierFlags: [])
+        try expectCancelledClose(of: sheet, in: app)
+    }
+
+    @MainActor
+    func testReleaseOutsideCloseKeepsTheTerminalAndItsInput() throws {
+        let app = try launchWaitingTerminal()
+        let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow]
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        XCTAssertTrue(close.isHittable)
+        close.coordinate(withNormalizedOffset: middle).click(
+            forDuration: 0.2,
+            thenDragTo: app.textViews.element.coordinate(withNormalizedOffset: middle))
+        XCTAssertFalse(app.sheets.firstMatch.exists)
+        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
+
+        close.click()
+        let sheet = try closeConfirmation(in: app)
+        let confirm = sheet.buttons["Close"]
+        let cancel = sheet.buttons["Cancel"]
+        confirm.coordinate(withNormalizedOffset: middle).click(
+            forDuration: 0.2, thenDragTo: cancel.coordinate(withNormalizedOffset: middle))
+        XCTAssertTrue(sheet.exists && cancel.isHittable)
+        cancel.click()
+        try expectCancelledClose(of: sheet, in: app)
+    }
+
+    @MainActor
+    private func launchWaitingTerminal() throws -> XCUIApplication {
         let app = try launchFixture()
         app.typeText("blocked\n")
         expectTerminalOutput("input requested", in: app)
-        app.typeKey("w", modifierFlags: .command)
+        app.typeText("cancel")
+        expectTerminalOutput("cancel", in: app)
+        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
+        return app
+    }
+
+    @MainActor
+    private func closeConfirmation(in app: XCUIApplication) throws -> XCUIElement {
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         XCTAssertTrue(sheet.staticTexts["Close this terminal?"].exists)
@@ -94,11 +133,15 @@ extension TerminalAccessibilityAuditTests {
         // A sheet disables and dims the host window. Audit its active controls now
         // and check the complete window once AppKit returns focus to it.
         try audit(app, for: [.action, .elementDetection, .hitRegion])
-        app.typeKey(.escape, modifierFlags: [])
+        return sheet
+    }
+
+    @MainActor
+    private func expectCancelledClose(of sheet: XCUIElement, in app: XCUIApplication) throws {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
         try audit(app)
-        app.typeText("cancelled\n")
+        app.typeText("led\n")
         expectTerminalOutput("fixture received cancelled", in: app)
         try expectReplies(["cancelled"], in: app.textViews.element)
     }
