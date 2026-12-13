@@ -130,9 +130,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.staticTexts["A command may still be running in this session."].exists)
         XCTAssertTrue(sheet.buttons["Close"].isEnabled)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
-        // A sheet disables and dims the host window. Audit its active controls now
-        // and check the complete window once AppKit returns focus to it.
-        try audit(app, for: [.action, .elementDetection, .hitRegion])
+        try auditSheet(sheet, in: app)
         return sheet
     }
 
@@ -160,12 +158,13 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     func testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn() throws {
         let app = try launchFixture()
-        editName(in: app, endingWith: .escape)
+        try editName(in: app, endingWith: .escape)
         expectCenteredTitle("Accessibility fixture", in: app)
+        try audit(app)
         app.typeText("preserved\n")
         expectTerminalOutput("fixture received preserved", in: app)
 
-        editName(in: app, endingWith: .return)
+        try editName(in: app, endingWith: .return)
         expectCenteredTitle("Review", in: app)
         app.typeText("renamed\n")
         expectTerminalOutput("fixture received renamed", in: app)
@@ -174,7 +173,7 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func editName(in app: XCUIApplication, endingWith key: XCUIKeyboardKey) {
+    private func editName(in app: XCUIApplication, endingWith key: XCUIKeyboardKey) throws {
         let menu = app.menuBars.menuBarItems["Window"]
         menu.click()
         menu.menuItems["Rename Tab…"].click()
@@ -188,6 +187,7 @@ extension TerminalAccessibilityAuditTests {
         app.typeKey("a", modifierFlags: .command)
         app.typeText("Review")
         XCTAssertEqual(field.value as? String, "Review")
+        try auditSheet(sheet, in: app)
         app.typeKey(key, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }

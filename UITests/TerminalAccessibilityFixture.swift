@@ -40,6 +40,30 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    func auditSheet(_ sheet: XCUIElement, in app: XCUIApplication) throws {
+        let sheetFrame = sheet.frame
+        XCTAssertFalse(sheetFrame.isEmpty)
+        let window = app.windows.firstMatch
+        let title = window.title
+        let titles = window.staticTexts.matching(NSPredicate(format: "value == %@", title))
+        let titleFrame = titles.count == 1 ? titles.element.frame : CGRect.null
+        let checks: XCUIAccessibilityAuditType = [
+            .action, .contrast, .elementDetection, .hitRegion,
+        ]
+        try app.performAccessibilityAudit(for: checks) { issue in
+            // AppKit dims the inactive window title behind the sheet. Each caller
+            // audits the complete active window again after dismissing the sheet.
+            guard issue.auditType == .contrast, !titleFrame.isEmpty,
+                !titleFrame.intersects(sheetFrame), let element = issue.element, element.exists,
+                element.elementType == .staticText, element.frame == titleFrame,
+                element.value as? String == title
+            else { return false }
+            print("Inactive window title reported during sheet audit: \(issue.compactDescription)")
+            return true
+        }
+    }
+
+    @MainActor
     func narrowWindow(_ window: XCUIElement) {
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.998, dy: 0.5))
         let target = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))

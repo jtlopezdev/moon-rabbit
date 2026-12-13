@@ -36,7 +36,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.staticTexts.matching(destination).firstMatch.exists)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
         XCTAssertTrue(sheet.buttons["Open File"].isEnabled)
-        try audit(app, for: [.action, .elementDetection, .hitRegion])
+        try auditSheet(sheet, in: app)
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
