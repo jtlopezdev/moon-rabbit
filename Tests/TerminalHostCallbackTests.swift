@@ -77,7 +77,11 @@ enum TerminalHostCallback: CaseIterable {
     ) {
         switch self {
         case .title, .status, .userInput:
-            terminal.setHostEventReceiver(StackDepthReceiver(depths: depths))
+            let targets = TerminalInputTargets(
+                foregroundJob: terminal.process.makeForegroundJobReader())
+            terminal.setHostEventReceiver(
+                TerminalSessionHostEvents(
+                    targets: targets, attention: StackDepthReceiver(depths: depths)))
         case .clipboardRead:
             terminal.clipboardReadRequestHandler = { _ in
                 preparationDepths.record()

@@ -25,12 +25,12 @@ final class TerminalProgramAttention {
     private let wait: @MainActor () async throws -> Void
     private var task: Task<Void, Never>?
 
+    var receiver: any TerminalHostEventReceiver { reports }
     var programStatuses: [ProgramStatus] { reports.programStatuses }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] { reports.attentionEpisodes }
 
     init(
         terminal: LocalProcessTerminalView,
-        onUserInput: @escaping @Sendable () -> Void = {},
         wait: @escaping @MainActor () async throws -> Void = {
             // Stock zsh does not tell the terminal when it returns to its prompt.
             try await Task.sleep(for: .milliseconds(250), tolerance: .milliseconds(50))
@@ -39,8 +39,7 @@ final class TerminalProgramAttention {
     ) {
         self.terminal = terminal
         self.wait = wait
-        reports = TerminalAttentionReports(foregroundJob: foregroundJob, onUserInput: onUserInput)
-        terminal.setHostEventReceiver(reports)
+        reports = TerminalAttentionReports(foregroundJob: foregroundJob)
     }
 
     deinit { task?.cancel() }
@@ -67,12 +66,6 @@ final class TerminalProgramAttention {
         task = nil
     }
 
-    func close() {
-        stop()
-        // Discard late reports without reactivating SwiftTerm's store.
-        terminal?.setHostEventReceiver(DiscardingTerminalHostEvents())
-    }
-
     private func poll() -> Bool {
         guard let terminal else { return false }
         // Suspended pipelines keep their process group. A departed group may hand the PTY
@@ -86,21 +79,12 @@ final class TerminalProgramAttention {
     }
 }
 
-private struct DiscardingTerminalHostEvents: TerminalHostEventReceiver {
-    func receive(_: TerminalHostEvent) -> Bool { false }
-}
-
 private final class TerminalAttentionReports: TerminalHostEventReceiver {
     private let state = Mutex((program: ProgramAttentionState(), episodes: AttentionEpisodes()))
     private let foregroundJob: @Sendable () -> TerminalForegroundJob?
-    private let onUserInput: @Sendable () -> Void
 
-    init(
-        foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?,
-        onUserInput: @escaping @Sendable () -> Void
-    ) {
+    init(foregroundJob: @escaping @Sendable () -> TerminalForegroundJob?) {
         self.foregroundJob = foregroundJob
-        self.onUserInput = onUserInput
     }
 
     var jobs: [TerminalForegroundJob: Set<UInt64>] { state.withLock { $0.program }.jobs }
@@ -121,8 +105,6 @@ private final class TerminalAttentionReports: TerminalHostEventReceiver {
         case .programStatus(let change):
             return observe(change)
         case .userInput:
-            // Return can change the reader without a new process. SwiftTerm reports no key here.
-            onUserInput()
             return update { $0.acknowledgingResult() }
         }
     }

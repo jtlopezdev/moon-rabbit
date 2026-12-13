@@ -29,6 +29,7 @@ extension TerminalWindowTests {
             samples.withLock { $0 += 1 }
             return TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         }
+        terminal.setHostEventReceiver(attention.receiver)
         let script =
             #"printf '\033]7501;%s\007\033]7501;%s\007sampled\n' "$1" "$1"; IFS= read -r finish"#
         terminal.startProcess(executable: "/bin/sh", args: ["-c", script, "sh", report])
