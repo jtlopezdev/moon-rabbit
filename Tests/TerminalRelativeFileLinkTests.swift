@@ -18,6 +18,7 @@ extension TerminalWindowTests {
         let label = try #require(firstSubview(TerminalTextLabel.self, in: content))
         #expect(label.stringValue == fixture.file.path)
         #expect(label.visibleRect.contains(label.bounds))
+        try expectFeedbackContrast(label)
         let size = NSSize(width: label.bounds.width, height: .greatestFiniteMagnitude)
         let cell = try #require(label.cell)
         #expect(
