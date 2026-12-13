@@ -271,6 +271,7 @@ MoonRabbitUITests/TerminalAccessibilityAuditTests/testEscapeFromCloseConfirmatio
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testReleaseOutsideCloseKeepsTheTerminalAndItsInput()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn()
 MoonRabbitUITests/TerminalAccessibilityAuditTests/testReturnCancelsOpeningALocalFile()
+MoonRabbitUITests/TerminalAccessibilityAuditTests/testScrollAndCancelALongFileDestinationFromTheKeyboard()
 TESTS
     check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
         -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \
