@@ -5,6 +5,24 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test(
+        arguments: ["/bin/zsh", "/bin/bash", "/bin/sh/missing"], [nil, "", "/bin/sh"] as [String?])
+    func exportsLoginShellToChildPrograms(configured: String, parentShell: String?) async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let expected = configured == "/bin/bash" ? "/bin/bash" : "/bin/zsh"
+        let profile = expected == "/bin/bash" ? ".bash_profile" : ".zprofile"
+        let probe = #"exec /usr/bin/printenv SHELL > "$HOME/observed""# + "\n"
+        try probe.write(to: home.appending(path: profile), atomically: true, encoding: .utf8)
+        let plan = LoginAccount.launchPlan(shell: configured, homeDirectory: home.path)
+            .enablingHistory(.bundled(), zshDirectory: nil)
+        var parent = ["HOME": home.path]
+        parent["SHELL"] = parentShell
+        try await runShellProbe(plan, parentEnvironment: parent)
+        let exported = try String(contentsOf: home.appending(path: "observed"), encoding: .utf8)
+        #expect(exported == expected + "\n")
+    }
+
     @Test(arguments: [LoginHistoryShell.zsh, .bash])
     func realLoginShellReportsCommandHistory(shell: LoginHistoryShell) async throws {
         let home = try makeLoginHistoryHome()

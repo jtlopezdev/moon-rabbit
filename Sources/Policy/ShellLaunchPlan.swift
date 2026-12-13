@@ -23,13 +23,18 @@ struct ShellLaunchPlan: Equatable {
     }
 
     static func login(shell: String?, homeDirectory: String) -> Self {
+        let executable: String
+        let argumentZero: String
         if let shell, shell.hasPrefix("/"), let name = shell.split(separator: "/").last {
-            return Self(
-                executable: shell, arguments: [], argumentZero: "-\(name)",
-                directory: homeDirectory)
+            executable = shell
+            argumentZero = "-\(name)"
+        } else {
+            executable = "/bin/zsh"
+            argumentZero = "-zsh"
         }
         return Self(
-            executable: "/bin/zsh", arguments: [], argumentZero: "-zsh", directory: homeDirectory)
+            executable: executable, arguments: [], argumentZero: argumentZero,
+            directory: homeDirectory, environment: ["SHELL": executable])
     }
 
     func startingIn(_ directory: String?) -> Self {
