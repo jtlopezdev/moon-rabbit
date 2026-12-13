@@ -27,14 +27,19 @@ struct TerminalContrastTests {
     }
 
     @Test(arguments: TerminalTheme.allCases, [false, true])
-    func focusEdgeUsesTheAccentUntilItLosesContrast(_ theme: TerminalTheme, dark: Bool) {
+    func selectionAndFocusUseTheAccentUntilItLosesContrast(_ theme: TerminalTheme, dark: Bool) {
         let palette = theme.palette
         let accent = dark ? palette.accent.dark : palette.accent.light
         let defaultColor = dark ? palette.background.dark : palette.background.light
-        #expect(palette.focusEdge(dark: dark, against: TerminalContrast(defaultColor)) == accent)
-        let collision = TerminalContrast(accent)
-        let edge = palette.focusEdge(dark: dark, against: collision)
-        #expect(TerminalContrast(edge).ratio(against: collision) >= TerminalContrast.nonTextMinimum)
+        for color in [defaultColor, accent, 0x000000, 0xffffff, 0x808080] {
+            let backing = TerminalContrast(color)
+            let colors = palette.indicatorColors(dark: dark, against: backing)
+            let fill = TerminalContrast(colors.fill)
+            let text = TerminalContrast(colors.text)
+            if color == defaultColor { #expect(colors.fill == accent) }
+            #expect(fill.ratio(against: backing) >= TerminalContrast.nonTextMinimum)
+            #expect(text.ratio(against: fill) >= TerminalContrast.textMinimum)
+        }
     }
 
     @Test(arguments: TerminalTheme.allCases)
@@ -57,8 +62,12 @@ struct TerminalContrastTests {
         #expect(accent.ratio(against: TerminalContrast(0x887878)) < 3)
         #expect(accent.ratio(against: gainsContrast) < 3)
         #expect(accent.ratio(against: TerminalContrast(0x7b7b7b)) > 3)
-        #expect(palette.focusEdge(dark: true, against: losesContrast) == palette.background.dark)
-        #expect(palette.focusEdge(dark: true, against: gainsContrast) == palette.background.dark)
+        #expect(
+            palette.indicatorColors(dark: true, against: losesContrast).fill
+                == palette.background.dark)
+        #expect(
+            palette.indicatorColors(dark: true, against: gainsContrast).fill
+                == palette.background.dark)
     }
 
     @Test
@@ -72,7 +81,9 @@ struct TerminalContrastTests {
             (false, 0x808080, palette.background.dark),
         ]
         for (dark, backing, expected) in cases {
-            #expect(palette.focusEdge(dark: dark, against: TerminalContrast(backing)) == expected)
+            #expect(
+                palette.indicatorColors(dark: dark, against: TerminalContrast(backing)).fill
+                    == expected)
         }
     }
 

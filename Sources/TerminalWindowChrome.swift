@@ -118,9 +118,9 @@ final class TerminalSplitView: NSSplitView {
         guard let focusedPane, let window = window as? TerminalWindow else { return }
         let direction: SplitDirection = isVertical ? .right : .below
         let edge = direction.accentEdge(in: rect, nextTo: focusedPane.frame)
-        let color = window.theme.focusEdgeColor(
+        let colors = window.theme.indicatorColors(
             against: window.backgroundColor, appearance: effectiveAppearance)
-        color.setFill()
+        colors.fill.setFill()
         rect.divided(atDistance: 2, from: edge).slice.fill()
     }
 }
