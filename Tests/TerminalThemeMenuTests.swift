@@ -127,6 +127,49 @@ extension TerminalWindowTests {
         }
     }
 
+    @Test
+    func themeMenuRetintsTheLiveBadgeWithoutReplacingItsImage() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let first = try #require(app.delegate.controllers.first)
+        let window = try #require(first.terminalWindow)
+        let second = try await openProgramBadgeTestTab(from: window, in: app)
+        let selected = try #require(second.window)
+        let menu = try themeMenu(in: app)
+        first.terminal.send(txt: "blocked\n")
+        let view = try await awaitVisibleBadge("Needs Input", on: window, shownIn: selected)
+        let badge = try #require(view as? TerminalTabBadge)
+        try expectMark(badge, pixels: .needsInput, label: "Needs Input")
+        try expectBadgeThemes(badge, on: window, in: menu, ink: \.attentionColor)
+
+        first.terminal.send(txt: "done\n")
+        let result = try await awaitVisibleBadge("Result Ready", on: window, shownIn: selected)
+        try #require(result === badge)
+        try expectMark(badge, pixels: .resultReady, label: "Result Ready")
+        try expectBadgeThemes(badge, on: window, in: menu, ink: \.accentColor)
+    }
+
+    private func expectBadgeThemes(
+        _ badge: TerminalTabBadge, on window: TerminalWindow, in menu: NSMenu,
+        ink: KeyPath<TerminalTheme, NSColor>
+    ) throws {
+        let image = try #require(badge.image)
+        let label = try #require(badge.accessibilityLabel())
+        let initial = window.theme[keyPath: ink].usingColorSpace(.sRGB)
+        #expect(badge.contentTintColor?.usingColorSpace(.sRGB) == initial)
+        for theme in TerminalTheme.allCases {
+            try selectTheme(theme, in: menu)
+            #expect(window.tab.accessoryView === badge)
+            #expect(badge.image === image)
+            #expect(badge.frame.size == NSSize(width: 14, height: 14))
+            #expect(badge.toolTip == label)
+            #expect(badge.accessibilityLabel() == label)
+            #expect(badge.image?.accessibilityDescription == label)
+            let color = theme[keyPath: ink].usingColorSpace(.sRGB)
+            #expect(badge.contentTintColor?.usingColorSpace(.sRGB) == color)
+        }
+    }
+
     private func themeMenu(in app: AppFixture) throws -> NSMenu {
         let view = app.application.mainMenu?.item(withTitle: "View")?.submenu
         return try #require(view?.item(withTitle: "Theme")?.submenu)

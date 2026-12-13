@@ -23,7 +23,7 @@ Run a coding agent in one pane and keep another open for your shell commands. Wh
 
 Press **⌘⇧U** to jump to the next waiting pane across tabs and windows. If you’re searching in the only waiting pane, the shortcut returns the keyboard to the terminal and keeps your Find query. If nothing needs input, focus stays where it is.
 
-**Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In the default theme, a rabbit tab badge means **Needs Input** and a star means **Result Ready**.
+**Result Ready** marks a task your agent reports as finished. It stays visible when you switch tabs and clears when you send input to that pane or when the program updates or clears its status. In every theme, a rabbit on the tab means **Needs Input** and a sparkle means **Result Ready**.
 
 The Dock badge counts panes that need input. Choose **Moon Rabbit > Enable Desktop Notifications…** to request permission for alerts. When the app is in the background, Moon Rabbit can send a notification with the tab or folder name for a new **Needs Input** or **Result Ready** status. Terminal programs can also send alerts when their pane is out of view. Click a notification to return to its pane while it’s open. Manage alerts in **System Settings > Notifications**.
 

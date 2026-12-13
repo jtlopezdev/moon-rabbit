@@ -5,44 +5,38 @@ import Testing
 
 extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases)
-    func agentStatusesHaveDistinctShapesAndAccessibleNames(_ theme: TerminalTheme) throws {
-        let needsInput = TerminalTabBadge(.needsInput(source: nil), theme: theme)
-        let resultReady = TerminalTabBadge(.resultReady, theme: theme)
-        #expect(needsInput.accessibilityRole() == .image)
-        #expect(resultReady.accessibilityRole() == .image)
-        #expect(needsInput.accessibilityLabel() == "Needs Input")
-        #expect(resultReady.accessibilityLabel() == "Result Ready")
-        let inputImage = try #require(needsInput.image)
-        let resultImage = try #require(resultReady.image)
-        #expect(inputImage.accessibilityDescription == "Needs Input")
-        #expect(resultImage.accessibilityDescription == "Result Ready")
-        #expect(inputImage.isTemplate && resultImage.isTemplate)
-        let inputShape = try #require(inputImage.tiffRepresentation)
-        let resultShape = try #require(resultImage.tiffRepresentation)
-        #expect(inputShape != resultShape)
+    func tabBadgesRenderTheSameMarksInEveryTheme(_ theme: TerminalTheme) throws {
+        let input = TerminalTabBadge(.needsInput(source: nil), theme: theme)
+        let result = TerminalTabBadge(.resultReady, theme: theme)
+        try expectMark(input, pixels: .needsInput, label: "Needs Input")
+        try expectMark(result, pixels: .resultReady, label: "Result Ready")
     }
 
-    @Test(arguments: [TerminalTabBadgeContent.needsInput(source: nil), .resultReady])
-    func tabChangesItsPixelArtInPlace(_ indicator: TerminalTabBadgeContent) throws {
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window as? TerminalWindow)
-        defer { window.close() }
-        window.setTabBadge(indicator)
-        let badge = try #require(window.tab.accessoryView as? NSImageView)
-        var images = Set<Data>()
-        for theme in TerminalTheme.allCases {
-            window.applyTheme(theme)
-            window.setTabBadge(indicator)
-            #expect(window.tab.accessoryView === badge)
-            let ink =
-                indicator == .needsInput(source: nil) ? theme.attentionColor : theme.accentColor
-            #expect(badge.contentTintColor?.usingColorSpace(.sRGB) == ink.usingColorSpace(.sRGB))
-            let image = try #require(badge.image)
-            #expect(image.size == NSSize(width: 14, height: 14))
-            #expect(image.isTemplate)
-            images.insert(try #require(image.tiffRepresentation))
+    func expectMark(
+        _ badge: TerminalTabBadge, pixels: TerminalBadgePixels, label: String
+    ) throws {
+        try #require(pixels.rows.count == 14)
+        let image = try #require(badge.image)
+        #expect(image.isTemplate)
+        #expect(image.size == NSSize(width: 14, height: 14))
+        #expect(badge.toolTip == label)
+        #expect(badge.accessibilityRole() == .image)
+        #expect(badge.accessibilityLabel() == label)
+        #expect(image.accessibilityDescription == label)
+        for scale in [1, 2] {
+            let side = 14 * scale
+            let rendered = try bitmap(width: side, height: side) {
+                NSGraphicsContext.current?.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+                image.draw(in: NSRect(origin: .zero, size: image.size))
+            }
+            for y in 0..<side {
+                let expected = pixels.rows[y / scale].flatMap {
+                    Array(repeating: CGFloat($0 == "#" ? 1 : 0), count: scale)
+                }
+                let actual = (0..<side).compactMap { rendered.colorAt(x: $0, y: y)?.alphaComponent }
+                try #require(actual == expected, "\(label) at \(scale)×, row \(y)")
+            }
         }
-        #expect(images.count == TerminalTheme.allCases.count)
     }
 
     @Test func splitEdgeFollowsTheFocusedPaneAndCurrentTheme() throws {

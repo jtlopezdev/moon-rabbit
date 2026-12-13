@@ -30,13 +30,18 @@ struct TerminalTabIndicatorTests {
         #expect(badge?.label == expected)
     }
 
-    @Test(arguments: TerminalTheme.allCases)
-    func eachThemeHasTwoDifferentFourteenPointMarks(_ theme: TerminalTheme) {
-        let completed = theme.resultReadyPixels.rows
-        let waiting = theme.needsInputPixels.rows
+    @Test
+    func statusMarksHaveDistinctFourteenPointSilhouettes() {
+        let completed = TerminalBadgePixels.resultReady.rows
+        let waiting = TerminalBadgePixels.needsInput.rows
+        // The rabbit’s two ears reach the top. The sparkle’s rays cross at the center.
+        #expect(waiting.first == "...##....##...")
+        #expect(completed.contains("...#########.."))
         #expect(completed != waiting)
         for rows in [completed, waiting] {
             #expect(rows.count == 14)
+            #expect(rows.joined().contains("#"))
+            #expect(rows.joined().contains("."))
             #expect(rows.allSatisfy { $0.utf8.count == 14 && $0.allSatisfy { ".#".contains($0) } })
         }
     }
