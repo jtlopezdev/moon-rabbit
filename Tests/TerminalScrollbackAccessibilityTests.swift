@@ -54,13 +54,10 @@ extension TerminalWindowTests {
         _ target: String, in terminal: LocalProcessTerminalView, app: AppFixture
     ) throws {
         let window = try #require(terminal.window)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
-        let editor = try #require(window.firstResponder as? NSTextView)
-        editor.insertText(
-            target, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        let field = try enterFindQuery(target, in: terminal, app: app)
         window.contentView?.layoutSubtreeIfNeeded()
         let bar = try activeFindBar(in: terminal)
-        let field = try #require(findSearchField(in: bar))
+        let editor = try #require(window.firstResponder as? NSTextView)
         #expect(field.currentEditor() === editor)
         #expect(
             !field.visibleRect.isEmpty
