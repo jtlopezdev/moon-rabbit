@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 typealias ScrollbackDestinationReply = @MainActor (URL?) -> Void
 typealias ScrollbackDestinationChooser =
     @MainActor (
-        NSWindow, @escaping ScrollbackDestinationReply
+        NSWindow, URL?, @escaping ScrollbackDestinationReply
     ) -> Void
 
 @MainActor
@@ -20,13 +20,13 @@ final class TerminalScrollbackExports {
     var chooseDestination: ScrollbackDestinationChooser = chooseScrollbackExportDestination
     var isDeferringQuit: Bool { quitReply != nil }
 
-    func present(_ snapshot: Data, in window: NSWindow) {
-        chooseDestination(window) { [self, weak window] destination in
+    func present(_ snapshot: Data, in window: NSWindow, retrying previous: URL? = nil) {
+        chooseDestination(window, previous) { [self, weak window] destination in
             guard let destination else { return }
             writesInProgress += 1
             writeScrollbackFile(snapshot, to: destination, on: fileWrites) {
                 [self, weak window] result in
-                finishWrite(result, in: window)
+                finishWrite(result, of: snapshot, to: destination, in: window)
             }
         }
     }
@@ -37,7 +37,10 @@ final class TerminalScrollbackExports {
         return true
     }
 
-    private func finishWrite(_ result: Result<Void, any Error>, in window: NSWindow?) {
+    private func finishWrite(
+        _ result: Result<Void, any Error>, of snapshot: Data, to destination: URL,
+        in window: NSWindow?
+    ) {
         writesInProgress -= 1
         switch result {
         case .success:
@@ -45,11 +48,26 @@ final class TerminalScrollbackExports {
         case .failure(let error):
             failedWriteCount &+= 1
             replyToDeferredQuit(approved: false)
-            let alert = NSAlert()
-            alert.messageText = "Couldn’t Export Scrollback"
-            alert.informativeText = error.localizedDescription
+            offerRecovery(from: error, snapshot: snapshot, destination: destination, in: window)
+        }
+    }
+
+    private func offerRecovery(
+        from error: any Error, snapshot: Data, destination: URL, in window: NSWindow?
+    ) {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t Export Scrollback"
+        alert.informativeText = "\(error.localizedDescription) Try another name or folder."
+        guard let window, window.isVisible else {
             alert.addButton(withTitle: "OK")
             alert.present(in: window)
+            return
+        }
+        alert.addButton(withTitle: "Save As…")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"
+        alert.beginSheetModal(for: window) { [weak self, weak window] response in
+            guard response == .alertFirstButtonReturn, let window, window.isVisible else { return }
+            self?.present(snapshot, in: window, retrying: destination)
         }
     }
 
@@ -62,11 +80,12 @@ final class TerminalScrollbackExports {
 
 @MainActor
 func chooseScrollbackExportDestination(
-    _ window: NSWindow, reply: @escaping ScrollbackDestinationReply
+    _ window: NSWindow, previous: URL?, reply: @escaping ScrollbackDestinationReply
 ) {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.plainText]
-    panel.nameFieldStringValue = "Scrollback.txt"
+    panel.nameFieldStringValue = previous?.lastPathComponent ?? "Scrollback.txt"
+    if let previous { panel.directoryURL = previous.deletingLastPathComponent() }
     panel.beginSheetModal(for: window) { response in
         reply(response == .OK ? panel.url : nil)
     }

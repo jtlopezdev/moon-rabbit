@@ -15,7 +15,7 @@ extension TerminalWindowTests {
         let window = try #require(app.delegate.controllers.first?.window)
         let exports = TerminalScrollbackExports()
         let destination = directory.appending(path: "transcript.txt")
-        exports.chooseDestination = { _, reply in reply(destination) }
+        exports.chooseDestination = { _, _, reply in reply(destination) }
         let newer = Data("latest transcript".utf8)
         exports.present(Data(repeating: 120, count: 16_000_000), in: window)
         exports.present(newer, in: window)

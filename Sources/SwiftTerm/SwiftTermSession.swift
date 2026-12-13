@@ -176,6 +176,7 @@ extension SwiftTermSession {
     }
 
     func clearScrollback() { terminal.clearScrollback() }
+    func prepareFileInsertion() -> TerminalFileInsertion? { terminal.prepareFileInsertion() }
 
     func scrollbackExportData() -> Data { terminal.scrollbackExportData() }
 

@@ -81,7 +81,7 @@ extension TerminalWindowTests {
     {
         switch selector {
         case "splitPane:": !hasSplit
-        case "focusOtherPane:": hasSplit
+        case "focusOtherPane:", "resizePane:": hasSplit
         case "selectNumberedTab:": [1, 2, 9].contains(item.tag)
         default: true
         }
@@ -140,6 +140,7 @@ extension TerminalWindowTests {
             "splitPane:": false,
             "closeFromMenu:": false,
             "exportScrollback:": false,
+            "insertFilePaths:": false,
             "clearScrollback:": false,
             "findInTerminal:": false,
             "useSelectionForFind:": false,
@@ -147,12 +148,13 @@ extension TerminalWindowTests {
             "toggleOptionAsMeta:": false,
             "navigateTerminalHistory:": false,
             "focusOtherPane:": false,
+            "resizePane:": false,
             "selectNumberedTab:": false,
             "renameTab:": false,
         ]
     }
 
-    private func menuItems(in menu: NSMenu) -> [NSMenuItem] {
+    func menuItems(in menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { item in
             [item] + (item.submenu.map { menuItems(in: $0) } ?? [])
         }

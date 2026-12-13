@@ -8,7 +8,7 @@ import Testing
 @testable import SwiftTerm
 
 enum DelayedInputKind: String, CaseIterable {
-    case paste, clipboard, promise
+    case paste, clipboard, promise, filePicker
 }
 
 enum ReaderTransition: CaseIterable {
@@ -99,6 +99,7 @@ private struct DelayedInputReader {
     let window: NSWindow
     let bytes: URL
     let promise = DeferredScreenshotPromiseFixture()
+    let picker = FileChoiceFixture()
 
     init(app: AppFixture, home: URL) throws {
         let controller = try #require(app.delegate.controllers.first)
@@ -132,6 +133,12 @@ private struct DelayedInputReader {
     }
 
     func begin(_ kind: DelayedInputKind) async throws -> Data {
+        if kind == .filePicker {
+            app.delegate.chooseFilePaths = picker.choose
+            try app.insertFilePaths()
+            try #require(picker.window === window && picker.reply != nil)
+            return Data("'/tmp/secret'".utf8)
+        }
         if kind == .promise {
             try #require(terminal.receivePromisedFiles([promise]))
             let file = try #require(promise.destination).appending(path: "Screenshot.png")
@@ -145,7 +152,9 @@ private struct DelayedInputReader {
     }
 
     private func resolve() async throws {
-        if promise.destination != nil {
+        if let reply = picker.reply {
+            reply([URL(filePath: "/tmp/secret")])
+        } else if promise.destination != nil {
             try promise.finishWriting()
         } else {
             let sheet = try #require(window.attachedSheet)
