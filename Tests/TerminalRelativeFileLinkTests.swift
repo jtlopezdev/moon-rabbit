@@ -9,20 +9,70 @@ extension TerminalWindowTests {
     func relativeFileClickOffersTheShellFolderWhenThereIsNoDirectoryReport() async throws {
         let fixture = try RelativeFileFixture()
         defer { fixture.remove() }
-        let app = AppFixture(fixture.plan)
+        let app = confirmationOnly(fixture.plan)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let terminal = controller.terminal
-        try await waitFor("the local shell to print a detected relative file") {
-            terminal.visibleRowsText(0..<1) == [fixture.displayedLink]
-        }
-        try clickRelativeLink(in: terminal, window: window)
-        try await waitFor("the relative file dialog") { window.attachedSheet != nil }
-        let sheet = try #require(window.attachedSheet)
-        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
+        let sheet = try await relativeFileSheet(for: fixture, in: controller)
         let content = try #require(sheet.contentView)
-        #expect(textValues(in: content).contains { $0.contains(fixture.file.path) })
+        try await waitFor("the destination label to appear") { sheet.isVisible }
+        let label = try #require(firstSubview(TerminalTextLabel.self, in: content))
+        #expect(label.stringValue == fixture.file.path)
+        #expect(label.visibleRect.contains(label.bounds))
+        let size = NSSize(width: label.bounds.width, height: .greatestFiniteMagnitude)
+        let cell = try #require(label.cell)
+        #expect(
+            cell.cellSize(forBounds: NSRect(origin: .zero, size: size)).height
+                <= label.bounds.height)
+    }
+
+    @Test
+    func longFilePathKeepsBothEndsAndCancelReachable() async throws {
+        let fixture = try RelativeFileFixture()
+        defer { fixture.remove() }
+        let folder = String(repeating: "W", count: 180)
+        let parent = fixture.directory.appendingPathComponent(folder).appendingPathComponent(folder)
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let file = parent.appendingPathComponent(fixture.file.lastPathComponent)
+        try FileManager.default.copyItem(at: fixture.file, to: file)
+        let app = confirmationOnly(fixture.plan.startingIn(parent.path))
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let sheet = try await relativeFileSheet(for: fixture, in: controller)
+        try await waitFor("the long destination to appear") { sheet.isVisible }
+        let content = try #require(sheet.contentView)
+        try verifyLongPath(file.path, in: content, sheet: sheet)
+        let cancel = try accessibleAlertButton("Cancel", in: content)
+        #expect(sheet.defaultButtonCell?.controlView === cancel)
+        cancel.performClick(nil)
+        try await waitFor("Cancel to return to the terminal") {
+            controller.window?.attachedSheet == nil
+        }
+        await drainTerminalCallbacks()
+        #expect(controller.window?.firstResponder === controller.terminal)
+    }
+
+    private func confirmationOnly(_ plan: ShellLaunchPlan) -> AppFixture {
+        AppFixture(plan) { frame in
+            SwiftTermSession(
+                frame: frame, openRelativeFile: { _, _ in Issue.record("Unexpected file open") })
+        }
+    }
+
+    private func verifyLongPath(_ path: String, in content: NSView, sheet: NSWindow) throws {
+        let text = try #require(firstSubview(NSTextView.self, in: content))
+        #expect(!text.isEditable && text.isSelectable)
+        #expect(text.accessibilityLabel() == "File path")
+        #expect(text.accessibilityValue() == path)
+        let scroll = try #require(text.enclosingScrollView)
+        #expect(scroll.visibleRect.contains(scroll.bounds))
+        #expect(scroll.contentSize.height < text.bounds.height)
+        #expect(text.visibleRect.minY == 0)
+        try #require(sheet.makeFirstResponder(text))
+        text.moveToEndOfDocument(nil)
+        #expect(text.selectedRange() == NSRange(location: path.utf16.count, length: 0))
+        #expect(text.visibleRect.maxY >= text.bounds.maxY - 1)
+        text.moveToBeginningOfDocument(nil)
+        #expect(text.visibleRect.minY == 0)
     }
 
     @Test(arguments: [true, false])

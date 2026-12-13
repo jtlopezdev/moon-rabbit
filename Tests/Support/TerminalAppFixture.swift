@@ -6,6 +6,12 @@ import Testing
 @testable import SwiftTerm
 
 @MainActor
+func firstSubview<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
+    if let candidate = view as? View { return candidate }
+    return view.subviews.lazy.compactMap { firstSubview(type, in: $0) }.first
+}
+
+@MainActor
 func textValues(in view: NSView) -> [String] {
     let own = (view as? NSTextField)?.stringValue ?? (view as? NSTextView)?.string
     return [own].compactMap { $0 } + view.subviews.flatMap(textValues)
