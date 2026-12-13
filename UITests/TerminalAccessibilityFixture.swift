@@ -85,7 +85,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func launchFixture(_ mode: TerminalFixtureMode = .terminal, script: String? = nil) throws
+    func launchFixture(
+        _ mode: TerminalFixtureMode = .terminal, script: String? = nil, clipboardName: String? = nil
+    ) throws
         -> XCUIApplication
     {
         continueAfterFailure = false
@@ -102,6 +104,7 @@ extension TerminalAccessibilityAuditTests {
         ]
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script
+        app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
         if mode == .mixedDrag {
             app.launchEnvironment["MOON_RABBIT_MIXED_DRAG"] = "1"
             app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = mixedFileDragScript
