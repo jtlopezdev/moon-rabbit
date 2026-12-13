@@ -11,7 +11,7 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: [SplitDirection.right, .below])
     func splitFindStaysOperableAcrossPortraitAndLandscape(direction: SplitDirection) async throws {
-        let app = AppFixture(shellFixture(orientationPrompt))
+        let app = AppFixture(orientationInput.shell)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let first = controller.terminal
@@ -34,15 +34,7 @@ extension TerminalWindowTests {
         try await expectIndependentReplies(active: second, inactive: first, app: app)
     }
 
-    private var orientationPrompt: String {
-        #"""
-        /bin/stty -echo || exit 1
-        printf 'go go\n'
-        while IFS= read -r input; do
-            printf 'got <%s>\n' "$input"
-        done
-        """#
-    }
+    private var orientationInput: FindInput { FindInput(prompt: "go go") }
 
     private func fitTerminal(_ terminal: NSView, to size: NSSize) throws {
         let window = try #require(terminal.window)
@@ -92,15 +84,8 @@ extension TerminalWindowTests {
         #expect(active.visibleRowsText(0..<2) == ["go go", "got <x>"])
         try app.pressFocusPaneShortcut(in: window)
         try await expectReply("z", key: kVK_ANSI_Z, in: active, row: 2, app: app)
-        // Flush partial lines in both children without another focus change.
-        active.send(txt: "a\r")
-        inactive.send(txt: "b\r")
-        try await waitFor("both input markers") {
-            active.visibleRowsText(3..<4).first?.hasSuffix(">") == true
-                && inactive.visibleRowsText(2..<3).first?.hasSuffix(">") == true
-        }
-        #expect(active.visibleRowsText(0..<4) == ["go go", "got <x>", "got <z>", "got <a>"])
-        #expect(inactive.visibleRowsText(0..<3) == ["go go", "got <y>", "got <b>"])
+        try await orientationInput.expectLines(["x", "z"], in: active, marker: "a")
+        try await orientationInput.expectLines(["y"], in: inactive, marker: "b")
     }
 
     private func expectReply(

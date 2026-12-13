@@ -17,7 +17,7 @@ extension TerminalWindowTests {
     func changingFindOptionsKeepsTheQueryAndBothShellsIntact(
         _ option: String, query: String, match: String
     ) async throws {
-        let app = AppFixture(shellFixture(findOptionPrompt))
+        let app = AppFixture(optionInput.shell)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let left = controller.terminal
@@ -50,14 +50,7 @@ extension TerminalWindowTests {
         #expect(messages == (match == nil ? ["No matches"] : []))
     }
 
-    private var findOptionPrompt: String {
-        #"""
-        /bin/stty -echo || exit 1
-        printf 'REVIEW q$\n'
-        IFS= read -r line && printf 'input <%s>\n' "$line"
-        IFS= read -r finish
-        """#
-    }
+    private var optionInput: FindInput { FindInput(prompt: "REVIEW q$") }
 
     private func checkPendingInput(
         left: LocalProcessTerminalView, right: LocalProcessTerminalView, app: AppFixture
@@ -67,15 +60,14 @@ extension TerminalWindowTests {
         try app.type("b", keyCode: UInt16(kVK_ANSI_B), in: right)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: right)
         try await waitFor("the first pending line") {
-            right.visibleRowsText(1..<2) == ["input <ab>"]
+            right.visibleRowsText(1..<2) == ["got <ab>"]
         }
         #expect(left.visibleRowsText(1..<2) == [""])
-        try app.press("O", keyCode: UInt16(kVK_ANSI_O), in: window, modifiers: [.command, .shift])
+        try app.pressFocusPaneShortcut(in: window)
         #expect(window.accessibilityFocusedUIElement as? NSView === left)
         try app.type("c", keyCode: UInt16(kVK_ANSI_C), in: left)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: left)
-        try await waitFor("only the new input in the other pane") {
-            left.visibleRowsText(1..<2) == ["input <c>"]
-        }
+        try await optionInput.expectLines(["c"], in: left, marker: "left")
+        try await optionInput.expectLines(["ab"], in: right, marker: "right")
     }
 }
