@@ -9,8 +9,10 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test(arguments: [SplitDirection.right, .below])
-    func windowMenuResizesEitherPaneWithoutDragging(_ direction: SplitDirection) async throws {
+    @Test(arguments: [SplitDirection.right, .below], [NSScroller.Style.legacy, .overlay])
+    func windowMenuResizesEitherPaneWithoutDragging(
+        _ direction: SplitDirection, style: NSScroller.Style
+    ) async throws {
         let app = AppFixture(splitFixture)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -24,9 +26,17 @@ extension TerminalWindowTests {
         try app.splitPane(direction, in: controller)
         let second = controller.terminal
         try #require(window.splitDirection == direction && second !== first)
+        for pane in [first, second] {
+            // A preferred scroller change can consume two columns without moving the divider.
+            let view = try #require(pane as? SystemAppearanceTerminalView)
+            view.stopFollowingSystemScrollerStyle()
+            pane.scrollerStyle = style
+            try await expectSplitGrid(pane, marker: "initial")
+        }
         try await resize(grow, shrink, focused: second, sibling: first, along: direction)
         try app.pressFocusPaneShortcut(in: window)
         try await resize(grow, shrink, focused: first, sibling: second, along: direction)
+        #expect(first.scrollerStyle == style && second.scrollerStyle == style)
     }
 
     private func resize(
