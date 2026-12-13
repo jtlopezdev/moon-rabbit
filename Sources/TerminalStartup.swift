@@ -3,6 +3,23 @@
 
 import Foundation
 
+@MainActor
+func startupSession(_ frame: CGRect) -> any TerminalSession {
+    #if MOON_RABBIT_ACCESSIBILITY_TESTS
+        // Show the requested destination to XCTest without launching an external app.
+        SwiftTermSession(
+            frame: frame,
+            openRelativeFile: { _, url in
+                let alert = NSAlert()
+                alert.messageText = "File open requested"
+                alert.informativeText = url.lastPathComponent
+                alert.runModal()
+            })
+    #else
+        SwiftTermSession(frame: frame)
+    #endif
+}
+
 func startupLaunchPlan() -> ShellLaunchPlan {
     #if MOON_RABBIT_ACCESSIBILITY_TESTS
         let script =

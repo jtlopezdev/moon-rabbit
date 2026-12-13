@@ -99,6 +99,7 @@ final class SwiftTermSession: TerminalSession {
         try? terminal.setUseMetal(true)
         applyTheme(theme)
         terminal.setEffectiveBackgroundChangeHandler { [weak self] in
+            self?.terminal.refreshSelectionColors()
             self?.onEvent?(.backgroundChanged)
         }
     }
