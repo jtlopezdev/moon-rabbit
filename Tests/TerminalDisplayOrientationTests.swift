@@ -38,11 +38,9 @@ extension TerminalWindowTests {
         #"""
         /bin/stty -echo || exit 1
         printf 'go go\n'
-        for line in 1 2; do
-            IFS= read -r input || exit 1
+        while IFS= read -r input; do
             printf 'got <%s>\n' "$input"
         done
-        IFS= read -r done
         """#
     }
 
@@ -70,14 +68,16 @@ extension TerminalWindowTests {
         #expect(field.stringValue == "go")
         let before = terminal.searchMatchSummary("go")
         try #require(before.total == 2)
-        let next = before.index % 2 + 1
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
-        #expect(terminal.searchMatchSummary("go").index == next)
-        #expect(terminal.accessibilitySelectedText() == "go")
-        #expect(
-            terminal.accessibilitySelectedTextRange()
-                == NSRange(location: next == 1 ? 0 : 3, length: 2))
-        #expect(window.firstResponder === editor)
+        for step in 0..<2 {
+            let next = (before.index + step) % 2 + 1
+            try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+            #expect(terminal.searchMatchSummary("go").index == next)
+            #expect(terminal.accessibilitySelectedText() == "go")
+            #expect(
+                terminal.accessibilitySelectedTextRange()
+                    == NSRange(location: next == 1 ? 0 : 3, length: 2))
+            #expect(window.firstResponder === editor)
+        }
     }
 
     private func expectIndependentReplies(
@@ -92,8 +92,15 @@ extension TerminalWindowTests {
         #expect(active.visibleRowsText(0..<2) == ["go go", "got <x>"])
         try app.pressFocusPaneShortcut(in: window)
         try await expectReply("z", key: kVK_ANSI_Z, in: active, row: 2, app: app)
-        #expect(active.visibleRowsText(0..<3) == ["go go", "got <x>", "got <z>"])
-        #expect(inactive.visibleRowsText(0..<3) == ["go go", "got <y>", ""])
+        // Flush partial lines in both children without another focus change.
+        active.send(txt: "a\r")
+        inactive.send(txt: "b\r")
+        try await waitFor("both input markers") {
+            active.visibleRowsText(3..<4).first?.isEmpty == false
+                && inactive.visibleRowsText(2..<3).first?.isEmpty == false
+        }
+        #expect(active.visibleRowsText(0..<4) == ["go go", "got <x>", "got <z>", "got <a>"])
+        #expect(inactive.visibleRowsText(0..<3) == ["go go", "got <y>", "got <b>"])
     }
 
     private func expectReply(
