@@ -65,14 +65,17 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertEqual(path.value as? String, file.path)
         let clip = sheet.scrollViews.containing(.textView, identifier: "File path").element
         XCTAssertGreaterThan(path.frame.height, clip.frame.height + 1)
+        XCTAssertTrue(sheet.frame.contains(clip.frame))
+        XCTAssertGreaterThanOrEqual(path.frame.minX, clip.frame.minX - 1)
+        XCTAssertLessThanOrEqual(path.frame.maxX, clip.frame.maxX + 1)
         try auditSheet(sheet, in: app)
-        app.typeKey(.tab, modifierFlags: [])
+        // The sheet gives its read-only text view initial keyboard focus.
         app.typeKey(.upArrow, modifierFlags: .command)
-        XCTAssertEqual(path.frame.minY, clip.frame.minY, accuracy: 1)
+        XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))
         app.typeKey(.downArrow, modifierFlags: .command)
-        XCTAssertEqual(path.frame.maxY, clip.frame.maxY, accuracy: 1)
+        XCTAssertTrue(path.wait(for: \.frame.maxY, toEqual: clip.frame.maxY, timeout: 5))
         app.typeKey(.upArrow, modifierFlags: .command)
-        XCTAssertEqual(path.frame.minY, clip.frame.minY, accuracy: 1)
+        XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))
         XCTAssertEqual(path.value as? String, file.path)
         try cancelFileLink(in: app)
     }

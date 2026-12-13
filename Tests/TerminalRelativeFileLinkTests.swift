@@ -67,7 +67,7 @@ extension TerminalWindowTests {
         #expect(scroll.visibleRect.contains(scroll.bounds))
         #expect(scroll.contentSize.height < text.bounds.height)
         #expect(text.visibleRect.minY == 0)
-        try #require(sheet.makeFirstResponder(text))
+        try #require(sheet.firstResponder === text)
         text.moveToEndOfDocument(nil)
         #expect(text.selectedRange() == NSRange(location: path.utf16.count, length: 0))
         #expect(text.visibleRect.maxY >= text.bounds.maxY - 1)
