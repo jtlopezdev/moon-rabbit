@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import CoreGraphics
+import Foundation
 
 struct TerminalWorkspaceSnapshot: Codable {
     struct Split: Codable {
@@ -49,7 +50,7 @@ struct TerminalWorkspaceSnapshot: Codable {
         case version, groups, frontGroup
     }
 
-    private static let currentVersion = 2
+    static let currentVersion = 2
 
     let version: Int
     let groups: [Group]
@@ -57,6 +58,15 @@ struct TerminalWorkspaceSnapshot: Codable {
 
     init(groups: [Group], frontGroup: Int = 0) {
         self.init(groupSlots: groups.map(Optional.some), frontGroup: frontGroup)
+    }
+
+    // Closing every window removes the preference. An existing record with no
+    // surviving groups is not evidence that the user closed every window.
+    init?(restoring data: Data?) {
+        guard let data, let snapshot = try? JSONDecoder().decode(Self.self, from: data),
+            !snapshot.groups.isEmpty
+        else { return nil }
+        self = snapshot
     }
 
     private init(groupSlots: [Group?], frontGroup: Int) {

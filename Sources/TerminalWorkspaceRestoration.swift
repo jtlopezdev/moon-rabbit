@@ -12,11 +12,10 @@ struct TerminalWorkspaceRestoration {
 
     private typealias MakeTab = (TerminalWindowController?) -> TerminalWindowController
     private typealias OpenTab = (TerminalWindowController, TerminalWorkspacePlan.Tab) -> Void
-    private static let key = "terminalWorkspace"
-    private let defaults: UserDefaults
+    private let store: TerminalWorkspaceStore
 
     init(defaults: UserDefaults) {
-        self.defaults = defaults
+        store = TerminalWorkspaceStore(defaults: defaults)
     }
 
     func reopen(
@@ -65,9 +64,7 @@ struct TerminalWorkspaceRestoration {
     }
 
     private func restorePlan(from defaultPlan: ShellLaunchPlan) -> TerminalWorkspacePlan? {
-        guard let data = defaults.data(forKey: Self.key),
-            let snapshot = try? JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
-        else { return nil }
+        guard let snapshot = store.load() else { return nil }
 
         let directories = snapshot.directoryCandidates.filter(isUsableLocalDirectory)
         return TerminalWorkspacePlan(
@@ -86,13 +83,7 @@ struct TerminalWorkspaceRestoration {
     }
 
     func save(_ snapshot: TerminalWorkspaceSnapshot?) {
-        guard let snapshot else {
-            defaults.removeObject(forKey: Self.key)
-            return
-        }
-        if let data = try? JSONEncoder().encode(snapshot) {
-            defaults.set(data, forKey: Self.key)
-        }
+        store.save(snapshot)
     }
 
     private func windowGroups(in controllers: [TerminalWindowController]) -> [WindowGroup] {
