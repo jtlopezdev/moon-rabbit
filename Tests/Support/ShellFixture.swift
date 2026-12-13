@@ -7,20 +7,33 @@ func shellFixture(_ script: String) -> ShellLaunchPlan {
 }
 
 @MainActor
-func runShellProbe(_ plan: ShellLaunchPlan, parentEnvironment: [String: String]) async throws {
-    let session = SwiftTermSession(
-        frame: TerminalWindow.defaultContentRect, parentEnvironment: parentEnvironment)
-    defer { session.close() }
-    var end: TerminalSessionEvent?
-    session.onEvent = { event in
-        switch event {
-        case .exited, .launchFailed: end = event
-        default: break
+final class ShellProbe {
+    enum End: Equatable {
+        case exited(Int32?)
+        case launchFailed
+    }
+
+    let session: any TerminalSession
+    private(set) var endings: [End] = []
+
+    init(
+        makeSession: TerminalSessionFactory,
+        onEnd: @escaping @MainActor (any TerminalSession) -> Void = { _ in }
+    ) {
+        session = makeSession(TerminalWindow.defaultContentRect)
+        session.onEvent = { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .exited(let code): endings.append(.exited(code))
+            case .launchFailed: endings.append(.launchFailed)
+            default: return
+            }
+            onEnd(session)
         }
     }
-    session.launch(plan)
-    try await waitFor("the shell probe to finish") { end != nil }
-    guard case .exited(0) = end else {
-        throw WaitFailure.shellExited(String(describing: end))
+
+    func waitForEnd() async throws {
+        try await waitFor("the shell probe to finish") { !self.endings.isEmpty }
+        await drainTerminalCallbacks()
     }
 }
