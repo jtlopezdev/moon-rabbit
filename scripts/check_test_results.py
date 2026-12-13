@@ -24,7 +24,7 @@ def test_outcomes(nodes, bundle=None):
     for node in nodes:
         kind = node["nodeType"]
         if kind == "Test Case":
-            yield f"{bundle}/{node['nodeIdentifier']}", node["result"]
+            yield f"{bundle}/{node['nodeIdentifier']}", node["result"], node.get("durationInSeconds")
         else:
             target = node["name"] if kind in {"Unit test bundle", "UI test bundle"} else bundle
             yield from test_outcomes(node.get("children", []), target)
@@ -33,7 +33,7 @@ def test_outcomes(nodes, bundle=None):
 def verify_batch(expected, report, *, allow_agent_smoke_skips=False):
     pending = set(expected)
     issues = []
-    for test, outcome in test_outcomes(report["testNodes"]):
+    for test, outcome, _ in test_outcomes(report["testNodes"]):
         if test not in pending:
             issues.append(f"{test}: unexpected or duplicate test result")
             continue
@@ -49,6 +49,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selection", type=Path)
     parser.add_argument("result_bundle", type=Path)
+    parser.add_argument("--timings", action="store_true")
     parser.add_argument("--allow-agent-smoke-skips", action="store_true")
     args = parser.parse_args()
     try:
@@ -62,9 +63,12 @@ def main():
             ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", args.result_bundle],
             text=True,
         )
-        issues = verify_batch(
-            expected, json.loads(result), allow_agent_smoke_skips=args.allow_agent_smoke_skips,
-        )
+        report = json.loads(result)
+        issues = verify_batch(expected, report, allow_agent_smoke_skips=args.allow_agent_smoke_skips)
+        if args.timings:
+            for test, _, seconds in test_outcomes(report["testNodes"]):
+                if seconds is not None:
+                    print(f"{seconds:6.1f}s  {test}")
     except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         issues = [f"Invalid test results: {error}"]
     for issue in issues:

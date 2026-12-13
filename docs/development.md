@@ -20,16 +20,16 @@ The full check launches the Release app in a sandbox with in-memory preferences 
 
 ### Quality in GitHub Actions
 
-GitHub-hosted runners handle the required checks, release verification, signing and distribution. [Xcode Cloud](#xcode-cloud-compatibility-builds) checks compatibility with newer SDKs and compilers. The advisory [typing benchmark](#performance-diagnostics) runs on GitHub by default and can use GetMac independently of Quality.
+GitHub-hosted runners handle the required checks by default, plus release verification, signing and distribution. [Xcode Cloud](#xcode-cloud-compatibility-builds) checks compatibility with newer SDKs and compilers. The advisory [typing benchmark](#performance-diagnostics) runs on GitHub by default and can use GetMac independently of Quality.
 
 | Trigger | GitHub Tahoe | GitHub Sequoia |
 | --- | --- | --- |
 | Pull request | Debug with selected agent smokes, accessibility, Release and selected policy mutations | Checked Release app startup |
-| Push to `main` | Release followed by Debug with accessibility | Checked Release app startup |
+| Push to `main` | Release followed by Debug, with accessibility running independently | Checked Release app startup |
 | Manual Quality | Debug with all agent smokes, accessibility and Release | Checked Release app startup |
 | Manual preview from `main` | Full check, all agent smokes and preview packaging | None |
 
-Pull requests and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. The required `quality` check expects all three to pass. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
+Pull requests and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On PRs, pushes to `main` and regular manual runs, the required `quality` check waits for the accessibility build and every UI test group. A preview runs the full suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
 On a push to `main`, one `macos-26` job has 35 minutes to run both phases in separate build directories. It archives the checked Release app before starting Debug. If Release fails after Xcode verification, Debug still runs for diagnostics. The required `quality` check verifies that the combined job and its Debug step both succeeded.
 
@@ -54,7 +54,7 @@ Use Xcode Cloud to catch SDK and compiler changes ahead of the pinned GitHub bui
 1. Run `make tools`, open `MoonRabbit.xcodeproj` in Xcode 27 or later and sign in with an Apple Account on the developer team. Open the Report navigator (⌘9) and select **Cloud**. The [shared manifest](../MoonRabbit.xcodeproj/xcshareddata/xcodecloud/manifest.json) identifies the existing MoonRabbit product. See [Apple’s setup guide](https://developer.apple.com/documentation/xcode/getting-started-with-xcode-cloud) for a new product.
 2. **macOS Compatibility** builds `main` daily at 3:17 AM Central and checks pull requests targeting `main` when Swift, project, scheme, xcconfig, shell or dependency setup files change. New pushes cancel superseded PR builds. The workflow has one macOS **Build** action using the shared `MoonRabbitCompatibility` scheme and **Latest Release** for Xcode and macOS. The scheme builds the app without instrumenting SwiftTerm's sandboxed build tool for test coverage. Leave distribution and release credentials out of this workflow.
 3. Check the post-clone log and package resolution. The hook runs `scripts/prepare-swiftterm` to populate `.build/Dependencies/SwiftTerm` from `Config/SwiftTermRevision`. Xcode resolves the other packages using the committed `Package.resolved`. To exercise the hook locally, run `CI_PRIMARY_REPOSITORY_PATH="$PWD" ./ci_scripts/ci_post_clone.sh` from the repository root.
-4. **macOS Accessibility** runs a separate macOS **Test** action with `MoonRabbitAccessibility`. Compare its results with the accessibility selection in `scripts/check`. GitHub Quality still verifies each expected test ran and passed. A standard Test action on `MoonRabbit` does not reproduce the fresh test hosts, coverage merge or agent smokes.
+4. **macOS Accessibility** runs a separate macOS **Test** action with `MoonRabbitAccessibility`. Compare its results with the tests discovered by `bash scripts/check --accessibility-build`. GitHub Quality still verifies each expected test ran and passed. A standard Test action on `MoonRabbit` does not reproduce the fresh test hosts, coverage merge or agent smokes.
 5. Edit [start conditions](https://developer.apple.com/documentation/xcode/configuring-start-conditions) in **Integrate > Manage Workflows**. The manifest identifies the product. Apple stores the triggers. Check [compute usage](https://developer.apple.com/xcode-cloud/get-started/) in App Store Connect. The included 25 hours cover 1,500 task-minutes per month across the team. Count parallel actions separately.
 
 ### Policy mutation testing
@@ -116,6 +116,12 @@ These observations have limits. A same-image replacement before the watch starts
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
 
 The accessibility check runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, use `bash scripts/check --accessibility-only` or choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
+
+Quality builds the accessibility app and UI test runner once. Xcode enumerates the tests in the built suite, so a new UI test joins CI automatically. Disabled tests and empty or duplicate discoveries fail the build. The build uploads the two app bundles and test lists together. Each worker downloads the same artifact by ID and runs its group with `test-without-building` on a separate desktop. The result must include exactly one pass per assigned test. The job summary lists individual times.
+
+[The scheduler](../scripts/partition_accessibility.py) assigns the longest estimated tests first to the least loaded group. It targets three minutes of tests per Mac and uses up to four Macs. New cases start at 12 seconds. Update estimates from the timing summaries as workloads change. To reproduce a group locally, run `bash scripts/check --accessibility-build`, then `bash scripts/check --accessibility-group DIR 1` with the printed directory and group number. Keep the same commit, Xcode build and architecture.
+
+UI workers default to `macos-26`. Set the repository variable `ACCESSIBILITY_RUNNER` to `getmac-tahoe` to opt into GetMac for test execution. Fork PRs and the build job stay on GitHub. Clear the variable to switch back. Every CI worker requires Apple silicon and Xcode 26.6 (17F113).
 
 The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button, and the description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
 

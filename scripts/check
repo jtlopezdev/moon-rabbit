@@ -14,7 +14,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --release-only | --release-build-only] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only] [--retain-debug-build]"
 }
 
 check_bundle_identifier() {
@@ -246,41 +246,40 @@ check_debug() {
     fi
 }
 
-check_accessibility() {
+build_accessibility() {
+    local directory="$1" matrix
+    mkdir "$directory"
+    echo '==> Build and discover accessibility UI tests'
+    check_log "$results/accessibility-build.log" xcodebuild "${audit_options[@]}" build-for-testing
+    check_log "$results/accessibility-list.log" xcodebuild "${audit_options[@]}" \
+        -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+        -test-enumeration-output-path "$directory/tests.json" test-without-building
+    matrix=$(python3 -B scripts/partition_accessibility.py "$directory")
+    if [[ "$phase" == accessibility-build ]]; then
+        # Preserve framework symlinks, executable bits and the embedded XCTest bundle.
+        ditto "$products/Accessibility/Moon Rabbit Accessibility.app" "$directory/Moon Rabbit Accessibility.app"
+        ditto "$products/Accessibility/MoonRabbitUITests-Runner.app" "$directory/MoonRabbitUITests-Runner.app"
+        printf 'Accessibility test products: %s\nTest groups: %s\n' "$directory" "$matrix"
+        if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+            printf 'products=%s\ngroups=%s\n' "$directory" "$matrix" >> "$GITHUB_OUTPUT"
+        fi
+    fi
+}
+
+test_accessibility() {
+    local directory="$1" group="$2" identifier
     local selection="$results/accessibility-test-selection"
     local audit_results="$results/Tests-Accessibility.xcresult"
-    echo '==> macOS accessibility UI audits'
-    cat > "$selection" <<'TESTS'
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSplitTerminalWindow()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testMixedFileDrag()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testInsertFilePathsWithoutDragging()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testCancelClipboardRequestsWithEscapeAndReturn()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testFindFeedbackInSplitWindow()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testJumpToWaitingTerminalFromFind()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testJumpToWaitingTerminalFromAboutPanel()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneSearchMovesKeyboardFocusToExactPane()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneEscapeReturnsToInvokingPane()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneAccessibility()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchPaneEscapeReturnsToFindField()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalCommandsWithTheAboutPanelKey()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testSwitchAndClosePanesFromTheKeyboard()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testEscapeFromCloseConfirmationPreservesWaitingInput()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testReleaseOutsideCloseKeepsTheTerminalAndItsInput()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testReturnCancelsOpeningALocalFile()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testEscapeCancelsOpeningALocalFile()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testScrollAndCancelALongFileDestinationFromTheKeyboard()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testEscapeFromReplacePreservesTheExistingExport()
-MoonRabbitUITests/TerminalAccessibilityAuditTests/testReplaceSavesTheReviewedScrollback()
-TESTS
-    check_log "$results/accessibility-tests.log" xcodebuild "${xcode_options[@]}" \
-        -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)" \
-        -parallel-testing-enabled NO -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES \
-        -resultBundlePath "$audit_results" test
-    python3 -B scripts/check_test_results.py "$selection" "$audit_results"
+    local tests=()
+    echo "==> macOS accessibility UI audits ($group)"
+    cp "$directory/$group" "$selection"
+    [[ -s "$selection" ]] || fail "Empty accessibility test group."
+    while IFS= read -r identifier; do
+        tests+=("-only-testing:$identifier")
+    done < "$selection"
+    check_log "$results/accessibility-tests.log" xcodebuild "${audit_options[@]}" "${tests[@]}" \
+        -resultBundlePath "$audit_results" test-without-building
+    python3 -B scripts/check_test_results.py --timings "$selection" "$audit_results" | tee "$results/accessibility-timings"
 }
 
 check_release() {
@@ -407,9 +406,16 @@ phase=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--release-only|--release-build-only)
+        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only)
             [[ "$phase" == all ]] || usage
             phase="${1#--}"
+            ;;
+        --accessibility-group)
+            [[ "$phase" == all && $# -ge 3 && "$3" =~ ^[1-9][0-9]*$ ]] || usage
+            phase=accessibility-group
+            audit_directory="$(cd "$2" && pwd -P)"
+            audit_group="group-$3"
+            shift 2
             ;;
         --retain-debug-build)
             ! "$retain_debug_build" || usage
@@ -426,7 +432,7 @@ case "$phase" in
     all) run_debug=true; run_accessibility=true; run_release=true ;;
     debug-only) run_debug=true; run_accessibility=true ;;
     debug-without-accessibility) run_debug=true ;;
-    accessibility-only) run_accessibility=true ;;
+    accessibility-only|accessibility-build) run_accessibility=true ;;
     release-only|release-build-only) run_release=true ;;
 esac
 if "$retain_debug_build" && ! "$run_debug"; then
@@ -479,8 +485,21 @@ export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
 if "$run_debug"; then
     check_debug
 fi
-if "$run_accessibility"; then
-    check_accessibility
+# A scheme selects native macOS unambiguously on hosts with Catalyst and DriverKit destinations.
+audit_options=(
+    "${xcode_options[@]}" -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)"
+    -parallel-testing-enabled NO -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES
+)
+if [[ "$phase" == accessibility-group ]]; then
+    mkdir -p "$products/Accessibility"
+    ditto "$audit_directory/Moon Rabbit Accessibility.app" "$products/Accessibility/Moon Rabbit Accessibility.app"
+    ditto "$audit_directory/MoonRabbitUITests-Runner.app" "$products/Accessibility/MoonRabbitUITests-Runner.app"
+    test_accessibility "$audit_directory" "$audit_group"
+elif "$run_accessibility"; then
+    build_accessibility "$results/accessibility"
+    if [[ "$phase" != accessibility-build ]]; then
+        test_accessibility "$results/accessibility" all
+    fi
 fi
 if "$run_release"; then
     check_release

@@ -36,8 +36,22 @@ class RunnerSelectionTests(unittest.TestCase):
             ["runs-on: ${{ vars.TYPING_LATENCY_RUNNER == 'getmac-tahoe' && 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_quality_and_release_workflows_do_not_depend_on_getmac(self):
-        for name in ("quality.yml", "policy-mutation.yml", "signed-build.yml", "release-label.yml"):
+    def test_only_accessibility_test_execution_can_use_getmac(self):
+        workflow = WORKFLOW.read_text()
+        before, tests = workflow.split("\n  accessibility:\n")
+        tests, after = tests.split("\n  release:\n")
+        self.assertNotIn("getmac", (before + after).lower())
+        self.assertIn("vars.ACCESSIBILITY_RUNNER == 'getmac-tahoe'", tests)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", tests)
+        self.assertIn("&& 'getmac-tahoe' || 'macos-26'", tests)
+        self.assertIn("fail-fast: false", tests)
+        self.assertIn("fromJSON(needs.accessibility_build.outputs.groups)", tests)
+        self.assertIn("artifact-ids: ${{ needs.accessibility_build.outputs.artifact }}", tests)
+        self.assertIn('--accessibility-group "$staging/accessibility" "$TEST_GROUP"', tests)
+        self.assertIn('bash scripts/check --debug-without-accessibility', after)
+
+    def test_other_workflows_do_not_depend_on_getmac(self):
+        for name in ("policy-mutation.yml", "signed-build.yml", "release-label.yml"):
             with self.subTest(workflow=name):
                 workflow = WORKFLOW.with_name(name).read_text()
                 self.assertNotIn("getmac", workflow.lower())
@@ -81,7 +95,8 @@ class QualityWorkflowTests(unittest.TestCase):
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
-            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped", "ACCESSIBILITY_RESULT": "skipped",
+            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "skipped",
+            "ACCESSIBILITY_BUILD_RESULT": "success", "ACCESSIBILITY_RESULT": "success",
             "MAIN_DEBUG_RESULT": "success", "RELEASE_RESULT": "success",
             "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
             "POLICY_SELECTED": "", "POLICY_MUTATION_RESULT": "skipped",
@@ -93,12 +108,12 @@ class QualityWorkflowTests(unittest.TestCase):
 
     def test_push_requires_both_phases_and_sequoia(self):
         self.gate(0)
-        for key in ("MAIN_DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT"):
+        for key in ("MAIN_DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT",
+                    "ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
             for result in ("", "failure", "cancelled", "skipped"):
                 with self.subTest(key=key, result=result):
                     self.gate(1, **{key: result})
         self.gate(1, DEBUG_RESULT="success")
-        self.gate(1, ACCESSIBILITY_RESULT="success")
         self.gate(1, GITHUB_REF="refs/heads/topic")
         self.gate(1, PREVIEW_REQUESTED="true", RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped")
 
@@ -118,7 +133,8 @@ class QualityWorkflowTests(unittest.TestCase):
         manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success",
                       ACCESSIBILITY_RESULT="success", MAIN_DEBUG_RESULT="")
         self.gate(0, **manual)
-        preview = manual | dict(RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
+        preview = manual | dict(RELEASE_RESULT="skipped", SEQUOIA_RESULT="skipped",
+                                ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
         self.gate(1, **preview)
         self.gate(0, **preview, PREVIEW_REQUESTED="true")
         self.gate(1, **(preview | dict(ACCESSIBILITY_RESULT="failure")), PREVIEW_REQUESTED="true")
@@ -126,10 +142,25 @@ class QualityWorkflowTests(unittest.TestCase):
 
     def test_standalone_accessibility_is_required_for_prs_and_regular_manual_runs(self):
         for event in ("pull_request", "workflow_dispatch"):
-            for result in ("", "failure", "cancelled", "skipped"):
-                with self.subTest(event=event, result=result):
-                    self.gate(1, GITHUB_EVENT_NAME=event, DEBUG_RESULT="success", MAIN_DEBUG_RESULT="skipped",
-                              ACCESSIBILITY_RESULT=result, POLICY_SELECTION_RESULT="success", POLICY_SELECTED="false")
+            for key in ("ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
+                for result in ("", "failure", "cancelled", "skipped"):
+                    with self.subTest(event=event, key=key, result=result):
+                        self.gate(1, GITHUB_EVENT_NAME=event, DEBUG_RESULT="success", MAIN_DEBUG_RESULT="skipped",
+                                  POLICY_SELECTION_RESULT="success" if event == "pull_request" else "skipped",
+                                  POLICY_SELECTED="false", **{key: result})
+
+    def test_accessibility_handoff_is_bound_to_build_attempt_and_commit(self):
+        archive = "accessibility-abc-2.zip"
+        for artifact, name, groups, status in (
+            ("123", archive, "[1, 2]", 0), ("", archive, "[1]", 1), ("123,456", archive, "[1]", 1),
+            ("123", archive, "", 1), ("123", archive, "[]", 1), ("123", archive, "[1, 1]", 1),
+            ("123", archive, "[1, 3]", 1), ("123", "accessibility-abc-1.zip", "[1]", 1),
+            ("123", "accessibility-other-2.zip", "[1]", 1),
+        ):
+            with self.subTest(artifact=artifact, archive=name, groups=groups):
+                result = run_step("Check accessibility artifact handoff", ARTIFACT_ID=artifact,
+                                  ARCHIVE=name, GITHUB_RUN_ATTEMPT="2", GITHUB_SHA="abc", TEST_GROUPS=groups)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
 
     def test_artifact_handoff_requires_an_id_and_the_producing_attempt(self):
         archive = "moon-rabbit-sequoia-2.zip"
