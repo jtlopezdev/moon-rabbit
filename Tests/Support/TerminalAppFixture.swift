@@ -85,7 +85,7 @@ struct AppFixture {
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
         defaults: UserDefaults = AppFixture.isolatedDefaults(),
         directoryTitlePolling: TerminalDirectoryTitlePolling = .init(),
-        makeSession: @escaping TerminalSessionFactory = { SwiftTermSession(frame: $0) }
+        makeSession: @escaping TerminalSessionFactory = startupSession
     ) {
         self.init(
             unlaunched: TerminalApplicationDelegate(
