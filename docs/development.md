@@ -14,6 +14,8 @@ You can leave the installed app open during checks. Debug runs and tests use `lo
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
 
+After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or the SwiftTerm module. It substitutes only the session factory. Both the window and pane code and the process watch used by close confirmation must compile independently of the engine. A negative control checks that the compiler rejects an adapter-only view.
+
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
 The full check launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.

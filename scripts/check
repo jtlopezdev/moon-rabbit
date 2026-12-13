@@ -178,6 +178,38 @@ SWIFT
         fail "Policy compilation did not diagnose a dependency on the application boundary."
 }
 
+check_host() {
+    local path host=() flags
+    echo '==> Compile the app without SwiftTerm'
+    while IFS= read -r -d '' path; do
+        case "$path" in
+            Sources/SwiftTerm/*) ;;
+            Sources/*) [[ ! -f "$path" ]] || host+=("$path") ;;
+        esac
+    done < "$results/swift-files"
+
+    # Substitute the session factory only for type checking. Keep the actual
+    # entry point and app delegate in the host and expose only framework imports.
+    cat > "$results/HostFactory.swift" <<'SWIFT'
+#if canImport(SwiftTerm)
+    #error("Host check can import SwiftTerm")
+#endif
+@MainActor let startupSession: TerminalSessionFactory = { _ in fatalError("Type check only") }
+SWIFT
+    flags=(-typecheck -parse-as-library -whole-module-optimization -swift-version 6
+           -strict-concurrency=complete -warnings-as-errors -target "$(uname -m)-apple-macosx15.0"
+           -F "$products/Debug" "${host[@]}" "$results/HostFactory.swift")
+    check_log "$results/host.log" xcrun swiftc "${flags[@]}"
+    check_log "$results/host-debug.log" xcrun swiftc "${flags[@]}" -D DEBUG
+    check_log "$results/host-accessibility.log" xcrun swiftc "${flags[@]}" -D MOON_RABBIT_ACCESSIBILITY_TESTS
+    printf 'func misplacedView() -> SystemAppearanceTerminalView? { nil }\n' > "$results/BadHost.swift"
+    if xcrun swiftc "${flags[@]}" "$results/BadHost.swift" > "$results/bad-host.log" 2>&1; then
+        fail "The host compiled with an adapter-only view."
+    fi
+    grep -Fq "cannot find type 'SystemAppearanceTerminalView' in scope" "$results/bad-host.log" ||
+        fail "Host compilation did not diagnose a dependency on the terminal adapter."
+}
+
 check_debug() {
     local debug_options debug_test_runs coverage_inputs ansi_contrast_report
     local batch_file batch_name tests identifier coverage_dir reports archives debug_info coverage_summary
@@ -189,6 +221,7 @@ check_debug() {
         -configuration Debug -parallel-testing-enabled NO
     )
     check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
+    check_host
     debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
     check_bundle_identifier "$debug_info" local.moonrabbit.debug
     if "$retain_debug_build"; then
