@@ -96,8 +96,8 @@ extension TerminalWindowTests {
         active.send(txt: "a\r")
         inactive.send(txt: "b\r")
         try await waitFor("both input markers") {
-            active.visibleRowsText(3..<4).first?.isEmpty == false
-                && inactive.visibleRowsText(2..<3).first?.isEmpty == false
+            active.visibleRowsText(3..<4).first?.hasSuffix(">") == true
+                && inactive.visibleRowsText(2..<3).first?.hasSuffix(">") == true
         }
         #expect(active.visibleRowsText(0..<4) == ["go go", "got <x>", "got <z>", "got <a>"])
         #expect(inactive.visibleRowsText(0..<3) == ["go go", "got <y>", "got <b>"])
@@ -114,7 +114,7 @@ extension TerminalWindowTests {
         try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
         let reply = row..<(row + 1)
         try await waitFor("the reply to \(text)") {
-            terminal.visibleRowsText(reply).first?.isEmpty == false
+            terminal.visibleRowsText(reply).first?.hasSuffix(">") == true
         }
         #expect(terminal.visibleRowsText(reply) == ["got <\(text)>"])
     }
