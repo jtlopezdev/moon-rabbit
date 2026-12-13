@@ -41,6 +41,7 @@ final class CompositionSession: TerminalSession {
         didSet { episodes = episodes.observing(latestProgramStatuses) }
     }
     private(set) var attentionSnapshotReads = 0
+    var statusesAfterNextRead: [ProgramStatus]?
     private(set) var directoryReads = 0
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
@@ -51,7 +52,12 @@ final class CompositionSession: TerminalSession {
 
     var attentionEpisodes: [TerminalTabIndicator: UInt64] {
         attentionSnapshotReads += 1
-        return episodes.current
+        let snapshot = episodes.current
+        if let statusesAfterNextRead {
+            self.statusesAfterNextRead = nil
+            latestProgramStatuses = statusesAfterNextRead
+        }
+        return snapshot
     }
 
     var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }
