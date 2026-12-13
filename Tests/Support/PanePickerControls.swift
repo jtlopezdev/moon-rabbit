@@ -30,8 +30,8 @@ struct PanePickerControls {
             picker.isOpen && panel.isVisible && panel.firstResponder is NSTextView
         }
         let view = try #require(panel.contentView)
-        let search = try #require(subview(NSSearchField.self, in: view))
-        let table = try #require(subview(NSTableView.self, in: view))
+        let search = try #require(firstSubview(NSSearchField.self, in: view))
+        let table = try #require(firstSubview(NSTableView.self, in: view))
         let editor = try #require(panel.firstResponder as? NSTextView)
         return Self(picker: picker, panel: panel, search: search, table: table, editor: editor)
     }
@@ -65,10 +65,5 @@ struct PanePickerControls {
         guard !view.isHidden else { return [] }
         let label = (view as? NSTextField)?.stringValue
         return [label].compactMap { $0 } + view.subviews.flatMap(visibleText)
-    }
-
-    private static func subview<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
-        if let candidate = view as? View { return candidate }
-        return view.subviews.lazy.compactMap { Self.subview(type, in: $0) }.first
     }
 }

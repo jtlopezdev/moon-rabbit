@@ -7,7 +7,7 @@ import SwiftTerm
 @MainActor
 final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
     private let field = NSSearchField()
-    private let feedback = TerminalFindFeedback(labelWithString: "")
+    private let feedback = TerminalTextLabel.wrapping("")
     private let windowIsKey: @MainActor (NSWindow) -> Bool
     private let announce: @MainActor (NSWindow, String) -> Void
     weak var findBarDelegate: TerminalFindBarDelegate?
@@ -51,11 +51,6 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
 
     private func installControls() {
         feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
-        feedback.textColor = .textColor
-        feedback.backgroundColor = .textBackgroundColor
-        feedback.drawsBackground = true
-        feedback.maximumNumberOfLines = 0
-        feedback.lineBreakMode = .byWordWrapping
         feedback.isHidden = true
         let stack = NSStackView(views: [field, feedback])
         stack.orientation = .vertical
@@ -158,8 +153,4 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
     @objc private func previous() { findBarDelegate?.findBar(self, findNext: false) }
     @objc private func next() { findBarDelegate?.findBar(self, findNext: true) }
     @objc private func dismiss() { findBarDelegate?.findBarClose(self) }
-}
-
-private final class TerminalFindFeedback: NSTextField {
-    override var allowsVibrancy: Bool { false }
 }

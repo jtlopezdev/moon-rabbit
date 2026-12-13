@@ -77,7 +77,8 @@ final class TerminalLinks {
     ) {
         let alert = NSAlert()
         alert.messageText = "Open this local file?"
-        alert.informativeText = "Resolved using the shell’s current folder.\n\n\(displayPath)"
+        alert.informativeText = "Resolved using the shell’s current folder."
+        alert.accessoryView = destinationView(displayPath)
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
         alert.addButton(withTitle: "Open File").keyEquivalent = ""
         present(alert, in: window, lifetime: .shell) { [weak self, weak window] response in
@@ -89,6 +90,26 @@ final class TerminalLinks {
             else { return }
             self.open(request, url)
         }
+    }
+
+    private func destinationView(_ path: String) -> NSView {
+        let limit = NSSize(width: 280, height: 192)
+        let label = TerminalTextLabel.wrapping(path)
+        label.lineBreakMode = .byCharWrapping
+        label.preferredMaxLayoutWidth = limit.width
+        label.setFrameSize(label.intrinsicContentSize)
+        guard label.frame.height > limit.height else { return label }
+
+        // Keep the buttons on screen even for paths expanded by escaping control characters.
+        let scroll = NSTextView.scrollableTextView()
+        scroll.setFrameSize(limit)
+        guard let text = scroll.documentView as? NSTextView else { return label }
+        text.isEditable = false
+        text.isRichText = false
+        text.font = label.font
+        text.setAccessibilityLabel("File path")
+        text.string = path
+        return scroll
     }
 
     private func present(

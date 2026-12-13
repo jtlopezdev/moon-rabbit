@@ -31,11 +31,7 @@ extension TerminalAccessibilityAuditTests {
         XCUIElement.perform(withKeyModifiers: .command) { link.click() }
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        XCTAssertTrue(sheet.staticTexts["Open this local file?"].exists)
-        let destination = NSPredicate(format: "value CONTAINS %@", name)
-        XCTAssertTrue(sheet.staticTexts.matching(destination).firstMatch.exists)
-        XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
-        XCTAssertTrue(sheet.buttons["Open File"].isEnabled)
+        expectFileDetails(name, in: sheet)
         try auditSheet(sheet, in: app)
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
@@ -45,6 +41,21 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
         try audit(app)
         confirmFileLink(link, name: name, in: app)
+    }
+
+    @MainActor
+    private func expectFileDetails(_ name: String, in sheet: XCUIElement) {
+        XCTAssertTrue(sheet.staticTexts["Open this local file?"].exists)
+        let destination = NSPredicate(
+            format: "value BEGINSWITH '/' AND value ENDSWITH %@", "/" + name)
+        let path = sheet.staticTexts.matching(destination).element
+        XCTAssertTrue(path.exists)
+        XCTAssertFalse(path.frame.isEmpty)
+        XCTAssertTrue(sheet.frame.contains(path.frame))
+        for button in [sheet.buttons["Cancel"], sheet.buttons["Open File"]] {
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertLessThanOrEqual(path.frame.maxY, button.frame.minY)
+        }
     }
 
     @MainActor
