@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -81,21 +82,42 @@ extension TerminalWindowTests {
             return false
         }
         probe.install(in: app)
-        let window = try #require(app.delegate.controllers.first?.window)
+        let controller = try #require(app.delegate.controllers.first)
+        let terminal = controller.terminal
+        let window = try #require(controller.window)
+        try await ProgramBadgeFixture.writeLine("ready", in: terminal)
+        try app.type("o", keyCode: UInt16(kVK_ANSI_O), in: terminal)
         try requestDesktopNotifications(in: app)
-        try await waitFor("the permission result sheet") { window.attachedSheet != nil }
+        try await dismissPermissionResult(error: requestFails ? error : nil, in: window)
+        #expect(window.firstResponder === terminal)
+        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
+        try app.type("k", keyCode: UInt16(kVK_ANSI_K), in: terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try await ProgramBadgeFixture.expectReplies(["ready", "ok"], in: terminal)
+    }
+
+    private func dismissPermissionResult(error: CocoaError?, in window: NSWindow) async throws {
+        try await waitFor("the permission result sheet") { window.attachedSheet?.isVisible == true }
         let sheet = try #require(window.attachedSheet)
-        defer { window.endSheet(sheet) }
+        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         let content = try #require(sheet.contentView)
         let expected =
-            requestFails
-            ? ["Couldn’t Enable Desktop Notifications", error.localizedDescription]
-            : [
-                "Desktop Notifications Are Off",
-                "Allow Moon Rabbit in System Settings > Notifications.",
-            ]
-        let labels = textValues(in: content)
-        #expect(expected.allSatisfy(labels.contains))
+            if let error {
+                ["Couldn’t Enable Desktop Notifications", error.localizedDescription]
+            } else {
+                [
+                    "Desktop Notifications Are Off",
+                    "Allow Moon Rabbit in System Settings > Notifications.",
+                ]
+            }
+        #expect(expected.allSatisfy(textValues(in: content).contains))
+        #expect(expected.allSatisfy(staticTextValues(in: sheet).contains))
+        let button = try accessibleAlertButton("OK", in: content)
+        #expect(sheet.defaultButtonCell?.controlView === button)
+        button.performClick(nil)
+        try await waitFor("OK to dismiss the permission result") { window.attachedSheet == nil }
+        await drainTerminalCallbacks()
+        #expect(window.attachedSheet == nil)
     }
 
     @Test(arguments: [false, true])
