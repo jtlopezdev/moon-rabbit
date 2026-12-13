@@ -29,28 +29,36 @@ extension TerminalWindowTests {
     }
 
     func expectFeedbackContrast(_ label: NSTextField) throws {
+        let window = try #require(label.window)
+        let original = window.appearance
+        defer { window.appearance = original }
+        let appearances: [NSAppearance.Name] = [.aqua, .darkAqua]
+        for name in appearances {
+            let requested = try #require(NSAppearance(named: name))
+            window.appearance = requested
+            window.contentView?.layoutSubtreeIfNeeded()
+            try #require(label.effectiveAppearance.bestMatch(from: appearances) == name)
+            try expectVisibleInk(label, in: name)
+        }
+    }
+
+    private func expectVisibleInk(_ label: NSTextField, in name: NSAppearance.Name) throws {
         try #require(!label.isHiddenOrHasHiddenAncestor && !label.visibleRect.isEmpty)
-        // A cached drawing omits opacity applied when compositing its ancestors.
+        // Cached drawings omit opacity applied when compositing ancestors.
         let views = sequence(first: label as NSView, next: \.superview)
         try #require(views.allSatisfy { $0.alphaValue == 1 })
-        let original = label.appearance
-        defer { label.appearance = original }
-        for name in [NSAppearance.Name.aqua, .darkAqua] {
-            let appearance = try #require(NSAppearance(named: name))
-            label.appearance = appearance
-            let ink = try checkedInk(label, appearance: appearance)
-            let pixels = try #require(label.bitmapImageRepForCachingDisplay(in: label.bounds))
-            label.cacheDisplay(in: label.bounds, to: pixels)
-            let corner = try #require(pixels.colorAt(x: 0, y: 0))
-            try #require(corner.alphaComponent == 1, "Translucent label in \(name)")
-            let background = try contrastColor(corner)
-            #expect(ink.ratio(against: background) >= TerminalContrast.textMinimum)
-            let ratios = try glyphContrasts(
-                in: pixels, columns: 0..<pixels.pixelsWide, against: background)
-            // Require visible strokes without treating antialiased edges as solid ink.
-            let strokes = ratios.filter { $0 >= TerminalContrast.textMinimum }
-            #expect(strokes.count * 100 >= ratios.count, "Missing or faint text in \(name)")
-        }
+        let ink = try checkedInk(label, appearance: label.effectiveAppearance)
+        let pixels = try #require(label.bitmapImageRepForCachingDisplay(in: label.bounds))
+        label.cacheDisplay(in: label.bounds, to: pixels)
+        let corner = try #require(pixels.colorAt(x: 0, y: 0))
+        try #require(corner.alphaComponent == 1, "Translucent label in \(name)")
+        let background = try contrastColor(corner)
+        #expect(ink.ratio(against: background) >= TerminalContrast.textMinimum)
+        let ratios = try glyphContrasts(
+            in: pixels, columns: 0..<pixels.pixelsWide, against: background)
+        // Require visible strokes without treating antialiased edges as solid ink.
+        let strokes = ratios.filter { $0 >= TerminalContrast.textMinimum }
+        #expect(strokes.count * 100 >= ratios.count, "Missing or faint text in \(name)")
     }
 
     private func checkedInk(_ label: NSTextField, appearance: NSAppearance) throws
