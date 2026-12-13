@@ -96,7 +96,10 @@ extension TerminalWindowTests {
             guard let expected = enabled(selector, item) else { continue }
             item.menu?.update()
             #expect(app.delegate.validateMenuItem(item) == expected, "\(selector) (\(item.title))")
-            if !item.isHidden { #expect(item.isEnabled == expected, "\(selector) (\(item.title))") }
+            if !item.isHidden {
+                #expect(item.isEnabled == expected, "\(selector) (\(item.title))")
+                #expect(item.isAccessibilityEnabled() == expected, "\(selector) (\(item.title))")
+            }
         }
     }
 

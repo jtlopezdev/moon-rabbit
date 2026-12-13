@@ -9,8 +9,7 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test
-    func characterShortcutsRequireANonPrintingModifier() throws {
+    private func appMenus() throws -> (NSMenu, NSMenu) {
         // Inventory the app's menus before macOS adds Dictation and other system commands.
         let delegate = TerminalApplicationDelegate(
             launchPlan: shellFixture(""), defaults: AppFixture.isolatedDefaults()
@@ -23,6 +22,52 @@ extension TerminalWindowTests {
         try #require(!fonts.items.isEmpty)
         let bar = TerminalFindControls()
         let options = try #require(findSearchField(in: bar)?.searchMenuTemplate)
+        return (main, options)
+    }
+
+    @Test
+    func visibleMenuCommandsExposeTheirLabelAndRole() throws {
+        let (main, options) = try appMenus()
+        let items =
+            main.items.compactMap(\.submenu).flatMap { menuItems(in: $0) }
+            + menuItems(in: options)
+        try #require(items.contains { $0.title == "Split Right" })
+        try #require(items.contains { $0.title == "Regular Expression" })
+        for item in items where !item.isSeparatorItem && !item.isHidden {
+            expectMenuLabel(item, role: .menuItem)
+        }
+    }
+
+    @Test
+    func installedMenuBarExposesItsTitles() throws {
+        let app = AppFixture(shellFixture("IFS= read -r command"))
+        defer { app.close() }
+        let bar = try #require(app.application.mainMenu)
+        // AppKit supplies the first heading when the menu is installed.
+        let first = try #require(bar.items.first)
+        try #require(!first.isHidden)
+        let name = try #require(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+        expectMenuLabel(first, role: .menuBarItem, heading: name)
+        for item in bar.items.dropFirst() where !item.isHidden {
+            expectMenuLabel(item, role: .menuBarItem)
+        }
+    }
+
+    func expectMenuLabel(
+        _ item: NSMenuItem, role: NSAccessibility.Role, heading: String? = nil
+    ) {
+        let visible = heading ?? item.attributedTitle?.string ?? item.title
+        #expect(!visible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        #expect(item.isAccessibilityElement(), "\(visible)")
+        #expect(item.accessibilityRole() == role, "\(visible)")
+        #expect(item.accessibilityTitle()?.contains(visible) == true, "\(visible)")
+        #expect(item.accessibilityLabel()?.contains(visible) == true, "\(visible)")
+    }
+
+    @Test
+    func characterShortcutsRequireANonPrintingModifier() throws {
+        let (main, options) = try appMenus()
         let commands = menuItems(in: main) + menuItems(in: options)
         try #require(commands.contains { $0.keyEquivalent == "f" })
         try #require(
