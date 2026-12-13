@@ -8,7 +8,7 @@ import SwiftSyntax
 private let accessibleNameSetters: Set<String> = [
     "setAccessibilityDescription", "setAccessibilityLabel", "setAccessibilityTitle",
 ]
-private let accessibleNameGetters: Set<String> = [
+private let accessibleNameMembers: Set<String> = [
     "accessibilityDescription", "accessibilityLabel", "accessibilityTitle",
 ]
 private let accessibleNameArguments = [
@@ -20,7 +20,7 @@ private let otherAnnouncementKeys: Set<String> = ["priority", "uiElements"]
 
 extension FunctionDeclSyntax {
     var returnsBlankAccessibleName: Bool {
-        guard accessibleNameGetters.contains(name.name),
+        guard accessibleNameMembers.contains(name.name),
             modifiers.contains(where: { $0.name.text == "override" }),
             signature.parameterClause.parameters.isEmpty,
             let statements = body?.statements
@@ -31,6 +31,19 @@ extension FunctionDeclSyntax {
         return statements.contains { statement in
             statement.item.as(ReturnStmtSyntax.self)?.expression?.isBlankAccessibilityString == true
         }
+    }
+}
+
+extension SequenceExprSyntax {
+    var assignsBlankAccessibleName: Bool {
+        // The parser leaves assignments as an unfolded expression sequence.
+        // Only a literal right-hand side is decidable here.
+        guard elements.count == 3,
+            let member = elements.first?.as(MemberAccessExprSyntax.self),
+            accessibleNameMembers.contains(member.declName.baseName.name),
+            elements.dropFirst().first?.is(AssignmentExprSyntax.self) == true
+        else { return false }
+        return elements.last?.isBlankAccessibilityString == true
     }
 }
 
@@ -114,8 +127,17 @@ extension ExprSyntax {
     }
 
     fileprivate var isBlankAccessibilityString: Bool {
-        self.as(StringLiteralExprSyntax.self)?.representedLiteralValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+        if let group = self.as(TupleExprSyntax.self), group.elements.count == 1 {
+            return group.elements.first?.expression.isBlankAccessibilityString == true
+        }
+        guard let value = self.as(StringLiteralExprSyntax.self)?.representedLiteralValue else {
+            return false
+        }
+        return value.unicodeScalars.allSatisfy { scalar in
+            let properties = scalar.properties
+            return properties.isWhitespace || properties.isDefaultIgnorableCodePoint
+                || properties.generalCategory == .control
+        }
     }
 
     fileprivate var isInvalidAnnouncementText: Bool {
