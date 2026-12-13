@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -119,16 +120,17 @@ extension TerminalWindowTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         pane.findPasteboard = board
-        try app.press("f", keyCode: 3, in: window)
+        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let bar = try activeFindBar(in: pane)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(field.currentEditor() as? NSTextView)
-        try app.type("z", keyCode: 6, in: editor)
+        try chooseFindItem("Regular Expression", in: field)
+        try app.type("[", keyCode: UInt16(kVK_ANSI_LeftBracket), in: editor)
         window.contentView?.layoutSubtreeIfNeeded()
         try expectFindFits(bar: bar, field: field, in: pane)
         let feedback = try #require(visibleFindFeedback(in: bar).first)
-        #expect(feedback.stringValue == "No matches")
-        #expect(pane.bounds.contains(feedback.convert(feedback.bounds, to: pane)))
+        #expect(feedback.stringValue == invalidPatternMessage)
+        try expectFindFeedbackFits(feedback, in: bar)
     }
 
     private func resizeToLimit(_ item: NSMenuItem) throws {
@@ -140,16 +142,5 @@ extension TerminalWindowTests {
             menu.update()
         }
         #expect(!item.isEnabled)
-    }
-}
-
-extension AppFixture {
-    func splitPane(_ direction: SplitDirection, in controller: TerminalWindowController) throws {
-        if direction == .right {
-            _ = try splitRight(in: controller)
-        } else {
-            let window = try #require(controller.window)
-            try press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
-        }
     }
 }
