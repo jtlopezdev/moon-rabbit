@@ -89,6 +89,8 @@ On macOS, SwiftTerm queues accepted text before the next keystroke, including an
 
 Paste confirmations, OSC 52 clipboard reads, the file picker and promised files share a watch while they wait in a pane. Moon Rabbit compares the shell PID, shell process group, and foreground process group at delivery. A macOS `kqueue` watch also records `exec` and exit for the shell or foreground group leader, including replacement by the same executable. If the leader can't be watched, for example after it exits early in a pipeline, the delayed operation is declined.
 
+The session installs one receiver before launch. Each user input reaches the pending recipient check synchronously before attention processes the event, including two identical keystrokes in succession. The receiver’s return value controls only the status refresh. During delivery SwiftTerm holds the terminal lock and has released the receiver storage lock. Calling back into the view or terminal could reacquire the terminal lock.
+
 Return can start a new command in the same shell. SwiftTerm reports user input without identifying the key, so even an ordinary edit or a mouse event reported as input cancels pending deliveries. **Edit > Insert File Paths…** also cancels pending deliveries when it inserts the chosen paths. Separate drops can finish independently. Each drag waits for all its file promises, skips failed items, and inserts the remaining paths in drag order.
 
 This check can't identify every reader within a process group, changes inside SSH or a multiplexer, or a shell changing commands without an input event. A process can also change before watch registration or between the final check and the PTY write.

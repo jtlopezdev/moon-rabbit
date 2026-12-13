@@ -138,6 +138,31 @@ extension TerminalWindowTests {
         #expect(terminal.process.sendCount == sends + 2)
     }
 
+    @Test(arguments: [false, true])
+    func reversePromisedDropsRespectInterveningInput(interrupt: Bool) async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let app = AppFixture(rawInputReader(in: home))
+        defer { app.close() }
+        let terminal = try await readyInputReader(in: app)
+        let bytes = home.appending(path: "bytes")
+        let first = DeferredScreenshotPromiseFixture()
+        let second = DeferredScreenshotPromiseFixture()
+        try #require(terminal.receivePromisedFiles([first]))
+        try #require(terminal.receivePromisedFiles([second]))
+        let later = try finishScreenshot(second)
+        try await verifyPastedBytes(later, at: bytes)
+        let folder = try #require(first.destination)
+        if interrupt { try app.type("\r", keyCode: 36, in: terminal) }
+        let earlier = try finishScreenshot(first)
+        if interrupt {
+            try await waitFor("discard of the stale drop") {
+                !FileManager.default.fileExists(atPath: folder.path)
+            }
+        }
+        try await verifyPastedBytes(later + (interrupt ? Data([13]) : earlier), at: bytes)
+    }
+
     private func finishScreenshot(_ receiver: DeferredScreenshotPromiseFixture) throws -> Data {
         let file = try #require(receiver.destination).appending(path: "Screenshot.png")
         try receiver.finishWriting()

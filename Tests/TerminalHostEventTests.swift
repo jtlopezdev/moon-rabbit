@@ -7,6 +7,18 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func creatingAttentionLeavesTheSessionsReceiverInstalled() {
+        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
+        defer { _ = terminal.updateUiClosed() }
+        let receiver = HostEventRecorder()
+        terminal.setHostEventReceiver(receiver)
+        let attention = TerminalProgramAttention(terminal: terminal) { nil }
+        terminal.feed(text: "\u{1B}]0;Fixture\u{7}")
+        #expect(receiver.events == [.title("Fixture")])
+        #expect(attention.attentionEpisodes.isEmpty)
+    }
+
+    @Test
     func paneReceiverGetsTitleStatusAndEachInputInOrder() async throws {
         let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
         defer {

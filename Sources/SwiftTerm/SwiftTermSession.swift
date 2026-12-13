@@ -77,13 +77,13 @@ final class SwiftTermSession: TerminalSession {
         links = TerminalLinks(terminal: terminal, open: openRelativeFile)
         terminal.links = links
         programAttention = TerminalProgramAttention(
-            terminal: terminal, onUserInput: terminal.inputTargets.invalidate,
-            foregroundJob: terminal.process.makeForegroundJobReader())
+            terminal: terminal, foregroundJob: terminal.process.makeForegroundJobReader())
+        terminal.setHostEventReceiver(
+            TerminalSessionHostEvents(
+                targets: terminal.inputTargets, attention: programAttention.receiver))
         terminal.processDelegate = self
         terminal.requiresReportedDirectoryForRelativeFileLinks = true
-        terminal.onLinkRequest = { [weak self] request in
-            self?.handleFileLink(request) ?? true
-        }
+        terminal.onLinkRequest = { [weak self] request in self?.handleFileLink(request) ?? true }
     }
 
     private func handleFileLink(_ request: TerminalLinkRequest) -> Bool {
@@ -154,7 +154,8 @@ final class SwiftTermSession: TerminalSession {
         terminal.setEffectiveBackgroundChangeHandler(nil)
         clipboard.deactivate()
         links.deactivate()
-        programAttention.close()
+        programAttention.stop()
+        terminal.setHostEventReceiver(DiscardingTerminalHostEvents())
         let child = terminal.process.terminateWithEscalation()
         terminal.discardPromisedFiles()
         terminal.updateUiClosed()
