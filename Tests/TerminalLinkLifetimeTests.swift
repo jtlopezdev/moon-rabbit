@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -35,6 +36,33 @@ extension TerminalWindowTests {
         try await waitFor("the link confirmation to close") { window.attachedSheet == nil }
         await drainTerminalCallbacks()
         #expect(opened == (answer == .open ? [target] : []))
+        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
+    }
+
+    @Test(arguments: [false, true])
+    func returnDismissesTheLinkDestinationWithoutOpeningIt(blocked: Bool) async throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"))
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let window = try #require(terminal.window)
+        let prefix = blocked ? "/unqualified-" : "moonrabbit-fixture://example/"
+        let target = prefix + String(repeating: "W", count: 500) + "end"
+        var opened: [URL] = []
+        terminal.activateLink(target, params: [:], isExplicit: true, open: { opened.append($0) })
+        try await waitFor("the link destination to receive focus") {
+            window.attachedSheet?.firstResponder is NSTextView
+        }
+        let sheet = try #require(window.attachedSheet)
+        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
+        let text = try #require(sheet.firstResponder as? NSTextView)
+        let content = try #require(sheet.contentView)
+        try verifyLongDestination(target, label: "Link destination", in: content, app: app)
+        let button = try accessibleAlertButton(blocked ? "OK" : "Cancel", in: content)
+        #expect(sheet.defaultButtonCell?.controlView === button)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: text)
+        try await waitFor("Return to dismiss the link destination") { window.attachedSheet == nil }
+        await drainTerminalCallbacks()
+        #expect(opened.isEmpty)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
     }
 
