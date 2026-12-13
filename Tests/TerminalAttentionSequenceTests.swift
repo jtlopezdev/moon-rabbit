@@ -1,0 +1,167 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import SwiftTerm
+import Testing
+import UserNotifications
+
+@testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test
+    func replacingTheJobForOneQuestionKeepsItsAlertUntilTheCurrentPoll() async throws {
+        let sessions = CompositionSessions()
+        let feedback = AttentionFeedback(AppFixture(shellFixture(""), makeSession: sessions.make))
+        defer { feedback.close() }
+        let session = try #require(sessions.created.first)
+        let reports = try questionReports()
+        session.publish(reports.first)
+        let badge = try #require(feedback.badge)
+        feedback.expectBadge("Needs Input", dock: "1")
+        let first = try await feedback.alert(at: 0, titled: "Needs Input")
+        await feedback.expectStable("Needs Input", dock: "1", posted: [first])
+
+        for report in reports.refreshes {
+            session.publish(report)
+            #expect(feedback.badge === badge)
+            await feedback.expectStable("Needs Input", dock: "1", posted: [first])
+            #expect(feedback.badge === badge)
+        }
+        session.publish(reports.cleared)
+        await feedback.expectStable(nil, dock: nil, posted: [first], removed: [first])
+        session.publish(reports.rearmed)
+        feedback.expectBadge("Needs Input", dock: "1")
+        let next = try await feedback.alert(at: 1, titled: "Needs Input")
+        #expect(next != first)
+        await feedback.expectStable(
+            "Needs Input", dock: "1", posted: [first, next], removed: [first])
+    }
+
+    private func questionReports() throws -> (
+        first: ProgramAttentionState, refreshes: [ProgramAttentionState],
+        cleared: ProgramAttentionState, rearmed: ProgramAttentionState
+    ) {
+        let old = TerminalForegroundJob(shellPID: 100, shellGroup: 100, group: 200)
+        let new = TerminalForegroundJob(shellPID: 100, shellGroup: 100, group: 300)
+        let question = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
+        let first = ProgramAttentionState().receivingStatus(question, foregroundJob: old)
+        let duplicate = first.receivingStatus(question, foregroundJob: old)
+        let replacement = duplicate.receivingStatus(question, foregroundJob: new)
+        let original = try #require(first.jobs[old])
+        let stale = try #require(duplicate.jobs[old])
+        let current = try #require(replacement.jobs[new])
+        #expect(duplicate.clearingStatusReports(revisions: original) == duplicate)
+        #expect(replacement.jobs == [new: current])
+        let late = replacement.clearingStatusReports(revisions: stale)
+        #expect(late == replacement)
+        let cleared = late.clearingStatusReports(revisions: current)
+        #expect(cleared.statuses.isEmpty && cleared.jobs.isEmpty)
+        let rearmed = cleared.receivingStatus(question, foregroundJob: old)
+        for revisions in [original, stale, current] {
+            #expect(rearmed.clearingStatusReports(revisions: revisions) == rearmed)
+        }
+        for state in [first, duplicate, replacement, late, rearmed] {
+            #expect(state.statuses == [question])
+        }
+        return (first, [duplicate, replacement, late], cleared, rearmed)
+    }
+
+    @Test
+    func identicalResultsSeparatedByRepeatedInputHaveDistinctAlerts() async throws {
+        let feedback = AttentionFeedback(AppFixture(repeatedResultShell))
+        defer { feedback.close() }
+        let controller = try #require(feedback.app.delegate.controllers.first)
+        let terminal = controller.terminal
+        terminal.send(txt: "start\n")
+        let first = try await feedback.alert(at: 0, titled: "Result Ready")
+        #expect(terminal.sessionStatuses.first?.hasReadyResult == true)
+        await feedback.expectStable("Result Ready", dock: nil, posted: [first])
+
+        for _ in 0..<2 {
+            try feedback.app.type("x", keyCode: 7, in: terminal)
+            #expect(terminal.sessionStatuses.first?.isAcknowledged == true)
+            try await waitFor("withdrawal of the acknowledged result") {
+                !feedback.probe.removed.isEmpty
+            }
+            await feedback.expectStable(nil, dock: nil, posted: [first], removed: [first])
+        }
+        try feedback.app.type("\r", keyCode: 36, in: terminal)
+        try await ProgramBadgeFixture.awaitLine("xx", in: terminal)
+        let next = try await feedback.alert(at: 1, titled: "Result Ready")
+        #expect(terminal.sessionStatuses.first?.hasReadyResult == true)
+        #expect(next != first)
+        await feedback.expectStable(
+            "Result Ready", dock: nil, posted: [first, next], removed: [first])
+    }
+
+    private var repeatedResultShell: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            /bin/stty -echo || exit 1
+            while IFS= read -r line; do
+                printf '\rfixture=<%s>\n' "$line"
+                printf '\033]7501;app=fixture:state=done\007'
+            done
+            """#)
+    }
+}
+
+extension CompositionSession {
+    // A redundant refresh must also be harmless when a stale poll changes nothing.
+    fileprivate func publish(_ state: ProgramAttentionState) {
+        latestProgramStatuses = state.statuses
+        onEvent?(.programStatusesChanged)
+    }
+}
+
+@MainActor
+private struct AttentionFeedback {
+    let app: AppFixture
+    let probe = NotificationProbe()
+    private let previousDockLabel: String?
+    private var controller: TerminalWindowController? { app.delegate.controllers.first }
+    var badge: NSView? { controller?.window?.tab.accessoryView }
+
+    init(_ app: AppFixture) {
+        self.app = app
+        previousDockLabel = app.application.dockTile.badgeLabel
+        probe.install(in: app)
+    }
+
+    func close() {
+        app.close()
+        app.application.dockTile.badgeLabel = previousDockLabel
+    }
+
+    func alert(at index: Int, titled title: String) async throws -> String {
+        try await waitFor("notification for \(title)") { probe.posted.count > index }
+        let request = probe.posted[index]
+        #expect(request.content.title == title)
+        let source = try #require(request.content.userInfo[TerminalNotice.paneKey] as? String)
+        #expect(source == controller?.activePane.notificationID.uuidString)
+        return request.identifier
+    }
+
+    func expectBadge(_ label: String?, dock: String?) {
+        #expect((badge == nil) == (label == nil))
+        #expect(badge?.accessibilityLabel() == label)
+        #expect(controller?.window?.subtitle == (label ?? ""))
+        #expect(app.application.dockTile.badgeLabel == dock)
+    }
+
+    func expectStable(
+        _ label: String?, dock: String?, posted: [String], removed: [String] = []
+    ) async {
+        func check() {
+            expectBadge(label, dock: dock)
+            #expect(probe.authorizationChecks == posted.count)
+            #expect(probe.postAttempts == posted.count)
+            #expect(probe.posted.map(\.identifier) == posted)
+            #expect(probe.removed == removed)
+        }
+        check()
+        await drainTerminalCallbacks()
+        check()
+    }
+}

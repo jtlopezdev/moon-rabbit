@@ -8,6 +8,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     func testTerminalWindow() throws {
         let app = try launchFixture()
         expectTerminalOutput("review target 314159", in: app)
+        expectCenteredTitle("Accessibility fixture", in: app)
         try audit(app)
     }
 
@@ -57,6 +58,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         XCTAssertEqual(search.value as? String, "q")
         app.typeKey(.return, modifierFlags: [])
         expectTerminalOutput("received exactly one x", in: app)
+        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
         try audit(app)
     }
 

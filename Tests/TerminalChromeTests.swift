@@ -169,7 +169,6 @@ extension TerminalWindowTests {
 
     private func expectNativeTabRow(in window: NSWindow) throws -> CGFloat {
         let accessory = try #require(nativeTabRow(in: window))
-        #expect(window.titleVisibility == .visible)
         #expect(accessory.view.window === window)
         let zoom = try #require(window.standardWindowButton(.zoomButton))
         let controls = zoom.convert(zoom.bounds, to: nil)
@@ -187,6 +186,7 @@ extension TerminalWindowTests {
         let accessory = try #require(
             window.titlebarAccessoryViewControllers.first { $0.layoutAttribute == .top })
         let label = try #require(accessory.view.subviews.first as? NSTextField)
+        #expect(window.titleVisibility == .hidden)
         #expect(label.window === window)
         #expect(!label.visibleRect.isEmpty)
         #expect(label.accessibilityValue() == title)

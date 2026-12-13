@@ -79,9 +79,8 @@ func startupLaunchPlan() -> ShellLaunchPlan {
             content.addSubview(source)
         }
 
-        override func mouseDown(with event: NSEvent) {}
-
-        override func mouseDragged(with event: NSEvent) {
+        // A single press can generate several mouseDragged events.
+        override func mouseDown(with event: NSEvent) {
             let provider = NSFilePromiseProvider(fileType: "public.png", delegate: self)
             let file = URL(fileURLWithPath: "/bin/ls") as NSURL
             let items = [

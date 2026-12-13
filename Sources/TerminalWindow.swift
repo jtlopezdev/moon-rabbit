@@ -102,6 +102,8 @@ final class TerminalWindow: NSWindow {
         let standardFrame = frame
         styleMask.insert(.fullSizeContentView)
         setFrame(standardFrame, display: false)
+        // The top accessory draws the title. AppKit otherwise exposes a second, undrawn label.
+        titleVisibility = .hidden
         titlebarSeparatorStyle = .none
         contentView = chrome
         let accessory = NSTitlebarAccessoryViewController()
