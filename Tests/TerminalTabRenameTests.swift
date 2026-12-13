@@ -19,6 +19,7 @@ extension TerminalWindowTests {
 
         try await editTabTitle("  Review  ", in: app, window: window)
         #expect(window.tab.title == "Review")
+        #expect(window.accessibilityTitle() == "Review")
         let titlebar = try #require(window.titlebarAccessoryViewControllers.first)
         #expect(textValues(in: titlebar.view).contains("Review"))
 
@@ -28,6 +29,7 @@ extension TerminalWindowTests {
         #expect(window.title == "Review" && window.tab.toolTip == "/private/etc")
         try #require(window.makeFirstResponder(original))
         #expect(window.tab.title == "Review" && window.tab.toolTip == "/private/tmp")
+        #expect(window.accessibilityTitle() == "Review")
     }
 
     @Test
@@ -40,15 +42,18 @@ extension TerminalWindowTests {
         try await editTabTitle("Tests", choosing: "Cancel", in: app, window: window)
         #expect(window.tab.title == "Build")
         #expect(window.tab.attributedTitle?.string == "Build")
+        #expect(window.accessibilityTitle() == "Build")
 
         controller.simulateTerminalTitle("Compiler")
         #expect(window.tab.attributedTitle?.string == "Build")
         try await editTabTitle("   ", in: app, window: window)
         #expect(window.tab.title == "Compiler")
         #expect(window.tab.attributedTitle?.string == "Compiler")
+        #expect(window.accessibilityTitle() == "Compiler")
         controller.simulateTerminalTitle("Linker")
         #expect(window.tab.title == "Linker")
         #expect(window.tab.attributedTitle?.string == "Linker")
+        #expect(window.accessibilityTitle() == "Linker")
     }
 
     @Test
@@ -68,6 +73,7 @@ extension TerminalWindowTests {
         try await waitFor("the active shell to exit") { !controller.terminal.process.running }
         try await waitFor("the exit status to reach the tab") { window.tab.toolTip == exitTitle }
         #expect(window.tab.title == "Build")
+        #expect(window.accessibilityTitle() == "Build")
         try expectCenteredWindowTitle(
             "Build – Shell exited (status 7)", in: window, truncating: .byTruncatingHead)
     }
@@ -108,8 +114,25 @@ extension TerminalWindowTests {
         #expect(menu.item(withTitle: "tmp") != nil)
     }
 
+    @Test
+    func renamingKeepsTheInitialNameWhileTheShellUpdatesItsTitle() async throws {
+        let app = AppFixture(ProgramBadgeFixture.shell)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        controller.simulateTerminalTitle("Compiling")
+        #expect(window.accessibilityTitle() == "Compiling")
+        try await editTabTitle("Review", choosing: "Cancel", in: app, window: window) {
+            controller.simulateTerminalTitle("Finished")
+            #expect(window.accessibilityTitle() == "Finished")
+        }
+        #expect(window.accessibilityTitle() == "Finished")
+        #expect(window.accessibilityFocusedUIElement as? NSView === controller.terminal)
+    }
+
     func editTabTitle(
-        _ title: String, choosing button: String = "Rename", in app: AppFixture, window: NSWindow
+        _ title: String, choosing button: String = "Rename", in app: AppFixture, window: NSWindow,
+        whileEditing: () -> Void = {}
     ) async throws {
         let menu = try #require(app.application.windowsMenu)
         let item = try #require(menu.item(withTitle: "Rename Tab…"))
@@ -117,6 +140,7 @@ extension TerminalWindowTests {
         try #require(item.isEnabled)
         try #require(app.delegate.activeController?.window === window)
         let action = try #require(item.action)
+        let initialTitle = window.title
         try #require(app.application.sendAction(action, to: item.target, from: item))
         try await waitFor("the tab naming sheet to attach") { window.attachedSheet != nil }
         let sheet = try #require(window.attachedSheet)
@@ -124,11 +148,27 @@ extension TerminalWindowTests {
         #expect(!item.isEnabled)
         try await waitFor("the focused tab name editor") { sheet.firstResponder is NSTextView }
         let editor = try #require(sheet.firstResponder as? NSTextView)
+        let content = try #require(sheet.contentView)
+        whileEditing()
+        try expectRenameInstructions(in: sheet, initialTitle: initialTitle, editor: editor)
         editor.insertText(
             title, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-        let content = try #require(sheet.contentView)
-        try #require(alertButton(button, in: content)).performClick(nil)
+        try accessibleAlertButton(button, in: content).performClick(nil)
         try await waitFor("the tab naming sheet to close") { window.attachedSheet == nil }
         await drainTerminalCallbacks()
+    }
+
+    private func expectRenameInstructions(
+        in sheet: NSWindow, initialTitle: String, editor: NSTextView
+    ) throws {
+        let text = staticTextValues(in: sheet)
+        #expect(text.contains("Rename Tab"))
+        #expect(text.contains("Leave the name blank to use the automatic title."))
+        let field = try #require(sheet.initialFirstResponder as? NSTextField)
+        #expect(field.currentEditor() === editor)
+        #expect(field.cell?.accessibilityRole() == .textField)
+        #expect(field.accessibilityLabel() == "Tab name")
+        #expect(field.accessibilityValue() == initialTitle)
+        #expect(!field.visibleRect.isEmpty)
     }
 }
