@@ -45,10 +45,11 @@ func startupLaunchPlan() -> ShellLaunchPlan {
         else { return chooseScrollbackExportDestination }
         let fixture = URL(fileURLWithPath: path)
         return { window, _, reply in
-            // Exercise the native replacement prompt. Even an unexpected approval
-            // can write only to the existing file owned by this test.
+            // Only the fixture can be overwritten. A different destination
+            // must also fail the test that approves the replacement.
             chooseScrollbackExportDestination(window, previous: fixture) { destination in
-                reply(destination == nil ? nil : fixture)
+                let selected = destination?.resolvingSymlinksInPath()
+                reply(selected == fixture.resolvingSymlinksInPath() ? fixture : nil)
             }
         }
     }
