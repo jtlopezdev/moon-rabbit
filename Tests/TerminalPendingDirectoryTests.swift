@@ -31,6 +31,71 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func clearingATitlePublishesOnlyTheFinalTitleAndFolder() {
+        let session = CompositionSession(frame: .zero)
+        var changes: [TerminalTabTitle] = []
+        let pane = titlePane(session) { changes.append($0) }
+        pane.receive(.titleChanged("Build"))
+        pane.receive(.titleChanged(" Build "))
+        #expect(changes == [.standard(label: "Build", toolTip: "/private/tmp")])
+        #expect(session.directoryReads == 0)
+
+        changes.removeAll()
+        session.directory = "/private/var"
+        pane.receive(.titleChanged(" "))
+        #expect(changes == [.standard(label: "var", toolTip: "/private/var")])
+        #expect(session.directoryReads == 1)
+
+        changes.removeAll()
+        session.directory = nil
+        pane.receive(.titleChanged(""))
+        #expect(pane.captureWorkspaceDirectory() == "/private/var")
+        session.exit(0)
+        pane.receive(.exited(0))
+        pane.receive(.titleChanged("Late"))
+        #expect(changes.isEmpty)
+        #expect(pane.tabTitle(homeDirectory: "/") == .shellEnded(.exited(0)))
+    }
+
+    @Test
+    func blankTitlesKeepSamplingEvenWhenTheFolderLabelIsUnchanged() {
+        let session = CompositionSession(frame: .zero)
+        var changes: [TerminalTabTitle] = []
+        let pane = titlePane(session) { changes.append($0) }
+        session.directory = "/private/tmp"
+        pane.receive(.titleChanged(""))
+        #expect(changes.isEmpty)
+        #expect(session.directoryReads == 1)
+        session.directory = nil
+        #expect(pane.sampleShellDirectory() == nil)
+
+        session.directory = "/other/tmp"
+        pane.receive(.titleChanged(""))
+        #expect(changes == [.standard(label: "tmp", toolTip: "/other/tmp")])
+        pane.receive(.titleChanged("tmp"))
+        session.directory = "/private/var"
+        pane.sampleShellDirectory()
+        #expect(pane.tabTitle(homeDirectory: "/").label == "tmp")
+        pane.receive(.titleChanged("var"))
+        pane.receive(.titleChanged(""))
+        session.directory = "/private/etc"
+        pane.sampleShellDirectory()
+        #expect(pane.tabTitle(homeDirectory: "/").label == "etc")
+    }
+
+    private func titlePane(
+        _ session: CompositionSession, record: @escaping (TerminalTabTitle) -> Void
+    ) -> TerminalPane {
+        let plan = ShellLaunchPlan.login(shell: nil, homeDirectory: "/private/tmp")
+        let pane = TerminalPane(session: session) { pane, event in
+            if case .contextChanged = event { record(pane.tabTitle(homeDirectory: "/")) }
+        }
+        pane.prepare(plan)
+        session.launch(plan)
+        return pane
+    }
+
+    @Test
     func confirmedFallbackRefreshesThePickerOnceAndNeverReplacesALaterDirectory() {
         let session = CompositionSession(frame: .zero)
         let plan = ShellLaunchPlan.login(shell: nil, homeDirectory: "/private/tmp")

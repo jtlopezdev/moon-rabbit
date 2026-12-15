@@ -14,6 +14,8 @@ You can leave the installed app open during checks. Debug runs and tests use `lo
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
 
+After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or the SwiftTerm module. It substitutes only the session factory. Both the window and pane code and the process watch used by close confirmation must compile independently of the engine. A negative control checks that the compiler rejects an adapter-only view.
+
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
 The full check launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
@@ -88,6 +90,8 @@ Start upstream pull requests on separate branches from SwiftTerm’s `main`. Whe
 On macOS, SwiftTerm queues accepted text before the next keystroke, including an immediate Return. This covers text pasted through the menu and paths inserted by a direct file drop. A paste that needs confirmation joins the queue when approved. A pending confirmation or file promise doesn't reserve a place in the input stream.
 
 Paste confirmations, OSC 52 clipboard reads, the file picker and promised files share a watch while they wait in a pane. Moon Rabbit compares the shell PID, shell process group, and foreground process group at delivery. A macOS `kqueue` watch also records `exec` and exit for the shell or foreground group leader, including replacement by the same executable. If the leader can't be watched, for example after it exits early in a pipeline, the delayed operation is declined.
+
+The session installs one receiver before launch. Each user input reaches the pending recipient check synchronously before attention processes the event, including two identical keystrokes in succession. The receiver’s return value controls only the status refresh. During delivery SwiftTerm holds the terminal lock and has released the receiver storage lock. Calling back into the view or terminal could reacquire the terminal lock.
 
 Return can start a new command in the same shell. SwiftTerm reports user input without identifying the key, so even an ordinary edit or a mouse event reported as input cancels pending deliveries. **Edit > Insert File Paths…** also cancels pending deliveries when it inserts the chosen paths. Separate drops can finish independently. Each drag waits for all its file promises, skips failed items, and inserts the remaining paths in drag order.
 

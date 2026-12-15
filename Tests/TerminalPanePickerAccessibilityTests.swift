@@ -33,6 +33,36 @@ extension TerminalWindowTests {
         #expect(events == [empty, .reveal, .announcement(message), .reveal, empty])
     }
 
+    @Test
+    func clearingATitleCannotBrieflyMatchTheOldTitleAndNewFolder() async throws {
+        // Only the title event should sample the folder between cd and the picker update.
+        let polling = TerminalDirectoryTitlePolling(isUnoccluded: { _ in false })
+        let app = AppFixture(directoryTitleFixture, directoryTitlePolling: polling)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        var events: [PickerEvent] = []
+        app.delegate.panePicker = recordingPicker { events.append($0) }
+        controller.terminal.send(txt: "title\n")
+        try await waitFor("the explicit title") { window.tab.title == "Logs" }
+        let picker = try await PanePickerControls.open(in: app, from: window)
+        defer { picker.dismiss() }
+        let empty = PickerEvent.announcement("No matching panes")
+        picker.enterQuery("Logs var")
+        try #require(events == [empty])
+
+        controller.terminal.send(txt: "var\nclear\n")
+        try await waitFor("the new folder title") { window.tab.title == "var" }
+        #expect(events == [empty])
+        #expect(picker.table.numberOfRows == 0 && picker.hasVisibleText("No matching panes"))
+        #expect(picker.panel.firstResponder === picker.editor)
+        controller.terminal.send(txt: "title\n")
+        try await waitFor("a real match") { picker.table.numberOfRows == 1 }
+        controller.terminal.send(txt: "clear\n")
+        try await waitFor("the match to disappear") { picker.table.numberOfRows == 0 }
+        #expect(events == [empty, empty])
+    }
+
     private enum PickerEvent: Equatable {
         case announcement(String)
         case reveal

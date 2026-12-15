@@ -29,6 +29,7 @@ extension TerminalWindowTests {
             samples.withLock { $0 += 1 }
             return TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         }
+        terminal.setHostEventReceiver(attention.receiver)
         let script =
             #"printf '\033]7501;%s\007\033]7501;%s\007sampled\n' "$1" "$1"; IFS= read -r finish"#
         terminal.startProcess(executable: "/bin/sh", args: ["-c", script, "sh", report])
@@ -64,54 +65,6 @@ extension TerminalWindowTests {
             actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
             [ "$actual" = "$expected" ] || exit 7
             """#)
-    }
-
-    @Test
-    func closingBeforeLaunchPermanentlyDisablesLaunch() {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
-        #expect(session.canLaunch)
-
-        session.close()
-        #expect(!session.canLaunch)
-        session.launch(waitingShell)
-        #expect(!session.isRunning)
-    }
-
-    @Test
-    func aNaturalExitConsumesThePanesOnlyLaunch() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        var status: Int32?
-        session.onEvent = { event in
-            if case .exited(let code) = event { status = code }
-        }
-        defer { session.close() }
-
-        session.launch(shellFixture("exit 0"))
-        try await waitFor("the child to exit") { status == 0 }
-        #expect(!session.canLaunch)
-        session.launch(waitingShell)
-        #expect(!session.isRunning)
-    }
-
-    @Test
-    func closingARunningSessionTwiceDeliversOneExit() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        var exitCount = 0
-        session.onEvent = { event in
-            if case .exited = event { exitCount += 1 }
-        }
-        defer { session.close() }
-
-        session.launch(waitingShell)
-        try #require(session.isRunning)
-        #expect(!session.canLaunch)
-        session.close()
-        session.close()
-        try await waitFor("closed shell exit") { exitCount > 0 }
-        #expect(exitCount == 1)
-        #expect(!session.isRunning)
-        #expect(!session.canLaunch)
     }
 
     @Test
@@ -232,9 +185,5 @@ extension TerminalWindowTests {
             try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")
             usleep(1_000)
         }
-    }
-
-    private var waitingShell: ShellLaunchPlan {
-        shellFixture("IFS= read -r line")
     }
 }

@@ -1,0 +1,128 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+@testable import MoonRabbit
+
+@MainActor
+final class CompositionSessions {
+    private(set) var created: [CompositionSession] = []
+    private let directory: String?
+
+    init(directory: String? = nil) {
+        self.directory = directory
+    }
+
+    func make(_ frame: NSRect) -> any TerminalSession {
+        let session = CompositionSession(frame: frame)
+        session.directory = directory
+        created.append(session)
+        return session
+    }
+}
+
+@MainActor
+final class CompositionSession: TerminalSession {
+    private var episodes = AttentionEpisodes()
+    let view: NSView
+    let minimumViewportSize = CGSize.zero
+    private(set) var launchPlan: ShellLaunchPlan?
+    private(set) var launchCalls = 0
+    private var didExit = false
+    private var output = Data()
+    private(set) var isClosed = false
+    private(set) var closeCalls = 0
+    var optionAsMetaKey = true
+    var isActivePane: (@MainActor () -> Bool)?
+    var hasScrollableHistory = false
+    var hasTextSelection = false
+    var latestProgramStatuses: [ProgramStatus] = [] {
+        didSet { episodes = episodes.observing(latestProgramStatuses) }
+    }
+    private(set) var attentionSnapshotReads = 0
+    var statusesAfterNextRead: [ProgramStatus]?
+    private(set) var directoryReads = 0
+    var onEvent: ((TerminalSessionEvent) -> Void)?
+    var onNotification: ((TerminalNotificationMessage) -> Void)?
+    var childReaped: TerminalChildReaped = { true }
+    var directory: String?
+    var launchDirectory: String?
+    var backgroundColor = NSColor.windowBackgroundColor
+
+    var attentionEpisodes: [TerminalTabIndicator: UInt64] {
+        attentionSnapshotReads += 1
+        let snapshot = episodes.current
+        if let statusesAfterNextRead {
+            self.statusesAfterNextRead = nil
+            latestProgramStatuses = statusesAfterNextRead
+        }
+        return snapshot
+    }
+
+    var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }
+    var canLaunch: Bool { launchPlan == nil && !isClosed }
+
+    init(frame: NSRect) {
+        view = CompositionTerminalView(frame: frame)
+    }
+
+    func installAppearance(theme: TerminalTheme) {}
+    func applyTheme(_ theme: TerminalTheme) {}
+    func changeBackground(to color: NSColor) {
+        backgroundColor = color
+        onEvent?(.backgroundChanged)
+    }
+    func find(_ sender: NSMenuItem) {}
+    func prepareFileInsertion() -> TerminalFileInsertion? { nil }
+    func clearScrollback() {}
+    func scrollbackExportData() -> Data { output }
+    func zoomText(_ zoom: TerminalTextZoom) {}
+    func applyFont(_ font: NSFont) {}
+    func performHistoryAction(_ action: TerminalHistoryAction) {}
+
+    func launch(_ plan: ShellLaunchPlan) {
+        launchCalls += 1
+        guard canLaunch else { return }
+        launchPlan = plan
+    }
+
+    func exit(_ code: Int32?, output: Data = Data()) {
+        guard launchPlan != nil, !didExit else { return }
+        self.output = output
+        didExit = true
+        onEvent?(.exited(code))
+    }
+
+    @discardableResult
+    func close() -> TerminalChildReaped? {
+        closeCalls += 1
+        guard !isClosed else { return nil }
+        let running = isRunning
+        isClosed = true
+        guard running else { return nil }
+        // A delayed child fixture drives exit separately after reaping.
+        let reaped = childReaped
+        if reaped() { exit(nil) }
+        return reaped
+    }
+
+    func directorySample() -> ShellDirectorySample {
+        directoryReads += 1
+        return ShellDirectorySample(
+            launch: launchDirectory ?? launchPlan?.directory,
+            current: isRunning ? directory : nil, hasChild: isRunning)
+    }
+
+    func foregroundActivity() -> TerminalForeground {
+        isRunning ? .shell : .inactive
+    }
+
+    func closeActivity() -> TerminalCloseActivity {
+        TerminalCloseActivity(foreground: foregroundActivity())
+    }
+}
+
+private final class CompositionTerminalView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}

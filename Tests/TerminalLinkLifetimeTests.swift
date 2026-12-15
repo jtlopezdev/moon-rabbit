@@ -114,3 +114,48 @@ extension TerminalWindowTests {
         #expect(opened.isEmpty)
     }
 }
+
+extension TerminalWindowTests {
+    @Test(arguments: [false, true])
+    func explicitLinkClicksPreserveTheDestinationBytes(reverse: Bool) async throws {
+        // Both OSC 8 payloads have the same cache slot on f109f0d.
+        let base = "https://example.org/2063/"
+        let paths = [base + "\u{e9}", base + "e\u{301}"]
+        let targets = reverse ? Array(paths.reversed()) : paths
+        let line = targets.map { "\u{1B}]8;id=x;\($0)\u{7}link\u{1B}]8;;\u{7}" }.joined()
+        let app = AppFixture(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
+        defer { app.close() }
+        let terminal = try #require(
+            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
+        try await waitFor("both explicit links") {
+            terminal.visibleRowsText(0..<1) == ["linklink"]
+        }
+        try verifyLinkClicks(in: terminal, targets: targets)
+    }
+
+    private func verifyLinkClicks(in terminal: SystemAppearanceTerminalView, targets: [String])
+        throws
+    {
+        let window = try #require(terminal.window)
+        let cell = try #require(terminal.cellDimension)
+        var requests: [TerminalLinkRequest] = []
+        terminal.onLinkRequest = {
+            requests.append($0)
+            return true
+        }
+        for (index, target) in targets.enumerated() {
+            let point = NSPoint(
+                x: (CGFloat(4 * index) + 1.5) * cell.width,
+                y: terminal.bounds.maxY - cell.height / 2)
+            try #require(terminal.visibleRect.contains(point))
+            let location = terminal.convert(point, to: nil)
+            terminal.mouseDown(with: try linkClick(.leftMouseDown, at: location, in: window))
+            try #require(requests.count == index)
+            terminal.mouseUp(with: try linkClick(.leftMouseUp, at: location, in: window))
+            try #require(requests.count == index + 1)
+            let request = requests[index]
+            #expect(request.isExplicit && request.params["id"] == "x")
+            #expect(Array(request.link.utf8) == Array(target.utf8))
+        }
+    }
+}

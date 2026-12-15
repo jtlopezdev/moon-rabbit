@@ -6,6 +6,19 @@ import Testing
 @testable import MoonRabbit
 
 @MainActor
+func runShellProbe(_ plan: ShellLaunchPlan, parentEnvironment: [String: String]) async throws {
+    let probe = ShellProbe(makeSession: {
+        SwiftTermSession(frame: $0, parentEnvironment: parentEnvironment)
+    })
+    defer { probe.session.close() }
+    probe.session.launch(plan)
+    try await probe.waitForEnd()
+    guard probe.endings == [.exited(0)] else {
+        throw WaitFailure.shellExited(String(describing: probe.endings))
+    }
+}
+
+@MainActor
 extension LocalProcessTerminalView {
     func dragSelection<Result>(
         from start: NSPoint, to end: NSPoint, modifiers: NSEvent.ModifierFlags = [],

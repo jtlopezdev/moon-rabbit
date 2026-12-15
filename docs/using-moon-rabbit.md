@@ -59,6 +59,8 @@ In a split, **⌘W** closes just the focused pane. The red window button closes 
 
 Quit with windows open to save their sizes and positions, tab order and names, split directions and proportions, folders, and selections. Next time, Moon Rabbit fits the windows to your available displays and starts fresh shells. It uses your home folder for any missing folder. Close all windows before quitting to start with one tab next time.
 
+If this version can’t read any windows from a saved layout, it keeps the original intact and saves your new layout separately. Closing all windows clears that separate layout. A version that can read the original uses it again.
+
 ## Badges and notifications
 
 Moon Rabbit uses the [status reported by a program](development.md#shell-environment-and-program-status) to mark its tab and window title.

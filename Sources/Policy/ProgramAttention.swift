@@ -56,14 +56,6 @@ private struct ProgramStatusReport: Equatable, Sendable {
     }
 }
 
-struct TerminalForegroundJob: Hashable, Sendable {
-    let shellPID: Int32
-    let shellGroup: Int32
-    let group: Int32
-
-    var isShell: Bool { group == shellGroup }
-}
-
 struct ProgramAttentionState: Equatable, Sendable {
     private struct ActionTitle: Equatable, Sendable {
         let foregroundJob: TerminalForegroundJob?
