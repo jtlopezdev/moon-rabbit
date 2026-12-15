@@ -20,6 +20,9 @@ extension TerminalWindowTests {
         #expect(!button.isHiddenOrHasHiddenAncestor && !button.visibleRect.isEmpty)
         #expect(button.isEnabled && button.cell?.accessibilityRole() == .button)
         #expect(button.accessibilityTitle() == button.title)
+        let sheet = try #require(button.window)
+        let titles = alertStrings(in: sheet, role: .button) { $0.accessibilityTitle() }
+        #expect(titles.contains(title))
         try expectButtonTarget(button)
         return button
     }
@@ -52,16 +55,21 @@ extension TerminalWindowTests {
     }
 
     func staticTextValues(in parent: any NSAccessibilityProtocol) -> [String] {
+        alertStrings(in: parent, role: .staticText) { $0.accessibilityValue() as? String }
+    }
+
+    private func alertStrings(
+        in parent: any NSAccessibilityProtocol, role: NSAccessibility.Role,
+        value: (any NSAccessibilityProtocol) -> String?
+    ) -> [String] {
         guard let children = parent.accessibilityChildren() else { return [] }
         return children.compactMap { $0 as? any NSAccessibilityProtocol }.flatMap {
             child -> [String] in
-            if child.accessibilityRole() == .staticText,
-                let text = child.accessibilityValue() as? String
-            {
+            if child.accessibilityRole() == role, let text = value(child) {
                 #expect(!child.accessibilityFrame().isEmpty)
                 return [text]
             }
-            return staticTextValues(in: child)
+            return alertStrings(in: child, role: role, value: value)
         }
     }
 }
