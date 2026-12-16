@@ -85,6 +85,11 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         XCTAssertEqual(tabs.count, 2)
         XCTAssertEqual((waitingTab.value as? NSNumber)?.boolValue, false)
         XCTAssertEqual((tabs.element(boundBy: 1).value as? NSNumber)?.boolValue, true)
+        // A previous test can leave the pointer where AppKit opens the new tab strip.
+        // Audit the keyboard state with the pointer inside the terminal.
+        app.textViews.firstMatch.hover()
+        let helpTag = app.descendants(matching: .helpTag).firstMatch
+        XCTAssertTrue(helpTag.waitForNonExistence(timeout: 3))
         try audit(app)
 
         waitingTab.click()

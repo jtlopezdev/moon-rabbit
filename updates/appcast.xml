@@ -3,41 +3,21 @@
     <channel>
         <title>Moon Rabbit</title>
         <item>
-            <title>0.3.0</title>
-            <pubDate>Fri, 11 Dec 2026 04:51:22 +0000</pubDate>
-            <link>https://github.com/jtlopezdev/moon-rabbit/releases/tag/v0.3.0</link>
-            <sparkle:version>260</sparkle:version>
-            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <title>0.4.0</title>
+            <pubDate>Fri, 11 Dec 2026 17:20:48 +0000</pubDate>
+            <link>https://github.com/jtlopezdev/moon-rabbit/releases/tag/v0.4.0</link>
+            <sparkle:version>265</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="markdown"><![CDATA[## Features
 
-- Restore all terminal windows and their arrangement (#118)
-- Restore native split divider proportions (#117)
-- Add a native pane switcher and keep local folder context (#116)
-- Add keyboard shortcuts for shell prompt navigation (#115)
-- Identify notifying panes and badge blocked terminals (#114)
+- Support macOS 15 Sequoia (#123)
 
 ## Fixes
 
-- Disable Needs Input navigation during quit confirmation (#113)
-- Pin SwiftTerm with the PTY coalescing fix (#112)
-- Block numbered tab selection during close confirmation (#111)
-- Enforce dependency imports and terminal modal menu behavior (#106)
-
-## Download
-
-Requires Apple silicon and macOS 26.0 or later. Download **Moon Rabbit for Apple silicon (.dmg)** from Assets. Open the disk image and drag **Moon Rabbit.app** onto **Applications**. The matching source and build scripts are in **Source code and dependencies (.zip)**.
-
-## Build details
-
-- Build `260` from commit `1ce70da52dc176752a37f3cc69864b4e441cbae1`. [Quality checks](https://github.com/jtlopezdev/moon-rabbit/actions/runs/48708798689) · [Signed build](https://github.com/jtlopezdev/moon-rabbit/actions/runs/48714544936)
-- DMG SHA-256 `c7b74b24589822333572a1bca235e8ba246ec1bc7069142738a4e2144b7b51e8`
-- Source ZIP SHA-256 `9156ccf982c6e3cceb192acd91a333433a7e2d0f0aee74654346744196ae4fa1`
-
-<!-- moon-rabbit-release: c7b74b24589822333572a1bca235e8ba246ec1bc7069142738a4e2144b7b51e8 9156ccf982c6e3cceb192acd91a333433a7e2d0f0aee74654346744196ae4fa1 5f7a1fbfaf3eeadaa27fe3941f0b1d5077efa18059dc10c75171c6e0408ee659 -->
-]]></description>
-            <enclosure url="https://github.com/jtlopezdev/moon-rabbit/releases/download/v0.3.0/moon-rabbit-0.3.0-build-260-arm64-run-10-1.dmg" length="7470524" type="application/octet-stream" sparkle:edSignature="KWNEp1luhEIn0clRjeScvSL7G3kZVOdjYENxWt+BOPOYL7KCQhIxY+4DwAHOt+eD4BXMiq4SMpR0muRh8zf1Cg=="/>
+- Update the SwiftTerm integration pin (#121)]]></description>
+            <enclosure url="https://github.com/jtlopezdev/moon-rabbit/releases/download/v0.4.0/moon-rabbit-0.4.0-build-265-arm64-run-11-2.dmg" length="7653386" type="application/octet-stream" sparkle:edSignature="klmcwhO3OfDIbelfzSvAA+C1ivndBjrMCrk6aSXWu7GQJLooZGkO+UbjHFq4mQx7GTZgZel2Uw7dQ22l0inAAQ=="/>
         </item>
     </channel>
 </rss>

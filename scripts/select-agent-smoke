@@ -6,6 +6,9 @@ set -euo pipefail
 
 if [[ "$1" == workflow_dispatch ]]; then
     printf 'smoke=true\n'
+elif [[ "$1" == push ]]; then
+    # The required PR check already ran the selected agent smokes.
+    printf 'smoke=false\n'
 elif git diff --quiet HEAD^1 HEAD -- \
     Sources/ Resources/ShellIntegration/ MoonRabbit.xcodeproj/ Config/ Makefile \
     scripts/check scripts/prepare-swiftterm scripts/swiftterm-integrity scripts/stamp-build-revision \

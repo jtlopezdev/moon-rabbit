@@ -66,6 +66,9 @@ class AgentSmokeSelectionTests(unittest.TestCase):
             with self.subTest(changed=changed):
                 self.assertEqual(self.selection(changed), "smoke=true\n")
 
+    def test_main_debug_does_not_repeat_the_pr_smokes(self):
+        self.assertEqual(self.selection("Sources/TerminalMenus.swift", "push"), "smoke=false\n")
+
     def test_documentation_only_pr_skips_smoke_and_manual_run_includes_it(self):
         self.assertEqual(self.selection("README.md"), "smoke=false\n")
         self.assertEqual(self.selection("README.md", "workflow_dispatch"), "smoke=true\n")
