@@ -51,19 +51,45 @@ def verified_candidate(release):
     return candidate
 
 
-def check_public_feed(repo, digest):
-    url = f"https://github.com/{repo}/releases/latest/download/{APPCAST_NAME}"
+def verify_build_artifacts(repo, candidate):
+    # The release body and draft assets can both be edited. Check them against the
+    # independent records from the workflow that produced the named DMG.
+    number = candidate.app.path.stem.rsplit("-run-", 1)[1].split("-")[0]
+    runs = json.loads(gh(
+        "run", "list", "--repo", repo, "--workflow", "signed-build.yml", "--branch", "main",
+        "--commit", candidate.commit, "--limit", "100", "--json", "number,databaseId,conclusion,event,headSha",
+    ))
+    matches = [
+        run for run in runs if str(run["number"]) == number and run["headSha"] == candidate.commit
+        and run["conclusion"] == "success" and run["event"] in ("workflow_dispatch", "workflow_run")
+    ]
+    if len(matches) != 1:
+        raise ReleaseError(f"No successful main signing run matches {candidate.tag} and its commit.")
+    run_id = matches[0]["databaseId"]
+    pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"))
+    available = {
+        (item["name"], item["digest"]) for page in pages for item in page["artifacts"] if not item["expired"]
+    }
+    for asset in candidate.assets:
+        if (asset.path.name, f"sha256:{asset.sha256}") not in available:
+            raise ReleaseError(f"No matching unexpired artifact for {asset.path.name} in signing run {run_id}.")
+
+
+def check_public_asset(url, digest):
     for delay in (0, 2, 4, 8, 16):
         time.sleep(delay)
         try:
-            with urlopen(url, timeout=10) as response:
-                if hashlib.sha256(response.read()).hexdigest() == digest:
+            with urlopen(url, timeout=15) as response:
+                checksum = hashlib.sha256()
+                for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                    checksum.update(chunk)
+                if checksum.hexdigest() == digest:
                     return
         except HTTPError as error:
             error.close()
         except OSError:
             pass
-    raise ReleaseError("GitHub's public feed does not yet match the staged appcast. Rerun publication to verify it.")
+    raise ReleaseError(f"{url} does not yet match the staged asset. Rerun publication to verify it.")
 
 
 def publish_release(repo, tag):
@@ -90,6 +116,7 @@ def publish_release(repo, tag):
             comparison = f"{repository}/compare/{published[baseline]}...{candidate.commit}"
             if json.loads(gh("api", comparison))["status"] != "ahead":
                 raise ReleaseError(f"Release {tag} must follow the commit for {published[baseline]}.")
+        verify_build_artifacts(repo, candidate)
         release = json.loads(gh(
             "api", f"{repository}/releases/{release['id']}", "--method", "PATCH", "--input", "-",
             input_text=json.dumps({"draft": False, "make_latest": "true"}),
@@ -104,7 +131,9 @@ def publish_release(repo, tag):
         if latest["id"] != release["id"]:
             print(f"{tag} is already published and GitHub has a different Latest release.", file=sys.stderr)
             return release["html_url"]
-    check_public_feed(repo, candidate.appcast.sha256)
+    base = f"https://github.com/{repo}/releases"
+    check_public_asset(f"{base}/latest/download/{APPCAST_NAME}", candidate.appcast.sha256)
+    check_public_asset(f"{base}/download/{tag}/{candidate.app.path.name}", candidate.app.sha256)
     return release["html_url"]
 
 

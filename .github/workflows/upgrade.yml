@@ -1,0 +1,91 @@
+name: Sparkle upgrade
+
+on:
+  pull_request:
+    paths:
+      - 'updates/appcast.xml'
+      - '.github/workflows/upgrade.yml'
+      - 'scripts/check_signed_startup.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: Upgrade a signed legacy installation through Latest
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-quality-xcode
+      - name: Select the project's pinned Sparkle CLI
+        id: sparkle
+        run: |
+          lock=MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          revision=$(jq -er '.pins[] | select(.identity == "sparkle") | .state.revision' "$lock")
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sparkle-project/Sparkle
+          ref: ${{ steps.sparkle.outputs.revision }}
+          path: sparkle-source
+          persist-credentials: false
+      - name: Build the updater
+        run: |
+          xcodebuild -project sparkle-source/Sparkle.xcodeproj -scheme sparkle-cli \
+            -configuration Release -derivedDataPath "$RUNNER_TEMP/cli" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual ARCHS=arm64 build | tee "$RUNNER_TEMP/cli.log"
+          if grep -F 'warning:' "$RUNNER_TEMP/cli.log"; then exit 1; fi
+      - name: Install the old release and exercise both feeds
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          releases=https://github.com/jtlopezdev/moon-rabbit/releases
+          legacy=https://raw.githubusercontent.com/jtlopezdev/moon-rabbit/main/updates/appcast.xml
+          latest="$releases/latest/download/appcast.xml"
+          dmg="$RUNNER_TEMP/legacy.dmg"
+          curl -fsSL --retry 2 "$releases/download/v0.3.0/moon-rabbit-0.3.0-build-260-arm64-run-10-1.dmg" -o "$dmg"
+          echo "c7b74b24589822333572a1bca235e8ba246ec1bc7069142738a4e2144b7b51e8  $dmg" | shasum -a 256 -c -
+          mount=$(mktemp -d "$RUNNER_TEMP/image.XXXXXXXX")
+          app="$RUNNER_TEMP/Moon Rabbit.app"
+          hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount" -quiet' EXIT
+          ditto "$mount/Moon Rabbit.app" "$app"
+          hdiutil detach "$mount" -quiet
+          trap - EXIT
+
+          verify_install() {
+            codesign --verify --deep --strict "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+            info="$app/Contents/Info.plist"
+            actual=$(plutil -extract CFBundleVersion raw -o - "$info")
+            echo "Installed build $actual, expected $1"
+            [[ "$actual" == "$1" && "$(plutil -extract SUFeedURL raw -o - "$info")" == "$2" ]]
+          }
+          verify_install 260 "$legacy"
+          cli="$RUNNER_TEMP/cli/Build/Products/Release/sparkle.app/Contents/MacOS/sparkle"
+          flags=(--check-immediately --verbose --user-agent-name "Moon Rabbit CI")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The branch feed is not live yet. Test the byte-identical immutable asset.
+            bridge="$releases/download/v0.4.0/appcast.xml"
+            curl -fsSL --retry 2 "$bridge" | cmp - updates/appcast.xml
+            "$cli" "$app" "${flags[@]}" --feed-url "$bridge"
+          else
+            curl -fsSL --retry 2 "$legacy" | cmp - updates/appcast.xml
+            "$cli" "$app" "${flags[@]}"
+          fi
+          verify_install 265 "$latest"
+          target=$(curl -fsSL --retry 2 "$latest" | python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.stdin).findtext("channel/item/{http://www.andymatuschak.org/xml-namespaces/sparkle}version"))')
+          [[ "$target" =~ ^[0-9]+$ && "$target" -gt 265 ]]
+          "$cli" "$app" "${flags[@]}"
+          verify_install "$target" "$latest"
+          python3 -B scripts/check_signed_startup.py "$app"

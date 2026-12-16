@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from stage_release import Asset, Candidate, ReleaseError, stage_release
+from stage_release import Asset, Candidate, ReleaseError, main, stage_release
 
 
 REPO = "fixture/moon-rabbit"
@@ -32,6 +33,19 @@ def uploaded(asset, **changes):
 
 
 class StageReleaseTests(unittest.TestCase):
+    def test_download_precedes_changes_and_links_to_this_version(self):
+        args = ["stage_release.py", "--repo", REPO, "--version", "0.1.1", "--commit", COMMIT,
+                "--build", "120", "--minimum-macos", "15.0", "--quality-url", "quality", "--run-url", "run"]
+        for kind, asset in zip(("app", "source", "symbols", "appcast"), self.candidate.assets):
+            args.extend([f"--{kind}", str(asset.path), f"--{kind}-sha256", asset.sha256])
+        with patch("sys.argv", args), patch("sys.stdin", StringIO("Changes")), patch("sys.stdout", StringIO()), \
+                patch("stage_release.stage_release") as stage:
+            main()
+        notes = stage.call_args.args[1].notes
+        self.assertTrue(notes.startswith("**[Download Moon Rabbit 0.1.1"))
+        self.assertIn(f"https://github.com/{REPO}/releases/download/v0.1.1/app.dmg", notes)
+        self.assertLess(notes.index("macOS 15.0"), notes.index("Changes"))
+
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

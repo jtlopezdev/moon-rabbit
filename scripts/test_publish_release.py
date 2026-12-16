@@ -6,10 +6,10 @@ from io import BytesIO
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from urllib.error import HTTPError
 
-from publish_release import ReleaseError, check_public_feed, publish_release
+from publish_release import ReleaseError, check_public_asset, publish_release, verify_build_artifacts
 from stage_release import Asset, Candidate
 
 
@@ -28,7 +28,7 @@ CANDIDATE = Candidate(
 
 class PublishReleaseTests(unittest.TestCase):
     def setUp(self):
-        for name in ("list_api", "gh", "verify_tag", "check_public_feed"):
+        for name in ("list_api", "gh", "verify_tag", "verify_build_artifacts", "check_public_asset"):
             mock = patch(f"publish_release.{name}")
             setattr(self, name, mock.start())
             self.addCleanup(mock.stop)
@@ -56,11 +56,15 @@ class PublishReleaseTests(unittest.TestCase):
         self.assertEqual(publish_release(REPO, CANDIDATE.tag), URL)
 
         comparison, publish = self.gh.call_args_list
+        self.verify_build_artifacts.assert_called_once()
         self.assertEqual(comparison.args, ("api", f"repos/{REPO}/compare/v0.2.1...{COMMIT}"))
         self.assertEqual(publish.args, ("api", f"repos/{REPO}/releases/12", "--method", "PATCH", "--input", "-"))
         self.assertEqual(json.loads(publish.kwargs["input_text"]), {"draft": False, "make_latest": "true"})
         self.assertEqual([call.kwargs["required"] for call in self.verify_tag.call_args_list], [False, True])
-        self.check_public_feed.assert_called_once_with(REPO, CANDIDATE.appcast.sha256)
+        self.assertEqual(self.check_public_asset.call_args_list, [
+            call(f"https://github.com/{REPO}/releases/latest/download/appcast.xml", CANDIDATE.appcast.sha256),
+            call(f"https://github.com/{REPO}/releases/download/{CANDIDATE.tag}/{DMG}", CANDIDATE.app.sha256),
+        ])
 
     def test_rejects_missing_mismatched_and_unverified_files_before_publishing(self):
         assets = self.release()["assets"]
@@ -74,7 +78,7 @@ class PublishReleaseTests(unittest.TestCase):
                 self.list_api.return_value = [draft]
                 publish_release(REPO, CANDIDATE.tag)
         self.gh.assert_not_called()
-        self.check_public_feed.assert_not_called()
+        self.check_public_asset.assert_not_called()
 
     def test_rejects_older_draft_and_unrelated_commit(self):
         self.list_api.return_value = [self.release(), self.release(id=11, draft=False, tag_name="v0.10.0")]
@@ -87,31 +91,74 @@ class PublishReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "must follow"):
             publish_release(REPO, CANDIDATE.tag)
         self.gh.assert_called_once_with("api", f"repos/{REPO}/compare/v0.2.1...{COMMIT}")
-        self.check_public_feed.assert_not_called()
+        self.check_public_asset.assert_not_called()
+
+    def test_draft_with_no_independent_build_record_is_never_published(self):
+        self.list_api.return_value = [self.release()]
+        self.verify_build_artifacts.side_effect = ReleaseError("Missing build")
+        with self.assertRaisesRegex(ReleaseError, "Missing build"):
+            publish_release(REPO, CANDIDATE.tag)
+        self.gh.assert_not_called()
 
     def test_retries_verification_without_publishing_again(self):
         self.list_api.return_value = [self.release(draft=False, immutable=True)]
         self.gh.return_value = json.dumps({"id": 12})
         self.assertEqual(publish_release(REPO, CANDIDATE.tag), URL)
         self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/latest")
-        self.check_public_feed.assert_called_once_with(REPO, CANDIDATE.appcast.sha256)
+        self.verify_build_artifacts.assert_not_called()
+        self.assertEqual(self.check_public_asset.call_args_list, [
+            call(f"https://github.com/{REPO}/releases/latest/download/appcast.xml", CANDIDATE.appcast.sha256),
+            call(f"https://github.com/{REPO}/releases/download/{CANDIDATE.tag}/{DMG}", CANDIDATE.app.sha256),
+        ])
 
     def test_retry_does_not_undo_a_deliberate_change_to_latest(self):
         self.list_api.return_value = [self.release(draft=False, immutable=True)]
         self.gh.return_value = json.dumps({"id": 11})
         self.assertEqual(publish_release(REPO, CANDIDATE.tag), URL)
         self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/latest")
-        self.check_public_feed.assert_not_called()
+        self.check_public_asset.assert_not_called()
+
+
+class BuildArtifactTests(unittest.TestCase):
+    run_info = dict(number=10, databaseId=42, conclusion="success", event="workflow_run", headSha=COMMIT)
+
+    def test_requires_a_matching_successful_run(self):
+        for change in ({"number": 9}, {"headSha": "d" * 40}, {"conclusion": "failure"}, {"event": "pull_request"}):
+            with self.subTest(change=change), patch("publish_release.gh") as gh:
+                gh.return_value = json.dumps([self.run_info | change])
+                with self.assertRaisesRegex(ReleaseError, "No successful"):
+                    verify_build_artifacts(REPO, CANDIDATE)
+                self.assertEqual(gh.call_count, 1)
+
+    def test_requires_all_four_unexpired_original_artifacts_across_pages(self):
+        assets = [dict(name=a.path.name, digest=f"sha256:{a.sha256}", expired=False) for a in CANDIDATE.assets]
+        for change in ({}, {"digest": "sha256:other"}, {"expired": True}, {"name": "other.xml"}):
+            with self.subTest(change=change), patch("publish_release.gh") as gh:
+                pages = [{"artifacts": assets[:-1]}, {"artifacts": [assets[-1] | change]}]
+                gh.side_effect = [json.dumps([self.run_info]), json.dumps(pages)]
+                if change:
+                    with self.assertRaisesRegex(ReleaseError, "appcast.xml"):
+                        verify_build_artifacts(REPO, CANDIDATE)
+                else:
+                    verify_build_artifacts(REPO, CANDIDATE)
+                    self.assertIn("runs/42/artifacts", gh.call_args.args[-1])
 
 
 class PublicFeedTests(unittest.TestCase):
+    def test_retries_a_truncated_multichunk_disk_image(self):
+        expected = b"x" * (2 * 1024 * 1024) + b"tail"
+        with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
+            download.side_effect = [TimeoutError(), BytesIO(expected[:-1]), BytesIO(expected)]
+            check_public_asset("https://example.invalid/app.dmg", hashlib.sha256(expected).hexdigest())
+        self.assertEqual(download.call_count, 3)
+
     def test_retries_stale_and_missing_feed_until_digest_matches(self):
         expected = b"verified appcast"
         digest = hashlib.sha256(expected).hexdigest()
         missing = BytesIO(b"Not found")
         with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
             download.side_effect = [BytesIO(b"old feed"), HTTPError("", 404, "", {}, missing), BytesIO(expected)]
-            check_public_feed(REPO, digest)
+            check_public_asset(REPO, digest)
         self.assertEqual(download.call_count, 3)
         self.assertTrue(missing.closed)
 
@@ -119,5 +166,5 @@ class PublicFeedTests(unittest.TestCase):
         with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
             download.side_effect = lambda *args, **kwargs: BytesIO(b"old feed")
             with self.assertRaisesRegex(ReleaseError, "does not yet match"):
-                check_public_feed(REPO, CANDIDATE.appcast.sha256)
+                check_public_asset(REPO, CANDIDATE.appcast.sha256)
         self.assertEqual(download.call_count, 5)

@@ -27,13 +27,13 @@ GitHub-hosted runners handle the required checks by default, plus release verifi
 | Trigger | GitHub Tahoe | GitHub Sequoia |
 | --- | --- | --- |
 | Pull request | Debug with selected agent smokes, accessibility, Release and selected policy mutations | Checked Release app startup |
-| Push to `main` | Release followed by Debug, with accessibility running independently | Checked Release app startup |
+| Push to `main` | Release, Debug and accessibility in parallel | Checked Release app startup |
 | Manual Quality | Debug with all agent smokes, accessibility and Release | Checked Release app startup |
 | Manual preview from `main` | Full check, all agent smokes and preview packaging | None |
 
-Pull requests and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On PRs, pushes to `main` and regular manual runs, the required `quality` check waits for the accessibility build and every UI test group. A preview runs the full suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
+Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On PRs, pushes to `main` and regular manual runs, the required `quality` check waits for the accessibility build and every UI test group. A preview runs the full suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
-On a push to `main`, one `macos-26` job has 35 minutes to run both phases in separate build directories. It archives the checked Release app before starting Debug. If Release fails after Xcode verification, Debug still runs for diagnostics. The required `quality` check verifies that the combined job and its Debug step both succeeded.
+On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Both jobs have 20 minutes each and must pass, even if the other finishes first.
 
 Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon `macos-15` job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
@@ -198,7 +198,7 @@ The test runs OpenCode in stock zsh with an isolated profile, its standalone ser
 
 Changes to the benchmark, the SwiftTerm pin, or the session adapter trigger a comparison. To compare another branch with a baseline, use **Actions > Typing latency > Run workflow**. The workflow builds and measures both revisions on the same VM using Xcode 26.6.
 
-The benchmark defaults to GitHub’s `macos-26`. To use [GetMac](https://getmac.io/docs/runner-images/workflow-labels), set the repository variable `TYPING_LATENCY_RUNNER` to `getmac-tahoe` under **Settings > Secrets and variables > Actions > Variables**. Delete the variable to return future runs to GitHub. Other values also select GitHub. Exhausting GetMac credits does not switch runners automatically.
+The benchmark defaults to GitHub’s `macos-26`. Fork PRs always use GitHub-hosted runners. To use [GetMac](https://getmac.io/docs/runner-images/workflow-labels), set the repository variable `TYPING_LATENCY_RUNNER` to `getmac-tahoe` under **Settings > Secrets and variables > Actions > Variables**. Delete the variable to return future runs to GitHub. Other values also select GitHub. Exhausting GetMac credits does not switch runners automatically.
 
 The probe runs optimized Release builds in base, head, head, base order, with eight warmup keystrokes and 60 measured keystrokes per run. A child process scrolls text and echoes each keystroke in a reserved band. ScreenCaptureKit observes the visible window at up to 60 frames per second, so latency includes frame sampling and callback delivery.
 

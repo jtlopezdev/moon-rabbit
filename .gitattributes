@@ -1,0 +1,2 @@
+# Preserve the exact bytes of the immutable Sparkle transition feed.
+updates/appcast.xml -text whitespace=cr-at-eol

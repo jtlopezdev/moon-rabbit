@@ -172,13 +172,15 @@ def main():
     if args.appcast.name != APPCAST_NAME:
         parser.error(f"The Sparkle asset must be named {APPCAST_NAME}.")
     notes = sys.stdin.read().strip() or "First public release of Moon Rabbit."
-    notes += (
-        "\n\n## Download\n\n"
-        f"Requires Apple silicon and macOS {args.minimum_macos} or later. "
-        "Download **Moon Rabbit for Apple silicon (.dmg)** from Assets. "
+    download = f"https://github.com/{args.repo}/releases/download/v{args.version}/{args.app.name}"
+    notes = (
+        f"**[Download Moon Rabbit {args.version} for Apple silicon (.dmg)]({download})** · "
+        f"macOS {args.minimum_macos} or later\n\n"
         "Open the disk image and drag **Moon Rabbit.app** onto **Applications**. "
-        "The matching source and build scripts are in **Source code and dependencies (.zip)**.\n\n"
+        "Already installed? Choose **Moon Rabbit > Check for Updates…**.\n\n"
+        f"{notes}\n\n"
         "## Build details\n\n"
+        "The matching source and build scripts are in **Source code and dependencies (.zip)**.\n\n"
         f"- Build `{args.build}` from commit `{args.commit}`. "
         f"[Quality checks]({args.quality_url}) · [Signed build]({args.run_url})\n"
         f"- DMG SHA-256 `{args.app_sha256}`\n"

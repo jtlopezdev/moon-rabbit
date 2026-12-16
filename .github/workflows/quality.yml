@@ -50,7 +50,6 @@ jobs:
 
   debug:
     name: Debug, agent smokes, and preview
-    if: github.event_name != 'push'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -322,12 +321,11 @@ jobs:
             ${{ runner.temp }}/accessibility.log
 
   release:
-    name: ${{ github.event_name == 'push' && 'Release, optimized tests, and Debug' || 'Release app and optimized tests' }}
+    name: Release app and optimized tests
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
     runs-on: macos-26
-    timeout-minutes: ${{ github.event_name == 'push' && 35 || 20 }}
+    timeout-minutes: 20
     outputs:
-      main_debug: ${{ steps.main_debug.outcome }}
       sequoia_artifact: ${{ steps.upload_sequoia.outputs.artifact-id }}
       sequoia_archive: ${{ steps.archive_sequoia.outputs.name }}
     steps:
@@ -335,7 +333,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify pinned Xcode
-        id: xcode
         run: bash scripts/verify-quality-xcode
       - name: Run Release checks
         id: checks
@@ -375,23 +372,6 @@ jobs:
             echo '::error::Missing or invalid Sequoia artifact ID or archive name.'
             exit 1
           fi
-      # On main, keep the two builds isolated but reuse the acquired Mac.
-      # Still collect Debug diagnostics if the Release phase failed.
-      - name: Run Debug checks on main
-        id: main_debug
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.xcode.outcome == 'success' }}
-        run: |
-          make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
-          bash scripts/check --debug-without-accessibility 2>&1 | tee "$RUNNER_TEMP/quality.log"
-      - name: Check main Debug result handoff
-        if: github.event_name == 'push'
-        env:
-          CHECK_RESULTS: ${{ steps.main_debug.outputs.test_results_dir }}
-        run: |
-          if [[ ! -d "$CHECK_RESULTS" ]]; then
-            echo '::error::Debug did not publish its verified test results directory.'
-            exit 1
-          fi
       - name: Save failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -404,8 +384,6 @@ jobs:
             .build/check.*/Tests-*.xcresult/
             .build/check.*/coverage.json
             .build/check.*/ansi-contrast.md
-            ${{ runner.temp }}/tools.log
-            ${{ runner.temp }}/quality.log
             ${{ runner.temp }}/release.log
 
   sequoia:
@@ -451,22 +429,17 @@ jobs:
           DEBUG_RESULT: ${{ needs.debug.result }}
           ACCESSIBILITY_BUILD_RESULT: ${{ needs.accessibility_build.result }}
           ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
-          MAIN_DEBUG_RESULT: ${{ needs.release.outputs.main_debug }}
           RELEASE_RESULT: ${{ needs.release.result }}
           SEQUOIA_RESULT: ${{ needs.sequoia.result }}
           POLICY_SELECTION_RESULT: ${{ needs.policy_changes.result }}
           POLICY_SELECTED: ${{ needs.policy_changes.outputs.selected }}
           POLICY_MUTATION_RESULT: ${{ needs.policy_mutation.result }}
         run: |
-          expected_debug=success
           expected_release=success
           expected_accessibility=success
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            expected_debug=skipped
-            if [[ "$GITHUB_REF" != refs/heads/main || "$MAIN_DEBUG_RESULT" != success ]]; then
-              echo "::error::Expected successful Debug checks on main, got $MAIN_DEBUG_RESULT."
-              exit 1
-            fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Expected a push to main.'
+            exit 1
           fi
           if [[ "$PREVIEW_REQUESTED" == true ]]; then
             if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ]]; then
@@ -484,8 +457,8 @@ jobs:
             echo "::error::Accessibility finished as $ACCESSIBILITY_RESULT. Expected $expected_accessibility."
             exit 1
           fi
-          if [[ "$DEBUG_RESULT" != "$expected_debug" || "$RELEASE_RESULT" != "$expected_release" ]]; then
-            echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected $expected_debug and $expected_release."
+          if [[ "$DEBUG_RESULT" != success || "$RELEASE_RESULT" != "$expected_release" ]]; then
+            echo "::error::Debug finished as $DEBUG_RESULT and Release as $RELEASE_RESULT. Expected success and $expected_release."
             exit 1
           fi
           if [[ "$SEQUOIA_RESULT" != "$expected_release" ]]; then
