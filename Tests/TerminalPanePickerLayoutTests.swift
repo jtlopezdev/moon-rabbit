@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import AppKitTesting
 import Testing
 
 @testable import MoonRabbit
@@ -14,18 +15,25 @@ extension TerminalWindowTests {
             id: UUID(), title: String(repeating: "Long title ", count: 20), folder: folder,
             position: "Right pane", status: .resultReady, canReveal: false)
         let cell = TerminalPanePickerCell(choice)
-        let bounds = CGRect(x: 0, y: 0, width: width, height: 46)
-        cell.frame = bounds
-        cell.layoutSubtreeIfNeeded()
-        let stack = try #require(cell.subviews.first as? NSStackView)
-        let labels = stack.arrangedSubviews.compactMap { $0 as? NSStackView }
-            .flatMap(\.arrangedSubviews).compactMap { $0 as? NSTextField }
+        let host = try AppKitHost(cell, size: NSSize(width: 520, height: 46))
+        defer { host.close() }
+        try host.resize(to: NSSize(width: width, height: 46))
         for text in ["Right pane", "Result Ready", "Dialog open"] {
-            let label = try #require(labels.first { $0.stringValue == text })
-            #expect(label.frame.width >= label.intrinsicContentSize.width - 1)
-            #expect(bounds.contains(label.convert(label.bounds, to: cell)))
+            let layout = try host.byRole(.staticText, name: text).exactlyOne().geometry
+            let requiredWidth = try #require(pickerLabelWidth(text, in: cell))
+            #expect(layout.frame.width >= requiredWidth - 1, "\(text)")
+            #expect(layout.visibleRect == layout.frame, "\(text)")
         }
-        let path = try #require(labels.first { $0.stringValue == folder })
-        #expect(path.frame.width < path.intrinsicContentSize.width)
+        let path = try host.byRole(.staticText, name: folder).exactlyOne().geometry
+        let fullWidth = try #require(pickerLabelWidth(folder, in: cell))
+        #expect(path.frame.width > 0 && path.frame.width < fullWidth)
+    }
+
+    // A clipped label can have the same frame at every window size.
+    private func pickerLabelWidth(_ text: String, in view: NSView) -> CGFloat? {
+        if let label = view as? NSTextField, label.stringValue == text {
+            return label.intrinsicContentSize.width
+        }
+        return view.subviews.lazy.compactMap { pickerLabelWidth(text, in: $0) }.first
     }
 }
