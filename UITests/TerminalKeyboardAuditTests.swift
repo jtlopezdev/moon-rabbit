@@ -1,9 +1,52 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import AppKit
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
+    @MainActor
+    func testDismissingFindReturnsTypingToTheOriginalSplitPane() throws {
+        let app = try launchFixture()
+        splitWindow(app)
+        let left = app.textViews.element(boundBy: 0)
+        let right = app.textViews.element(boundBy: 1)
+        XCTAssertLessThan(left.frame.maxX, right.frame.minX)
+        try replaceUnmatchedQuery(in: app, beside: left)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.searchFields["Find in Terminal"].waitForNonExistence(timeout: 5))
+        app.typeText("after find\n")
+        expectTerminalOutput("fixture received after find", in: app)
+        try expectReplies(["after find"], in: right)
+        try expectReplies([], in: left)
+
+        // Flush any partial input that leaked to the other shell during Find.
+        app.typeKey("o", modifierFlags: [.command, .shift])
+        app.typeText("left\n")
+        expectTerminalOutput("fixture received left", in: app)
+        try expectReplies(["left"], in: left)
+        try expectReplies(["after find"], in: right)
+    }
+
+    @MainActor
+    private func replaceUnmatchedQuery(in app: XCUIApplication, beside left: XCUIElement) throws {
+        let name = try XCTUnwrap(app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"])
+        let board = NSPasteboard(name: NSPasteboard.Name(name))
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields["Find in Terminal"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertLessThan(left.frame.maxX, search.frame.minX)
+        app.typeText("zzzz")
+        XCTAssertEqual(search.value as? String, "zzzz")
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["No matches"].exists)
+        app.typeText("oo")
+        XCTAssertEqual(search.value as? String, "oo")
+        XCTAssertEqual(board.string(forType: .string), "oo")
+    }
+
     @MainActor
     func testSwitchAndClosePanesFromTheKeyboard() throws {
         let app = try launchFixture()

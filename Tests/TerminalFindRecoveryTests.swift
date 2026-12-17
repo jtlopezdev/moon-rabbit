@@ -12,29 +12,46 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func findFeedbackKeepsTheQuerySelectedForReplacement() throws {
-        var messages: [String] = []
-        let bar = TerminalFindControls(
-            windowIsKey: { _ in true }, announce: { _, text in messages.append(text) })
+        let recorder = AnnouncementRecorder()
+        weak var expectedWindow: NSWindow?
+        func announce(_ window: NSWindow, _ text: String) {
+            // The recorder filters out requests sent to a different window.
+            #expect(window === expectedWindow)
+            recorder.record(window, text)
+        }
+        let bar = TerminalFindControls(windowIsKey: { _ in true }, announce: announce)
         let host = try AppKitHost(bar, size: NSSize(width: 320, height: 52))
         defer { host.close() }
-        let search = host.byRole(.textField, name: "Find in Terminal", subrole: .searchField)
-        bar.searchText = "café 🐇"
+        expectedWindow = bar.window
+        let query = "café 🐇"
+        bar.searchText = query
         bar.focusSearchField()
-        let field = try search.exactlyOne()
-        try #require(try field.isFocused)
-        #expect(try field.textSelection.text == "café 🐇")
-
-        let feedback = host.byRole(.staticText, name: "No matches")
+        let field = try host.searchField("Find in Terminal")
+        try expectSelectedQuery(query, in: field)
+        #expect(try recorder.messages(in: host).isEmpty)
         for _ in 0..<2 {
             bar.setFindStatus(.notFound)
-            #expect(try feedback.read().value == "No matches")
-            #expect(messages == ["No matches"])
-            try #require(try field.isFocused)
-            #expect(try field.textSelection.text == "café 🐇")
+            try expectFindFailure(in: host, recorder: recorder)
+            try expectSelectedQuery(query, in: field)
         }
         try host.typePrintableASCII("oo")
-        #expect(try search.read().value == "oo")
+        #expect(try host.searchField("Find in Terminal").atLookup.value == "oo")
         #expect(bar.searchText == "oo")
+        #expect(try recorder.messages(in: host) == ["No matches"])
+    }
+
+    private func expectSelectedQuery(_ query: String, in field: Element) throws {
+        try #require(try field.isFocused)
+        let selection = try field.textSelection
+        #expect(selection.text == query)
+        #expect(selection.range == NSRange(location: 0, length: query.utf16.count))
+    }
+
+    private func expectFindFailure(in host: AppKitHost, recorder: AnnouncementRecorder) throws {
+        let feedback = try host.staticText("No matches")
+        #expect(feedback.atLookup.value == "No matches")
+        #expect(try feedback.textLayout.isFullyVisible)
+        #expect(try recorder.messages(in: host) == ["No matches"])
     }
 
     @Test
