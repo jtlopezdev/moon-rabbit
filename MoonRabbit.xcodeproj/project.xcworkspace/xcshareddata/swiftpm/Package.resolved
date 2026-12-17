@@ -1,6 +1,15 @@
 {
-  "originHash" : "d89e8e9b5a492d07ec22261a723357a4a8bdd8af2e986317df12e431882a3aa9",
+  "originHash" : "a9d6768b477e510badc752a743af538317e782ce34ac66cb2561f59a09727f9c",
   "pins" : [
+    {
+      "identity" : "appkit-testing-library",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jtlopezdev/appkit-testing-library.git",
+      "state" : {
+        "revision" : "92e6625c0f0b3800172f211cd676857991620ff7",
+        "version" : "0.1.0"
+      }
+    },
     {
       "identity" : "h",
       "kind" : "remoteSourceControl",

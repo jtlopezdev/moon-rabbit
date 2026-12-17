@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import AppKitTesting
 import Carbon.HIToolbox
 import Testing
 
@@ -9,6 +10,33 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func findFeedbackKeepsTheQuerySelectedForReplacement() throws {
+        var messages: [String] = []
+        let bar = TerminalFindControls(
+            windowIsKey: { _ in true }, announce: { _, text in messages.append(text) })
+        let host = try AppKitHost(bar, size: NSSize(width: 320, height: 52))
+        defer { host.close() }
+        let search = host.byRole(.textField, name: "Find in Terminal", subrole: .searchField)
+        bar.searchText = "café 🐇"
+        bar.focusSearchField()
+        let field = try search.exactlyOne()
+        try #require(try field.isFocused)
+        #expect(try field.textSelection.text == "café 🐇")
+
+        let feedback = host.byRole(.staticText, name: "No matches")
+        for _ in 0..<2 {
+            bar.setFindStatus(.notFound)
+            #expect(try feedback.read().value == "No matches")
+            #expect(messages == ["No matches"])
+            try #require(try field.isFocused)
+            #expect(try field.textSelection.text == "café 🐇")
+        }
+        try host.typePrintableASCII("oo")
+        #expect(try search.read().value == "oo")
+        #expect(bar.searchText == "oo")
+    }
+
     @Test
     func narrowPanesGiveFindRoomBeforeRestoringTheUsualInsets() {
         let terminal = NSView()

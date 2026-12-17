@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import Testing
 
 @testable import MoonRabbit
@@ -33,9 +34,18 @@ extension TerminalWindowTests {
 
     @Test(arguments: TerminalTheme.allCases)
     func tabBadgesRenderTheSameMarksInEveryTheme(_ theme: TerminalTheme) throws {
-        let input = TerminalTabBadge(.needsInput(source: nil), theme: theme)
+        let badge = TerminalTabBadge(.needsInput(source: nil), theme: theme)
+        let host = try AppKitHost(badge, size: NSSize(width: 14, height: 14))
+        defer { host.close() }
+        let image = host.byRole(.image)
+        #expect(try image.read().name == "Needs Input")
+        try expectMark(badge, pixels: .needsInput, label: "Needs Input")
+
+        badge.update(.resultReady, theme: theme)
+        #expect(try image.read().name == "Result Ready")
+        try expectMark(badge, pixels: .resultReady, label: "Result Ready")
+
         let result = TerminalTabBadge(.resultReady, theme: theme)
-        try expectMark(input, pixels: .needsInput, label: "Needs Input")
         try expectMark(result, pixels: .resultReady, label: "Result Ready")
     }
 
