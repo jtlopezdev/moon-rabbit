@@ -1,6 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import AppKit
 import XCTest
 
 private let mixedFileDragScript = #"""
@@ -94,6 +95,21 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    private func fixtureApplication() throws -> XCUIApplication {
+        let products = Bundle.main.bundleURL.deletingLastPathComponent()
+        let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
+        let fixture = try XCTUnwrap(
+            Bundle(url: fixtureURL), "Build the MoonRabbitAccessibility scheme.")
+        XCTAssertEqual(fixture.bundleIdentifier, "local.moonrabbit.accessibility")
+        let app = XCUIApplication(url: fixtureURL)
+        let findBoard = NSPasteboard.withUniqueName()
+        app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"] = findBoard.name.rawValue
+        addTeardownBlock { @MainActor in findBoard.releaseGlobally() }
+        addTeardownBlock { @MainActor in app.terminate() }
+        return app
+    }
+
+    @MainActor
     func launchFixture(
         _ mode: TerminalFixtureMode = .terminal, script: String? = nil,
         clipboardName: String? = nil, existingExport: URL? = nil
@@ -101,13 +117,7 @@ extension TerminalAccessibilityAuditTests {
         -> XCUIApplication
     {
         continueAfterFailure = false
-        let products = Bundle.main.bundleURL.deletingLastPathComponent()
-        let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
-        let fixture = try XCTUnwrap(
-            Bundle(url: fixtureURL), "Build the MoonRabbitAccessibility scheme.")
-        XCTAssertEqual(fixture.bundleIdentifier, "local.moonrabbit.accessibility")
-        let app = XCUIApplication(url: fixtureURL)
-        addTeardownBlock { @MainActor in app.terminate() }
+        let app = try fixtureApplication()
         app.launchArguments = [
             "-terminalWorkspace", "", "-terminalWorkspace.recovery.v2", "",
             "-terminalTheme", "moonRabbit", "-ApplePersistenceIgnoreState", "YES",

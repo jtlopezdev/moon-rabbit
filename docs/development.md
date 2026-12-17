@@ -119,7 +119,11 @@ These observations have limits. A same-image replacement before the watch starts
 
 Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
 
-For isolated controls, `MoonRabbitTests` links [AppKit Testing Library](https://github.com/jtlopezdev/appkit-testing-library/tree/0.1.0#use-it-in-a-project). Mount a detached view in an `AppKitHost` on the main actor and close it with `defer { host.close() }`. The host uses a hidden window and needs a Mac windowing session. The [pane picker test](../Tests/TerminalPanePickerLayoutTests.swift) finds labels by accessible role and name and checks their geometry against their intrinsic widths after resizing. The [Find test](../Tests/TerminalFindRecoveryTests.swift) checks focus and selection before typing into a search field.
+For isolated controls, `MoonRabbitTests` links [AppKit Testing Library 0.3.0](https://github.com/jtlopezdev/appkit-testing-library/tree/0.3.0#use-it-in-a-project). Mount a detached view in an `AppKitHost` on the main actor and close it with `defer { host.close() }`. The host uses a hidden window and needs a Mac windowing session. Before replacing an assertion, [compare both tests](https://github.com/jtlopezdev/appkit-testing-library/blob/0.3.0/Migration.md) on working code and with the same deliberate defect in a disposable copy.
+
+The [pane picker test](../Tests/TerminalPanePickerLayoutTests.swift) checks label fit, intrinsic width and overlap after each resize. The long title and folder path should compress while the pane position, status and availability remain readable. Keep the below-minimum pane tests detached because a window can enforce the pane’s minimum size before layout.
+
+The [Find component test](../Tests/TerminalFindRecoveryTests.swift) checks the original field’s focus and UTF-16 selection after repeated feedback. It verifies the destination of every announcement before reading the recorder’s window-specific messages. The [keyboard test](../UITests/TerminalKeyboardAuditTests.swift) sends ⌘F and Escape through the app, checks the private Find pasteboard and verifies the input received by both shells.
 
 Keep visible integration tests for application shortcuts, menus, sheets, key-window changes and terminal sessions. A hidden host cannot verify routing through the running app or replace a rendered contrast check.
 

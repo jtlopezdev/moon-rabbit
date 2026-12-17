@@ -45,6 +45,10 @@ extension TerminalWindowTests {
         #expect(try image.read().name == "Result Ready")
         try expectMark(badge, pixels: .resultReady, label: "Result Ready")
 
+        badge.update(.needsInput(source: nil), theme: theme)
+        #expect(try image.read().name == "Needs Input")
+        try expectMark(badge, pixels: .needsInput, label: "Needs Input")
+
         let result = TerminalTabBadge(.resultReady, theme: theme)
         try expectMark(result, pixels: .resultReady, label: "Result Ready")
     }

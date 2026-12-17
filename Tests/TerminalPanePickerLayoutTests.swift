@@ -14,26 +14,34 @@ extension TerminalWindowTests {
         let choice = TerminalPaneChoice(
             id: UUID(), title: String(repeating: "Long title ", count: 20), folder: folder,
             position: "Right pane", status: .resultReady, canReveal: false)
-        let cell = TerminalPanePickerCell(choice)
-        let host = try AppKitHost(cell, size: NSSize(width: 520, height: 46))
+        let host = try AppKitHost(
+            TerminalPanePickerCell(choice), size: NSSize(width: 520, height: 46))
         defer { host.close() }
         try host.resize(to: NSSize(width: width, height: 46))
-        for text in ["Right pane", "Result Ready", "Dialog open"] {
-            let layout = try host.byRole(.staticText, name: text).exactlyOne().geometry
-            let requiredWidth = try #require(pickerLabelWidth(text, in: cell))
-            #expect(layout.frame.width >= requiredWidth - 1, "\(text)")
-            #expect(layout.visibleRect == layout.frame, "\(text)")
+
+        let compressed = [choice.title, folder]
+        let labels = compressed + ["Right pane", "Result Ready", "Dialog open"]
+        for (index, text) in labels.enumerated() {
+            let label = try host.staticText(text)
+            #expect(label.atLookup.value == text)
+            try expectPickerLayout(label, compressed: compressed.contains(text), text: text)
+            for other in labels.dropFirst(index + 1) {
+                #expect(try !label.overlaps(host.staticText(other)), "\(text) and \(other)")
+            }
         }
-        let path = try host.byRole(.staticText, name: folder).exactlyOne().geometry
-        let fullWidth = try #require(pickerLabelWidth(folder, in: cell))
-        #expect(path.frame.width > 0 && path.frame.width < fullWidth)
     }
 
-    // A clipped label can have the same frame at every window size.
-    private func pickerLabelWidth(_ text: String, in view: NSView) -> CGFloat? {
-        if let label = view as? NSTextField, label.stringValue == text {
-            return label.intrinsicContentSize.width
+    private func expectPickerLayout(_ label: Element, compressed: Bool, text: String) throws {
+        let layout = try label.textLayout
+        if compressed {
+            #expect(!layout.frame.isEmpty, "\(text)")
+            #expect(layout.frame.width < layout.intrinsicWidth, "\(text)")
+            #expect(!layout.isClippedByAncestors, "\(text)")
+            #expect(!layout.fits, "\(text)")
+        } else {
+            #expect(layout.intrinsicWidth > 0, "\(text)")
+            #expect(layout.frame.width >= layout.intrinsicWidth - 1, "\(text)")
+            #expect(layout.isFullyVisible, "\(text)")
         }
-        return view.subviews.lazy.compactMap { pickerLabelWidth(text, in: $0) }.first
     }
 }
