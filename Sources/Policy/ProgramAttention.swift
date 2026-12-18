@@ -122,13 +122,19 @@ struct ProgramAttentionState: Equatable, Sendable {
     }
 
     func clearingStatusReports(revisions: Set<UInt64>) -> Self {
-        clearingReports { revisions.contains($0.revision) }
+        let updated = clearingReports { revisions.contains($0.revision) }
+        guard let root = reports.first(where: { $0.status.id.isEmpty }),
+            revisions.contains(root.revision)
+        else { return updated }
+        // Another job can send its action title before it reports its own root status.
+        if let job = actionTitle?.foregroundJob, job != root.foregroundJob { return updated }
+        return updated.receivingTitle(requiresAction: false)
     }
 
     private func clearingReports(where predicate: (ProgramStatusReport) -> Bool) -> Self {
         var updated = self
         updated.reports.removeAll(where: predicate)
-        return preservingTitle(in: updated)
+        return updated
     }
 
     private func preservingTitle(in updated: Self) -> Self {
