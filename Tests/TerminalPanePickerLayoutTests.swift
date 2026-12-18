@@ -14,9 +14,10 @@ extension TerminalWindowTests {
         let choice = TerminalPaneChoice(
             id: UUID(), title: String(repeating: "Long title ", count: 20), folder: folder,
             position: "Right pane", status: .resultReady, canReveal: false)
-        let host = try AppKitHost(
-            TerminalPanePickerCell(choice), size: NSSize(width: 520, height: 46))
+        let initial = NSSize(width: 520, height: 46)
+        let host = try AppKitHost(TerminalPanePickerCell(choice), size: initial)
         defer { host.close() }
+        try #require(try host.contentSize == initial)
         try host.resize(to: NSSize(width: width, height: 46))
 
         let compressed = [choice.title, folder]
@@ -24,24 +25,28 @@ extension TerminalWindowTests {
         for (index, text) in labels.enumerated() {
             let label = try host.staticText(text)
             #expect(label.atLookup.value == text)
-            try expectPickerLayout(label, compressed: compressed.contains(text), text: text)
+            try expectPickerLayout(label, compressed: compressed.contains(text))
             for other in labels.dropFirst(index + 1) {
                 #expect(try !label.overlaps(host.staticText(other)), "\(text) and \(other)")
             }
         }
     }
 
-    private func expectPickerLayout(_ label: Element, compressed: Bool, text: String) throws {
+    private func expectPickerLayout(_ label: Element, compressed: Bool) throws {
         let layout = try label.textLayout
+        let detail: Comment = "\(label.atLookup.name ?? "Picker label") \(layout)"
+        let width = layout.availableSize.width
+        #expect(layout.frame.size == layout.availableSize, detail)
         if compressed {
-            #expect(!layout.frame.isEmpty, "\(text)")
-            #expect(layout.frame.width < layout.intrinsicWidth, "\(text)")
-            #expect(!layout.isClippedByAncestors, "\(text)")
-            #expect(!layout.fits, "\(text)")
+            #expect(!layout.frame.isEmpty, detail)
+            #expect(width < layout.intrinsicWidth, detail)
+            #expect(layout.availableSize.height >= layout.requiredHeight, detail)
+            #expect(!layout.isClippedByAncestors, detail)
+            #expect(layout.fitEstimate == .exceedsAvailableSpace, detail)
         } else {
-            #expect(layout.intrinsicWidth > 0, "\(text)")
-            #expect(layout.frame.width >= layout.intrinsicWidth - 1, "\(text)")
-            #expect(layout.isFullyVisible, "\(text)")
+            #expect(layout.intrinsicWidth > 0, detail)
+            #expect(width >= layout.intrinsicWidth - 1, detail)
+            #expect(layout.isFullyVisible, detail)
         }
     }
 }

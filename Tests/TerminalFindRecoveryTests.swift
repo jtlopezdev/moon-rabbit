@@ -9,26 +9,31 @@ import Testing
 @testable import MoonRabbit
 @testable import SwiftTerm
 
+extension AnnouncementRecorder {
+    fileprivate func expectMessages(_ expected: [String], in host: AppKitHost) throws {
+        // The window-specific list alone misses extra requests sent elsewhere.
+        #expect(requestCount == expected.count)
+        #expect(try messages(in: host) == expected)
+    }
+}
+
 extension TerminalWindowTests {
     @Test
     func findFeedbackKeepsTheQuerySelectedForReplacement() throws {
         let recorder = AnnouncementRecorder()
-        weak var expectedWindow: NSWindow?
-        func announce(_ window: NSWindow, _ text: String) {
-            // The recorder filters out requests sent to a different window.
-            #expect(window === expectedWindow)
-            recorder.record(window, text)
-        }
-        let bar = TerminalFindControls(windowIsKey: { _ in true }, announce: announce)
+        let bar = TerminalFindControls(windowIsKey: { _ in true }, announce: recorder.record)
         let host = try AppKitHost(bar, size: NSSize(width: 320, height: 52))
-        defer { host.close() }
-        expectedWindow = bar.window
+        defer {
+            let beforeClose = recorder.requestCount
+            host.close()
+            #expect(recorder.requestCount == beforeClose)
+        }
         let query = "café 🐇"
         bar.searchText = query
         bar.focusSearchField()
         let field = try host.searchField("Find in Terminal")
         try expectSelectedQuery(query, in: field)
-        #expect(try recorder.messages(in: host).isEmpty)
+        try recorder.expectMessages([], in: host)
         for _ in 0..<2 {
             bar.setFindStatus(.notFound)
             try expectFindFailure(in: host, recorder: recorder)
@@ -37,7 +42,8 @@ extension TerminalWindowTests {
         try host.typePrintableASCII("oo")
         #expect(try host.searchField("Find in Terminal").atLookup.value == "oo")
         #expect(bar.searchText == "oo")
-        #expect(try recorder.messages(in: host) == ["No matches"])
+        #expect(try field.isFocused)
+        try recorder.expectMessages(["No matches"], in: host)
     }
 
     private func expectSelectedQuery(_ query: String, in field: Element) throws {
@@ -50,31 +56,57 @@ extension TerminalWindowTests {
     private func expectFindFailure(in host: AppKitHost, recorder: AnnouncementRecorder) throws {
         let feedback = try host.staticText("No matches")
         #expect(feedback.atLookup.value == "No matches")
-        #expect(try feedback.textLayout.isFullyVisible)
-        #expect(try recorder.messages(in: host) == ["No matches"])
+        let layout = try feedback.textLayout
+        #expect(layout.isFullyVisible, "\(layout)")
+        try recorder.expectMessages(["No matches"], in: host)
     }
 
     @Test
-    func narrowPanesGiveFindRoomBeforeRestoringTheUsualInsets() {
+    func hostedPaneReservesTheMinimumFindViewport() throws {
+        let terminal = NSView()
+        let pane = TerminalPaneChrome(terminal: terminal)
+        let host = try AppKitHost(pane, size: NSSize(width: 110, height: 150))
+        defer { host.close() }
+        try #require(try host.contentSize == NSSize(width: 124, height: 150))
+        #expect(terminal.frame == NSRect(x: 6, y: 11, width: 112, height: 128))
+
+        let short = try host.requestContentSize(NSSize(width: 260, height: 50))
+        try #require(short == NSSize(width: 260, height: 52))
+        #expect(terminal.frame == NSRect(x: 14, y: 0, width: 232, height: 52))
+
+        try host.resize(to: NSSize(width: 124, height: 52))
+        #expect(terminal.frame == NSRect(x: 6, y: 0, width: 112, height: 52))
+        try host.resize(to: NSSize(width: 125, height: 53))
+        #expect(terminal.frame.size == NSSize(width: 112, height: 52))
+        #expect(pane.bounds.contains(terminal.frame))
+    }
+
+    // A window would enlarge the smallest frames before the pane lays out its terminal.
+    @Test
+    func narrowPanesGiveFindRoomBeforeRestoringTheUsualInsets() throws {
         let terminal = NSView()
         let pane = TerminalPaneChrome(terminal: terminal)
         for (width, expected) in [
             (110, 110), (112, 112), (124, 112), (125, 112), (140, 112), (141, 113),
         ] {
-            pane.setFrameSize(NSSize(width: width, height: 150))
+            let size = NSSize(width: width, height: 150)
+            pane.setFrameSize(size)
             pane.layoutSubtreeIfNeeded()
+            try #require(pane.frame.size == size)
             #expect(terminal.frame.width == CGFloat(expected))
             #expect(pane.bounds.contains(terminal.frame))
         }
     }
 
     @Test
-    func growingShortPanesNeverShrinksTheFindViewport() {
+    func growingShortPanesNeverShrinksTheFindViewport() throws {
         let terminal = NSView()
         let pane = TerminalPaneChrome(terminal: terminal)
         for (height, expected) in [(50, 50), (52, 52), (53, 52), (54, 52), (74, 52), (75, 53)] {
-            pane.setFrameSize(NSSize(width: 260, height: height))
+            let size = NSSize(width: 260, height: height)
+            pane.setFrameSize(size)
             pane.layoutSubtreeIfNeeded()
+            try #require(pane.frame.size == size)
             #expect(terminal.frame.height == CGFloat(expected))
             #expect(pane.bounds.contains(terminal.frame))
         }
