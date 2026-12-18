@@ -57,7 +57,7 @@ final class CompositionSession: TerminalSession {
             self.statusesAfterNextRead = nil
             latestProgramStatuses = statusesAfterNextRead
         }
-        return snapshot
+        return isClosed ? [:] : snapshot
     }
 
     var isRunning: Bool { launchPlan != nil && !isClosed && !didExit }

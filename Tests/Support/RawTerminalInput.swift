@@ -18,8 +18,11 @@ extension TerminalWindowTests {
     }
 
     func readyInputReader(in app: AppFixture) async throws -> SystemAppearanceTerminalView {
-        let terminal = try #require(
-            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
+        try await readyInputReader(in: app.delegate.controllers.first?.terminal)
+    }
+
+    func readyInputReader(in view: NSView?) async throws -> SystemAppearanceTerminalView {
+        let terminal = try #require(view as? SystemAppearanceTerminalView)
         try await waitFor("the raw input reader") {
             terminal.visibleRowsText(0..<8).contains("input-ready")
         }

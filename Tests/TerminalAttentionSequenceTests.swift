@@ -68,6 +68,82 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func aMaskedResultCanRearmBetweenDisplayUpdates() async throws {
+        let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
+        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
+        defer { feedback.close() }
+        let child = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
+        let done = ProgramStatus(id: "", state: .done, isAcknowledged: false)
+        let blocked = ProgramAttentionState().receivingStatus(child)
+        session.publish(blocked)
+        let input = try await feedback.alert(at: 0, titled: "Needs Input")
+        let ready = blocked.receivingStatus(done)
+        session.publish(ready)
+        feedback.expectBadge("Needs Input", dock: "1")
+        let old = try await feedback.alert(at: 1, titled: "Result Ready")
+        let duplicate = ready.receivingStatus(done)
+        session.publish(duplicate)
+        await feedback.expectStable("Needs Input", dock: "1", posted: [input, old])
+
+        // The UI sees the next completion without an intervening frame for the acknowledgement.
+        let acknowledged = try #require(duplicate.acknowledgingResult())
+        session.latestProgramStatuses = acknowledged.statuses
+        let rearmed = acknowledged.receivingStatus(done)
+        session.publish(rearmed)
+        try #require(feedback.probe.removed == [old])
+        let all = [input, old, try await feedback.alert(at: 2, titled: "Result Ready")]
+        #expect(Set(all).count == 3)
+        await feedback.expectStable("Needs Input", dock: "1", posted: all, removed: [old])
+        session.publish(rearmed.clearingStatus(id: child.id))
+        await feedback.expectStable("Result Ready", dock: nil, posted: all, removed: [old, input])
+    }
+
+    @Test
+    func replacingAttentionCancelsSuspendedAlerts() async throws {
+        let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
+        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
+        let checks = feedback.probe.authorizations
+        defer {
+            checks.releaseAll()
+            feedback.close()
+        }
+        checks.isHolding = true
+        let child = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
+        let done = ProgramStatus(id: "", state: .done, isAcknowledged: false)
+        let both = ProgramAttentionState().receivingStatus(child).receivingStatus(done)
+        session.publish(both)
+        try await waitFor("both authorization checks") { checks.count == 2 }
+
+        // One refresh clears the question and replaces the result with a new episode.
+        let acknowledged = try #require(both.acknowledgingResult())
+        session.latestProgramStatuses = acknowledged.statuses
+        let next = acknowledged.receivingStatus(done)
+        session.latestProgramStatuses = next.statuses
+        #expect(feedback.probe.removed.isEmpty)
+        session.publish(next.clearingStatus(id: child.id))
+        let removed = feedback.probe.removed
+        #expect(removed.count == 2 && Set(removed).count == 2)
+        #expect(feedback.probe.postAttempts == 0)
+        checks.releaseAll()
+        try await expectOnlyTheNewResult(in: feedback, removed: removed)
+    }
+
+    private func expectOnlyTheNewResult(in feedback: AttentionFeedback, removed: [String])
+        async throws
+    {
+        let probe = feedback.probe
+        try await waitFor("both checks to resume") { probe.authorizations.resumed == 2 }
+        let last = try await feedback.alert(at: 0, titled: "Result Ready")
+        await drainTerminalCallbacks()
+        // Rechecking the current episodes alone could also prevent both obsolete posts.
+        #expect(probe.authorizations.cancelled == 2)
+        #expect(probe.authorizationChecks == 3 && probe.postAttempts == 1)
+        #expect(probe.posted.map(\.identifier) == [last] && !removed.contains(last))
+        #expect(probe.removed == removed)
+        feedback.expectBadge("Result Ready", dock: nil)
+    }
+
+    @Test
     func identicalResultsSeparatedByRepeatedInputHaveDistinctAlerts() async throws {
         let feedback = AttentionFeedback(AppFixture(repeatedResultShell))
         defer { feedback.close() }
