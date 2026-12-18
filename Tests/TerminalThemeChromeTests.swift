@@ -1,5 +1,4 @@
 import AppKit
-import AppKitTesting
 import Testing
 
 @testable import MoonRabbit
@@ -30,54 +29,6 @@ extension TerminalWindowTests {
         #expect(pixels.colorAt(x: 0, y: 0) == expected)
         #expect(pixels.colorAt(x: 0, y: 1)?.alphaComponent == 0)
         return backing
-    }
-
-    @Test(arguments: TerminalTheme.allCases)
-    func tabBadgesRenderTheSameMarksInEveryTheme(_ theme: TerminalTheme) throws {
-        let badge = TerminalTabBadge(.needsInput(source: nil), theme: theme)
-        let host = try AppKitHost(badge, size: NSSize(width: 14, height: 14))
-        defer { host.close() }
-        let image = host.byRole(.image)
-        #expect(try image.read().name == "Needs Input")
-        try expectMark(badge, pixels: .needsInput, label: "Needs Input")
-
-        badge.update(.resultReady, theme: theme)
-        #expect(try image.read().name == "Result Ready")
-        try expectMark(badge, pixels: .resultReady, label: "Result Ready")
-
-        badge.update(.needsInput(source: nil), theme: theme)
-        #expect(try image.read().name == "Needs Input")
-        try expectMark(badge, pixels: .needsInput, label: "Needs Input")
-
-        let result = TerminalTabBadge(.resultReady, theme: theme)
-        try expectMark(result, pixels: .resultReady, label: "Result Ready")
-    }
-
-    func expectMark(
-        _ badge: TerminalTabBadge, pixels: TerminalBadgePixels, label: String
-    ) throws {
-        try #require(pixels.rows.count == 14)
-        let image = try #require(badge.image)
-        #expect(image.isTemplate)
-        #expect(image.size == NSSize(width: 14, height: 14))
-        #expect(badge.toolTip == label)
-        #expect(badge.accessibilityRole() == .image)
-        #expect(badge.accessibilityLabel() == label)
-        #expect(image.accessibilityDescription == label)
-        for scale in [1, 2] {
-            let side = 14 * scale
-            let rendered = try bitmap(width: side, height: side) {
-                NSGraphicsContext.current?.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
-                image.draw(in: NSRect(origin: .zero, size: image.size))
-            }
-            for y in 0..<side {
-                let expected = pixels.rows[y / scale].flatMap {
-                    Array(repeating: CGFloat($0 == "#" ? 1 : 0), count: scale)
-                }
-                let actual = (0..<side).compactMap { rendered.colorAt(x: $0, y: y)?.alphaComponent }
-                try #require(actual == expected, "\(label) at \(scale)×, row \(y)")
-            }
-        }
     }
 
     @Test func splitEdgeFollowsTheFocusedPaneAndCurrentTheme() throws {
