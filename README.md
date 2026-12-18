@@ -36,7 +36,7 @@ Quit with **⌘Q** to keep your windows, named tabs, and splits for next time. M
 | Jump to the previous or next [marked prompt](docs/using-moon-rabbit.md#shell-history) | ⌘↑ or ⌘↓ |
 | Close the active pane or tab | ⌘W |
 
-Try **⌘⇧P** and type part of a folder name. Press Return to switch to that pane. Use **Window > Rename Tab…** to give a tab a name that stays put as you change folders.
+Try **⌘⇧P** and type part of a folder name. Press Return to switch to that pane. Right-click a tab and choose **Rename Tab…** to give it a name that stays put as you change folders.
 
 Choose a theme and a monospace font from **View**. All five themes follow your Mac’s light or dark appearance. The [user guide](docs/using-moon-rabbit.md) covers more shortcuts, shell integration, file drops, and saving terminal output.
 

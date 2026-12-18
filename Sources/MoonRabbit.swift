@@ -90,6 +90,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         let windowMenu = makeWindowMenu()
         application.mainMenu = makeMenu(windowMenu: windowMenu)
         application.windowsMenu = windowMenu
+        observeTabMenus()
         if !openTerminalFolders(pendingURLs, from: launchPlan, open: openWindow) {
             workspace.reopen(from: launchPlan, make: makeTerminalTab, open: openTerminalTab)
         }
@@ -212,7 +213,7 @@ extension TerminalApplicationDelegate {
         return controller
     }
 
-    private func makeTerminalTab(_ source: TerminalWindowController?) -> TerminalWindowController {
+    func makeTerminalTab(_ source: TerminalWindowController?) -> TerminalWindowController {
         let session = makeSession(TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(
             session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,

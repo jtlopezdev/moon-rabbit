@@ -114,7 +114,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
     private func validateTabMenuItem(_ item: NSMenuItem) -> Bool? {
         switch item.action {
         case #selector(newWindowForTab(_:)): return canOpenTabFromMenu
-        case #selector(renameTab(_:)): return tabRenameWindow != nil
+        case #selector(renameTab(_:)): return validatedTabRenameWindow(for: item) != nil
         case #selector(selectNumberedTab(_:)): return numberedTab(for: item) != nil
         default: return nil
         }
@@ -166,9 +166,7 @@ extension TerminalApplicationDelegate {
             keyEquivalent: "}")
         window.addItem(withTitle: "Select Tab", action: nil, keyEquivalent: "").submenu =
             makeNumberedTabMenu()
-        window.addItem(
-            withTitle: "Rename Tab…", action: #selector(renameTab(_:)), keyEquivalent: ""
-        ).target = self
+        window.addItem(makeRenameTabItem())
         window.addItem(
             withTitle: "Move Tab to New Window", action: #selector(NSWindow.moveTabToNewWindow(_:)),
             keyEquivalent: "")
@@ -203,36 +201,6 @@ extension TerminalApplicationDelegate {
 
     @objc private func selectNumberedTab(_ sender: NSMenuItem) {
         numberedTab(for: sender)?.revealTerminalTab()
-    }
-
-    private var tabRenameWindow: TerminalWindow? {
-        guard let controller = activeController, controller.canPerformPaneCommands,
-            let window = controller.terminalWindow, window.canPresentSheet
-        else { return nil }
-        return window
-    }
-
-    @objc private func renameTab(_ sender: Any?) {
-        guard let window = tabRenameWindow else { return }
-        let entry = NSTextField(string: window.title)
-        entry.setFrameSize(NSSize(width: 260, height: entry.fittingSize.height))
-        entry.setAccessibilityLabel("Tab name")
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = "Rename Tab"
-        alert.informativeText = "Leave the name blank to use the automatic title."
-        alert.accessoryView = entry
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"
-        alert.layout()
-        alert.window.initialFirstResponder = entry
-        alert.beginSheetModal(for: window) { [weak window] response in
-            guard response == .alertFirstButtonReturn, let window,
-                let controller = window.windowController as? TerminalWindowController,
-                controller.terminalPanes.contains(where: { !$0.session.isClosed })
-            else { return }
-            window.setCustomTabTitle(entry.stringValue)
-        }
     }
 
     @objc private func focusOtherPane(_ sender: Any?) {
