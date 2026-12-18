@@ -3,6 +3,7 @@
 
 import Darwin
 import SwiftTerm
+import Synchronization
 import Testing
 
 @testable import MoonRabbit
@@ -47,21 +48,48 @@ extension TerminalWindowTests {
         #expect(failures == 1)
     }
 
-    @Test
-    func closeImmediatelyHidesBothAttentionEpisodes() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+    @Test(arguments: SessionImplementation.allCases)
+    func closeImmediatelyHidesBothAttentionEpisodes(_ source: SessionImplementation) async throws {
+        let probe = ShellProbe(makeSession: source.factory) { session in
+            #expect(session.attentionEpisodes.isEmpty)
+        }
+        let session = probe.session
         defer { session.close() }
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let reaped = Mutex(false)
+        let fixture = session as? CompositionSession
+        fixture?.childReaped = { reaped.withLock { $0 } }
+        try await launchWithBothEpisodes(session)
+        let watch = session.close()
+        #expect(session.attentionEpisodes.isEmpty)
+        #expect(session.close() == nil)
+        if let fixture {
+            let isReaped = try #require(watch)
+            #expect(!isReaped())
+            reaped.withLock { $0 = true }
+            #expect(isReaped())
+            #expect(probe.endings.isEmpty)
+            fixture.exit(nil)
+        }
+        try await probe.waitForEnd()
+        #expect(probe.endings.count == 1)
+        #expect(!probe.endings.contains(.launchFailed))
+        #expect(session.attentionEpisodes.isEmpty)
+    }
+
+    private func launchWithBothEpisodes(_ session: any TerminalSession) async throws {
         session.launch(ProgramBadgeFixture.shell)
-        terminal.send(txt: "done-with-blocked-child\n")
+        if let fixture = session as? CompositionSession {
+            fixture.latestProgramStatuses = [
+                ProgramStatus(id: "", state: .done, isAcknowledged: false),
+                ProgramStatus(id: "prompt", state: .blocked, isAcknowledged: false),
+            ]
+        } else {
+            let terminal = try #require(session.view as? LocalProcessTerminalView)
+            terminal.send(txt: "done-with-blocked-child\n")
+        }
         try await waitFor("the child's two attention episodes") {
             session.attentionEpisodes.count == 2
         }
-
-        session.close()
-        #expect(session.attentionEpisodes.isEmpty)
-        await drainTerminalCallbacks()
-        #expect(session.attentionEpisodes.isEmpty)
     }
 
     @Test

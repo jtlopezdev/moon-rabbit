@@ -68,6 +68,37 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func aMaskedResultCanRearmBetweenDisplayUpdates() async throws {
+        let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
+        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
+        defer { feedback.close() }
+        let child = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
+        let done = ProgramStatus(id: "", state: .done, isAcknowledged: false)
+        let blocked = ProgramAttentionState().receivingStatus(child)
+        session.publish(blocked)
+        let input = try await feedback.alert(at: 0, titled: "Needs Input")
+        let ready = blocked.receivingStatus(done)
+        session.publish(ready)
+        feedback.expectBadge("Needs Input", dock: "1")
+        let old = try await feedback.alert(at: 1, titled: "Result Ready")
+        let duplicate = ready.receivingStatus(done)
+        session.publish(duplicate)
+        await feedback.expectStable("Needs Input", dock: "1", posted: [input, old])
+
+        // The UI sees the next completion without an intervening frame for the acknowledgement.
+        let acknowledged = try #require(duplicate.acknowledgingResult())
+        session.latestProgramStatuses = acknowledged.statuses
+        let rearmed = acknowledged.receivingStatus(done)
+        session.publish(rearmed)
+        try #require(feedback.probe.removed == [old])
+        let all = [input, old, try await feedback.alert(at: 2, titled: "Result Ready")]
+        #expect(Set(all).count == 3)
+        await feedback.expectStable("Needs Input", dock: "1", posted: all, removed: [old])
+        session.publish(rearmed.clearingStatus(id: child.id))
+        await feedback.expectStable("Result Ready", dock: nil, posted: all, removed: [old, input])
+    }
+
+    @Test
     func identicalResultsSeparatedByRepeatedInputHaveDistinctAlerts() async throws {
         let feedback = AttentionFeedback(AppFixture(repeatedResultShell))
         defer { feedback.close() }
