@@ -99,6 +99,51 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func replacingAttentionCancelsSuspendedAlerts() async throws {
+        let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
+        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
+        let checks = feedback.probe.authorizations
+        defer {
+            checks.releaseAll()
+            feedback.close()
+        }
+        checks.isHolding = true
+        let child = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
+        let done = ProgramStatus(id: "", state: .done, isAcknowledged: false)
+        let both = ProgramAttentionState().receivingStatus(child).receivingStatus(done)
+        session.publish(both)
+        try await waitFor("both authorization checks") { checks.count == 2 }
+
+        // One refresh clears the question and replaces the result with a new episode.
+        let acknowledged = try #require(both.acknowledgingResult())
+        session.latestProgramStatuses = acknowledged.statuses
+        let next = acknowledged.receivingStatus(done)
+        session.latestProgramStatuses = next.statuses
+        #expect(feedback.probe.removed.isEmpty)
+        session.publish(next.clearingStatus(id: child.id))
+        let removed = feedback.probe.removed
+        #expect(removed.count == 2 && Set(removed).count == 2)
+        #expect(feedback.probe.postAttempts == 0)
+        checks.releaseAll()
+        try await expectOnlyTheNewResult(in: feedback, removed: removed)
+    }
+
+    private func expectOnlyTheNewResult(in feedback: AttentionFeedback, removed: [String])
+        async throws
+    {
+        let probe = feedback.probe
+        try await waitFor("both checks to resume") { probe.authorizations.resumed == 2 }
+        let last = try await feedback.alert(at: 0, titled: "Result Ready")
+        await drainTerminalCallbacks()
+        // Rechecking the current episodes alone could also prevent both obsolete posts.
+        #expect(probe.authorizations.cancelled == 2)
+        #expect(probe.authorizationChecks == 3 && probe.postAttempts == 1)
+        #expect(probe.posted.map(\.identifier) == [last] && !removed.contains(last))
+        #expect(probe.removed == removed)
+        feedback.expectBadge("Result Ready", dock: nil)
+    }
+
+    @Test
     func identicalResultsSeparatedByRepeatedInputHaveDistinctAlerts() async throws {
         let feedback = AttentionFeedback(AppFixture(repeatedResultShell))
         defer { feedback.close() }
