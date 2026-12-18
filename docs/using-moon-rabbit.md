@@ -6,7 +6,7 @@
 
 Drop a folder onto Moon Rabbit’s Dock icon to open a new window there. From another terminal, use `open -a "Moon Rabbit" .` for the current folder or replace the dot with a path. A file path opens its parent folder. If Moon Rabbit can’t open a folder you explicitly requested, it reports the problem and stops before launching the shell.
 
-Each tab holds one or two panes. New tabs and splits use the active shell’s local folder when available, falling back to your home folder. Hover over a tab to see the active pane’s folder. Choose **Window > Rename Tab…** to keep the same name as you change folders or switch panes. Clear the name to restore automatic titles.
+Each tab holds one or two panes. New tabs and splits use the active shell’s local folder when available, falling back to your home folder. Hover over a tab to see the active pane’s folder. Right-click a tab and choose **Rename Tab…** to keep the same name as you change folders or switch panes. You can also choose **Window > Rename Tab…** for the active tab. Clear the name to restore automatic titles.
 
 To resize a split without dragging the divider, choose **Window > Grow Pane** or **Window > Shrink Pane**. Both commands act on the focused pane. Press **⌘⇧O** to focus the other pane.
 

@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import SwiftTerm
 import Testing
 
@@ -170,5 +171,63 @@ extension TerminalWindowTests {
         #expect(field.accessibilityLabel() == "Tab name")
         #expect(field.accessibilityValue() == initialTitle)
         #expect(!field.visibleRect.isEmpty)
+    }
+}
+
+extension TerminalWindowTests {
+    @Test
+    func tabMenuRetargetsOneRenameItemWithoutRevealingHiddenWindows() throws {
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: shellFixture(""), defaults: AppFixture.isolatedDefaults(),
+            makeSession: CompositionSessions().make)
+        delegate.observeTabMenus()
+        let first = try #require(delegate.makeTerminalTab(nil).terminalWindow)
+        defer { first.close() }
+        let second = try #require(delegate.makeTerminalTab(nil).terminalWindow)
+        defer { second.close() }
+        let firstHost = try AppKitHost(window: first)
+        defer { firstHost.close() }
+        let secondHost = try AppKitHost(window: second)
+        defer { secondHost.close() }
+        let menu = NSMenu()
+        let move = menu.addItem(
+            withTitle: "Move", action: #selector(NSWindow.moveTabToNewWindow(_:)), keyEquivalent: ""
+        )
+        for window in [first, first, second] {
+            move.target = window
+            try checkHiddenTabMenu(menu, move: move, for: window, delegate: delegate)
+            try firstHost.checkIsolation()
+            try secondHost.checkIsolation()
+        }
+        try checkMissingTabTarget(menu, move: move, delegate: delegate, active: first)
+    }
+
+    private func checkMissingTabTarget(
+        _ menu: NSMenu, move: NSMenuItem, delegate: TerminalApplicationDelegate, active: NSWindow
+    ) throws {
+        delegate.windowSelection = {
+            TerminalWindowSelection(key: active, main: active, ordered: [active])
+        }
+        let previous = try #require(menu.item(withTitle: "Rename Tab…"))
+        try #require(delegate.tabRenameTarget(for: delegate.makeRenameTabItem()) === active)
+        move.target = nil
+        NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+        #expect(menu.items == [move])
+        #expect(delegate.tabRenameTarget(for: previous) == nil)
+    }
+
+    private func checkHiddenTabMenu(
+        _ menu: NSMenu, move: NSMenuItem, for window: NSWindow,
+        delegate: TerminalApplicationDelegate
+    ) throws {
+        NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+        let item = try #require(menu.item(withTitle: "Rename Tab…"))
+        #expect(menu.items == [item, move])
+        #expect(delegate.tabRenameTarget(for: item) === window)
+        menu.update()
+        #expect(!item.isEnabled && !item.isAccessibilityEnabled())
+        let action = try #require(item.action)
+        try #require(NSApplication.shared.sendAction(action, to: item.target, from: item))
+        #expect(window.attachedSheet == nil)
     }
 }

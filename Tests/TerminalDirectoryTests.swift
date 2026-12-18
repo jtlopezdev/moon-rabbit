@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import SwiftTerm
 import Testing
 
@@ -80,11 +81,38 @@ extension TerminalWindowTests {
         #expect(window.tab.title == "etc" && window.tab.toolTip == "/private/etc")
         controller.focusOtherPane()
         #expect(controller.terminal === right)
-        try await changeDirectory(to: "etc", in: right)
+        // Keep the folders distinct even if AppKit refreshes the active title during delivery.
         try receiveDirectoryBurst("etc", in: left)
         await drainTerminalCallbacks()
-        #expect(window.tab.title == "var")
+        #expect(window.tab.title == "var" && window.tab.toolTip == "/private/var")
         try await verifyExplicitTitle(in: window, terminal: right, poll: poll)
+    }
+
+    @Test
+    func inactiveDirectoryReportSamplesOnlyTheReportingPane() throws {
+        let left = CompositionSession(frame: .zero)
+        let right = CompositionSession(frame: .zero)
+        let controller = TerminalWindowController(session: left)
+        let window = try #require(controller.terminalWindow)
+        defer { window.close() }
+        let host = try AppKitHost(window: window)
+        defer { host.close() }
+        left.launch(directoryTitleFixture)
+        controller.split(.right, plan: directoryTitleFixture) { _ in right }
+        try #require(controller.activePane.session === right)
+        right.directory = "/private/var"
+        right.onEvent?(.titleChanged(""))
+        try #require(window.tab.title == "var")
+
+        let leftReads = left.directoryReads
+        let rightReads = right.directoryReads
+        left.directory = "/private/etc"
+        right.directory = "/private/tmp"
+        left.onEvent?(.directoryReported)
+        #expect(left.directoryReads == leftReads + 1)
+        #expect(right.directoryReads == rightReads)
+        #expect(window.tab.title == "var" && window.tab.toolTip == "/private/var")
+        try host.checkIsolation()
     }
 
     func receiveDirectoryBurst(_ folder: String, in terminal: LocalProcessTerminalView)
