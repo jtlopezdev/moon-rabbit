@@ -29,6 +29,42 @@ extension ProgramAttentionStateTests {
         #expect(replacement.clearingStatusReports(revisions: revisions) == replacement)
     }
 
+    @Test
+    func removingAnExitedRootDoesNotForgetAnotherJobsPendingTitle() throws {
+        let old = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        let next = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
+        let blocked = ProgramAttentionState().receivingStatus(
+            codexStatus(.blocked), foregroundJob: old)
+        let revisions = try #require(blocked.jobs[old])
+        let title = blocked.receivingTitle(requiresAction: true, foregroundJob: next)
+        let pending = title.clearingStatusReports(revisions: revisions)
+        #expect(pending.statuses.isEmpty && pending.jobs.isEmpty)
+        let working = codexStatus(.working)
+        let replacement = pending.receivingStatus(working, foregroundJob: next)
+        #expect(replacement.statuses.first?.needsInput == true)
+
+        let early = blocked.clearingStatusReports(revisions: revisions)
+            .receivingTitle(requiresAction: true, foregroundJob: next)
+            .receivingStatus(working, foregroundJob: next)
+        let late = title.receivingStatus(working, foregroundJob: next)
+            .clearingStatusReports(revisions: revisions)
+        #expect(replacement == early)
+        #expect(replacement == late)
+    }
+
+    @Test
+    func removingAnExitedRootDiscardsATitleWithoutAKnownOwner() throws {
+        let old = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        let title = ProgramAttentionState().receivingStatus(
+            codexStatus(.blocked), foregroundJob: old
+        )
+        .receivingTitle(requiresAction: true)
+        let revisions = try #require(title.jobs[old])
+        let replacement = title.clearingStatusReports(revisions: revisions)
+            .receivingStatus(codexStatus(.working))
+        #expect(replacement.statuses.first?.needsInput == false)
+    }
+
     @Test(arguments: [true, false])
     func mismatchedForegroundJobsKeepTheRootWorking(titleFirst: Bool) {
         let initial = ProgramAttentionState()
