@@ -208,6 +208,8 @@ extension SwiftTermSession: LocalProcessTerminalViewDelegate {
     }
 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
+        // A child can exit without turning off mouse tracking. Keep its output selectable.
+        if !isClosed { terminal.allowMouseReporting = false }
         finishProcess(.exited(exitCode))
     }
 
