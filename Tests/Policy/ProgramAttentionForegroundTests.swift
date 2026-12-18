@@ -66,6 +66,27 @@ extension ProgramAttentionStateTests {
     }
 
     @Test(arguments: [true, false])
+    func evictingTheRootPreservesOnlyAnotherJobsActionTitle(ownerKnown: Bool) {
+        let old = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+        let next = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
+        let root = ProgramAttentionState().receivingStatus(
+            codexStatus(.blocked), foregroundJob: ownerKnown ? old : nil)
+        let full = (0..<255).reduce(root) { state, index in
+            state.receivingStatus(
+                ProgramStatus(id: "job\(index)", state: .idle, isAcknowledged: false))
+        }
+        let child = ProgramStatus(id: "new", state: .idle, isAcknowledged: false)
+        let working = codexStatus(.working)
+        for job in [next, old, nil] {
+            let evicted = full.receivingTitle(requiresAction: true, foregroundJob: job)
+                .receivingStatus(child)
+            #expect(evicted.statuses.count == 256 && evicted.statuses.first?.id == "job0")
+            let replacement = evicted.receivingStatus(working, foregroundJob: job)
+            #expect(replacement.statuses.last?.needsInput == (ownerKnown && job == next))
+        }
+    }
+
+    @Test(arguments: [true, false])
     func mismatchedForegroundJobsKeepTheRootWorking(titleFirst: Bool) {
         let initial = ProgramAttentionState()
         let titleJob = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
@@ -96,9 +117,12 @@ extension ProgramAttentionStateTests {
         let waiting = replacement.receivingStatus(codexStatus(.blocked), foregroundJob: later)
         let resumed = waiting.receivingStatus(codexStatus(.working), foregroundJob: later)
         #expect(resumed.statuses.first?.needsInput == true)
-        let displaced = replacement.receivingStatus(codexStatus(.working), foregroundJob: earlier)
-        let returned = displaced.receivingStatus(codexStatus(.working), foregroundJob: later)
-        #expect(returned.statuses.first?.needsInput == false)
+
+        for state in [attention, replacement] {
+            let displaced = state.receivingStatus(codexStatus(.working), foregroundJob: earlier)
+            let returned = displaced.receivingStatus(codexStatus(.working), foregroundJob: later)
+            #expect(returned.statuses.first?.needsInput == false)
+        }
     }
 
     @Test(arguments: [true, false])

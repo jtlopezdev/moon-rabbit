@@ -122,13 +122,7 @@ struct ProgramAttentionState: Equatable, Sendable {
     }
 
     func clearingStatusReports(revisions: Set<UInt64>) -> Self {
-        let updated = clearingReports { revisions.contains($0.revision) }
-        guard let root = reports.first(where: { $0.status.id.isEmpty }),
-            revisions.contains(root.revision)
-        else { return updated }
-        // Another job can send its action title before it reports its own root status.
-        if let job = actionTitle?.foregroundJob, job != root.foregroundJob { return updated }
-        return updated.receivingTitle(requiresAction: false)
+        preservingTitle(in: clearingReports { revisions.contains($0.revision) })
     }
 
     private func clearingReports(where predicate: (ProgramStatusReport) -> Bool) -> Self {
@@ -141,6 +135,12 @@ struct ProgramAttentionState: Equatable, Sendable {
         guard let actionTitle else { return updated }
         let previousRoot = reports.first { $0.status.id.isEmpty }
         let nextRoot = updated.reports.first { $0.status.id.isEmpty }
+        // A poll or eviction can remove the old root between another job's title and report.
+        if nextRoot == nil, let oldJob = previousRoot?.foregroundJob,
+            let titleJob = actionTitle.foregroundJob, titleJob != oldJob
+        {
+            return updated
+        }
         let matchesTitle =
             nextRoot?.status.isActiveCodexRoot == true
             && nextRoot?.foregroundJob == actionTitle.foregroundJob
