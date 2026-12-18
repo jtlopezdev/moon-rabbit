@@ -25,6 +25,65 @@ extension TerminalWindowTests {
         #expect(panes.window.firstResponder === panes.original)
     }
 
+    @Test(arguments: [false, true])
+    func aBriefKeyWindowVisitLeavesTheProgramResultReady(visit: Bool) async throws {
+        let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
+        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
+        let probe = feedback.probe
+        defer {
+            probe.authorizations.releaseAll()
+            feedback.close()
+        }
+        probe.active = true
+        probe.keyTab = nil
+        probe.authorizations.isHolding = true
+        session.latestProgramStatuses = [ProgramStatus(id: "", state: .done, isAcknowledged: false)]
+        session.onEvent?(.programStatusesChanged)
+        session.onEvent?(.bell)
+        session.onNotification?(try #require(TerminalNotificationMessage(title: "", body: "Ready")))
+        try await waitFor("a suspended terminal message") { probe.authorizations.count == 1 }
+        try checkWindowVisit(visit, in: feedback)
+
+        probe.authorizations.releaseAll()
+        try await waitFor("the message to resume") { probe.authorizations.resumed == 1 }
+        await drainTerminalCallbacks()
+        #expect(probe.authorizations.cancelled == 0 && probe.removed.isEmpty)
+        #expect(probe.posted.map(\.content.body) == (visit ? [] : ["Ready"]))
+        feedback.expectBadge("Result Ready", dock: nil)
+        session.latestProgramStatuses = []
+        session.onEvent?(.programStatusesChanged)
+        feedback.expectBadge(visit ? nil : "Bell Rang", dock: nil)
+    }
+
+    private func checkWindowVisit(_ visit: Bool, in feedback: AttentionFeedback) throws {
+        let controller = try #require(feedback.app.delegate.controllers.first)
+        let pane = controller.activePane
+        let window = try #require(controller.window)
+        let token = try #require(pane.terminalNotificationToken)
+        let episode = try #require(pane.attentionEpisodes[.resultReady])
+        try #require(pane.hasUnreadBell)
+        controller.windowDidBecomeMain(
+            Notification(name: NSWindow.didBecomeMainNotification, object: window))
+        #expect(pane.hasUnreadBell && pane.terminalNotificationToken == token)
+        feedback.expectBadge("Result Ready", dock: nil)
+
+        if visit {
+            feedback.probe.keyTab = window
+            controller.windowDidBecomeKey(
+                Notification(name: NSWindow.didBecomeKeyNotification, object: window))
+            #expect(!pane.hasUnreadBell && pane.terminalNotificationToken == nil)
+            feedback.expectBadge("Result Ready", dock: nil)
+            feedback.probe.keyTab = nil
+            controller.windowDidResignKey(
+                Notification(name: NSWindow.didResignKeyNotification, object: window))
+        }
+        // Both branches end with an active app and a non-key window.
+        #expect(pane.hasUnreadBell == !visit)
+        #expect(pane.terminalNotificationToken == (visit ? nil : token))
+        #expect(pane.attentionEpisodes[.resultReady] == episode)
+        feedback.expectBadge("Result Ready", dock: nil)
+    }
+
     @Test
     func visitingTheSourceWhileAuthorizationIsPendingDiscardsTheOldReport() async throws {
         let app = AppFixture(sourceNotificationShell)
