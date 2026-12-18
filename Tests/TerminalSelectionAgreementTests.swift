@@ -33,6 +33,35 @@ extension TerminalWindowTests {
         try expectFreshCopy(text, in: window, app: app, board: board)
     }
 
+    @Test(arguments: [false, true])
+    func selectionAfterExitKeepsTheResultReady(mouseReporting: Bool) async throws {
+        let mode = mouseReporting ? #"\033[?1003h"# : ""
+        let script = #"printf '\#(mode)\033]7501;state=done\007xresult!\n'; exit 0"#
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let app = AppFixture(shellFixture(script)) {
+            SwiftTermSession(frame: $0, clipboardPasteboard: board)
+        }
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let terminal = controller.terminal
+        let window = try #require(controller.window)
+        try await waitFor("the exited shell's result") {
+            window.title == "Moon Rabbit — Shell exited" && window.subtitle == "Result Ready"
+        }
+        let episode = try #require(controller.activePane.attentionEpisodes[.resultReady])
+        try #require(terminal.visibleRowsText(0..<1) == ["xresult!"])
+        try #require(terminal.selectionPasteboard === board)
+        let cell = try #require(terminal.cellDimension)
+        try dragMiddle(6, in: terminal, cell: cell)
+        #expect(controller.activePane.attentionEpisodes[.resultReady] == episode)
+        #expect(terminal.accessibilitySelectedText() == "result")
+        try expectFreshCopy("result", in: window, app: app, board: board)
+        await drainTerminalCallbacks()
+        #expect(controller.activePane.attentionEpisodes[.resultReady] == episode)
+        #expect(window.subtitle == "Result Ready")
+    }
+
     private func selectionFixture(_ text: String) -> ShellLaunchPlan {
         let ruler = #"\033[48;2;255;0;0m \033[48;2;0;255;0m "#
         return shellFixture(
@@ -44,14 +73,18 @@ extension TerminalWindowTests {
     ) throws {
         let cell = try #require(terminal.cellDimension)
         let before = try selectionSamples(in: terminal, cell: cell)
-        let y = terminal.bounds.maxY - cell.height / 2
-        try terminal.dragSelection(
-            from: NSPoint(x: 1.5 * cell.width, y: y),
-            to: NSPoint(x: (CGFloat(columns) + 1.5) * cell.width, y: y))
+        try dragMiddle(columns, in: terminal, cell: cell)
         let after = try selectionSamples(in: terminal, cell: cell)
         let changed = before.indices.filter { before[$0] != after[$0] }
         #expect(changed == Array(1...columns))
         try expectAccessibleMiddle(in: terminal, text: text, columns: columns, cell: cell)
+    }
+
+    private func dragMiddle(_ cells: Int, in view: LocalProcessTerminalView, cell: CGSize) throws {
+        let y = view.bounds.maxY - cell.height / 2
+        try view.dragSelection(
+            from: NSPoint(x: 1.5 * cell.width, y: y),
+            to: NSPoint(x: (CGFloat(cells) + 1.5) * cell.width, y: y))
     }
 
     func expectFreshCopy(
