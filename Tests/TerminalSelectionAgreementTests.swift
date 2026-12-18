@@ -51,9 +51,9 @@ extension TerminalWindowTests {
         }
         let episode = try #require(controller.activePane.attentionEpisodes[.resultReady])
         try #require(terminal.visibleRowsText(0..<1) == ["xresult!"])
+        try #require(terminal.currentMouseMode == (mouseReporting ? .anyEvent : .off))
         try #require(terminal.selectionPasteboard === board)
-        let cell = try #require(terminal.cellDimension)
-        try dragMiddle(6, in: terminal, cell: cell)
+        try dragMiddle(6, in: terminal, cell: #require(terminal.cellDimension))
         #expect(controller.activePane.attentionEpisodes[.resultReady] == episode)
         #expect(terminal.accessibilitySelectedText() == "result")
         try expectFreshCopy("result", in: window, app: app, board: board)
