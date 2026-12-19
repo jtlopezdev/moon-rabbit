@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import SwiftTerm
 import Synchronization
 import Testing
@@ -37,27 +38,25 @@ extension TerminalWindowTests {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         let terminal = SystemAppearanceTerminalView(frame: .zero)
-        let window = NSWindow(
-            contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = terminal
+        defer { _ = terminal.updateUiClosed() }
+        let host = try AppKitHost(terminal)
+        defer { host.close() }
+        let window = try #require(terminal.window)
         let original = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: getpid())
         let foreground = Mutex(original)
         let clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: pasteboard, isTargetWindow: { _ in true },
             inputTargets: TerminalInputTargets { foreground.withLock { $0 } })
-        defer {
-            clipboard.deactivate()
-            window.orderOut(nil)
-            _ = terminal.updateUiClosed()
-        }
+        defer { clipboard.deactivate() }
 
         let prepare = try #require(terminal.clipboardReadRequestHandler)
         let deliver = try #require(prepare("p"))
         foreground.withLock { $0 = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12) }
-        var denied = false
-        deliver { denied = $0 == nil }
-        #expect(denied)
+        var replies: [Data?] = []
+        deliver { replies.append($0) }
+        #expect(replies == [nil])
         #expect(window.attachedSheet == nil)
+        try host.checkIsolation()
     }
 
     @Test

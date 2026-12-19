@@ -123,11 +123,15 @@ For isolated controls, `MoonRabbitTests` links [AppKit Testing Library 0.4.0](ht
 
 The [pane picker test](../Tests/TerminalPanePickerLayoutTests.swift) compares available and intrinsic widths in label points, then checks fit, clipping and overlap after each resize. The long title and folder path should compress horizontally but retain their full line height. The pane position, status and availability should remain readable.
 
+Exercise [picker dismissal](../Tests/TerminalPanePickerTests.swift) through the running app. Check the destination and focus before inspecting the hidden panel. [`expectDismissed`](../Tests/Support/PanePickerControls.swift) verifies that the controller closed and borrows the panel to check that both AppKit and accessibility report zero rows and no selection. Calling `dismiss()` first would hide a broken dismissal.
+
 The [badge tests](../Tests/TerminalTabBadgeTests.swift) check the exposed image name on creation and after updates, alongside the native 1× and 2× pixel checks.
 
 The [pane tests](../Tests/TerminalFindRecoveryTests.swift) check the size AppKit accepts with the 124 × 52 minimum active. Keep the detached tests too. They impose smaller frames and verify the actual size before checking how much space the terminal receives.
 
 The [Find component test](../Tests/TerminalFindRecoveryTests.swift) checks the original field’s focus and UTF-16 selection after repeated feedback. Check both the recorder’s total request count and the messages for the hosted window. An extra request to another window leaves the filtered messages unchanged. Redirecting the only request leaves the total unchanged. Closing the host must leave the count unchanged too. The [keyboard test](../UITests/TerminalKeyboardAuditTests.swift) sends ⌘F and Escape through the app, checks the private Find pasteboard and verifies the input received by both shells.
+
+For [quit feedback](../Tests/TerminalQuitRecoveryTests.swift) and [picker announcements](../Tests/TerminalAttentionDisplayTests.swift), record requests while the real windows are visible. Check counts at each transition, then borrow the hidden window with `AppKitHost(window:)` to verify the destination and message. The recorder observes callback requests. Use VoiceOver to check speech.
 
 Keep visible integration tests for application shortcuts, menus, sheets, key-window changes and terminal sessions. A hidden host cannot verify routing through the running app or replace a rendered contrast check.
 

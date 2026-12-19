@@ -141,10 +141,9 @@ extension TerminalWindowTests {
         try app.type("P", keyCode: UInt16(kVK_ANSI_P), in: terminal, modifiers: [.command, .shift])
         let controls = try await PanePickerControls.presented(in: app)
         try controls.key("\u{1B}", code: kVK_Escape, in: app)
-        #expect(!controls.panel.isVisible)
-        #expect(!controls.picker.isOpen)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
+        try controls.expectDismissed()
         try app.type("y", keyCode: UInt16(kVK_ANSI_Y), in: terminal)
     }
 }

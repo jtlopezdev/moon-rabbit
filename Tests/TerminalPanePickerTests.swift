@@ -27,8 +27,9 @@ extension TerminalWindowTests {
         let row = try picker.selectedText()
         #expect(["Deploy", "Right pane", "/private/tmp"].allSatisfy(row.contains))
         try picker.enter(in: app)
-        #expect(!picker.isVisible && group.selectedWindow === tab)
-        #expect(tab.firstResponder === right && target.terminal === right)
+        #expect(group.selectedWindow === tab)
+        #expect(target.terminal === right)
+        try picker.expectDismissed(focusing: right, in: tab)
         try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: right)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: right)
         try await ProgramBadgeFixture.awaitLine("x", in: right)
@@ -56,7 +57,7 @@ extension TerminalWindowTests {
             !window.isMiniaturized && window.firstResponder === target.terminalView
                 && app.application.orderedWindows.first === window
         }
-        #expect(!picker.isVisible)
+        try picker.expectDismissed(focusing: target.terminalView, in: window)
     }
 
     @Test
@@ -85,7 +86,7 @@ extension TerminalWindowTests {
         try picker.key("\u{f700}", code: kVK_UpArrow, in: app)
         #expect(picker.table.selectedRow == 0)
         try picker.enter(in: app)
-        #expect(!picker.isVisible && origin.firstResponder === review)
+        try picker.expectDismissed(focusing: review, in: origin)
     }
 
     @Test
@@ -113,7 +114,7 @@ extension TerminalWindowTests {
         try picker.key("\u{f701}", code: kVK_DownArrow, in: app)
         #expect(try picker.selectedText().contains("Right pane"))
         try picker.enter(in: app)
-        #expect(!picker.isVisible && origin.firstResponder === right)
+        try picker.expectDismissed(focusing: right, in: origin)
     }
 
     @Test
@@ -139,13 +140,13 @@ extension TerminalWindowTests {
         try picker.enter(in: app)
         #expect(picker.isVisible)
         try picker.key("\u{1b}", code: kVK_Escape, in: app)
-        #expect(!picker.isVisible && origin.firstResponder === fixture.terminal)
         #expect(fixture.calls == [.enable, .disable, .enable])
+        try picker.expectDismissed(focusing: fixture.terminal, in: origin)
 
         let reopened = try await PanePickerControls.open(in: app, from: origin)
         #expect(reopened.panel === picker.panel && reopened.search.stringValue.isEmpty)
         reopened.panel.performClose(nil)
-        #expect(!reopened.isVisible && origin.firstResponder === fixture.terminal)
+        try reopened.expectDismissed(focusing: fixture.terminal, in: origin)
     }
 
     @Test
@@ -174,7 +175,7 @@ extension TerminalWindowTests {
         }
         #expect(!picker.hasVisibleText(message))
         try picker.enter(in: app)
-        #expect(!picker.isVisible && window.firstResponder === target.terminalView)
+        try picker.expectDismissed(focusing: target.terminalView, in: window)
     }
 
     private func openPickerTarget(in app: AppFixture, from window: NSWindow) throws

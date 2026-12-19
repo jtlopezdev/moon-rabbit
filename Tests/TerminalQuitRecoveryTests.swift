@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import Darwin
 import SwiftTerm
 import Synchronization
@@ -9,8 +10,7 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func quitTimeoutAnnouncesTheKeyWindowOnlyOnce() throws {
-        let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        let app = AppFixture(shellFixture(""), makeSession: CompositionSessions().make)
         defer { app.close() }
         let first = try #require(app.delegate.controllers.first?.terminalWindow)
         try app.press("t", keyCode: 17, in: first)
@@ -18,17 +18,24 @@ extension TerminalWindowTests {
         try #require(first.tabGroup?.selectedWindow === key)
         try app.press("d", keyCode: 2, in: key)
         for controller in app.delegate.controllers { controller.closeSession() }
-        var messages: [String] = []
-        for window in [first, key, key] {
-            window.showQuitTimeout(keyWindow: key) { source, message in
-                #expect(source === key)
-                messages.append(message)
-            }
+        let recorder = AnnouncementRecorder()
+        first.showQuitTimeout(keyWindow: key, announce: recorder.record)
+        #expect(recorder.requestCount == 0)
+        for _ in 0..<2 {
+            key.showQuitTimeout(keyWindow: key, announce: recorder.record)
+            #expect(recorder.requestCount == 1)
         }
-        #expect(
-            messages == [
-                "Quit timed out. Both sessions are closed.\nPress Command-N to open a new window."
-            ])
+        // Keep the native tab selection through delivery, then borrow the replacement content.
+        key.orderOut(nil)
+        let host = try AppKitHost(window: key)
+        defer { host.close() }
+        let message =
+            "Quit timed out. Both sessions are closed.\nPress Command-N to open a new window."
+        try recorder.expectMessages([message], in: host)
+        let notice = try host.staticText(message)
+        #expect(notice.atLookup.value == message)
+        let layout = try notice.textLayout
+        #expect(layout.isFullyVisible, "\(layout)")
     }
 
     @Test

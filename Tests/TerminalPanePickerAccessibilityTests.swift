@@ -121,8 +121,8 @@ extension TerminalWindowTests {
         try expectPickerRow(picker, values: ["Review", "Left pane", "Needs Input", "/private/tmp"])
         #expect(origin.firstResponder === right && controller.terminal === right)
         try picker.key("\u{1B}", code: kVK_Escape, in: app)
-        #expect(!picker.panel.isVisible && !picker.picker.isOpen)
         #expect(origin.accessibilityFocusedUIElement as? NSView === right)
+        try picker.expectDismissed()
     }
 
     private func expectSearchGeometry(_ picker: PanePickerControls) throws {

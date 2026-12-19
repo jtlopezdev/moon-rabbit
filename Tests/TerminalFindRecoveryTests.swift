@@ -9,15 +9,32 @@ import Testing
 @testable import MoonRabbit
 @testable import SwiftTerm
 
-extension AnnouncementRecorder {
-    fileprivate func expectMessages(_ expected: [String], in host: AppKitHost) throws {
-        // The window-specific list alone misses extra requests sent elsewhere.
-        #expect(requestCount == expected.count)
-        #expect(try messages(in: host) == expected)
-    }
-}
-
 extension TerminalWindowTests {
+    @Test
+    func findKeepsTypedQueriesLiteralWhenFocusLeaves() throws {
+        let bar = TerminalFindControls()
+        let host = try AppKitHost(bar, size: NSSize(width: 320, height: 52))
+        defer { host.close() }
+        let window = try #require(bar.window)
+        let shared = try #require(window.fieldEditor(true, for: nil) as? NSTextView)
+        let originalChecks = shared.enabledTextCheckingTypes
+        let field = try host.searchField("Find in Terminal")
+        for query in [#"term.*--"log""#, "q"] {
+            bar.focusSearchField()
+            try expectSelectedQuery(bar.searchText, in: field)
+            try host.typePrintableASCII(query)
+            let editor = try #require(window.firstResponder as? NSTextView)
+            #expect(editor !== shared)
+            #expect(editor.enabledTextCheckingTypes == 0)
+            #expect(shared.enabledTextCheckingTypes == originalChecks)
+            try #require(window.makeFirstResponder(nil))
+            #expect(try !field.isFocused)
+            #expect(try host.searchField("Find in Terminal").atLookup.value == query)
+            #expect(bar.searchText == query)
+            #expect(shared.enabledTextCheckingTypes == originalChecks)
+        }
+    }
+
     @Test
     func findFeedbackKeepsTheQuerySelectedForReplacement() throws {
         let recorder = AnnouncementRecorder()
