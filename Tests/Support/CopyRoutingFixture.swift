@@ -40,8 +40,13 @@
                 try #require(host.processIdentifier == ProcessInfo.processInfo.processIdentifier)
             }
             window.makeKeyAndOrderFront(nil)
-            try await waitFor("Copy to resolve in the active test host") {
-                NSApp.isActive && NSApp.keyWindow === window
+            do {
+                try await waitFor("the Copy window to become key on an unlocked desktop") {
+                    NSApp.isActive && NSApp.keyWindow === window
+                }
+            } catch {
+                print("Copy test host active: \(NSApp.isActive), window key: \(window.isKeyWindow)")
+                throw error
             }
         }
 

@@ -14,6 +14,8 @@ You can leave the installed app open during checks. Debug runs and tests use `lo
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
 
+Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
+
 After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session factory. The window and pane code and the process watch used by close confirmation must compile in all four configurations. A negative control checks that the compiler rejects an adapter-only view.
 
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
