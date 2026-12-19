@@ -50,7 +50,20 @@ if case .retained(let value) = reading { print(value.text) }  // BC
 
 <!-- SPDX-SnippetEnd -->
 
-The host supplies one projected string. Capture preserves exact Unicode spelling including whitespace, distinguishes nil and empty, and refuses oversized samples whole. Its byte budget measures UTF-8 content after projection. The reader owns selection and search. A reading carries no reference to a live process, screen or action.
+Capture accepts an already projected string, preserving its exact Unicode spelling including whitespace and distinguishing nil from empty. The reader owns selection and search. A reading carries no reference to a live process, screen or action.
+
+## Keep a visible excerpt
+
+For a viewport, use `Reading.capture(rows:byteLimit:)` with the physical rows of a single observation in top-to-bottom order. The host supplies one `ReadingCell` per column in logical order.
+
+- Use `.blank` for unwritten columns and wide continuations. Interior gaps become spaces. Each row loses its unwritten suffix, and the excerpt loses trailing empty rows. Cursor position and visibility have no effect.
+- Use `.text(" ")` for a printed space, even at the margin. Text retains its exact UTF-8 spelling. Empty text counts as a blank.
+- Use `.concealed(wide:)` for a masked glyph without passing its spelling. It contributes one space per occupied column. A wide glyph consumes a second column only when the next cell in the same row is blank.
+- Mark a `ReadingRow` with `continuesPrevious: true` for a soft wrap. Other row boundaries produce a newline. The first observed row may start midline.
+
+Both capture methods reject an oversized reading whole. The budget counts projected UTF-8 content bytes. A host can supply rows lazily from a fixed observation so excess rows need no conversion once the limit is exceeded.
+
+The [viewport examples](Tests/MoonPrismTests/ReadingRowTests.swift) include a wide glyph wrapping after a blank or a printed space. A host must know which occurred for that distinction to survive. The excerpt cannot establish what preceded a clipped line or which writes survived. Supplying observed glyphs and widths here does not extend the stream interpreter's grammar.
 
 ## What can be replayed?
 
