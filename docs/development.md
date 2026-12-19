@@ -29,9 +29,11 @@ GitHub-hosted runners handle the required checks by default, plus release verifi
 | Pull request | Debug with selected agent smokes, accessibility, Release and selected policy mutations | Checked Release app startup |
 | Push to `main` | Release, Debug and accessibility in parallel | Checked Release app startup |
 | Manual Quality | Debug with all agent smokes, accessibility and Release | Checked Release app startup |
-| Manual preview from `main` | Full check, all agent smokes and preview packaging | None |
+| Manual preview from `main` | Full app check, all agent smokes and preview packaging | None |
 
-Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On PRs, pushes to `main` and regular manual runs, the required `quality` check waits for the accessibility build and every UI test group. A preview runs the full suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
+Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux in parallel with the app jobs. The required `quality` check waits for both platforms.
+
+Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On these runs, `quality` waits for the accessibility build and every UI test group. A preview runs the full app suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
 On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Both jobs have 20 minutes each and must pass, even if the other finishes first.
 
@@ -48,6 +50,14 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 Read the clock and home directory at the app boundary and pass the values into policy. For example, `Date.timeIntervalSinceReferenceDate` reads the clock, while `date.timeIntervalSinceReferenceDate` converts a supplied date. The source rules inspect syntax, so aliases can hide reads and local names that shadow Foundation APIs can trigger findings.
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
+
+### Moon Prism
+
+Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory. SwiftTerm alone interprets live output.
+
+Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
+
+`make check` includes this check. Quality runs it in a required matrix on `macos-26` and `ubuntu-24.04` without preparing SwiftTerm. The existing Mac source checks also format and lint the package manifest, sources and tests. They inspect imports even inside conditional compilation. Engine sources use the Swift standard library, tests can also import MoonPrism and Testing, and the manifest can import PackageDescription. The shared mutation and platform observation checks apply to engine sources while allowing a screen to own its state.
 
 ### Xcode Cloud compatibility builds
 

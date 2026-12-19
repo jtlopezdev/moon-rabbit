@@ -53,6 +53,8 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 Moon Rabbit uses Swift and AppKit for windows, tabs, and keyboard focus. [SwiftTerm](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) handles terminal emulation, rendering, and local shell sessions.
 
+[Moon Prism](Packages/MoonPrism/) is our experimental headless Swift terminal engine. It builds and tests independently on macOS and Linux. The app does not yet link it.
+
 Install Git and the full version of Xcode, then run the following commands.
 
 ```sh
@@ -66,7 +68,7 @@ Select the **MoonRabbit** scheme and press **⌘R**.
 
 ## Development checks
 
-With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. First-party executable-line coverage must reach 95% overall, 90% per source file, and 100% for every file in `Sources/Policy/`.
+With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. Moon Rabbit and Moon Prism must each reach 95% executable-line coverage overall and 90% per source file. Every file in `Sources/Policy/` must reach 100%. Run `make test-moon-prism` to check just the isolated engine.
 
 See the [development guide](docs/development.md) for tests and accessibility checks, and the [release guide](docs/releases.md) for packaging and publishing.
 
@@ -75,6 +77,8 @@ See the [development guide](docs/development.md) for tests and accessibility che
 ## License
 
 Copyright (c) 2026 James Lopez. The original Moon Rabbit code, tests, build scripts, SwiftTerm fork contributions, and project assets are licensed under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`).
+
+The separate [Moon Prism package](Packages/MoonPrism/README.md#origin-and-license) uses [MPL-2.0](Packages/MoonPrism/LICENSE). Its marked Swift example uses [MIT-0](Packages/MoonPrism/LICENSES/MIT-0.txt). Contributions follow the license of the component they change.
 
 Moon Rabbit includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) and [Sparkle](https://sparkle-project.org/) under the MIT license. Downloads include their licenses and [third-party notices](LICENSES/).
 

@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := check
-.PHONY: tools lint check test-codex test-claude test-opencode test-policy test-policy-mutations test-swiftterm
+.PHONY: tools lint check test-codex test-claude test-opencode test-moon-prism test-policy test-policy-mutations test-swiftterm
 
 tools:
 	@./scripts/install-swiftlint
 	@bash scripts/prepare-swiftterm
 
-check:
+check: test-moon-prism
 	@./scripts/check
 
 lint:
@@ -19,6 +19,9 @@ test-claude:
 
 test-opencode:
 	@bash scripts/test-agent opencode
+
+test-moon-prism:
+	@python3 -B scripts/check_moon_prism.py
 
 test-policy:
 	@MOON_RABBIT_SWIFTTERM_PARSER=0 swift test --scratch-path .build/policy-tests \

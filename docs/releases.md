@@ -4,7 +4,7 @@ Release a small set of user-facing changes when it is ready and you can watch fo
 
 ## Download a preview from GitHub Actions
 
-Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. After Quality and the smoke tests for all three clients pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
+Open **Actions > Quality > Run workflow**, select `main`, and enable **Upload a preview ZIP from main**. The ZIP can appear while Moon Prism checks are still running. After Quality and the smoke tests for all three clients pass, download `moon-rabbit-preview-<commit>-<attempt>.zip` from the run’s **Artifacts** section. Any signed-in GitHub user with repository read access can download it for seven days.
 
 The same run keeps a separate `moon-rabbit-preview-<commit>-<attempt>-symbols.zip` for seven days. It contains the Release dSYM and a `build-info.txt` record of the app’s source commit, executable UUID, and architecture. The packaging step checks that the executable and dSYM UUIDs match. When reading a macOS crash report, use the UUID for Moon Rabbit in **Binary Images** to select the symbols. Keep a copy of the symbols if you plan to support that preview beyond seven days.
 
@@ -19,6 +19,12 @@ The first public release uses the MoonRabbit app target’s `MARKETING_VERSION` 
 Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the complete history of the selected `main` commit. The build number increases as `main` advances, and rebuilding the same commit keeps its build number. Download filenames include the workflow run and attempt to distinguish repeat builds. [Apple’s bundle version guide](https://developer.apple.com/help/glossary/build-string/) · [GitHub’s run variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
 
 **Moon Rabbit > About Moon Rabbit** shows the source commit for the running app. A `-dirty` suffix means the checkout had uncommitted changes or the build could not verify SwiftTerm against the pin. Restore the [pinned inputs](development.md#swiftterm-integration) and rebuild before packaging. A build with no Git revision shows `unknown`. Packaging requires the app's stamped commit to match the clean checkout used for the bundled source.
+
+### Moon Prism in source archives
+
+The preview ZIP and the DMG's companion source ZIP include `Source/Packages/MoonPrism/` with its [separate license and example terms](../Packages/MoonPrism/README.md#origin-and-license). The current application binary does not include Moon Prism.
+
+Before shipping a linked build, review the notices and matching source offer for every binary distribution, including previews and updates. Keep the application GPL-3.0-or-later and preserve the engine's MPL notices and availability under MPL-2.0. Follow [Mozilla's guidance for combining MPL and GPL files](https://www.mozilla.org/en-US/MPL/2.0/combining-mpl-and-gpl/) and [MPL §§3.1–3.4](https://www.mozilla.org/en-US/MPL/2.0/#responsibilities) for distribution under both licenses. Do not apply the Exhibit B incompatibility notice.
 
 ## Classify pull requests while reviewing them
 

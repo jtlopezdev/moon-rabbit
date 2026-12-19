@@ -28,6 +28,20 @@ def run_step(name, *, workflow=WORKFLOW, **environment):
 
 
 class RunnerSelectionTests(unittest.TestCase):
+    def test_moon_prism_inherits_the_xcode_pin_only_on_mac(self):
+        with TemporaryDirectory() as directory:
+            for name in ("swift", "make"):
+                tool = Path(directory) / name
+                tool.write_text('#!/bin/bash\necho "$* ${DEVELOPER_DIR-unset}"\n')
+                tool.chmod(0o755)
+            for runner, expected in (("Linux", "unset"), ("macOS", "/pinned/Xcode")):
+                with self.subTest(runner=runner):
+                    result = run_step("Build and test the isolated package in Debug and Release",
+                                      PATH=directory, RUNNER_OS=runner, DEVELOPER_DIR="/pinned/Xcode")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(),
+                                     [f"--version {expected}", f"test-moon-prism {expected}"])
+
     def test_latency_defaults_to_github_and_only_accepts_the_getmac_label(self):
         # GitHub evaluates runs-on before any step runs. Pin the allowed expression directly.
         workflow = WORKFLOW.with_name("typing-latency.yml").read_text()
@@ -99,7 +113,7 @@ class QualityWorkflowTests(unittest.TestCase):
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
-            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "success",
+            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "success", "PRISM_RESULT": "success",
             "ACCESSIBILITY_BUILD_RESULT": "success", "ACCESSIBILITY_RESULT": "success",
             "RELEASE_RESULT": "success",
             "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
@@ -112,7 +126,7 @@ class QualityWorkflowTests(unittest.TestCase):
 
     def test_push_requires_both_phases_and_sequoia(self):
         self.gate(0)
-        for key in ("DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT",
+        for key in ("PRISM_RESULT", "DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT",
                     "ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
             for result in ("", "failure", "cancelled", "skipped"):
                 with self.subTest(key=key, result=result):
@@ -146,6 +160,7 @@ class QualityWorkflowTests(unittest.TestCase):
                                 ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
         self.gate(1, **preview)
         self.gate(0, **preview, PREVIEW_REQUESTED="true")
+        self.gate(1, **(preview | dict(PRISM_RESULT="skipped")), PREVIEW_REQUESTED="true")
         self.gate(1, **(preview | dict(ACCESSIBILITY_RESULT="failure")), PREVIEW_REQUESTED="true")
         self.gate(1, **preview, PREVIEW_REQUESTED="true", GITHUB_REF="refs/heads/topic")
 

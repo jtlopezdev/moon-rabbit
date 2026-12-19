@@ -72,6 +72,11 @@ class PackageAppTests(unittest.TestCase):
 
         self.license = self.write_file(self.root / "LICENSE")
         self.notice = self.write_file(self.root / "LICENSES/Ghostty-MIT.txt")
+        self.prism = [
+            self.write_file(self.root / "Packages/MoonPrism" / path)
+            for path in ("Package.swift", "LICENSE", "LICENSES/MIT-0.txt", "README.md",
+                         "Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/ScreenTests.swift")
+        ]
         self.revision = self.root / "Config/SwiftTermRevision"
         self.revision.parent.mkdir()
         self.revision.write_text(revision + "\n", encoding="utf-8")
@@ -104,7 +109,8 @@ class PackageAppTests(unittest.TestCase):
     def commit_fixture(self, directory):
         self.git(directory, "init", "--quiet", "--template=")
         self.git(directory, "add", ".")
-        self.git(directory, "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
+        # Detached maintenance can repack objects while the temporary checkout is being removed.
+        self.git(directory, "-c", "maintenance.auto=false", "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
         return self.git(directory, "rev-parse", "HEAD").strip()
 
     def package(self, archive=None):
@@ -139,6 +145,9 @@ class PackageAppTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual((source_folder / path).read_bytes(), original.read_bytes())
+        for original in self.prism:
+            archived = source_folder / "Source" / original.relative_to(self.root)
+            self.assertEqual(archived.read_bytes(), original.read_bytes())
         manifest = source_folder / "Source/Vendor/SwiftTerm.mtree"
         self.assertTrue(manifest.is_file())
         self.assertIn(hashlib.sha256(self.original_source).hexdigest(), manifest.read_text())

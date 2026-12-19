@@ -62,10 +62,13 @@ def read_coverage(report, source_files, root):
     targets = [target for target in report["targets"] if target["name"] == APP_PRODUCT]
     if len(targets) != 1:
         raise ValueError(f"Expected exactly one {APP_PRODUCT} target in coverage.")
+    return match_coverage(targets[0]["files"], source_files, root)
 
+
+def match_coverage(entries, source_files, root):
     expected = {root / name: name for name in source_files}
     coverage = {}
-    for entry in targets[0]["files"]:
+    for entry in entries:
         path = Path(entry["path"])
         if not path.is_absolute():
             raise ValueError(f"Expected an absolute source path in coverage: {path}")
