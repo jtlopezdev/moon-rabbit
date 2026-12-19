@@ -10,8 +10,7 @@
         // Sample once at dispatch. An exited shell can still have an open document.
         func copySelection(recording activity: TerminalCopyActivity, write: (String) -> Bool) {
             let outcome = activity.runtime.measure(
-                .copy, count: { activity.record($0 ?? .noSelection) }
-            ) { sampleAndWrite(write) }
+                .copy, count: { activity.record($0 ?? .noSelection) }, { sampleAndWrite(write) })
             if let outcome, outcome != .writeAccepted { explainFailedCopy(outcome) }
         }
 
