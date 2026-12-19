@@ -63,6 +63,8 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             ("Sources", "import SwiftTerm"),
             ("Sources/SwiftTermHelpers", "internal import SwiftTerm"),
             ("Sources/Other", "@preconcurrency import class SwiftTerm.TerminalView"),
+            ("Sources", "#if MOON_RABBIT_EXPERIMENTAL\nimport MoonPrism\n#endif"),
+            ("Sources/SwiftTerm", "import struct MoonPrism.Reading"),
             ("Sources", "import `Sparkle`"),
             ("Sources/SwiftTerm", "#if os(macOS)\nimport Sparkle\n#endif"),
         ):
@@ -73,6 +75,8 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
         for directory, filename, declaration in (
             ("Sources/SwiftTerm", "Fixture.swift", "import SwiftTerm"),
             ("Sources/SwiftTerm/Nested", "Fixture.swift", "import SwiftTerm"),
+            ("Sources/SwiftTerm", "TerminalSelectionCopy.swift", "import MoonPrism"),
+            ("Tests", "Fixture.swift", "import MoonPrism"),
             ("Sources", "TerminalUpdater.swift", "import Sparkle"),
             ("Tests", "Fixture.swift", "import SwiftTerm\nimport Sparkle"),
             ("UITests", "Fixture.swift", "import SwiftTerm"),

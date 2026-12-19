@@ -53,7 +53,7 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 Moon Rabbit uses Swift and AppKit for windows, tabs, and keyboard focus. [SwiftTerm](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) handles terminal emulation, rendering, and local shell sessions.
 
-[Moon Prism](Packages/MoonPrism/) is our experimental headless Swift terminal engine. It builds and tests independently on macOS and Linux. The app does not yet link it.
+[Moon Prism](Packages/MoonPrism/) is our headless Swift terminal engine. It builds and tests independently on macOS and Linux. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) uses it to check the current terminal selection for Copy. The regular release keeps SwiftTerm’s Copy behavior.
 
 Install Git and the full version of Xcode, then run the following commands.
 
@@ -81,6 +81,8 @@ See the [development guide](docs/development.md) for tests and accessibility che
 Copyright (c) 2026 James Lopez. The original Moon Rabbit code, tests, build scripts, SwiftTerm fork contributions, and project assets are licensed under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`).
 
 The separate [Moon Prism package](Packages/MoonPrism/README.md#origin-and-license) uses [MPL-2.0](Packages/MoonPrism/LICENSE). Its marked Swift example uses [MIT-0](Packages/MoonPrism/LICENSES/MIT-0.txt). Contributions follow the license of the component they change.
+
+Combined builds of Moon Rabbit are GPL-3.0-or-later. Under [MPL §3.3](https://www.mozilla.org/en-US/MPL/2.0/#responsibilities), we also make the incorporated Moon Prism source available under GPL-3.0-or-later while preserving its MPL-2.0 terms and notices. [Source archives and licenses](docs/releases.md#moon-prism-in-source-archives)
 
 Moon Rabbit includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) and [Sparkle](https://sparkle-project.org/) under the MIT license. Downloads include their licenses and [third-party notices](LICENSES/).
 

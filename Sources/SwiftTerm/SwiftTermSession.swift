@@ -10,7 +10,7 @@ final class SwiftTermSession: TerminalSession {
         case unlaunched, launched, closed
     }
 
-    private let terminal: SystemAppearanceTerminalView
+    let terminal: SystemAppearanceTerminalView
     private let parentEnvironment: [String: String]
     private let clipboard: TerminalClipboard
     private let links: TerminalLinks

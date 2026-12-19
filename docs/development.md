@@ -14,7 +14,9 @@ You can leave the installed app open during checks. Debug runs and tests use `lo
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
 
-After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or the SwiftTerm module. It substitutes only the session factory. Both the window and pane code and the process watch used by close confirmation must compile independently of the engine. A negative control checks that the compiler rejects an adapter-only view.
+Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
+
+After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session factory. The window and pane code and the process watch used by close confirmation must compile in all four configurations. A negative control checks that the compiler rejects an adapter-only view.
 
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
@@ -28,7 +30,13 @@ The same application target builds both apps. The optimized Experimental configu
 
 Keep the installed Moon Rabbit available for fresh sessions. Each process owns its sessions. Switching apps never transfers a shell, restarts a command or repeats a write. Both apps still use your Mac's files, shell configuration, system clipboard and Find pasteboard. Secure Keyboard Entry affects the system while active.
 
-**Experimental Moon Rabbit > Copy Activity…** shows a snapshot of four local counts. Pause or resume counting there, or reset all counts without changing the pause setting. The app stores only those integers and the pause setting for this experiment. It records no content, commands, keystrokes, paths, hashes, event times or history, and sends no usage data. This is separate from normal workspace restoration, which stores directories. This first build provides the controls. The terminal Copy experiment will supply the outcomes.
+With a terminal focused, **Edit > Copy** and **⌘C** ask SwiftTerm for the full selection when the command runs. The document can still be open after the shell exits. Moon Prism distinguishes unavailable text, an empty extraction and exact nonempty text. Moon Rabbit copies any nonempty string SwiftTerm returns, including literal spaces, without adding a size limit. As in the regular app, this can include text that a program conceals on screen. Find field editing, copy on selection and program clipboard requests follow their existing paths.
+
+Copy can be enabled for a selection that yields no text, such as a gap left by wrapping a wide character. Extracting thousands of selected lines each time the Edit menu updates can stall the menu. The app checks the text once at dispatch. If the selection vanished or is empty, **Nothing Copied** explains why the clipboard is unchanged. If macOS rejects a write after the clipboard was cleared, **Copy Failed** warns that it may be empty. The app never retries or restores stale data over another writer.
+
+**Experimental Moon Rabbit > Copy Activity…** shows four local totals for terminal Copy commands that reached dispatch. A write counts as accepted when the pasteboard accepts it. The other totals distinguish missing selections, empty selections and rejected writes. Menu validation and disabled commands do not count. Pause or resume counting there, or reset all counts without changing the pause setting. Pausing leaves Copy working.
+
+The experiment stores only the four integers and the pause setting. It records no content, commands, keystrokes, paths, hashes, event times or history, and sends no usage data. This is separate from normal workspace restoration, which stores directories. The totals cannot tell us what someone intended to copy or whether a later paste succeeded.
 
 **⌘U** uses the Debug host. Run `bash scripts/check --release-only` to test both optimized configurations, including a deliberately supplied feed that must stay out of Experimental. The accessibility fixture uses disposable preferences for the same native controls.
 
@@ -66,6 +74,10 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 ### Moon Prism
 
 Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory. SwiftTerm alone interprets live output.
+
+The only app source that imports MoonPrism is [the Copy adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift). It uses `Reading.capture` with `Int.max` for a single decision and discards the reading. AppKit chooses the responder and owns the pasteboard operation. The trial runs in Experimental and in explicitly configured test fixtures. Debug startup keeps the regular behavior.
+
+Xcode can link package code even when no source imports it. Release excludes the package object at link time. [The linkage check](../scripts/check-prism-linkage) inspects symbols and linked libraries in both optimized apps and both test hosts. Startup and native menu tests separately verify which behavior runs.
 
 Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
 
