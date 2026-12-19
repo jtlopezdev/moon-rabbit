@@ -99,14 +99,8 @@ extension TerminalAccessibilityAuditTests {
         // Verify terminal focus before another sheet has a chance to restore it.
         app.typeText("after copy\n")
         expectTerminalOutput("fixture received after copy", in: app)
-        try openActivity(in: app, paused: false)
+        try openActivity(in: app, paused: false, accepted: accepted, empty: empty)
         let sheet = app.sheets.firstMatch
-        let lines = sheet.staticTexts.allElementsBoundByIndex.compactMap { $0.value as? String }
-            .flatMap { $0.components(separatedBy: "\n") }
-        XCTAssertTrue(lines.contains("Writes accepted  \(accepted)"))
-        XCTAssertTrue(lines.contains("No selection  0"))
-        XCTAssertTrue(lines.contains("Empty selection  \(empty)"))
-        XCTAssertTrue(lines.contains("Writes failed  0"))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         try expectReplies(["after copy"], in: app.textViews.element)
@@ -114,7 +108,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func openActivity(in app: XCUIApplication, paused: Bool) throws {
+    private func openActivity(
+        in app: XCUIApplication, paused: Bool, accepted: Int = 0, empty: Int = 0
+    ) throws {
         let menu = app.menuBars.menuBarItems.element(boundBy: 1)
         menu.click()
         menu.menuItems["Copy Activity…"].click()
@@ -124,6 +120,22 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.buttons[paused ? "Resume Counting" : "Pause Counting"].isEnabled)
         XCTAssertTrue(sheet.buttons["Reset Counts"].isEnabled)
         XCTAssertTrue(sheet.buttons["Done"].isEnabled)
-        try auditSheet(sheet, in: app)
+        let totals = """
+            Writes accepted  \(accepted)
+            No selection  0
+            Empty selection  \(empty)
+            Writes failed  0
+            """
+        let values = sheet.staticTexts.allElementsBoundByIndex.compactMap { $0.value as? String }
+        let lines = values.flatMap { $0.split(separator: "\n") }
+        for line in totals.split(separator: "\n") {
+            XCTAssertTrue(lines.contains(line), "Missing activity text: \(line)")
+        }
+        // Identify the body by its exact totals even when the introductory copy changes.
+        var labels: Set<String> = paused ? [] : ["Counting is on"]
+        if let body = values.first(where: { $0.hasSuffix("\n\n" + totals) }) {
+            labels.insert(body)
+        }
+        try auditSheet(sheet, in: app, verifying: labels)
     }
 }

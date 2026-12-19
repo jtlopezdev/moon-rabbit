@@ -50,7 +50,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func auditSheet(_ sheet: XCUIElement, in app: XCUIApplication) throws {
+    func auditSheet(
+        _ sheet: XCUIElement, in app: XCUIApplication, verifying labels: Set<String> = []
+    ) throws {
         let sheetFrame = sheet.frame
         XCTAssertFalse(sheetFrame.isEmpty)
         let window = app.windows.firstMatch
@@ -61,15 +63,20 @@ extension TerminalAccessibilityAuditTests {
             .action, .contrast, .elementDetection, .hitRegion,
         ]
         try app.performAccessibilityAudit(for: checks) { issue in
+            guard issue.auditType == .contrast, let element = issue.element,
+                element.exists, element.elementType == .staticText
+            else { return false }
             // AppKit dims the inactive window title behind the sheet. Each caller
             // audits the complete active window again after dismissing the sheet.
-            guard issue.auditType == .contrast, !titleFrame.isEmpty,
-                !titleFrame.intersects(sheetFrame), let element = issue.element, element.exists,
-                element.elementType == .staticText, element.frame == titleFrame,
+            if !titleFrame.isEmpty, !titleFrame.intersects(sheetFrame), element.frame == titleFrame,
                 element.value as? String == title
-            else { return false }
-            print("Inactive window title reported during sheet audit: \(issue.compactDescription)")
-            return true
+            {
+                print(
+                    "Inactive window title reported during sheet audit: \(issue.compactDescription)"
+                )
+                return true
+            }
+            return self.verifiedSheetText(element, in: sheet, app: app, labels: labels)
         }
     }
 

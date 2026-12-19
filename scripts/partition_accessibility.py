@@ -37,7 +37,12 @@ SECONDS = {
     "testSwitchPaneSearchMovesKeyboardFocusToExactPane": 10,
     "testTabWithNeedsInputBadge": 12,
     "testTerminalCommandsWithTheAboutPanelKey": 12,
-    "testTerminalWindow": 6
+    "testTerminalWindow": 6,
+    # These pixel tests run without launching the app (0.07–0.11 s locally on macOS 27.3).
+    "testEveryLineAndSeparatedRunNeedsLegibleStrokes": 0.2,
+    "testOutliersCannotRescueFaintText": 0.2,
+    "testRejectsMissingInkLinesAndAmbiguousBackgrounds": 0.2,
+    "testUsesUnroundedSRGBContrastInBothAppearances": 0.2,
 }
 DEFAULT_SECONDS = 12
 TARGET_SECONDS = 180

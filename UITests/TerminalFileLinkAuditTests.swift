@@ -3,6 +3,10 @@
 
 import XCTest
 
+private let fileAlertLabels: Set<String> = [
+    "Open this local file?", "Resolved using the shell’s current folder.",
+]
+
 extension TerminalAccessibilityAuditTests {
     @MainActor
     private func launchFileLink(longPath: Bool = false) throws -> (XCUIApplication, URL) {
@@ -47,7 +51,7 @@ extension TerminalAccessibilityAuditTests {
         let link = presentFileLink(file.lastPathComponent, in: app)
         let sheet = app.sheets.firstMatch
         expectFileDetails(file.path, in: sheet)
-        try auditSheet(sheet, in: app)
+        try auditSheet(sheet, in: app, verifying: fileAlertLabels)
         try cancelFileLink(in: app)
         confirmFileLink(link, name: file.lastPathComponent, in: app)
     }
@@ -73,7 +77,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.frame.contains(clip.frame))
         XCTAssertGreaterThanOrEqual(path.frame.minX, clip.frame.minX - 1)
         XCTAssertLessThanOrEqual(path.frame.maxX, clip.frame.maxX + 1)
-        try auditSheet(sheet, in: app)
+        try auditSheet(sheet, in: app, verifying: fileAlertLabels)
         // The sheet gives its read-only text view initial keyboard focus.
         app.typeKey(.upArrow, modifierFlags: .command)
         XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))
