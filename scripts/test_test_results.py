@@ -34,7 +34,7 @@ def report(*outcomes, bundle="MoonRabbitTests", kind="Unit test bundle"):
 
 class TestResultChecks(unittest.TestCase):
     def test_ui_audits_require_a_recorded_pass(self):
-        test = "MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindow()"
+        test = "MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindowBeforeAndAfterSplit()"
         target = {"bundle": "MoonRabbitUITests", "kind": "UI test bundle"}
         self.assertEqual(verify_batch({test}, report((test, "Passed"), **target)), [])
         self.assertEqual(

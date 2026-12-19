@@ -41,8 +41,15 @@
 		};
 		100000000000000000000026 /* UITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (100000000000000000000027);
 			path = UITests;
 			sourceTree = "<group>";
+		};
+
+		100000000000000000000027 /* Shared sheet measurement in MoonRabbitTests */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (SheetTextContrast.swift);
+			target = 100000000000000000000042;
 		};
 
 		100000000000000000000030 /* Application source phase */ = {

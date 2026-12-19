@@ -5,16 +5,12 @@ import XCTest
 
 final class TerminalAccessibilityAuditTests: XCTestCase {
     @MainActor
-    func testTerminalWindow() throws {
+    func testTerminalWindowBeforeAndAfterSplit() throws {
         let app = try launchFixture()
         expectTerminalOutput("review target 314159", in: app)
         expectCenteredTitle("Accessibility fixture", in: app)
         try audit(app)
-    }
 
-    @MainActor
-    func testSplitTerminalWindow() throws {
-        let app = try launchFixture()
         splitWindow(app)
         try audit(app)
     }
@@ -24,9 +20,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         let app = try launchFixture()
         splitWindow(app)
         narrowWindow(app.windows["Accessibility fixture"])
-        app.typeKey("f", modifierFlags: .command)
-        let search = app.searchFields["Find in Terminal"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = openFind(in: app)
         let leftPane = app.textViews.firstMatch
         XCTAssertLessThan(leftPane.frame.maxX, search.frame.minX)
         app.typeKey("z", modifierFlags: [])
@@ -45,12 +39,8 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
 
     @MainActor
     func testJumpToWaitingTerminalFromFind() throws {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
-        app.typeKey("f", modifierFlags: .command)
-        let search = app.searchFields["Find in Terminal"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let app = try launchBlockedTerminal()
+        let search = openFind(in: app)
         app.typeText("q")
         XCTAssertEqual(search.value as? String, "q")
         app.typeKey("u", modifierFlags: [.command, .shift])
@@ -64,9 +54,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
 
     @MainActor
     func testJumpToWaitingTerminalFromAboutPanel() throws {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
+        let app = try launchBlockedTerminal()
         _ = openAboutPanel(in: app)
         app.typeKey("u", modifierFlags: [.command, .shift])
         app.typeText("x\n")
@@ -75,9 +63,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
 
     @MainActor
     func testTabWithNeedsInputBadge() throws {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
+        let app = try launchBlockedTerminal()
         app.typeKey("t", modifierFlags: .command)
         let tabs = app.tabGroups.firstMatch.tabs
         let waitingTab = tabs.containing(.image, identifier: "Needs Input").firstMatch
@@ -176,15 +162,11 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func testSwitchPaneSearchMovesKeyboardFocusToExactPane() throws {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
+        let app = try launchBlockedTerminal()
         splitWindow(app)
         app.typeKey("n", modifierFlags: .command)
 
-        app.typeKey("p", modifierFlags: [.command, .shift])
-        let search = app.searchFields["Search panes"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = openPanePicker(in: app)
         XCTAssertTrue(app.staticTexts["Needs Input"].exists)
         app.typeText("Left pane")
         XCTAssertEqual(search.value as? String, "Left pane")
@@ -201,9 +183,7 @@ extension TerminalAccessibilityAuditTests {
     func testSwitchPaneEscapeReturnsToInvokingPane() throws {
         let app = try launchFixture()
         splitWindow(app)
-        app.typeKey("p", modifierFlags: [.command, .shift])
-        let search = app.searchFields["Search panes"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = openPanePicker(in: app)
         app.typeText("no matching pane")
         XCTAssertTrue(app.staticTexts["No matching panes"].exists)
         app.typeKey(.escape, modifierFlags: [])
@@ -234,13 +214,9 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     func testSwitchPaneEscapeReturnsToFindField() throws {
         let app = try launchFixture()
-        app.typeKey("f", modifierFlags: .command)
-        let find = app.searchFields["Find in Terminal"]
-        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        let find = openFind(in: app)
         app.typeText("31415")
-        app.typeKey("p", modifierFlags: [.command, .shift])
-        let search = app.searchFields["Search panes"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = openPanePicker(in: app)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 5))
         app.typeText("9")
