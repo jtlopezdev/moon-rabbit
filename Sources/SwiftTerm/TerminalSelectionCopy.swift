@@ -4,6 +4,7 @@
 #if DEBUG || MOON_RABBIT_EXPERIMENTAL || MOON_RABBIT_ACCESSIBILITY_TESTS
     import AppKit
     import MoonPrism
+    import SwiftTerm
 
     extension SystemAppearanceTerminalView {
         // SwiftTerm validates the active selection without extracting scrollback.
@@ -57,15 +58,38 @@
         func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture
         {
             guard !isClosed, terminal.processDelegate === self else { return .unavailable }
-            // The viewport projection can lead a synchronized display update.
-            let sample =
+            let capture =
                 scope == .selection
-                ? terminal.getSelection() : terminal.accessibilityValue() as? String
-            switch Reading.capture(sample, byteLimit: byteLimit) {
+                ? Reading.capture(terminal.getSelection(), byteLimit: byteLimit)
+                : captureViewport(byteLimit: byteLimit)
+            switch capture {
             case .retained(let reading): return .retained(reading.text)
             case .unavailable: return .unavailable
             case .empty: return .empty
             case .exceedsLimit: return .exceedsLimit
+            }
+        }
+
+        private func captureViewport(byteLimit: Int) -> ReadingCapture {
+            // One observation at dispatch. It can lead a synchronized display update.
+            guard let snapshot = terminal.terminalContentSnapshot(region: .viewport) else {
+                return .unavailable
+            }
+            let rows = snapshot.rows.lazy.map { row in
+                ReadingRow(cells: row.cells.map(ReadingCell.init), continuesPrevious: row.isWrapped)
+            }
+            return Reading.capture(rows: rows, byteLimit: byteLimit)
+        }
+    }
+
+    extension ReadingCell {
+        fileprivate init(_ cell: TerminalCellSnapshot) {
+            if cell.isBlank {
+                self = .blank
+            } else if cell.attribute.style.contains(.invisible) {
+                self = .concealed(wide: cell.width == 2)
+            } else {
+                self = .text(cell.text, wide: cell.width == 2)
             }
         }
     }
