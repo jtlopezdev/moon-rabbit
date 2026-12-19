@@ -4,29 +4,20 @@
 
 set -euo pipefail
 
-if [[ $# == 3 && "$1" == --accessibility && "$3" == *.zip ]]; then
-    shift
-    name="Moon Rabbit Accessibility"
-    products="$1"
-    app="$products/$name.app"
-elif [[ $# == 2 && "$1" != --accessibility ]]; then
-    name="Moon Rabbit"
-    products=""
-    app="$1"
-else
+if [[ $# != 2 ]]; then
     printf 'usage: bash scripts/package-app <Moon Rabbit.app> <output.zip|output.dmg>\n' >&2
-    printf '       bash scripts/package-app --accessibility <test products directory> <output.zip>\n' >&2
     printf 'A DMG also produces <output>-source.zip beside it.\n' >&2
     exit 2
 fi
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
+app="$1"
 output="$2"
 swiftterm="$root/.build/Dependencies/SwiftTerm"
-executable="$app/Contents/MacOS/$name"
+executable="$app/Contents/MacOS/Moon Rabbit"
 
 if [[ ! -f "$app/Contents/Info.plist" || ! -f "$executable" || ! -x "$executable" ]]; then
-    printf 'error: Expected a built %s.app at %s\n' "$name" "$app" >&2
+    printf 'error: Expected a built Moon Rabbit.app at %s\n' "$app" >&2
     exit 1
 fi
 if [[ ! -s "$swiftterm/LICENSE" ]]; then
@@ -65,23 +56,8 @@ trap 'exit 143' TERM
 contents="$staging/contents"
 source="$contents/Source"
 vendor="$source/Vendor/SwiftTerm"
-destination="$contents"
-if [[ -n "$products" ]]; then
-    destination="$contents/accessibility"
-    runner=MoonRabbitUITests-Runner.app
-    ditto "$products/$runner" "$destination/$runner"
-    cp "$products/all" "$products/tests.json" "$destination/"
-    for group in "$products"/group-*; do
-        [[ "$group" =~ /group-[1-9][0-9]*$ ]] || continue
-        cp "$group" "$destination/"
-    done
-    if [[ ! -s "$destination/group-1" ]]; then
-        printf 'error: Missing the first accessibility test group.\n' >&2
-        exit 1
-    fi
-fi
-ditto "$app" "$destination/$name.app"
-build_revision="$destination/$name.app/Contents/Resources/MoonRabbitBuildRevision.txt"
+ditto "$app" "$contents/Moon Rabbit.app"
+build_revision="$contents/Moon Rabbit.app/Contents/Resources/MoonRabbitBuildRevision.txt"
 if [[ ! -f "$build_revision" ]]; then
     printf 'error: App build revision is missing. Rebuild from the clean checkout.\n' >&2
     exit 1

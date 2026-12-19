@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Plan independent macOS desktops for the tests discovered in one UI test build."""
+"""Agree on test assignments across independently built UI test suites."""
 
 import json
 import math
@@ -73,6 +73,10 @@ def main():
     enumeration = json.loads((directory / "tests.json").read_text(encoding="utf-8"))
     groups = plan(enumeration)
     indices = list(range(1, len(groups) + 1))
+    report = json.dumps({"groups": indices, "assignments": groups}) + "\n"
+    (directory / "plan.json").write_text(report, encoding="utf-8")
+    if len(sys.argv) > 2 and Path(sys.argv[2]).read_text(encoding="utf-8") != report:
+        raise SystemExit("Worker discovered a different accessibility test plan.")
     for index, tests in zip(indices, groups):
         (directory / f"group-{index}").write_text("\n".join(tests) + "\n", encoding="utf-8")
     (directory / "all").write_text("\n".join(sorted(sum(groups, []))) + "\n", encoding="utf-8")
