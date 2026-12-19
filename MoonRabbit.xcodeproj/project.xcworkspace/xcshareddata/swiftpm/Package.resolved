@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jtlopezdev/appkit-testing-library.git",
       "state" : {
-        "revision" : "a0ca08208569b53a49fca17a7e7f51df9eb0d0b9",
-        "version" : "0.4.0"
+        "revision" : "73c5f2c8c728bc1311046bf248f49fe5dd003a13",
+        "version" : "0.5.0"
       }
     },
     {

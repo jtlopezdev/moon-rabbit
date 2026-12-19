@@ -46,7 +46,7 @@ extension TerminalWindowTests {
         } else {
             #expect(layout.intrinsicWidth > 0, detail)
             #expect(width >= layout.intrinsicWidth - 1, detail)
-            #expect(layout.isFullyVisible, detail)
+            #expect(layout.fitsWithoutClipping, detail)
         }
     }
 }

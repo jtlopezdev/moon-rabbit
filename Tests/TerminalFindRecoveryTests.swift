@@ -74,7 +74,7 @@ extension TerminalWindowTests {
         let feedback = try host.staticText("No matches")
         #expect(feedback.atLookup.value == "No matches")
         let layout = try feedback.textLayout
-        #expect(layout.isFullyVisible, "\(layout)")
+        #expect(layout.fitsWithoutClipping, "\(layout)")
         try recorder.expectMessages(["No matches"], in: host)
     }
 
@@ -133,14 +133,14 @@ extension TerminalWindowTests {
         "Invalid regular expression. Turn it off."
     }
 
-    func observeFindFeedback(
-        in pane: LocalProcessTerminalView, keyWindow: Bool,
-        record: @escaping @MainActor (String) -> Void
-    ) {
+    func observeFindFeedback(in pane: LocalProcessTerminalView, keyWindow: Bool)
+        -> AnnouncementRecorder
+    {
+        let recorder = AnnouncementRecorder()
         pane.findBarProvider = {
-            TerminalFindControls(
-                windowIsKey: { _ in keyWindow }, announce: { _, text in record(text) })
+            TerminalFindControls(windowIsKey: { _ in keyWindow }, announce: recorder.record)
         }
+        return recorder
     }
 
     @Test(arguments: [SplitDirection.right, .below])
@@ -151,8 +151,7 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         try app.splitPane(split, in: controller)
         let pane = controller.terminal
-        var messages: [String] = []
-        observeFindFeedback(in: pane, keyWindow: true) { messages.append($0) }
+        let recorder = observeFindFeedback(in: pane, keyWindow: true)
         try await waitFor("the literal bracket") {
             pane.visibleRowsText(0..<1) == ["review [ready]"]
         }
@@ -160,32 +159,34 @@ extension TerminalWindowTests {
         #expect(window.contentView?.bounds.size == NSSize(width: 320, height: 256))
         try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let bar = try activeFindBar(in: pane)
-        try correctInvalidPattern(in: bar, app: app) { messages }
+        try correctInvalidPattern(in: bar, app: app, recorder: recorder, window: window)
         #expect(pane.accessibilitySelectedText() == "[")
         #expect(controller.terminal === pane)
         let editor = try #require(window.firstResponder as? NSTextView)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
         #expect(window.accessibilityFocusedUIElement as? NSView === pane)
+        recorder.expectMessages([invalidPatternMessage], in: window)
     }
 
     private func correctInvalidPattern(
-        in bar: NSView, app: AppFixture, messages: () -> [String]
+        in bar: NSView, app: AppFixture, recorder: AnnouncementRecorder, window: NSWindow
     ) throws {
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(field.currentEditor() as? NSTextView)
         try chooseFindItem("Regular Expression", in: field)
+        recorder.expectMessages([], in: window)
         try app.type("[", keyCode: UInt16(kVK_ANSI_LeftBracket), in: editor)
-        #expect(messages() == [invalidPatternMessage])
+        recorder.expectMessages([invalidPatternMessage], in: window)
         #expect(field.currentEditor() === editor)
         bar.window?.contentView?.layoutSubtreeIfNeeded()
         try expectFindFeedbackFits(#require(visibleFindFeedback(in: bar).first), in: bar)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
-        #expect(messages() == [invalidPatternMessage])
+        recorder.expectMessages([invalidPatternMessage], in: window)
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == [invalidPatternMessage])
         try chooseFindItem("Regular Expression", in: field)
         #expect(field.currentEditor() === editor)
         #expect(field.stringValue == "[")
         #expect(visibleFindFeedback(in: bar).isEmpty)
-        #expect(messages() == [invalidPatternMessage])
+        recorder.expectMessages([invalidPatternMessage], in: window)
     }
 }

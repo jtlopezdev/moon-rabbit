@@ -126,10 +126,10 @@ extension TerminalWindowTests {
         session.onEvent?(.programStatusesChanged)
         try #require(recorder.requestCount == 0 && picker.table.numberOfRows == 1)
         session.onEvent?(.programStatusesChanged)
-        #expect(recorder.requestCount == 1)
+        recorder.expectMessages(["No matching panes"], in: picker.panel)
         await feedback.expectStable("Needs Input", dock: "1", posted: [])
         try picker.expectStatus("Needs Input")
-        #expect(recorder.requestCount == 1)
+        recorder.expectMessages(["No matching panes"], in: picker.panel)
         picker.dismiss()
         let host = try AppKitHost(window: picker.panel)
         defer { host.close() }

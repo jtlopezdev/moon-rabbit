@@ -19,23 +19,23 @@ extension TerminalWindowTests {
         try app.press("d", keyCode: 2, in: key)
         for controller in app.delegate.controllers { controller.closeSession() }
         let recorder = AnnouncementRecorder()
+        let message =
+            "Quit timed out. Both sessions are closed.\nPress Command-N to open a new window."
         first.showQuitTimeout(keyWindow: key, announce: recorder.record)
-        #expect(recorder.requestCount == 0)
+        recorder.expectMessages([], in: key)
         for _ in 0..<2 {
             key.showQuitTimeout(keyWindow: key, announce: recorder.record)
-            #expect(recorder.requestCount == 1)
+            recorder.expectMessages([message], in: key)
         }
         // Keep the native tab selection through delivery, then borrow the replacement content.
         key.orderOut(nil)
         let host = try AppKitHost(window: key)
         defer { host.close() }
-        let message =
-            "Quit timed out. Both sessions are closed.\nPress Command-N to open a new window."
-        try recorder.expectMessages([message], in: host)
         let notice = try host.staticText(message)
         #expect(notice.atLookup.value == message)
         let layout = try notice.textLayout
-        #expect(layout.isFullyVisible, "\(layout)")
+        #expect(layout.fitsWithoutClipping, "\(layout)")
+        try recorder.expectMessages([message], in: host)
     }
 
     @Test
