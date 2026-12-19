@@ -41,6 +41,8 @@ jobs:
           persist-credentials: false
       - name: Build and test the isolated package in Debug and Release
         run: |
+          # Swift Build also uses DEVELOPER_DIR to discover toolchains on Linux.
+          if [[ "$RUNNER_OS" == Linux ]]; then unset DEVELOPER_DIR; fi
           swift --version
           make test-moon-prism
 

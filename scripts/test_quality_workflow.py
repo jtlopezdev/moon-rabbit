@@ -28,6 +28,20 @@ def run_step(name, *, workflow=WORKFLOW, **environment):
 
 
 class RunnerSelectionTests(unittest.TestCase):
+    def test_moon_prism_inherits_the_xcode_pin_only_on_mac(self):
+        with TemporaryDirectory() as directory:
+            for name in ("swift", "make"):
+                tool = Path(directory) / name
+                tool.write_text('#!/bin/bash\necho "$* ${DEVELOPER_DIR-unset}"\n')
+                tool.chmod(0o755)
+            for runner, expected in (("Linux", "unset"), ("macOS", "/pinned/Xcode")):
+                with self.subTest(runner=runner):
+                    result = run_step("Build and test the isolated package in Debug and Release",
+                                      PATH=directory, RUNNER_OS=runner, DEVELOPER_DIR="/pinned/Xcode")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(),
+                                     [f"--version {expected}", f"test-moon-prism {expected}"])
+
     def test_latency_defaults_to_github_and_only_accepts_the_getmac_label(self):
         # GitHub evaluates runs-on before any step runs. Pin the allowed expression directly.
         workflow = WORKFLOW.with_name("typing-latency.yml").read_text()
