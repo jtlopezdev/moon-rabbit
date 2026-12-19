@@ -41,11 +41,18 @@ extension TerminalWindowTests {
         try FileManager.default.createSymbolicLink(
             at: link, withDestinationURL: URL(filePath: "/bin/zsh"))
         let shell = throughSymlink ? link.path : "/bin/sh"
+        let startup = home.appending(path: throughSymlink ? ".zshrc" : ".profile")
+        try "PS1='idle-prompt> '\n".write(to: startup, atomically: true, encoding: .utf8)
         let app = AppFixture(.login(shell: shell, homeDirectory: home.path)) {
             SwiftTermSession(frame: $0, parentEnvironment: ["HOME": home.path])
         }
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
+        // Input echo can arrive before the login interpreter finishes its initial exec.
+        try await waitFor("the login shell's first prompt") {
+            agentSmokeTranscript(controller).contains("idle-prompt>")
+        }
+        #expect(!controller.requiresCloseConfirmation)
         controller.terminal.send(txt: #"printf "idle-%s\n" login"# + "\n")
         try await waitFor("the login shell to accept input") {
             agentSmokeTranscript(controller).contains("idle-login")
