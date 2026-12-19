@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import AppKitTesting
 import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
+
+private let noMatchingPanes = "No matching panes"
 
 extension TerminalWindowTests {
     @Test
@@ -13,24 +16,28 @@ extension TerminalWindowTests {
         let app = AppFixture(ProgramBadgeFixture.shell)
         defer { app.close() }
         let window = try #require(app.delegate.controllers.first?.window)
-        var events: [PickerEvent] = []
-        app.delegate.panePicker = recordingPicker { events.append($0) }
+        let recorder = AnnouncementRecorder()
+        var requestsAtReveal: [Int] = []
+        app.delegate.panePicker = recordingPicker(recorder) {
+            requestsAtReveal.append(recorder.requestCount)
+        }
         let picker = try await PanePickerControls.open(in: app, from: window)
         defer { picker.dismiss() }
-        let empty = PickerEvent.announcement("No matching panes")
-        picker.enterQuery("no fixture match")
-        #expect(events == [empty])
-        try expectEmptyPicker(in: picker, app: app)
-        #expect(events == [empty])
+        try expectEmptyPicker(in: picker, app: app, recorder: recorder)
         picker.enterQuery("")
-        #expect(!picker.hasVisibleText("No matching panes") && events == [empty])
+        #expect(!picker.hasVisibleText(noMatchingPanes) && requestsAtReveal.isEmpty)
+        recorder.expectMessages([noMatchingPanes], in: picker.panel)
         let message = "Pane unavailable. Choose another pane."
+        // The first reveal must precede the failure announcement. The retry stays silent.
         try expectFailedReveal(message, in: picker, app: app)
-        #expect(events == [empty, .reveal, .announcement(message)])
+        #expect(requestsAtReveal == [1])
+        recorder.expectMessages([noMatchingPanes, message], in: picker.panel)
         try expectFailedReveal(message, in: picker, app: app)
-        #expect(events == [empty, .reveal, .announcement(message), .reveal])
+        #expect(requestsAtReveal == [1, 2])
+        recorder.expectMessages([noMatchingPanes, message], in: picker.panel)
         picker.enterQuery("no fixture match")
-        #expect(events == [empty, .reveal, .announcement(message), .reveal, empty])
+        #expect(requestsAtReveal == [1, 2])
+        recorder.expectMessages([noMatchingPanes, message, noMatchingPanes], in: picker.panel)
     }
 
     @Test
@@ -41,43 +48,39 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
-        var events: [PickerEvent] = []
-        app.delegate.panePicker = recordingPicker { events.append($0) }
+        let recorder = AnnouncementRecorder()
+        app.delegate.panePicker = recordingPicker(recorder) { Issue.record("Unexpected reveal") }
         controller.terminal.send(txt: "title\n")
         try await waitFor("the explicit title") { window.tab.title == "Logs" }
         let picker = try await PanePickerControls.open(in: app, from: window)
         defer { picker.dismiss() }
-        let empty = PickerEvent.announcement("No matching panes")
         picker.enterQuery("Logs var")
-        try #require(events == [empty])
+        let sent = recorder.snapshot(for: picker.panel)
+        try #require(sent.requests.map(\.message) == [noMatchingPanes] && sent.otherCount == 0)
 
         controller.terminal.send(txt: "var\nclear\n")
         try await waitFor("the new folder title") { window.tab.title == "var" }
-        #expect(events == [empty])
-        #expect(picker.table.numberOfRows == 0 && picker.hasVisibleText("No matching panes"))
+        recorder.expectMessages([noMatchingPanes], in: picker.panel)
+        #expect(picker.table.numberOfRows == 0 && picker.hasVisibleText(noMatchingPanes))
         #expect(picker.panel.firstResponder === picker.editor)
         controller.terminal.send(txt: "title\n")
         try await waitFor("a real match") { picker.table.numberOfRows == 1 }
+        recorder.expectMessages([noMatchingPanes], in: picker.panel)
         controller.terminal.send(txt: "clear\n")
         try await waitFor("the match to disappear") { picker.table.numberOfRows == 0 }
-        #expect(events == [empty, empty])
+        recorder.expectMessages([noMatchingPanes, noMatchingPanes], in: picker.panel)
     }
 
-    private enum PickerEvent: Equatable {
-        case announcement(String)
-        case reveal
-    }
-
-    private func recordingPicker(_ record: @escaping @MainActor (PickerEvent) -> Void)
-        -> TerminalPanePicker
-    {
+    private func recordingPicker(
+        _ recorder: AnnouncementRecorder, onReveal: @escaping @MainActor () -> Void
+    ) -> TerminalPanePicker {
         TerminalPanePicker(
             announce: { panel, text in
                 #expect(panel.firstResponder is NSTextView)
-                record(.announcement(text))
+                recorder.record(panel, text)
             },
             reveal: { _ in
-                record(.reveal)
+                onReveal()
                 return false
             })
     }
@@ -90,13 +93,18 @@ extension TerminalWindowTests {
         #expect(picker.panel.firstResponder === picker.editor)
     }
 
-    private func expectEmptyPicker(in picker: PanePickerControls, app: AppFixture) throws {
-        #expect(picker.table.numberOfRows == 0 && picker.hasVisibleText("No matching panes"))
+    private func expectEmptyPicker(
+        in picker: PanePickerControls, app: AppFixture, recorder: AnnouncementRecorder
+    ) throws {
+        picker.enterQuery("no fixture match")
+        recorder.expectMessages([noMatchingPanes], in: picker.panel)
+        #expect(picker.table.numberOfRows == 0 && picker.hasVisibleText(noMatchingPanes))
         picker.enterQuery("no fixture matches")
         try picker.enter(in: app)
         #expect(picker.isVisible && picker.table.selectedRow == -1)
         #expect(picker.panel.firstResponder === picker.editor)
         #expect(picker.search.currentEditor() === picker.editor)
+        recorder.expectMessages([noMatchingPanes], in: picker.panel)
     }
 
     @Test

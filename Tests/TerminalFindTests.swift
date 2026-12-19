@@ -91,10 +91,7 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         try app.splitPane(split, in: controller)
         let terminal = controller.terminal
-        var announcements: [String] = []
-        observeFindFeedback(in: terminal, keyWindow: keyWindow) {
-            announcements.append($0)
-        }
+        let recorder = observeFindFeedback(in: terminal, keyWindow: keyWindow)
         try await waitFor("Find output") { terminal.visibleRowsText(0..<1) == ["q find-ready"] }
         window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
         #expect(window.frame.size == window.minSize)
@@ -104,23 +101,33 @@ extension TerminalWindowTests {
         let editor = try #require(window.firstResponder as? NSTextView)
         try chooseFindItem("Regular Expression", in: field)
         #expect(!bar.showsMatchCount)
-        try verifyFindFeedback(in: bar, editor: editor, app: app)
+        try verifyFindFeedback(in: bar, editor: editor, app: app) { messages, step in
+            recorder.expectMessages(keyWindow ? messages : [], in: window, step)
+        }
         #expect(terminal.getSelection() == "q")
-        #expect(announcements == (keyWindow ? [invalidPatternMessage, "No matches"] : []))
+        recorder.expectMessages(keyWindow ? [invalidPatternMessage, "No matches"] : [], in: window)
     }
 
     private func verifyFindFeedback(
-        in bar: any TerminalFindBar, editor: NSTextView, app: AppFixture
+        in bar: any TerminalFindBar, editor: NSTextView, app: AppFixture,
+        checkAnnouncements: ([String], Comment) -> Void
     ) throws {
         let edits = [
             ("[", kVK_ANSI_LeftBracket, [invalidPatternMessage]),
             ("z", kVK_ANSI_Z, ["No matches"]),
             ("q", kVK_ANSI_Q, []),
         ]
+        var messages: [String] = []
+        checkAnnouncements(messages, "Before typing")
         for (key, code, expected) in edits {
             editor.selectAll(nil)
             try app.type(key, keyCode: UInt16(code), in: editor)
-            if !expected.isEmpty { try app.type("\r", keyCode: UInt16(kVK_Return), in: editor) }
+            messages += expected
+            checkAnnouncements(messages, "After typing \(key)")
+            if !expected.isEmpty {
+                try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+                checkAnnouncements(messages, "After pressing Return for \(key)")
+            }
             #expect(bar.window?.firstResponder === editor)
             bar.window?.contentView?.layoutSubtreeIfNeeded()
             let field = try #require(findSearchField(in: bar))
