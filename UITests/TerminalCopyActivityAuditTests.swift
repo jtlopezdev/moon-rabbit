@@ -68,9 +68,11 @@ extension TerminalAccessibilityAuditTests {
         let suffix = literal ? "C A" : #"C界\rA"#
         let script = #"""
             /bin/stty -echo || exit 1
-            size=$(/bin/stty size) || exit 2
+            printf '\033]0;Accessibility fixture\007'
+            IFS= read -r ready && [[ -z "$ready" ]] || exit 2
+            size=$(/bin/stty size) || exit 3
             width=${size##* }
-            printf '\033]0;Accessibility fixture\007%0*d\#(suffix)' "$((width - 2))" 0
+            printf '%0*d\#(suffix)' "$((width - 2))" 0
             IFS= read -r reply && printf '\nfixture received %s\n' "$reply"
             IFS= read -r finish
             """#
@@ -80,6 +82,8 @@ extension TerminalAccessibilityAuditTests {
         let before = board.changeCount
         let app = try launchFixture(
             .copyActivity, script: script, clipboardName: board.name.rawValue)
+        // A scroller change during launch can clip the right margin after the child prints.
+        app.typeKey(.return, modifierFlags: [])
         expectTerminalOutput(literal ? "C A" : "CA", in: app)
         let name = try XCTUnwrap(app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"])
         let find = NSPasteboard(name: NSPasteboard.Name(name))
