@@ -8,7 +8,8 @@ extension TerminalApplicationDelegate {
 
     func activeController(in selection: TerminalWindowSelection) -> TerminalWindowController? {
         if let panel = panePicker?.window, selection.key === panel { return nil }
-        return selection.frontController(in: controllers)
+        return selection.frontCommandWindow(in: controllers)?.windowController
+            as? TerminalWindowController
     }
 
     var canOpenTabFromMenu: Bool { canOpenTab(from: activeController) }
@@ -88,12 +89,23 @@ extension TerminalApplicationDelegate {
             withTitle: "Clear Scrollback", action: #selector(clearScrollback(_:)),
             keyEquivalent: "k"
         ).target = self
+        if copyActivity != nil {
+            edit.addItem(
+                withTitle: "Keep Visible Text", action: #selector(keepVisibleText(_:)),
+                keyEquivalent: "K"
+            ).target = self
+        }
         edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
         return edit
     }
 
     @objc func findInTerminal(_ sender: NSMenuItem) {
-        activeController?.findInTerminal(sender)
+        if let reader = focusedReader { return reader.find(sender) }
+        guard let controller = activeController, controller.canPerformPaneCommands else { return }
+        guard let activity = copyActivity, let action = liveFindAction(sender) else {
+            return controller.findInTerminal(sender)
+        }
+        activity.runtime.measure(action) { (controller.findInTerminal(sender), .dispatched) }
     }
 
     private enum CloseMenuTarget {
@@ -106,7 +118,7 @@ extension TerminalApplicationDelegate {
         let key = selection.key
         guard
             let window = key?.sheetParent ?? key
-                ?? selection.frontController(in: controllers)?.window
+                ?? selection.frontCommandWindow(in: controllers)
         else { return nil }
         if let controller = window.windowController as? TerminalWindowController {
             return controller.canCloseFocusedPane ? .pane(controller) : nil

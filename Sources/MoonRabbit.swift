@@ -47,6 +47,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     var panePicker: TerminalPanePicker?
     var updater: TerminalUpdater?
     var copyActivity: TerminalCopyActivity?
+    lazy var readers = TerminalReadingWindows()
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference

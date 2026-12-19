@@ -14,6 +14,10 @@ extension TerminalApplicationDelegate {
         if let updater { application.addItem(updater.makeMenuItem()) }
         if copyActivity != nil {
             application.addItem(
+                withTitle: "Engine Activity…", action: #selector(showEngineActivity(_:)),
+                keyEquivalent: ""
+            ).target = self
+            application.addItem(
                 withTitle: "Copy Activity…", action: #selector(showCopyActivity(_:)),
                 keyEquivalent: ""
             ).target = self

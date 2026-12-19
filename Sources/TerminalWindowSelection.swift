@@ -15,13 +15,26 @@ struct TerminalWindowSelection {
             ordered: application.orderedWindows)
     }
 
+    // Workspace restoration considers only live terminal windows. Menu commands also
+    // stop at a reader, even when a utility panel or a sheet has the keyboard.
     func frontController(in controllers: [TerminalWindowController])
         -> TerminalWindowController?
     {
+        firstMatch { owner in controllers.first { $0.window === owner } }
+    }
+
+    func frontCommandWindow(in controllers: [TerminalWindowController]) -> NSWindow? {
+        firstMatch { owner in
+            if owner is TerminalReadingWindow { return owner }
+            return controllers.first { $0.window === owner }?.window
+        }
+    }
+
+    private func firstMatch<Value>(_ match: (NSWindow) -> Value?) -> Value? {
         let focused = [key, main].compactMap { $0 }
-        return (focused + ordered).lazy.compactMap { window in
-            let owner = window.sheetParent ?? window
-            return controllers.first { $0.window === owner }
-        }.first
+        for window in focused + ordered {
+            if let result = match(window.sheetParent ?? window) { return result }
+        }
+        return nil
     }
 }

@@ -69,7 +69,7 @@ struct TerminalCopyActivityTests {
     }
 
     @Test
-    func onlyFourTotalsAndThePauseSettingSurviveRelaunch() {
+    func standaloneCountsAndPauseDoNotSynthesizeEvents() {
         let suite = UUID().uuidString
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }

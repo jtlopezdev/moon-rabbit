@@ -10,6 +10,32 @@
 
     extension TerminalWindowTests {
         @Test
+        func copyTotalsRespectPauseAcrossNestedPasteboardCalls() async throws {
+            let fixture = CopyRoutingFixture()
+            defer { fixture.close() }
+            let controller = try #require(fixture.app.delegate.controllers.first)
+            let view = try #require(controller.terminalView as? SystemAppearanceTerminalView)
+            _ = try await fixture.selectOutput(in: view, board: fixture.left)
+            let activity = fixture.activity
+            for startPaused in [true, false] {
+                activity.isPaused = startPaused
+                view.copySelection(recording: activity) { _ in
+                    activity.isPaused = true
+                    activity.isPaused = false
+                    return true
+                }
+                #expect(activity.runtime.events.isEmpty)
+                #expect(activity.count(.writeAccepted) == 0)
+            }
+            view.copySelection(recording: activity) { _ in
+                activity.runtime.clear()
+                return true
+            }
+            #expect(activity.runtime.events.isEmpty)
+            #expect(activity.count(.writeAccepted) == 1)
+        }
+
+        @Test
         func copyReportsSelectionLossBetweenValidationAndDispatch() async throws {
             let fixture = CopyRoutingFixture()
             defer { fixture.close() }

@@ -23,7 +23,15 @@ final class CompositionSessions {
 }
 
 @MainActor
-final class CompositionSession: TerminalSession {
+final class CompositionSession: TerminalReadingSource {
+    var viewport: TerminalViewportCapture = .unavailable
+    private(set) var requestedLimits: [Int] = []
+
+    func captureVisibleText(byteLimit: Int) -> TerminalViewportCapture {
+        requestedLimits.append(byteLimit)
+        return viewport
+    }
+
     private var episodes = AttentionEpisodes()
     let view: NSView
     let minimumViewportSize = CGSize.zero

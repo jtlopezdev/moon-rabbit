@@ -107,8 +107,11 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         case #selector(closeFromMenu(_:)): return canCloseFromMenu
         case #selector(jumpToNextNeedsInput(_:)): return canJumpToNextNeedsInput
         case #selector(showPanePicker(_:)): return canShowPanePicker
-        case #selector(showCopyActivity(_:)): return copyActivityWindow != nil
-        default: return validateTabMenuItem(item) ?? validatePaneMenuItem(item)
+        case #selector(showCopyActivity(_:)), #selector(showEngineActivity(_:)):
+            return copyActivityWindow != nil
+        default:
+            return validateReadingCommand(item) ?? validateTabMenuItem(item)
+                ?? validatePaneMenuItem(item)
         }
     }
 
@@ -126,7 +129,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         case #selector(splitPane(_:)): return activeController?.canSplit == true
         case #selector(focusOtherPane(_:)): return activeController?.canFocusOtherPane == true
         case #selector(resizePane(_:)): return paneResizeTarget(for: item) != nil
-        case #selector(findInTerminal(_:)), #selector(zoomTerminalText(_:)),
+        case #selector(zoomTerminalText(_:)),
             #selector(navigateTerminalHistory(_:)):
             return activeController?.canPerformPaneCommands == true
         default: return validateFocusedTerminalCommand(item)

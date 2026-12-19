@@ -1,7 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Foundation
+import AppKit
 
 extension MoonRabbit {
     #if MOON_RABBIT_EXPERIMENTAL
@@ -39,12 +39,21 @@ extension MoonRabbit {
                 let id = UUID(uuidString: suite),
                 let isolated = UserDefaults(suiteName: id.uuidString)
             else { return nil }
-            return TerminalCopyActivity(defaults: isolated)
+            return TerminalCopyActivity(defaults: isolated, pasteboard: auditClipboard ?? .general)
         #else
             return nil
         #endif
     }
 }
+
+#if MOON_RABBIT_ACCESSIBILITY_TESTS
+    @MainActor
+    var auditClipboard: NSPasteboard? {
+        ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_CLIPBOARD"].map {
+            NSPasteboard(name: NSPasteboard.Name($0))
+        }
+    }
+#endif
 
 func startupLaunchPlan() -> ShellLaunchPlan {
     #if MOON_RABBIT_ACCESSIBILITY_TESTS

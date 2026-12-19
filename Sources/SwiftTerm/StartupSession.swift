@@ -11,10 +11,7 @@ func startupSession(_ frame: CGRect) -> any TerminalSession {
 @MainActor
 func startupSession(_ frame: CGRect, copyActivity: TerminalCopyActivity?) -> any TerminalSession {
     #if MOON_RABBIT_ACCESSIBILITY_TESTS
-        let environment = ProcessInfo.processInfo.environment
-        let clipboard = environment["MOON_RABBIT_AUDIT_CLIPBOARD"].map {
-            NSPasteboard(name: NSPasteboard.Name($0))
-        }
+        let clipboard = auditClipboard
         // Show the requested destination to XCTest without launching an external app.
         let session = SwiftTermSession(
             frame: frame, clipboardPasteboard: clipboard ?? .general,
@@ -24,7 +21,7 @@ func startupSession(_ frame: CGRect, copyActivity: TerminalCopyActivity?) -> any
                 alert.informativeText = url.lastPathComponent
                 alert.runModal()
             })
-        if let name = environment["MOON_RABBIT_AUDIT_FIND"] {
+        if let name = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_FIND"] {
             session.terminal.findPasteboard = NSPasteboard(name: NSPasteboard.Name(name))
         }
     #else

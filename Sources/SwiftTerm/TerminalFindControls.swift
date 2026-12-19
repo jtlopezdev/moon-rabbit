@@ -6,6 +6,7 @@ import SwiftTerm
 
 @MainActor
 final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
+    private let log: TerminalRuntimeLog?
     private let field = NSSearchField()
     private let feedback = TerminalTextLabel.wrapping("")
     private let windowIsKey: @MainActor (NSWindow) -> Bool
@@ -18,10 +19,17 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         set { field.stringValue = newValue }
     }
 
+    // Startup assigns activity after constructing the session. Read it when the bar opens.
+    static func provider(for terminal: SystemAppearanceTerminalView) -> () -> any TerminalFindBar {
+        { [weak terminal] in TerminalFindControls(log: terminal?.copyActivity?.runtime) }
+    }
+
     init(
+        log: TerminalRuntimeLog? = nil,
         windowIsKey: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow },
         announce: @escaping @MainActor (NSWindow, String) -> Void = announceTerminalStatus
     ) {
+        self.log = log
         self.windowIsKey = windowIsKey
         self.announce = announce
         super.init(frame: .zero)
@@ -105,7 +113,7 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
             dismiss()
         case #selector(NSResponder.insertNewline(_:)):
             let backward = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
-            findBarDelegate?.findBar(self, findNext: !backward)
+            navigate(forward: !backward)
         default:
             return false
         }
@@ -154,8 +162,16 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         }
     }
 
-    @objc private func previous() { findBarDelegate?.findBar(self, findNext: false) }
-    @objc private func next() { findBarDelegate?.findBar(self, findNext: true) }
+    private func navigate(forward: Bool) {
+        guard let findBarDelegate else { return }
+        guard let log else { return findBarDelegate.findBar(self, findNext: forward) }
+        log.measure(forward ? .findNext : .findPrevious) {
+            (findBarDelegate.findBar(self, findNext: forward), .dispatched)
+        }
+    }
+
+    @objc private func previous() { navigate(forward: false) }
+    @objc private func next() { navigate(forward: true) }
     @objc private func dismiss() { findBarDelegate?.findBarClose(self) }
 }
 

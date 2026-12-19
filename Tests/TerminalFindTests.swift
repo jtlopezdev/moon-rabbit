@@ -159,18 +159,24 @@ extension TerminalWindowTests {
         return view.subviews.flatMap(visibleFindFeedback)
     }
 
-    @Test
-    func findMenuAndReturnNavigateAndEscapeRestoresPaneFocus() async throws {
-        let app = AppFixture(
-            shellFixture("printf 'q first\\nq second\\nq third\\nfind-ready\\n'; IFS= read -r line")
-        )
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let terminal = controller.terminal
+    var findNavigationPlan: ShellLaunchPlan {
+        shellFixture("printf 'q first\\nq second\\nq third\\nfind-ready\\n'; IFS= read -r line")
+    }
+
+    func findNavigationTerminal(in app: AppFixture) async throws -> LocalProcessTerminalView {
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
         try await waitFor("the Find fixture to print all matches") {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("find-ready")
         }
+        return terminal
+    }
+
+    @Test
+    func findMenuAndReturnNavigateAndEscapeRestoresPaneFocus() async throws {
+        let app = AppFixture(findNavigationPlan)
+        defer { app.close() }
+        let terminal = try await findNavigationTerminal(in: app)
+        let window = try #require(terminal.window)
         try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
@@ -185,7 +191,7 @@ extension TerminalWindowTests {
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
     }
 
-    private func verifyFindNavigation(
+    func verifyFindNavigation(
         field: NSSearchField, editor: NSTextView, terminal: LocalProcessTerminalView,
         app: AppFixture
     ) async throws {

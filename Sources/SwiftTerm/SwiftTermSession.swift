@@ -71,7 +71,7 @@ final class SwiftTermSession: TerminalSession {
         terminal.registerFileDrops()
         terminal.optionAsMetaSide = .left
         terminal.optionAsMetaKeyForFunctionalKeys = true
-        terminal.findBarProvider = { TerminalFindControls() }
+        terminal.findBarProvider = TerminalFindControls.provider(for: terminal)
         clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: clipboardPasteboard, isTargetWindow: isClipboardTarget)
         links = TerminalLinks(terminal: terminal, open: openRelativeFile)

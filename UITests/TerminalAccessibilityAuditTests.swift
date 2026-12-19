@@ -120,11 +120,11 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
 
     @MainActor
     func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws {
-        let fullScreenFrame = systemFullScreenButtonFrame(in: app)
+        let fullScreenFrames = systemFullScreenButtonFrames(in: app)
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         try app.performAccessibilityAudit(for: types) { issue in
-            if self.isSystemAuditIssue(issue, fullScreenFrame: fullScreenFrame) {
+            if self.isSystemAuditIssue(issue, fullScreenFrames: fullScreenFrames) {
                 print("AppKit system element reported: \(issue.compactDescription)")
                 return true
             }
@@ -135,17 +135,16 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func systemFullScreenButtonFrame(in app: XCUIApplication) -> CGRect {
-        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 else {
-            return .null
-        }
-        let button = app.windows.firstMatch.buttons["_XCUI:FullScreenWindow"]
-        return button.exists ? button.frame : .null
+    private func systemFullScreenButtonFrames(in app: XCUIApplication) -> [CGRect] {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 else { return [] }
+        // The app-wide audit also visits the terminal behind a kept reader.
+        return app.windows.buttons.matching(identifier: "_XCUI:FullScreenWindow")
+            .allElementsBoundByIndex.map { $0.frame }
     }
 
     @MainActor
     private func isSystemAuditIssue(
-        _ issue: XCUIAccessibilityAuditIssue, fullScreenFrame: CGRect
+        _ issue: XCUIAccessibilityAuditIssue, fullScreenFrames: [CGRect]
     ) -> Bool {
         guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26,
             let element = issue.element, element.exists, element.label.isEmpty
@@ -155,7 +154,7 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         }
         guard issue.auditType == .parentChild, element.elementType == .group else { return false }
         let frame = element.frame
-        return !frame.isEmpty && fullScreenFrame.contains(frame)
+        return !frame.isEmpty && fullScreenFrames.contains { $0.contains(frame) }
     }
 }
 
