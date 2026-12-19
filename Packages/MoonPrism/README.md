@@ -1,0 +1,91 @@
+<!--
+SPDX-FileCopyrightText: 2026 James Lopez
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# Moon Prism
+
+A headless Swift 6 library for experimenting with terminal interactions. A reader can keep an excerpt while a program keeps writing. A follower needs evidence that the original text survived. The two decisions have different inputs and lifetimes.
+
+## Run independently
+
+With Swift 6 on macOS or Linux, run these commands from the directory containing this package's `Package.swift`. You can copy this directory out of the application repository. The package has no external dependencies and needs no window server, shell session under test or Xcode project.
+
+```sh
+swift build
+swift test
+swift test -c release
+```
+
+Start with [the interaction test](Tests/MoonPrismTests/InteractionTests.swift) to see a repaint that leaves the cursor and text unchanged but ends following.
+
+## Keep and follow
+
+The same two deletions move the watched text and then destroy its first letter. The reader keeps both letters. You can copy this example under [MIT-0](LICENSES/MIT-0.txt).
+
+<!--
+SPDX-SnippetBegin
+SPDX-SnippetCopyrightText: 2026 James Lopez
+SPDX-License-Identifier: MIT-0
+-->
+
+```swift
+import MoonPrism
+
+let screen = try Screen(rows: [Array("ABC".utf8)])
+let start = try screen.stream()
+let watch = try start.board.watch(row: 0, columns: 1..<3)
+let sample = String(decoding: start.board.rows[0][1..<3], as: UTF8.self)
+let reading = Reading.capture(sample, byteLimit: 2)
+
+let shift = try screen.feed(Array("\u{1b}[P".utf8), from: start)
+let moved = watch.follow(to: shift.state.board.at, via: shift.edits)
+let remove = try screen.feed(Array("\u{1b}[P".utf8), from: shift.state)
+let outcome = watch.follow(to: remove.state.board.at, via: shift.edits + remove.edits)
+
+if case .live(let span) = moved { print(span.columns) }  // 0..<2
+if case .lost(let edit) = outcome { print(edit.to.depth) }  // 2
+if case .retained(let value) = reading { print(value.text) }  // BC
+```
+
+<!-- SPDX-SnippetEnd -->
+
+The host supplies one projected string. Capture preserves exact Unicode spelling including whitespace, distinguishes nil and empty, and refuses oversized samples whole. Its byte budget measures UTF-8 content after projection. The reader owns selection and search. A reading carries no reference to a live process, screen or action.
+
+## What can be replayed?
+
+- A `Screen` serially assigns distinct identities to accepted edits. Keep it with one owner. A saved `StreamState` carries the board, cursor, wrapping mode, pending wrap and partial parser state needed to continue on that screen. Feed the same parent twice to create siblings. Each intentional write creates a new edit.
+- Supply the same inputs in the same order to a fresh screen to reproduce rows, node numbers and ordered events. Cuts are scoped to the issuing screen. Node numbers alone cannot join histories. Depth counts edits on one branch.
+- Supply a complete path to `Watch.follow`. It returns the surviving range, the first destructive edit, or the first gap in the evidence. A matching glyph written over the original still destroys that occurrence. Keep paths only for the intervals you need. A caller can advance a watch step by step. With several active watches, compute `let path = step.edits` once per step and share that value. Accessing the property separately for each watch repeats the filtering work.
+- The host chooses when to invoke an action between bytes. Consume `StreamStep.events` in order. Replies are proposed bytes. The engine never writes to a process. Replaying a result should not send duplicate replies. If a branch changes a reply, subsequent child output is an external assumption.
+
+## Supported grammar
+
+Boards are nonempty rectangles of printable ASCII bytes. API coordinates are zero-based. Column ranges are half-open. The direct edit API and the incremental parser share one board implementation.
+
+| Input | Effect |
+|---|---|
+| Printable ASCII | Write one cell and advance. The wrapping mode controls the right margin |
+| CR | Return to column zero |
+| LF | Move down one row, scrolling at the bottom. Keep the column |
+| `ESC [ r ; c H` | Address an in-bounds cursor using positive decimal coordinates starting at one, without leading zeros |
+| `ESC [ 2 K` | Erase the current row |
+| `ESC [ M` | Delete the top row when on row zero |
+| `ESC [ P` | Delete one character and fill the rightmost cell with a space |
+| `ESC [ 6 n` | Emit a cursor report at that point in the event stream |
+
+Use `screen.stream()` for the default `.saturating` mode. Additional writes at the right margin overwrite that cell. With `screen.stream(wrap: .delayed)`, writing the last cell sets `state.wrapPending`. The next printable byte starts at column zero on the next line. Moving to the last column alone never arms a wrap. Cursor reports use the visible position and leave the pending wrap intact, as do empty chunks and partial sequences. CR, LF, cursor addressing, erase and both deletions cancel it.
+
+Scrolling emits a `.deleteTopRow` edit that moves all surviving rows up and inserts a blank bottom row. A wrapped write at the bottom therefore emits two edits, scroll then put. The [multiline tests](Tests/MoonPrismTests/MultilineTests.swift) follow a path through both edits and beyond the top of the screen. Supply the complete path for the interval being checked, even when a scroll leaves the displayed text unchanged. Discarding an older interval means a later query across it may return `.unknown`.
+
+Spaces between control sequence tokens are for readability. LF and CR are accepted only between completed instructions. A valid prefix can end anywhere. A malformed or unsupported chunk throws and commits no edits or replies for that call. Prior successful calls stand, so chunk invariance applies to supported streams only. Temporary storage grows with edits and replies in the supplied chunk.
+
+This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no scrollback, soft-wrap metadata, resizing, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
+
+## Origin and license
+
+Moon Prism continues the original Swift experiment from `terminal-engine` at commit `4e1ff385e8f9392f48ab71cf187cccfc962c2185` (multiline execution), following `a217aba7f3cd61e0b5c5839b5a7e14d60f458144` (first implementation). The import renamed `TerminalEngine` and its tests and split operations to meet the host repository's lint rules. Use those original revisions for historical studies that import `TerminalEngine`. Develop new capabilities here in `Packages/MoonPrism`. Moon Rabbit still uses SwiftTerm for live sessions.
+
+Copyright (c) 2026 James Lopez. The original experiment had no license file. This distribution places the package, tests and documentation under the [Mozilla Public License 2.0](LICENSE) (`MPL-2.0`), except for the marked Swift example above. The standard MPL secondary license provisions apply.
+
+Contributions follow the license of the files or marked example they change. Preserve notices and verify permission before moving code across this boundary. Keep GPL-only application and adapter code outside the package. See the [engineering guidance](AGENTS.md) and [Mozilla's distribution FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/).

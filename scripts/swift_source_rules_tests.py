@@ -89,6 +89,34 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("(app_dependency_import)", result.stderr)
 
+    def test_moon_prism_imports_stay_headless_even_in_inactive_branches(self):
+        package = "Packages/MoonPrism"
+        for folder in ("Sources/MoonPrism", "Tests/MoonPrismTests"):
+            for declaration in (
+                "import MoonRabbit", "@testable import SwiftTerm",
+                "#if os(macOS)\nimport class AppKit.NSWindow\n#endif",
+                "import `SwiftUI`", "import Cocoa",
+            ):
+                with self.subTest(folder=folder, declaration=declaration):
+                    self.rejects(declaration, "prism_import", directory=f"{package}/{folder}")
+        self.rejects("import Testing", "prism_import", directory=f"{package}/Sources/MoonPrism")
+        result = self.check("import AppKit", directory=package, filename="Package.swift")
+        self.assertIn("(prism_import)", result.stderr)
+
+    def test_moon_prism_has_serial_state_but_no_shared_mutation_or_implicit_inputs(self):
+        library = "Packages/MoonPrism/Sources/MoonPrism"
+        self.rejects("enum State { static var node = 0 }", "shared_mutation", directory=library)
+        self.rejects("let next = Int.random(in: 1...9)", "policy_effect", directory=library)
+        for folder, filename, source in (
+            (library, "Screen.swift", "import Swift\nfinal class Screen { var node = 0 }"),
+            ("Packages/MoonPrism/Tests/MoonPrismTests", "ScreenTests.swift",
+             "import Testing\n@testable import MoonPrism"),
+            ("Packages/MoonPrism", "Package.swift", "import PackageDescription"),
+        ):
+            with self.subTest(folder=folder):
+                result = self.check(source, directory=folder, filename=filename)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_clock_randomness_and_platform_singletons_stay_at_the_boundary(self):
         for expression in (
             "Date()", "Foundation.Date()", "Date.init()", "Date.now", "Foundation.Date.now",

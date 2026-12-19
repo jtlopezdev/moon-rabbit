@@ -135,8 +135,9 @@ SWIFT
         case "$path" in
             Sources/*) has_source=true ;;
             Tests/*) has_tests=true ;;
+            Packages/MoonPrism/Package.swift|Packages/MoonPrism/Sources/MoonPrism/*|Packages/MoonPrism/Tests/MoonPrismTests/*) ;;
             Package.swift|UITests/*|scripts/latency/*|scripts/quality/*) ;;
-            *) fail "Place first-party Swift files under Sources/, Tests/, UITests/, or scripts/, or in Package.swift: $path" ;;
+            *) fail "Place first-party Swift files under Sources/, Tests/, UITests/, scripts/, Packages/MoonPrism/ targets, or in Package.swift: $path" ;;
         esac
         files+=("$root/$path")
         if [[ "$path" == Sources/Policy/* ]]; then policy_files+=("$root/$path"); fi

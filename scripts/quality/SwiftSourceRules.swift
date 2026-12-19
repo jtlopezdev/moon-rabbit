@@ -14,9 +14,9 @@ enum SwiftSourceRules {
             exit(2)
         }
 
-        let sourceDirectory = URL(filePath: root).standardizedFileURL.path + "/Sources/"
+        let directory = URL(filePath: root).standardizedFileURL.path + "/"
         let issues = try arguments.dropFirst().flatMap { path in
-            try diagnostics(for: URL(filePath: path).standardizedFileURL, under: sourceDirectory)
+            try diagnostics(for: URL(filePath: path).standardizedFileURL, under: directory)
         }
         for issue in issues {
             FileHandle.standardError.write(Data("\(issue)\n".utf8))
@@ -24,11 +24,10 @@ enum SwiftSourceRules {
         if !issues.isEmpty { exit(1) }
     }
 
-    private static func diagnostics(for file: URL, under sourceDirectory: String) throws -> [String]
-    {
+    private static func diagnostics(for file: URL, under root: String) throws -> [String] {
         let source = Parser.parse(source: try String(contentsOf: file, encoding: .utf8))
         let visitor = SourceRuleVisitor(
-            file: file.path, source: source, sourceDirectory: sourceDirectory)
+            file: file.path, source: source, root: root)
         visitor.walk(source)
         return visitor.issues
     }
@@ -40,13 +39,16 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     private let file: String
     private let locations: SourceLocationConverter
     private let sourceDirectory: String
+    private let prism: PrismTarget?
     private let isAppSource: Bool
     private let isPolicy: Bool
+    private var checksEffects: Bool { isPolicy || prism == .library }
     private(set) var issues: [String] = []
 
-    init(file: String, source: SourceFileSyntax, sourceDirectory: String) {
+    init(file: String, source: SourceFileSyntax, root: String) {
         self.file = file
-        self.sourceDirectory = sourceDirectory
+        sourceDirectory = root + "Sources/"
+        prism = PrismTarget(file: file, root: root)
         locations = SourceLocationConverter(fileName: file, tree: source)
         isAppSource = file.hasPrefix(sourceDirectory)
         isPolicy = file.hasPrefix(sourceDirectory + "Policy/")
@@ -55,7 +57,9 @@ private final class SourceRuleVisitor: SyntaxVisitor {
 
     override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
         guard let module = node.path.first?.name.name else { return .visitChildren }
-        if isPolicy, !Self.policyModules.contains(module) {
+        if let prism, !prism.permits(module) {
+            report("Keep Moon Prism independent of \(module).", .prismImport, at: node)
+        } else if isPolicy, !Self.policyModules.contains(module) {
             report("Pass data into policy from \(module) at the boundary.", .policyImport, at: node)
         } else if isAppSource, let expectedOwner = misplacedImportOwner(of: module) {
             report("Import \(module) only in \(expectedOwner).", .appDependencyImport, at: node)
@@ -90,8 +94,8 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
-        if isAppSource, node.allowsSharedMutation {
-            report("Give mutable app state an instance owner.", .sharedMutation, at: node)
+        if isAppSource || prism == .library, node.allowsSharedMutation {
+            report("Give mutable state an instance owner.", .sharedMutation, at: node)
         }
         return .visitChildren
     }
@@ -117,7 +121,7 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
+        if checksEffects, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
         return .visitChildren
     }
 
@@ -127,7 +131,7 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
+        if checksEffects, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
         if node.hasBlankAccessibleName { reportBlankName(at: node) }
         if node.hasInvalidAccessibilityAnnouncement {
             report(
@@ -138,7 +142,7 @@ private final class SourceRuleVisitor: SyntaxVisitor {
     }
 
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-        if isPolicy, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
+        if checksEffects, PolicyEffects.readsPlatformState(node) { reportEffect(at: node) }
         return .visitChildren
     }
 
@@ -200,6 +204,31 @@ private enum SourceRule: String {
     case policyEffect = "policy_effect"
     case policyImport = "policy_import"
     case policyReferenceType = "policy_reference_type"
+    case prismImport = "prism_import"
     case sharedMutation = "shared_mutation"
     case uncheckedConcurrency = "unchecked_concurrency"
+}
+
+private enum PrismTarget {
+    case manifest, library, tests
+
+    init?(file: String, root: String) {
+        let package = root + "Packages/MoonPrism/"
+        guard file.hasPrefix(package) else { return nil }
+        if file.hasPrefix(package + "Sources/") {
+            self = .library
+        } else if file.hasPrefix(package + "Tests/") {
+            self = .tests
+        } else {
+            self = .manifest
+        }
+    }
+
+    func permits(_ module: String) -> Bool {
+        switch self {
+        case .manifest: module == "PackageDescription" || module == "Swift"
+        case .library: module == "Swift"
+        case .tests: ["Swift", "Testing", "MoonPrism"].contains(module)
+        }
+    }
 }

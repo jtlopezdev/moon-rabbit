@@ -1,0 +1,138 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+/// Invalid input leaves the board and the owner's next node number unchanged.
+public enum ScreenError: Error, Equatable {
+    case invalidShape, invalidByte, invalidAddress, foreignScreen, exhausted
+}
+
+/// An edit on zero-based cells. Printing is limited to printable ASCII.
+public enum ScreenOperation: Sendable, Equatable {
+    case put(row: Int, column: Int, byte: UInt8)
+    /// Shift the suffix left one cell and insert a new space at the end.
+    case deleteCharacter(row: Int, column: Int)
+    /// Replace every cell in the row with a fresh space.
+    case erase(row: Int)
+    /// Shift all remaining rows up and append one blank row.
+    case deleteTopRow
+}
+
+private final class Scope: Sendable {}
+
+/// A point in one screen's edit history. Equal contents do not imply equal cuts.
+public struct Cut: Sendable, Equatable {
+    fileprivate let scope: Scope
+    /// Allocated in commit order across all branches of this screen.
+    public let node: UInt64
+    /// Number of edits from the initial board along this branch.
+    public let depth: UInt64
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scope === rhs.scope && lhs.node == rhs.node
+    }
+}
+
+/// Evidence issued by the screen for exactly one applied operation.
+public struct Edit: Sendable, Equatable {
+    public let from: Cut
+    public let to: Cut
+    public let operation: ScreenOperation
+
+    fileprivate init(from: Cut, to: Cut, operation: ScreenOperation) {
+        self.from = from
+        self.to = to
+        self.operation = operation
+    }
+}
+
+/// A nonempty rectangular value. A saved board can start a new branch.
+public struct Board: Sendable, Equatable {
+    public fileprivate(set) var rows: [[UInt8]]
+    public fileprivate(set) var at: Cut
+    public var rowCount: Int { rows.count }
+    public var columnCount: Int { rows[0].count }
+
+    fileprivate init(rows: [[UInt8]], at: Cut) {
+        self.rows = rows
+        self.at = at
+    }
+
+    fileprivate mutating func advance(_ operation: ScreenOperation, node: UInt64) throws -> Edit {
+        switch operation {
+        case .put(let row, let column, let byte):
+            try validate(row: row, column: column)
+            guard (32...126).contains(byte) else { throw ScreenError.invalidByte }
+            rows[row][column] = byte
+        case .deleteCharacter(let row, let column):
+            try validate(row: row, column: column)
+            rows[row].remove(at: column)
+            rows[row].append(32)
+        case .erase(let row):
+            try validate(row: row)
+            rows[row] = Array(repeating: 32, count: columnCount)
+        case .deleteTopRow:
+            let width = columnCount
+            rows.removeFirst()
+            rows.append(Array(repeating: 32, count: width))
+        }
+        let from = at
+        at = Cut(scope: from.scope, node: node, depth: from.depth + 1)
+        return Edit(from: from, to: at, operation: operation)
+    }
+
+    private func validate(row: Int) throws {
+        guard rows.indices.contains(row) else { throw ScreenError.invalidAddress }
+    }
+
+    private func validate(row: Int, column: Int) throws {
+        try validate(row: row)
+        guard rows[row].indices.contains(column) else { throw ScreenError.invalidAddress }
+    }
+}
+
+/// Serial owner of one edit history. Retain only the boards and paths you need.
+public final class Screen {
+    public let initial: Board
+    private var lastNode: UInt64 = 0
+
+    /// Accept equal-width, nonempty rows of printable ASCII.
+    public init(rows: [[UInt8]]) throws {
+        guard let first = rows.first, !first.isEmpty, rows.allSatisfy({ $0.count == first.count })
+        else {
+            throw ScreenError.invalidShape
+        }
+        guard rows.joined().allSatisfy({ (32...126).contains($0) }) else {
+            throw ScreenError.invalidByte
+        }
+        initial = Board(rows: rows, at: Cut(scope: Scope(), node: 0, depth: 0))
+    }
+
+    /// Each successful call creates a distinct child, even for an identical write.
+    public func apply(_ operation: ScreenOperation, to board: Board) throws -> (
+        board: Board, edit: Edit
+    ) {
+        let result = try apply([operation], to: board)
+        return (result.board, result.edits[0])
+    }
+
+    func requireOwned(_ board: Board) throws {
+        guard board.at.scope === initial.at.scope else { throw ScreenError.foreignScreen }
+    }
+
+    // The parser commits once per chunk. Reserve node numbers only after validation.
+    func apply(_ operations: [ScreenOperation], to board: Board) throws -> (
+        board: Board, edits: [Edit]
+    ) {
+        try requireOwned(board)
+        guard UInt64(operations.count) <= UInt64.max - lastNode else { throw ScreenError.exhausted }
+
+        var next = board
+        var node = lastNode
+        let edits = try operations.map { operation in
+            node += 1
+            return try next.advance(operation, node: node)
+        }
+        lastNode = node
+        return (next, edits)
+    }
+}

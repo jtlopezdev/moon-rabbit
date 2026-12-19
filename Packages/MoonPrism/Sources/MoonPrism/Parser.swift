@@ -1,0 +1,84 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+enum Instruction {
+    case print(UInt8)
+    case move(CursorMotion)
+    case edit(ScreenChange)
+    case report
+}
+
+enum CursorMotion {
+    case carriageReturn, lineFeed
+    case position(Int, Int)
+}
+
+enum ScreenChange {
+    case erase, deleteTopRow, deleteCharacter
+}
+
+/// Recognize just the trial grammar. Keep a bounded prefix even across long feeds.
+enum Parser: Sendable {
+    case ground, escape, csi
+    case number(Int)
+    case separator(Int)
+    case address(Int, Int)
+
+    typealias Transition = (parser: Parser, instruction: Instruction?)
+
+    func accepting(_ byte: UInt8) -> Transition? {
+        switch self {
+        case .ground: return groundByte(byte)
+        case .escape: return byte == UInt8(ascii: "[") ? (.csi, nil) : nil
+        case .csi: return controlByte(byte)
+        case .number(let value): return parameterByte(byte, after: value)
+        case .separator, .address: return columnByte(byte)
+        }
+    }
+
+    private func groundByte(_ byte: UInt8) -> Transition? {
+        switch byte {
+        case 32...126: return (.ground, .print(byte))
+        case 10: return (.ground, .move(.lineFeed))
+        case 13: return (.ground, .move(.carriageReturn))
+        case 27: return (.escape, nil)
+        default: return nil
+        }
+    }
+
+    private func controlByte(_ byte: UInt8) -> Transition? {
+        switch byte {
+        case 49...57: return (.number(Int(byte - 48)), nil)
+        case UInt8(ascii: "M"): return (.ground, .edit(.deleteTopRow))
+        case UInt8(ascii: "P"): return (.ground, .edit(.deleteCharacter))
+        default: return nil
+        }
+    }
+
+    private func parameterByte(_ byte: UInt8, after value: Int) -> Transition? {
+        switch (value, byte) {
+        case (_, 48...57): return append(byte, to: value).map { (.number($0), nil) }
+        case (2, UInt8(ascii: "K")): return (.ground, .edit(.erase))
+        case (6, UInt8(ascii: "n")): return (.ground, .report)
+        case (_, UInt8(ascii: ";")): return (.separator(value), nil)
+        default: return nil
+        }
+    }
+
+    private func columnByte(_ byte: UInt8) -> Transition? {
+        switch (self, byte) {
+        case (.separator(let row), 49...57): return (.address(row, Int(byte - 48)), nil)
+        case (.address(let row, let column), 48...57):
+            return append(byte, to: column).map { (.address(row, $0), nil) }
+        case (.address(let row, let column), UInt8(ascii: "H")):
+            return (.ground, .move(.position(row - 1, column - 1)))
+        default: return nil
+        }
+    }
+
+    private func append(_ byte: UInt8, to value: Int) -> Int? {
+        let digit = Int(byte - 48)
+        guard value <= (Int.max - digit) / 10 else { return nil }
+        return value * 10 + digit
+    }
+}
