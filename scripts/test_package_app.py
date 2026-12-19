@@ -109,7 +109,8 @@ class PackageAppTests(unittest.TestCase):
     def commit_fixture(self, directory):
         self.git(directory, "init", "--quiet", "--template=")
         self.git(directory, "add", ".")
-        self.git(directory, "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
+        # Detached maintenance can repack objects while the temporary checkout is being removed.
+        self.git(directory, "-c", "maintenance.auto=false", "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
         return self.git(directory, "rev-parse", "HEAD").strip()
 
     def package(self, archive=None):
