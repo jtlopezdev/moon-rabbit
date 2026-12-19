@@ -2,34 +2,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import CoreGraphics
-import XCTest
+import Testing
 
-final class SheetTextContrastTests: XCTestCase {
-    func testUsesUnroundedSRGBContrastInBothAppearances() throws {
+struct SheetTextContrastTests {
+    @Test
+    func usesUnroundedSRGBContrastInBothAppearances() throws {
         let dark = try sample(background: 0, ink: 255)
-        XCTAssertEqual(dark.minimumRatio, 21, accuracy: 0.001)
-        XCTAssertTrue(dark.passes)
-        XCTAssertTrue(try sample(background: 255, ink: 118).passes)
-        XCTAssertFalse(try sample(background: 255, ink: 119).passes)
-        XCTAssertFalse(try sample(background: 128, ink: 235).passes)
+        #expect(abs(dark.minimumRatio - 21) <= 0.001)
+        #expect(dark.passes)
+        #expect(try sample(background: 255, ink: 118).passes)
+        #expect(try !sample(background: 255, ink: 119).passes)
+        #expect(try !sample(background: 128, ink: 235).passes)
     }
 
-    func testUsesTheLessFavorableInteriorBackground() throws {
+    @Test
+    func usesTheLessFavorableInteriorBackground() throws {
         let image = try bitmap { context in
             fill(CGRect(x: 0, y: 1, width: 40, height: 8), gray: 246, in: context)
             fill(CGRect(x: 2, y: 2, width: 30, height: 6), gray: 118, in: context)
         }
-        let result = try XCTUnwrap(SheetTextContrast(image, text: "Interior"))
-        XCTAssertEqual(result.minimumRatio, 4.203, accuracy: 0.001)
-        XCTAssertFalse(result.passes)
+        let result = try #require(SheetTextContrast(image, text: "Interior"))
+        #expect(abs(result.minimumRatio - 4.203) <= 0.001)
+        #expect(!result.passes)
     }
 
-    func testRejectsMissingWrappedLinesAndTotals() throws {
+    @Test
+    func rejectsMissingWrappedLinesAndTotals() throws {
         let wrapped = try bitmap(height: 18) { context in
             fill(CGRect(x: 2, y: 10, width: 30, height: 6), gray: 0, in: context)
             fill(CGRect(x: 2, y: 2, width: 30, height: 6), gray: 248, in: context)
         }
-        XCTAssertNil(SheetTextContrast(wrapped, text: "Wrapped explanation"))
+        #expect(SheetTextContrast(wrapped, text: "Wrapped explanation") == nil)
         // Two introductory lines, a blank line, then four individual totals.
         let text = "Wrapped introduction\n\nFirst\nSecond\nThird\nLast"
         for missing in [nil, 2, 18, 42, 50] {
@@ -39,17 +42,19 @@ final class SheetTextContrastTests: XCTestCase {
                     fill(line, gray: y == missing ? 248 : 0, in: context)
                 }
             }
-            XCTAssertEqual(SheetTextContrast(image, text: text)?.passes == true, missing == nil)
+            let passes = SheetTextContrast(image, text: text)?.passes == true
+            #expect(passes == (missing == nil), "Missing y = \(String(describing: missing))")
         }
     }
 
-    func testEveryLineAndSeparatedRunNeedsLegibleStrokes() throws {
+    @Test
+    func everyLineAndSeparatedRunNeedsLegibleStrokes() throws {
         let good = CGRect(x: 2, y: 2, width: 22, height: 5)
         let missing = try bitmap { context in
             fill(good, gray: 0, in: context)
             fill(CGRect(x: 27, y: 2, width: 10, height: 5), gray: 248, in: context)
         }
-        XCTAssertNil(SheetTextContrast(missing, text: "Rename Tab"))
+        #expect(SheetTextContrast(missing, text: "Rename Tab") == nil)
         for faint in [
             CGRect(x: 27, y: 2, width: 10, height: 5),
             CGRect(x: 2, y: 10, width: 10, height: 5),
@@ -58,44 +63,47 @@ final class SheetTextContrastTests: XCTestCase {
                 fill(good, gray: 0, in: context)
                 fill(faint, gray: 180, in: context)
             }
-            let result = try XCTUnwrap(SheetTextContrast(image, text: "Two runs"))
-            XCTAssertFalse(result.passes)
+            let result = try #require(SheetTextContrast(image, text: "Two runs"))
+            #expect(!result.passes)
         }
     }
 
-    func testOutliersCannotRescueFaintText() throws {
+    @Test
+    func outliersCannotRescueFaintText() throws {
         let image = try bitmap { context in
             fill(CGRect(x: 2, y: 2, width: 20, height: 6), gray: 180, in: context)
             fill(CGRect(x: 4, y: 2, width: 1, height: 6), gray: 0, in: context)
         }
-        XCTAssertFalse(try XCTUnwrap(SheetTextContrast(image, text: "Faint")).passes)
+        let result = try #require(SheetTextContrast(image, text: "Faint"))
+        #expect(!result.passes)
     }
 
-    func testRejectsMissingInkLinesAndAmbiguousBackgrounds() throws {
+    @Test
+    func rejectsMissingInkLinesAndAmbiguousBackgrounds() throws {
         let stroke = CGRect(x: 2, y: 3, width: 20, height: 5)
         let label = try bitmap { fill(stroke, gray: 0, in: $0) }
-        XCTAssertNil(SheetTextContrast(label, text: "Heading\nMissing"))
+        #expect(SheetTextContrast(label, text: "Heading\nMissing") == nil)
         let blank = try bitmap()
-        XCTAssertNil(SheetTextContrast(blank, text: "Blank"))
+        #expect(SheetTextContrast(blank, text: "Blank") == nil)
         let speck = try bitmap { fill(CGRect(x: 4, y: 4, width: 1, height: 1), gray: 0, in: $0) }
-        XCTAssertNil(SheetTextContrast(speck, text: "Missing"))
+        #expect(SheetTextContrast(speck, text: "Missing") == nil)
         let uneven = try bitmap { context in
             fill(stroke, gray: 0, in: context)
             fill(CGRect(x: 0, y: 0, width: 40, height: 1), gray: 150, in: context)
         }
-        XCTAssertNil(SheetTextContrast(uneven, text: "Uneven"))
+        #expect(SheetTextContrast(uneven, text: "Uneven") == nil)
         let transparent = try bitmap { context in
             fill(stroke, gray: 0, in: context)
             context.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
         }
-        XCTAssertNil(SheetTextContrast(transparent, text: "Transparent"))
+        #expect(SheetTextContrast(transparent, text: "Transparent") == nil)
     }
 
     private func sample(background: Int, ink: Int) throws -> SheetTextContrast {
         let image = try bitmap(background: background) { context in
             fill(CGRect(x: 2, y: 2, width: 30, height: 6), gray: ink, in: context)
         }
-        return try XCTUnwrap(SheetTextContrast(image, text: "Sample"))
+        return try #require(SheetTextContrast(image, text: "Sample"))
     }
 
     private func bitmap(
@@ -103,14 +111,14 @@ final class SheetTextContrastTests: XCTestCase {
     ) throws
         -> CGImage
     {
-        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        let context = try XCTUnwrap(
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(
             CGContext(
                 data: nil, width: 40, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                 space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         fill(CGRect(x: 0, y: 0, width: 40, height: height), gray: background, in: context)
         draw(context)
-        return try XCTUnwrap(context.makeImage())
+        return try #require(context.makeImage())
     }
 
     private func fill(_ rect: CGRect, gray: Int, in context: CGContext) {

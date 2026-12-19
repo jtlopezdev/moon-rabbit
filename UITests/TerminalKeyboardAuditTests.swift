@@ -32,9 +32,7 @@ extension TerminalAccessibilityAuditTests {
     private func replaceUnmatchedQuery(in app: XCUIApplication, beside left: XCUIElement) throws {
         let name = try XCTUnwrap(app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"])
         let board = NSPasteboard(name: NSPasteboard.Name(name))
-        app.typeKey("f", modifierFlags: .command)
-        let search = app.searchFields["Find in Terminal"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = openFind(in: app)
         XCTAssertLessThan(left.frame.maxX, search.frame.minX)
         app.typeText("zzzz")
         XCTAssertEqual(search.value as? String, "zzzz")
@@ -75,9 +73,7 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement() throws {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
+        let app = try launchBlockedTerminal()
         app.typeKey("t", modifierFlags: .command)
         let tabs = app.tabGroups.firstMatch.tabs
         let first = tabs.element(boundBy: 0)
@@ -124,7 +120,7 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func testEscapeFromCloseConfirmationPreservesWaitingInput() throws {
-        let app = try launchWaitingTerminal()
+        let app = try launchTerminalWithPartialInput()
         app.typeKey("w", modifierFlags: .command)
         let sheet = try closeConfirmation(in: app)
         app.typeKey(.escape, modifierFlags: [])
@@ -133,7 +129,7 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func testReleaseOutsideCloseKeepsTheTerminalAndItsInput() throws {
-        let app = try launchWaitingTerminal()
+        let app = try launchTerminalWithPartialInput()
         let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow]
         let middle = CGVector(dx: 0.5, dy: 0.5)
         XCTAssertTrue(close.isHittable)
@@ -155,10 +151,8 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func launchWaitingTerminal() throws -> XCUIApplication {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
+    private func launchTerminalWithPartialInput() throws -> XCUIApplication {
+        let app = try launchBlockedTerminal()
         app.typeText("cancel")
         expectTerminalOutput("cancel", in: app)
         expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
