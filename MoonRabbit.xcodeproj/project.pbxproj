@@ -9,6 +9,7 @@
 		100000000000000000000007 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000061; };
 		10000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000066; };
 		10000000000000000000000B /* AppKitTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000068; };
+		10000000000000000000000C /* MoonPrism in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000073; };
 
 		100000000000000000000016 /* MoonRabbit.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Resources/MoonRabbit.icon; sourceTree = "<group>"; };
 		100000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Quality.xcconfig; sourceTree = "<group>"; };
@@ -53,7 +54,7 @@
 		100000000000000000000031 /* Application link phase */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = (100000000000000000000007, 10000000000000000000000A);
+			files = (100000000000000000000007, 10000000000000000000000A, 10000000000000000000000C);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		100000000000000000000032 /* Test source phase */ = {
@@ -116,7 +117,7 @@
 			developmentRegion = en;
 			knownRegions = (en, Base);
 			mainGroup = 100000000000000000000020;
-			packageReferences = (100000000000000000000060, 100000000000000000000065, 100000000000000000000067);
+			packageReferences = (100000000000000000000060, 100000000000000000000065, 100000000000000000000067, 100000000000000000000072);
 			productRefGroup = 100000000000000000000024;
 			projectDirPath = "";
 			projectRoot = "";
@@ -130,7 +131,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (100000000000000000000021);
 			name = MoonRabbit;
-			packageProductDependencies = (100000000000000000000061, 100000000000000000000066);
+			packageProductDependencies = (100000000000000000000061, 100000000000000000000066, 100000000000000000000073);
 			productName = "Moon Rabbit";
 			productReference = 100000000000000000000018;
 			productType = "com.apple.product-type.application";
@@ -226,6 +227,8 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				/* Xcode links package objects even with no imports. Keep the trial out of Release. */
+				EXCLUDED_SOURCE_FILE_NAMES = MoonPrism.o;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/MoonRabbit-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit";
@@ -306,6 +309,15 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 100000000000000000000060;
 			productName = SwiftTerm;
+		};
+		100000000000000000000072 /* MoonPrism package */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/MoonPrism;
+		};
+		100000000000000000000073 /* MoonPrism product */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 100000000000000000000072;
+			productName = MoonPrism;
 		};
 		100000000000000000000062 /* Project Accessibility */ = {
 			isa = XCBuildConfiguration;

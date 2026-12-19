@@ -1,10 +1,42 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Foundation
+import AppKit
+import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test
+    func startupRoutesBothTerminalsToTheApplicationCopyActivity() throws {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let delegate = MoonRabbit.startupDelegate(
+            defaults: defaults, legacyDomain: UUID().uuidString)
+        let first = delegate.makeTerminalTab(nil)
+        defer { first.window?.close() }
+        let second = delegate.makeTerminalTab(nil)
+        defer { second.window?.close() }
+        for controller in [first, second] {
+            let view = try #require(controller.terminalView as? SystemAppearanceTerminalView)
+            #expect(view.copyActivity === delegate.copyActivity)
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            view.selectionPasteboard = board
+            view.feed(text: "hello")
+            view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 5, row: 0))
+            view.copy(NSMenuItem())
+            #expect(board.data(forType: .string) == Data("hello".utf8))
+        }
+        #if MOON_RABBIT_EXPERIMENTAL
+            #expect(delegate.copyActivity?.count(.writeAccepted) == 2)
+        #else
+            #expect(delegate.copyActivity == nil)
+        #endif
+    }
+}
 
 @MainActor
 struct TerminalCopyActivityTests {

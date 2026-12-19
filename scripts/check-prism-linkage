@@ -1,0 +1,28 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+executable="$1"
+configuration="$2"
+log="$3"
+
+# Inspect what survived the link, not the package build products or imports.
+# Keep one host symbol as evidence that the binary is still inspectable.
+xcrun nm -jU "$executable" | xcrun swift-demangle --compact | LC_ALL=C awk '
+    /(^|[^[:alnum:]_.])MoonRabbit\./ && !host { host = 1; print }
+    /(^|[^[:alnum:]_.])MoonPrism\./ { print "defined:", $0 }
+    END { if (!host) { print "error: No defined Moon Rabbit symbols." > "/dev/stderr"; exit 1 } }
+' > "$log"
+
+# A dynamically linked package can have no definitions in the app itself.
+xcrun otool -L "$executable" | tail -n +2 >> "$log"
+LC_ALL=C awk -v configuration="$configuration" '
+    /^defined:/ || /[[:space:]\/](lib)?MoonPrism[.\/[:space:]]/ { prism = 1 }
+    END {
+        if ((configuration == "Release" && !prism) || (configuration == "Experimental" && prism)) exit 0
+        print "error: Expected Moon Prism linkage only in Experimental. Check " configuration " at " FILENAME "." > "/dev/stderr"
+        exit 1
+    }
+' "$log"

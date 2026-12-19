@@ -11,8 +11,19 @@ final class SystemAppearanceTerminalView: LocalProcessTerminalView {
     private(set) lazy var inputTargets = TerminalInputTargets(
         foregroundJob: process.makeForegroundJobReader())
     weak var links: TerminalLinks?
+    var copyActivity: TerminalCopyActivity?
     var onClipboardWrite: (@MainActor (Data) -> Void)?
     var onLinkRequest: (@MainActor (TerminalLinkRequest) -> Bool)?
+
+    #if DEBUG || MOON_RABBIT_EXPERIMENTAL || MOON_RABBIT_ACCESSIBILITY_TESTS
+        override func copy(_ sender: Any) {
+            guard let copyActivity else { return super.copy(sender) }
+            copySelection(recording: copyActivity) { [selectionPasteboard] text in
+                selectionPasteboard.clearContents()
+                return selectionPasteboard.setString(text, forType: .string)
+            }
+        }
+    #endif
 
     override func clipboardCopy(source: TerminalView, content: Data) {
         onClipboardWrite?(content)

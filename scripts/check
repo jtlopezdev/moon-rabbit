@@ -193,10 +193,17 @@ check_host() {
     # Substitute the session factory only for type checking. Keep the actual
     # entry point and app delegate in the host and expose only framework imports.
     cat > "$results/HostFactory.swift" <<'SWIFT'
+import CoreGraphics
 #if canImport(SwiftTerm)
     #error("Host check can import SwiftTerm")
 #endif
-@MainActor let startupSession: TerminalSessionFactory = { _ in fatalError("Type check only") }
+#if canImport(MoonPrism)
+    #error("Host check can import MoonPrism")
+#endif
+@MainActor
+func startupSession(_ frame: CGRect, copyActivity: TerminalCopyActivity?) -> any TerminalSession {
+    fatalError("Type check only")
+}
 SWIFT
     flags=(-typecheck -parse-as-library -whole-module-optimization -swift-version 6
            -strict-concurrency=complete -warnings-as-errors -target "$(uname -m)-apple-macosx15.0"
@@ -319,7 +326,8 @@ test_accessibility() {
 }
 
 check_optimized_bundle() {
-    local app="$1" name="$2" log="$3"
+    local app="$1" name="$2" configuration="$3" prefix
+    prefix="$results/$(printf '%s' "$configuration" | tr '[:upper:]' '[:lower:]')"
     local expected_version="${4:-}" expected_build="${5:-}"
     local info="$app/Contents/Info.plist" executable="$app/Contents/MacOS/$name"
     local version build icon archs macos bundle_macos
@@ -351,7 +359,8 @@ check_optimized_bundle() {
         fail "$name must contain the Moon Rabbit icon for macOS Sequoia."
     archs="$(xcrun lipo -archs "$executable")"
     [[ "$archs" == arm64 ]] || fail "$name must contain only arm64. Found: $archs"
-    bash scripts/check-release-coverage "$executable" "$log"
+    bash scripts/check-release-coverage "$executable" "$prefix-executable.log"
+    bash scripts/check-prism-linkage "$executable" "$configuration" "$prefix-prism.log"
     macos="$(xcrun vtool -show-build "$executable" | awk '$1 == "minos" { print $2 }')"
     [[ "$macos" == 15.0 ]] || fail "$name must target macOS 15.0. Found: $macos"
     bundle_macos="$(plutil -extract LSMinimumSystemVersion raw -expect string -o - "$info")" ||
@@ -369,7 +378,7 @@ build_experimental() {
     check_log "$results/experimental.log" xcodebuild "${experimental_options[@]}" \
         -destination 'generic/platform=macOS' ARCHS=arm64 build
     check_bundle_identifier "$info" local.moonrabbit.experimental
-    check_optimized_bundle "$app" "Experimental Moon Rabbit" "$results/experimental-executable.log"
+    check_optimized_bundle "$app" "Experimental Moon Rabbit" Experimental
     python3 -B - "$info" <<'PYTHON'
 import plistlib
 import sys
@@ -402,6 +411,7 @@ test_optimized() {
     check_log "$prefix-test-build.log" xcodebuild "${options[@]}" build-for-testing
     check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
     bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
+    bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
     while IFS= read -r identifier; do
         tests+=("-only-testing:$identifier")
     done < "$prefix-test-selection"
@@ -440,7 +450,7 @@ check_release() {
     [[ "$(plutil -extract SUFeedURL raw -expect string -o - "$release_info")" == "$update_feed" ]] ||
         fail "The Release update feed must match the requested URL."
     check_bundle_identifier "$release_info" io.github.jtlopezdev.moonrabbit
-    check_optimized_bundle "$release_app" "Moon Rabbit" "$results/release-executable.log" \
+    check_optimized_bundle "$release_app" "Moon Rabbit" Release \
         "$expected_version" "$expected_build"
 
     if [[ "$phase" != release-build-only ]]; then
@@ -464,6 +474,7 @@ check_release() {
     cat > "$results/release-test-selection" <<'TESTS'
 MoonRabbitTests/AccessibilityBundleTests/appDeclaresEnglishForItsInstructions()
 MoonRabbitTests/AccessibilityBundleTests/checkAppResourcesForMediaAndWebPages()
+MoonRabbitTests/TerminalWindowTests/startupRoutesBothTerminalsToTheApplicationCopyActivity()
 MoonRabbitTests/TerminalWindowTests/clipboardRequestCapturesContextBeforeMainActorDelivery()
 MoonRabbitTests/TerminalWindowTests/hostCallbackStackDepthStaysBounded(callback:)
 MoonRabbitTests/TerminalWindowTests/paneReceiverGetsTitleStatusAndEachInputInOrder()
@@ -479,6 +490,18 @@ TESTS
 MoonRabbitTests/TerminalCopyActivityTests/startupSelectsTheCorrectPreferencesAndControls()
 MoonRabbitTests/TerminalWindowTests/copyActivityControlsWorkInTheNativeApplicationMenu()
 MoonRabbitTests/TerminalWindowTests/copyActivityCanBeDismissedWithoutChangingItsSettings()
+MoonRabbitTests/TerminalWindowTests/ordinaryCopyDistinguishesTheWrapGapFromASpace(columns:literal:)
+MoonRabbitTests/TerminalWindowTests/ordinaryCopyRejectsASelectionLostAfterValidation()
+MoonRabbitTests/TerminalWindowTests/copyRechecksTheBlockEvenWhenCountingIsPaused()
+MoonRabbitTests/TerminalWindowTests/copyWritesTheCurrentSpellingOncePerDispatch()
+MoonRabbitTests/TerminalWindowTests/copyIncludesTheFullSelectionOutsideTheViewport()
+MoonRabbitTests/TerminalWindowTests/copyFollowsPaneFocusAfterMenuValidation()
+MoonRabbitTests/TerminalWindowTests/copyRemainsAvailableAfterShellExit()
+MoonRabbitTests/TerminalWindowTests/findEditorOwnsCopyWhileSearching()
+MoonRabbitTests/TerminalWindowTests/startupRoutesBothTerminalsToTheApplicationCopyActivity()
+MoonRabbitTests/TerminalWindowTests/copyCannotBorrowAnotherDocumentAfterClose()
+MoonRabbitTests/TerminalWindowTests/copyReportsSelectionLossBetweenValidationAndDispatch()
+MoonRabbitTests/TerminalWindowTests/rejectedCopyReportsFailureWithoutRetryOrRollback()
 TESTS
     test_optimized Experimental "Experimental Moon Rabbit" \
         MOON_RABBIT_EXPERIMENTAL_BUNDLE_ID=local.moonrabbit.experimental-tests "${experimental_options[@]}"
