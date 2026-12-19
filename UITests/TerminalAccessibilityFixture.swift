@@ -149,3 +149,58 @@ extension TerminalAccessibilityAuditTests {
         return app
     }
 }
+
+extension TerminalAccessibilityAuditTests {
+    @MainActor
+    func launchBlockedTerminal() throws -> XCUIApplication {
+        let app = try launchFixture()
+        app.typeText("blocked\n")
+        expectTerminalOutput("input requested", in: app)
+        return app
+    }
+
+    @MainActor
+    func openFind(in app: XCUIApplication) -> XCUIElement {
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields["Find in Terminal"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        return search
+    }
+
+    @MainActor
+    func openPanePicker(in app: XCUIApplication) -> XCUIElement {
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = app.searchFields["Search panes"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        return search
+    }
+
+    @MainActor
+    private func verifiedSheetText(
+        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: Set<String>
+    ) -> Bool {
+        // Stock NSAlert text produced contrast findings in a standalone 27.3 app.
+        // Require the same unique label in this sheet before sampling its pixels.
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        guard !labels.isEmpty, version.majorVersion == 27, version.minorVersion == 3,
+            let text = element.value as? String, labels.contains(text),
+            !element.frame.isEmpty, sheet.frame.contains(element.frame)
+        else { return false }
+        let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", text))
+        guard matches.count == 1, matches.element.frame == element.frame else { return false }
+
+        // Element screenshots can capture the window covering the sheet.
+        guard app.state == .runningForeground else { return false }
+        let screenshot = element.screenshot()
+        guard app.state == .runningForeground,
+            let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
+            let contrast = SheetTextContrast(image, text: text)
+        else { return false }
+        let evidence = XCTAttachment(screenshot: screenshot)
+        evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        print("Sheet text measured \(contrast.minimumRatio):1 for \(text)")
+        return contrast.passes
+    }
+}

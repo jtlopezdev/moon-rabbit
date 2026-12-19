@@ -3,7 +3,6 @@
 
 import AppKit
 import AppKitTesting
-import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -53,27 +52,30 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func retainedFindWrapsInBothDirectionsWithoutSharingAQuery() {
-        let reader = KeptTextFixture("🐇 cat Cat cat")
-        let sibling = KeptTextFixture("separate")
+    func retainedFindWrapsInBothDirectionsWithoutSharingAQuery() throws {
+        // With only two matches, swapping Next and Previous gives the same selection.
+        let reader = KeptTextFixture("🐇 cat Cat cat cat", visible: false)
+        let sibling = KeptTextFixture("separate", visible: false)
         defer {
             sibling.close()
             reader.close()
         }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         reader.window.searchField.stringValue = "cat"
-        reader.find(.next)
+        for location in [3, 11, 15] {
+            reader.find(.next)
+            #expect(reader.selection == NSRange(location: location, length: 3))
+        }
+        try host.button("Next").press()
         #expect(reader.selection == NSRange(location: 3, length: 3))
-        reader.find(.next)
-        #expect(reader.selection == NSRange(location: 11, length: 3))
-        reader.window.nextButton.performClick(nil)
-        #expect(reader.selection == NSRange(location: 3, length: 3))
-        reader.window.previousButton.performClick(nil)
-        #expect(reader.selection == NSRange(location: 11, length: 3))
+        try host.button("Previous").press()
+        #expect(reader.selection == NSRange(location: 15, length: 3))
         reader.find(.previous)
-        #expect(reader.selection == NSRange(location: 3, length: 3))
+        #expect(reader.selection == NSRange(location: 11, length: 3))
         #expect(sibling.window.searchField.stringValue.isEmpty)
         #expect(!sibling.window.hasTextSelection && sibling.log.events.isEmpty)
-        #expect(reader.log.events.map(\.outcome) == Array(repeating: .found, count: 5))
+        #expect(reader.log.events.map(\.outcome) == Array(repeating: .found, count: 6))
     }
 
     @Test
@@ -136,20 +138,25 @@ extension TerminalWindowTests {
 
     @Test
     func retainedFindReturnsKeyboardFocusToTheDocument() throws {
-        let reader = KeptTextFixture("one two")
+        let reader = KeptTextFixture("one two", visible: false)
         defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
+        let document = try host.byRole(.textArea, name: "Kept visible text").exactlyOne()
+        let search = try host.searchField("Find in kept text")
         reader.find(.showFindPanel)
         let editor = try #require(reader.window.searchField.currentEditor() as? NSTextView)
-        #expect(reader.window.firstResponder === editor)
+        try #require(try search.isFocused)
         #expect(editor.enabledTextCheckingTypes == 0 && !editor.usesFindPanel)
         #expect(reader.window.searchField.recentsAutosaveName == nil)
-        editor.insertText("two", replacementRange: editor.selectedRange())
-        try reader.press("\r", keyCode: UInt16(kVK_Return))
+        try host.typePrintableASCII("two")
+        try host.pressKey(.return)
         #expect(reader.selection == NSRange(location: 4, length: 3))
-        #expect(reader.window.firstResponder === reader.window.textView)
+        #expect(try document.isFocused, "Return should focus the matched document")
         reader.find(.showFindPanel)
-        try reader.press("\u{1b}", keyCode: UInt16(kVK_Escape))
-        #expect(reader.window.firstResponder === reader.window.textView)
+        try #require(try search.isFocused)
+        try host.pressKey(.escape)
+        #expect(try document.isFocused, "Escape should restore document focus")
         #expect(reader.log.events.map(\.action) == [.readerFind])
     }
 }
@@ -163,12 +170,12 @@ private struct KeptTextFixture {
     let window: TerminalReadingWindow
     let recorder = AnnouncementRecorder()
 
-    init(_ text: String) {
+    init(_ text: String, visible: Bool = true) {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         log = TerminalRuntimeLog(defaults: defaults)
         window = TerminalReadingWindow(
             text: text, log: log, pasteboard: board, announce: recorder.record)
-        window.makeKeyAndOrderFront(nil)
+        if visible { window.makeKeyAndOrderFront(nil) }
     }
 
     var selection: NSRange { window.textView.selectedRange() }
@@ -177,15 +184,6 @@ private struct KeptTextFixture {
         let item = NSMenuItem()
         item.tag = Int(action.rawValue)
         window.find(item)
-    }
-
-    func press(_ key: String, keyCode: UInt16) throws {
-        let event = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: key,
-                charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode))
-        window.sendEvent(event)
     }
 
     func close() {

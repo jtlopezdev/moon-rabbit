@@ -202,25 +202,20 @@ extension TerminalWindowTests {
         #expect(terminal.searchMatchSummary("q").index == nextMatch)
         try chooseFindItem("Find Previous", in: field)
         #expect(terminal.searchMatchSummary("q").index == initial.index)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
-        #expect(terminal.searchMatchSummary("q").index == nextMatch)
-        try postShiftReturn(in: editor, app: app)
-        try await waitFor("Shift-Return to select the previous match") {
-            terminal.searchMatchSummary("q").index == initial.index
+        // Find reads Shift from NSApp.currentEvent. Send both keys through the application queue.
+        let window = try #require(editor.window)
+        let keys: [(NSEvent.ModifierFlags, Int)] = [([], nextMatch), (.shift, initial.index)]
+        for (modifiers, expected) in keys {
+            try #require(window.firstResponder === editor)
+            let event = try app.keyEvent(
+                "\r", keyCode: UInt16(kVK_Return), in: window, modifiers: modifiers)
+            app.application.postEvent(event, atStart: true)
+            try await waitFor("Return with \(modifiers) to select match \(expected)") {
+                terminal.searchMatchSummary("q").index == expected
+            }
         }
         let cell = try #require(field.cell as? NSSearchFieldCell)
         _ = cell.accessibilityPerformConfirm()
         #expect(terminal.searchMatchSummary("q").index == nextMatch)
     }
-
-    private func postShiftReturn(in editor: NSTextView, app: AppFixture) throws {
-        let window = try #require(editor.window)
-        let event = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: "\r",
-                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: UInt16(kVK_Return)))
-        app.application.postEvent(event, atStart: true)
-    }
-
 }

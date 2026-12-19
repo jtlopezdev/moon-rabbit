@@ -19,8 +19,7 @@ extension TerminalAccessibilityAuditTests {
         let script = #"""
             cd -- '\#(directory)' || exit 1
             printf '\033]0;Accessibility fixture\007./%s\nfixture ready\n' '\#(name)'
-            IFS= read -r command && printf 'fixture received <%s>\n' "$command"
-            IFS= read -r finish
+            while IFS= read -r command; do printf 'fixture received <%s>\n' "$command"; done
             """#
         return (try launchFixture(script: script), file.resolvingSymlinksInPath())
     }
@@ -46,22 +45,20 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func testReturnCancelsOpeningALocalFile() throws {
+    func testEscapeAndReturnCancelOpeningALocalFile() throws {
         let (app, file) = try launchFileLink()
-        let link = presentFileLink(file.lastPathComponent, in: app)
+        _ = presentFileLink(file.lastPathComponent, in: app)
         let sheet = app.sheets.firstMatch
         expectFileDetails(file.path, in: sheet)
         try auditSheet(sheet, in: app, verifying: fileAlertLabels)
-        try cancelFileLink(in: app)
-        confirmFileLink(link, name: file.lastPathComponent, in: app)
-    }
-
-    @MainActor
-    func testEscapeCancelsOpeningALocalFile() throws {
-        let (app, file) = try launchFileLink()
-        _ = presentFileLink(file.lastPathComponent, in: app)
-        expectFileDetails(file.path, in: app.sheets.firstMatch)
         try cancelFileLink(with: .escape, in: app)
+        try expectReplies(["<escaped>"], in: app.textViews.element)
+
+        let link = presentFileLink(file.lastPathComponent, in: app)
+        expectFileDetails(file.path, in: sheet)
+        try cancelFileLink(in: app)
+        try expectReplies(["<escaped>", "<resumed>"], in: app.textViews.element)
+        confirmFileLink(link, name: file.lastPathComponent, in: app)
     }
 
     @MainActor
@@ -87,6 +84,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))
         XCTAssertEqual(path.value as? String, file.path)
         try cancelFileLink(in: app)
+        try expectReplies(["<resumed>"], in: app.textViews.element)
     }
 
     @MainActor
@@ -96,8 +94,9 @@ extension TerminalAccessibilityAuditTests {
         app.typeKey(key, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
-        app.typeText("resumed\n")
-        expectTerminalOutput("fixture received <resumed>", in: app)
+        let reply = key == .escape ? "escaped" : "resumed"
+        app.typeText("\(reply)\n")
+        expectTerminalOutput("fixture received <\(reply)>", in: app)
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
         try audit(app)
     }

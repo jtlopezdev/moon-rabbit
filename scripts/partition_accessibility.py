@@ -15,7 +15,6 @@ from partition_tests import discovered_tests
 # These estimates only determine scheduling. Xcode discovers the tests to run.
 SECONDS = {
     "testCancelClipboardRequestsWithEscapeAndReturn": 25,
-    "testEscapeCancelsOpeningALocalFile": 9,
     "testEscapeFromCloseConfirmationPreservesWaitingInput": 12,
     "testEscapeFromReplacePreservesTheExistingExport": 21,
     "testFindFeedbackInSplitWindow": 11,
@@ -27,9 +26,7 @@ SECONDS = {
     "testReleaseOutsideCloseKeepsTheTerminalAndItsInput": 17,
     "testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn": 19,
     "testReplaceSavesTheReviewedScrollback": 19,
-    "testReturnCancelsOpeningALocalFile": 14,
     "testScrollAndCancelALongFileDestinationFromTheKeyboard": 13,
-    "testSplitTerminalWindow": 5,
     "testSwitchAndClosePanesFromTheKeyboard": 12,
     "testSwitchPaneAccessibility": 3,
     "testSwitchPaneEscapeReturnsToFindField": 7,
@@ -37,14 +34,9 @@ SECONDS = {
     "testSwitchPaneSearchMovesKeyboardFocusToExactPane": 10,
     "testTabWithNeedsInputBadge": 12,
     "testTerminalCommandsWithTheAboutPanelKey": 12,
-    "testTerminalWindow": 6,
-    # These pixel tests run without launching the app (0.07–0.11 s locally on macOS 27.3).
-    "testEveryLineAndSeparatedRunNeedsLegibleStrokes": 0.2,
-    "testOutliersCannotRescueFaintText": 0.2,
-    "testRejectsMissingInkLinesAndAmbiguousBackgrounds": 0.2,
-    "testRejectsMissingWrappedLinesAndTotals": 0.2,
-    "testUsesTheLessFavorableInteriorBackground": 0.2,
-    "testUsesUnroundedSRGBContrastInBothAppearances": 0.2,
+    # Combined workflows from a full local run on macOS 27.3.
+    "testEscapeAndReturnCancelOpeningALocalFile": 21,
+    "testTerminalWindowBeforeAndAfterSplit": 7,
 }
 DEFAULT_SECONDS = 12
 TARGET_SECONDS = 180
