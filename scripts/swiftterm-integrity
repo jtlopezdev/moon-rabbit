@@ -79,8 +79,17 @@ verify_swiftterm_cache() {
     local staged
     staged=$(git --no-optional-locks -C "$path" --git-dir=.git ls-files --stage) ||
         swiftterm_error "$path" "Cannot inspect the offline SwiftTerm index."
+    # Xcode creates this empty directory when it opens a local package. Keep
+    # checking the entire tree if either directory is a link or contains anything else.
+    local extra
+    local excluded=(./.git ./.moon-rabbit-pin)
+    if [[ -d "$path/.swiftpm/xcode" ]] &&
+        extra=$(cd "$path" && find .swiftpm -type d \( -path .swiftpm -o -path .swiftpm/xcode \) -o -print -quit) &&
+        [[ -z "$extra" ]]; then
+        excluded+=(./.swiftpm)
+    fi
     if [[ -n "$staged" ]] ||
-        ! swiftterm_manifest "$path" "$revision" ./.git ./.moon-rabbit-pin | cmp -s - "$manifest"; then
+        ! swiftterm_manifest "$path" "$revision" "${excluded[@]}" | cmp -s - "$manifest"; then
         swiftterm_error "$path" "Offline SwiftTerm has local changes."
     fi
 }

@@ -287,6 +287,41 @@ class PackageAppTests(unittest.TestCase):
             (dependency / ".moon-rabbit-pin").read_text().strip(), self.revision.read_text().strip()
         )
 
+    def test_offline_preparation_reuses_the_cache_after_xcode_creates_an_empty_directory(self):
+        source, dependency = self.prepared_zip()
+        xcode = dependency / ".swiftpm/xcode"
+        xcode.mkdir(parents=True)
+        identity = xcode.stat().st_ino
+        for _ in range(2):
+            repeated = self.prepare_offline(source)
+            self.assertEqual(repeated.returncode, 0, repeated.stderr)
+            self.assertEqual(xcode.stat().st_ino, identity)
+
+    def test_offline_preparation_preserves_files_in_the_generated_directories(self):
+        source, dependency = self.prepared_zip()
+        swiftpm = dependency / ".swiftpm"
+        (swiftpm / "xcode").mkdir(parents=True)
+        for path in (swiftpm / "local", swiftpm / "xcode/.hidden"):
+            with self.subTest(path=path):
+                path.write_bytes(b"local changes")
+                self.expect_offline_rejection(source)
+                self.assertEqual(path.read_bytes(), b"local changes")
+                path.unlink()
+
+    def test_offline_preparation_rejects_links_in_place_of_empty_directories(self):
+        source, dependency = self.prepared_zip()
+        outside = source / "outside"
+        (outside / "xcode").mkdir(parents=True)
+        swiftpm = dependency / ".swiftpm"
+        for path, target in ((swiftpm, outside), (swiftpm / "xcode", outside / "xcode"),
+                             (swiftpm / "xcode/link", outside)):
+            with self.subTest(path=path):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.symlink_to(target)
+                self.expect_offline_rejection(source)
+                self.assertEqual(path.readlink(), target)
+                path.unlink()
+
     def test_offline_preparation_rejects_missing_manifest_or_changed_vendor_files(self):
         original = self.extract_zip()
         for change, path, contents in (
@@ -332,6 +367,9 @@ class PackageAppTests(unittest.TestCase):
         source, dependency = self.prepared_zip()
         changed = dependency / "Sources/SwiftTerm.swift"
         changed.write_bytes(b"local changes")
+        self.expect_offline_rejection(source)
+        self.assertEqual(changed.read_bytes(), b"local changes")
+        (dependency / ".swiftpm/xcode").mkdir(parents=True)
         self.expect_offline_rejection(source)
         self.assertEqual(changed.read_bytes(), b"local changes")
 
