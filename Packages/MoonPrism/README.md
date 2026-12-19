@@ -54,10 +54,28 @@ The host supplies one projected string. Capture preserves exact Unicode spelling
 
 ## What can be replayed?
 
-- A `Screen` serially assigns distinct identities to accepted edits. Keep it with one owner. A saved `StreamState` carries the board, cursor, wrapping mode, pending wrap and partial parser state needed to continue on that screen. Feed the same parent twice to create siblings. Each intentional write creates a new edit.
+- A `Screen` serially assigns distinct identities to accepted edits. Keep it with one owner. A saved `StreamState` carries the board, cursor, wrapping mode, pending wrap, printed prefixes and partial parser state needed to continue on that screen. Feed the same parent twice to create siblings. Each intentional write creates a new edit.
 - Supply the same inputs in the same order to a fresh screen to reproduce rows, node numbers and ordered events. Cuts are scoped to the issuing screen. Node numbers alone cannot join histories. Depth counts edits on one branch.
 - Supply a complete path to `Watch.follow`. It returns the surviving range, the first destructive edit, or the first gap in the evidence. A matching glyph written over the original still destroys that occurrence. Keep paths only for the intervals you need. A caller can advance a watch step by step. With several active watches, compute `let path = step.edits` once per step and share that value. Accessing the property separately for each watch repeats the filtering work.
 - The host chooses when to invoke an action between bytes. Consume `StreamStep.events` in order. Replies are proposed bytes. The engine never writes to a process. Replaying a result should not send duplicate replies. If a branch changes a reply, subsequent child output is an external assumption.
+
+## Where did this text begin?
+
+On a 19-column screen, `https://example.org` fills the last cell. In delayed wrap mode, printing `/guide.txt` next continues the URL. Inserting CRLF first starts a separate line. After the hostname scrolls away, both boards show the same path. Even the ordered cell operations agree. Only the interpreter saw what caused the move to column zero.
+
+Ask `try state.lineStart(row: 0, prefixLength: 10)` about those ten cells in the same observation. The [branching example](Tests/MoonPrismTests/LineStartTests.swift) illustrates three answers.
+
+| Answer | Evidence |
+|---|---|
+| `.visible(row: r)` | The printed prefix starts on row `r`, possibly above the requested row. |
+| `.clipped` | The prefix traces back to a wrap across the top of the retained board. |
+| `.unknown` | The visible writes are insufficient to trace the prefix. A board seeded with bytes alone starts here. |
+
+Use a zero-based row and a length from one through the column count. Invalid bounds throw `ScreenError.invalidAddress`. The requested cells must have been printed at their current columns in order from the left edge. Erase and character deletion remove evidence for the affected cells. Repainting only the slash establishes its own beginning. The untouched suffix still predates that slash, so the ten-cell answer is unknown until enough text has been rewritten in order.
+
+Tracing a wrap through a visible predecessor requires a complete printed row that has not changed since the wrap. Replacing that row breaks the join. Once the predecessor scrolls off, the surviving write still tells us it crossed the missing edge. The interpreter keeps bounded evidence per row. It does not retain evicted text or replay a log to answer the question.
+
+This query describes the current printed prefix. Use a watch to follow an original occurrence across edits. A host deciding whether to offer a link must still recognize the whole candidate and apply its own interaction policy. A known beginning alone cannot establish a complete destination or authorize an action.
 
 ## Supported grammar
 
@@ -80,7 +98,7 @@ Scrolling emits a `.deleteTopRow` edit that moves all surviving rows up and inse
 
 Spaces between control sequence tokens are for readability. LF and CR are accepted only between completed instructions. A valid prefix can end anywhere. A malformed or unsupported chunk throws and commits no edits or replies for that call. Prior successful calls stand, so chunk invariance applies to supported streams only. Temporary storage grows with edits and replies in the supplied chunk.
 
-This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no scrollback, soft-wrap metadata, resizing, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
+This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no scrollback, resizing, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
 
 ## Origin and license
 
