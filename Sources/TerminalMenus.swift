@@ -107,6 +107,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         case #selector(closeFromMenu(_:)): return canCloseFromMenu
         case #selector(jumpToNextNeedsInput(_:)): return canJumpToNextNeedsInput
         case #selector(showPanePicker(_:)): return canShowPanePicker
+        case #selector(showCopyActivity(_:)): return copyActivityWindow != nil
         default: return validateTabMenuItem(item) ?? validatePaneMenuItem(item)
         }
     }

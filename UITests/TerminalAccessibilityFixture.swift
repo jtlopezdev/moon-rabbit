@@ -15,7 +15,7 @@ private let mixedFileDragScript = #"""
     """#
 
 enum TerminalFixtureMode {
-    case terminal, picker, mixedDrag
+    case terminal, picker, mixedDrag, copyActivity
 }
 
 extension TerminalAccessibilityAuditTests {
@@ -123,6 +123,11 @@ extension TerminalAccessibilityAuditTests {
             "-terminalTheme", "moonRabbit", "-ApplePersistenceIgnoreState", "YES",
         ]
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
+        if mode == .copyActivity {
+            let suite = UUID().uuidString
+            app.launchEnvironment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"] = suite
+            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        }
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script
         app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
         app.launchEnvironment["MOON_RABBIT_AUDIT_EXISTING_EXPORT"] = existingExport?.path

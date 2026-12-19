@@ -3,6 +3,39 @@
 
 import Foundation
 
+extension MoonRabbit {
+    #if MOON_RABBIT_EXPERIMENTAL
+        static let displayName = "Experimental Moon Rabbit"
+    #else
+        static let displayName = "Moon Rabbit"
+    #endif
+
+    static func startupDelegate(
+        defaults: UserDefaults = .standard, legacyDomain: String = "local.moonrabbit.app"
+    ) -> TerminalApplicationDelegate {
+        #if !MOON_RABBIT_EXPERIMENTAL
+            TerminalThemePreference.migrateLegacySelection(in: defaults, from: legacyDomain)
+        #endif
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: startupLaunchPlan(), defaults: defaults, makeSession: startupSession)
+        #if MOON_RABBIT_EXPERIMENTAL
+            delegate.copyActivity = TerminalCopyActivity(defaults: defaults)
+        #else
+            delegate.updater = TerminalUpdater(
+                feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
+        #endif
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            if let suite = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"],
+                let id = UUID(uuidString: suite),
+                let isolated = UserDefaults(suiteName: id.uuidString)
+            {
+                delegate.copyActivity = TerminalCopyActivity(defaults: isolated)
+            }
+        #endif
+        return delegate
+    }
+}
+
 func startupLaunchPlan() -> ShellLaunchPlan {
     #if MOON_RABBIT_ACCESSIBILITY_TESTS
         let script =

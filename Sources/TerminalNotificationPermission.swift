@@ -20,7 +20,7 @@ func showNotificationPermissionResult(_ result: Result<Bool, any Error>, in wind
     case .success(false):
         content = (
             "Desktop Notifications Are Off",
-            "Allow Moon Rabbit in System Settings > Notifications."
+            "Allow \(MoonRabbit.displayName) in System Settings > Notifications."
         )
     case .failure(let error):
         content = ("Couldn’t Enable Desktop Notifications", error.localizedDescription)

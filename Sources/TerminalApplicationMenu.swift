@@ -7,10 +7,17 @@ extension TerminalApplicationDelegate {
     func makeApplicationMenu() -> NSMenu {
         let application = NSMenu()
         application.addItem(
-            withTitle: "About Moon Rabbit", action: #selector(showAboutMoonRabbit(_:)),
+            withTitle: "About \(MoonRabbit.displayName)",
+            action: #selector(showAboutMoonRabbit(_:)),
             keyEquivalent: ""
         ).target = self
         if let updater { application.addItem(updater.makeMenuItem()) }
+        if copyActivity != nil {
+            application.addItem(
+                withTitle: "Copy Activity…", action: #selector(showCopyActivity(_:)),
+                keyEquivalent: ""
+            ).target = self
+        }
         application.addItem(
             withTitle: "Enable Desktop Notifications…",
             action: #selector(enableDesktopNotifications(_:)),
@@ -24,12 +31,13 @@ extension TerminalApplicationDelegate {
     private func addApplicationCommands(to application: NSMenu) {
         application.addItem(.separator())
         application.addItem(
-            withTitle: "Hide Moon Rabbit", action: #selector(NSApplication.hide(_:)),
+            withTitle: "Hide \(MoonRabbit.displayName)", action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h"
         ).target = NSApplication.shared
         application.addItem(.separator())
         application.addItem(
-            withTitle: "Quit Moon Rabbit", action: #selector(NSApplication.terminate(_:)),
+            withTitle: "Quit \(MoonRabbit.displayName)",
+            action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
     }
 }
