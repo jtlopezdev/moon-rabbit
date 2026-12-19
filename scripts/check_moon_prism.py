@@ -41,9 +41,29 @@ def check_manifest(manifest):
                 raise ValueError("Inherit Swift language mode from the package in both targets.")
 
 
+def swift_sources(package, directory):
+    return {file.relative_to(package) for file in (package / directory).rglob("*.swift")}
+
+
+def check_target_sources(package, description):
+    """Match SwiftPM's file lists to the directories used for source checks and coverage."""
+    targets = {target["name"]: target for target in description["targets"]}
+    for name, directory in (("MoonPrism", "Sources"), ("MoonPrismTests", "Tests")):
+        target = targets.get(name)
+        if target is None:
+            raise ValueError(f"SwiftPM did not describe the {name} target.")
+        # Target paths are package-relative. Each source path is relative to its target.
+        compiled = {Path(target["path"]) / source for source in target["sources"]}
+        expected = swift_sources(package, directory)
+        if missing := expected - compiled:
+            raise ValueError(f"{name} omits {min(missing)}.")
+        if extra := compiled - expected:
+            raise ValueError(f"{name} includes an unexpected source {min(extra)}.")
+
+
 def coverage_summary(package, report):
     # SwiftPM exports LLVM coverage, while the application uses xccov.
-    sources = {file.relative_to(package) for file in (package / "Sources").rglob("*.swift")}
+    sources = swift_sources(package, "Sources")
     entries = (
         {"path": file["filename"], "coveredLines": file["summary"]["lines"]["covered"],
          "executableLines": file["summary"]["lines"]["count"]}
@@ -78,6 +98,7 @@ def verify_runs(debug, release):
 
 def check(package):
     check_manifest(json.loads(swift(package, "package", "dump-package")))
+    check_target_sources(package, json.loads(swift(package, "package", "describe", "--type", "json")))
     flags = ["-Xswiftc", "-warnings-as-errors"]
     print(swift(package, "build", *flags), end="")
     debug = package.parent / "debug.xml"
