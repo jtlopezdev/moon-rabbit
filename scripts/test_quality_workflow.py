@@ -14,7 +14,7 @@ import unittest
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/quality.yml"
 
 
-def run_step(name, *, workflow=WORKFLOW, **environment):
+def run_step(name, *, workflow=WORKFLOW, cwd=None, **environment):
     # Extract just the named literal block. Refuse to follow a missing run into another step.
     step = workflow.read_text().split(f"      - name: {name}\n")[1].split("\n      - ")[0]
     lines = step.split("        run: |\n")[1].splitlines()
@@ -23,7 +23,7 @@ def run_step(name, *, workflow=WORKFLOW, **environment):
         raise ValueError(f"Missing Bash in {name}")
     return subprocess.run(
         ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-        env=environment, capture_output=True, text=True, timeout=5,
+        cwd=cwd, env=environment, capture_output=True, text=True, timeout=5,
     )
 
 

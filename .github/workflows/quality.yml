@@ -271,7 +271,7 @@ jobs:
           PRODUCTS: ${{ steps.build.outputs.products }}
         run: |
           archive="accessibility-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.zip"
-          ditto -c -k --keepParent "$PRODUCTS" "$RUNNER_TEMP/$archive"
+          bash scripts/package-app --accessibility "$PRODUCTS" "$RUNNER_TEMP/$archive"
           printf 'name=%s\n' "$archive" >> "$GITHUB_OUTPUT"
       - name: Upload accessibility test products
         id: upload
@@ -373,7 +373,7 @@ jobs:
           RELEASE_APP: ${{ steps.checks.outputs.release_app }}
         run: |
           archive="moon-rabbit-sequoia-$GITHUB_RUN_ATTEMPT.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$RELEASE_APP" "$RUNNER_TEMP/$archive"
+          bash scripts/package-app "$RELEASE_APP" "$RUNNER_TEMP/$archive"
           printf 'name=%s\n' "$archive" >> "$GITHUB_OUTPUT"
       - name: Upload the Release app for Sequoia
         id: upload_sequoia

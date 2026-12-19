@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from git_fixture import git_fixture_environment
+from test_quality_workflow import run_step
 
 
 PACKAGER = Path(__file__).resolve().with_name("package-app")
@@ -125,6 +126,9 @@ class PackageAppTests(unittest.TestCase):
         self.assertEqual(executable.read_bytes(), self.executable.read_bytes())
         packaged_revision = app_folder / self.app.name / "Contents/Resources" / self.build_revision.name
         self.assertEqual(packaged_revision.read_bytes(), self.build_revision.read_bytes())
+        self.assert_source_and_licenses(licenses_folder, source_folder)
+
+    def assert_source_and_licenses(self, licenses_folder, source_folder):
         for path, original in (
             ("LICENSE", self.license),
             ("LICENSES/Ghostty-MIT.txt", self.notice),
@@ -181,6 +185,80 @@ class PackageAppTests(unittest.TestCase):
         self.stamp()
         source = self.extract_zip()
         self.assert_packaged_contents(source.parent, source.parent, source.parent)
+
+    def accessibility_products(self):
+        directory = self.archive.parent / "accessibility"
+        name = "Moon Rabbit Accessibility"
+        app = directory / f"{name}.app"
+        shutil.copytree(self.app, app)
+        executable = app / "Contents/MacOS" / name
+        executable.with_name("Moon Rabbit").rename(executable)
+        runner = self.write_file(directory / "MoonRabbitUITests-Runner.app/Contents/MacOS/runner")
+        runner.chmod(0o755)
+        for filename in ("all", "group-1", "group-2", "tests.json"):
+            self.write_file(directory / filename)
+        return directory
+
+    def package_accessibility(self, products, output):
+        return subprocess.run(
+            ["/bin/bash", self.script, "--accessibility", products, output],
+            env=self.environment, capture_output=True, text=True, timeout=60,
+        )
+
+    def extract_handoff(self, step, filename, **inputs):
+        directory = self.archive.parent
+        output = directory / "outputs"
+        result = run_step(
+            step, cwd=self.root, RUNNER_TEMP=directory, GITHUB_OUTPUT=output, GITHUB_SHA=self.commit,
+            GITHUB_RUN_ATTEMPT="2", **self.environment, **inputs,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_text(), f"name={filename}\n")
+        extracted = directory / "Handoff"
+        subprocess.run(["ditto", "-x", "-k", directory / filename, extracted], check=True, timeout=10)
+        return extracted
+
+    def test_sequoia_handoff_preserves_the_app_with_matching_source(self):
+        extracted = self.extract_handoff(
+            "Archive the checked Release app for Sequoia", "moon-rabbit-sequoia-2.zip", RELEASE_APP=self.app,
+        )
+        self.assert_packaged_contents(extracted, extracted, extracted)
+
+    def test_audit_zip_preserves_the_runner_group_and_app_with_matching_source(self):
+        products = self.accessibility_products()
+        expected = [item for item in products.rglob("*") if item.is_file()]
+        self.write_file(products / "unrelated.log")
+        self.write_file(products / "group-1.log")
+        extracted = self.extract_handoff(
+            "Archive accessibility test products", f"accessibility-{self.commit}-2.zip", PRODUCTS=products,
+        )
+        self.assertFalse((extracted / "Moon Rabbit.app").exists())
+        self.assertFalse((extracted / "accessibility/unrelated.log").exists())
+        self.assertFalse((extracted / "accessibility/group-1.log").exists())
+        for original in expected:
+            copy = extracted / "accessibility" / original.relative_to(products)
+            self.assertEqual(copy.read_bytes(), original.read_bytes())
+            self.assertEqual(os.access(copy, os.X_OK), os.access(original, os.X_OK))
+        self.assert_source_and_licenses(extracted, extracted)
+
+    def test_audit_build_without_a_first_group_is_incomplete(self):
+        products = self.accessibility_products()
+        (products / "group-1").unlink()
+        result = self.package_accessibility(products, self.archive)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.archive.exists())
+
+    def test_audit_build_cannot_be_packaged_for_installation_or_with_mismatched_source(self):
+        products = self.accessibility_products()
+        dmg = self.archive.with_suffix(".dmg")
+        self.assertNotEqual(self.package_accessibility(products, dmg).returncode, 0)
+        self.assertFalse(dmg.exists())
+        stamp = products / "Moon Rabbit Accessibility.app/Contents/Resources" / self.build_revision.name
+        stamp.write_text("wrong\n")
+        result = self.package_accessibility(products, self.archive)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match source commit", result.stderr)
+        self.assertFalse(self.archive.exists())
 
     def prepared_zip(self):
         source = self.extract_zip()
