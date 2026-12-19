@@ -25,13 +25,26 @@ public struct StreamState: Sendable {
     public fileprivate(set) var wrapPending = false
     fileprivate var parser = Parser.ground
     fileprivate var prefixes: PrintedPrefixes
+    // This trial supports only margins anchored at column zero.
+    fileprivate var rightMargin: Int?
+    fileprivate var printWidth: Int { rightMargin ?? board.columnCount }
 
     /// Where did the first `prefixLength` cells of this row begin?
     /// Both the origin and the spelling belong to this particular continuation.
     public func lineStart(row: Int, prefixLength: Int) throws -> LineStart {
-        guard board.rows.indices.contains(row), (1...board.columnCount).contains(prefixLength)
+        try validate(row: row, length: prefixLength)
+        return prefixes.start(row: row, length: prefixLength)
+    }
+
+    /// What followed the first `prefixLength` cells of this row?
+    public func lineEnding(row: Int, prefixLength: Int) throws -> LineEnding {
+        try validate(row: row, length: prefixLength)
+        return prefixes.ending(row: row, length: prefixLength, cells: board.rows[row])
+    }
+
+    private func validate(row: Int, length: Int) throws {
+        guard board.rows.indices.contains(row), (1...board.columnCount).contains(length)
         else { throw ScreenError.invalidAddress }
-        return prefixes.start(row: row, length: prefixLength, width: board.columnCount)
     }
 }
 
@@ -99,21 +112,46 @@ extension StreamState {
     ) throws {
         switch instruction {
         case .print(let value):
-            if wrapPending {
-                column = 0
-                advanceLine(into: &plan)
-            }
-            append(.put(row: row, column: column, byte: value), into: &plan)
-            wrapPending = wrap == .delayed && column == board.columnCount - 1
-            column = min(column + 1, board.columnCount - 1)
+            try write(value, into: &plan, error: error)
         case .move(let motion):
             try move(motion, into: &plan, error: error)
+        case .margin(let change):
+            try setMargin(change, error: error)
         case .edit(let change):
             wrapPending = false
+            prefixes.interrupt()
             append(try operation(for: change, error: error), into: &plan)
         case .report:
             let reply = "\u{1b}[\(row + 1);\(column + 1)R"
             plan.replies.append((plan.operations.count, Array(reply.utf8)))
+        }
+    }
+
+    private mutating func write(
+        _ value: UInt8, into plan: inout ChunkPlan, error: StreamError
+    ) throws {
+        if wrapPending {
+            column = 0
+            try advanceLine(into: &plan, error: error)
+        }
+        append(.put(row: row, column: column, byte: value), into: &plan)
+        wrapPending = wrap == .delayed && column == printWidth - 1
+        column = min(column + 1, printWidth - 1)
+    }
+
+    private mutating func setMargin(_ change: MarginChange, error: StreamError) throws {
+        wrapPending = false
+        prefixes.interrupt()
+        switch change {
+        case .enable:
+            rightMargin = printWidth
+        case .disable:
+            rightMargin = nil
+        case .right(let width):
+            guard rightMargin != nil, width > 1, width <= board.columnCount else { throw error }
+            rightMargin = width
+            row = 0
+            column = 0
         }
     }
 
@@ -125,15 +163,18 @@ extension StreamState {
         case .carriageReturn:
             column = 0
         case .lineFeed:
-            advanceLine(into: &plan)
+            prefixes.lineFeed()
+            try advanceLine(into: &plan, error: error)
         case .position(let r, let c):
-            guard r < board.rowCount, c < board.columnCount else { throw error }
+            guard r < board.rowCount, c < printWidth else { throw error }
+            prefixes.interrupt()
             row = r
             column = c
         }
     }
 
     private func operation(for change: ScreenChange, error: StreamError) throws -> ScreenOperation {
+        guard printWidth == board.columnCount else { throw error }
         switch change {
         case .erase: return .erase(row: row)
         case .deleteCharacter: return .deleteCharacter(row: row, column: column)
@@ -143,8 +184,9 @@ extension StreamState {
         }
     }
 
-    private mutating func advanceLine(into plan: inout ChunkPlan) {
+    private mutating func advanceLine(into plan: inout ChunkPlan, error: StreamError) throws {
         if row == board.rowCount - 1 {
+            guard printWidth == board.columnCount else { throw error }
             append(.deleteTopRow, into: &plan)
         } else {
             row += 1
@@ -153,7 +195,7 @@ extension StreamState {
 
     // Once emitted, a put at column zero cannot distinguish CR/LF from a wrap.
     private mutating func append(_ operation: ScreenOperation, into plan: inout ChunkPlan) {
-        prefixes.apply(operation, wrapped: wrapPending)
+        prefixes.apply(operation, wrapWidth: wrapPending ? printWidth : nil)
         plan.operations.append(operation)
     }
 }

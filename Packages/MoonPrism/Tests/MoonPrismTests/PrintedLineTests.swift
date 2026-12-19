@@ -20,6 +20,12 @@ private struct Fragment {
         }
         return page
     }
+
+    func ending(after count: Int, next: Fragment?) -> LineEnding {
+        if count < length { return .printed(32) }
+        guard count == length, let next else { return .unknown }
+        return next.start == start ? .screenWrap : .lineFeed
+    }
 }
 
 @Test(arguments: [1, 2, 4], [1, 2, 3])
@@ -47,10 +53,13 @@ private func checkPage(_ lines: [Int], state: StreamState) throws {
     let visible = page.suffix(state.board.rowCount)
     for (row, fragment) in visible.enumerated() {
         let index = fragment.start - visible.startIndex
+        let next = visible.dropFirst(row + 1).first
         let expected: LineStart = index < 0 ? .clipped : .visible(row: index)
         for length in 1...width {
             let observed = try state.lineStart(row: row, prefixLength: length)
             #expect(observed == (length > fragment.length ? .unknown : expected))
+            let ending = try state.lineEnding(row: row, prefixLength: length)
+            #expect(ending == fragment.ending(after: length, next: next))
         }
     }
 }

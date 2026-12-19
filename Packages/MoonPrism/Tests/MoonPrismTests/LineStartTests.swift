@@ -142,6 +142,9 @@ private func origin(_ state: StreamState) throws -> LineStart {
         #expect(throws: ScreenError.invalidAddress) {
             try start.lineStart(row: row, prefixLength: length)
         }
+        #expect(throws: ScreenError.invalidAddress) {
+            try start.lineEnding(row: row, prefixLength: length)
+        }
     }
     #expect(try start.lineStart(row: 2, prefixLength: 19) == .unknown)
 }
