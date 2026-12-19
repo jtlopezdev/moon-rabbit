@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree
 
-from check_moon_prism import check_manifest, coverage_summary, verify_runs
+from check_moon_prism import check_manifest, check_target_sources, coverage_summary, verify_runs
 
 
 class PrismTests(unittest.TestCase):
@@ -41,6 +41,33 @@ class PrismTests(unittest.TestCase):
             manifest["targets"][0]["settings"] = [setting]
             with self.subTest(setting=setting), self.assertRaises(ValueError):
                 check_manifest(manifest)
+
+    def test_swiftpm_must_compile_each_file_in_the_target_checked_for_its_directory(self):
+        with TemporaryDirectory() as directory:
+            package = Path(directory)
+            for name in ("Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/Screen.swift",
+                         "Tests/MoonPrismTests/Scenarios/Interaction.swift"):
+                path = package / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            library = {"name": "MoonPrism", "path": "Sources", "sources": ["MoonPrism/Screen.swift"]}
+            tests = {"name": "MoonPrismTests", "path": "Tests/MoonPrismTests",
+                     "sources": ["Scenarios/Interaction.swift", "Screen.swift"]}
+            check_target_sources(package, {"targets": [tests, library]})
+
+            # Both builds can agree when SwiftPM omits a whole test file.
+            with self.assertRaisesRegex(ValueError, "Tests/MoonPrismTests/Scenarios/Interaction.swift"):
+                check_target_sources(package, {"targets": [library, tests | {"sources": ["Screen.swift"]}]})
+
+            # A library file under Tests would escape the library's coverage threshold.
+            misplaced = library | {
+                "path": ".", "sources": ["Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/Screen.swift"],
+            }
+            reduced = tests | {"sources": ["Scenarios/Interaction.swift"]}
+            with self.assertRaisesRegex(ValueError, "MoonPrism includes.*Tests/MoonPrismTests/Screen.swift"):
+                check_target_sources(package, {"targets": [misplaced, reduced]})
+            with self.assertRaisesRegex(ValueError, "MoonPrismTests target"):
+                check_target_sources(package, {"targets": [library]})
 
     def test_optimized_run_must_exercise_the_same_nonempty_suite_in_any_order(self):
         def run(*names):

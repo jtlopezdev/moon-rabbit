@@ -52,7 +52,7 @@ class RunnerSelectionTests(unittest.TestCase):
              "&& 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_only_accessibility_test_execution_can_use_getmac(self):
+    def test_only_accessibility_group_workers_can_use_getmac(self):
         workflow = WORKFLOW.read_text()
         before, tests = workflow.split("\n  accessibility:\n")
         tests, after = tests.split("\n  release:\n")
@@ -61,12 +61,26 @@ class RunnerSelectionTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", tests)
         self.assertIn("&& 'getmac-tahoe' || 'macos-26'", tests)
         self.assertIn("fail-fast: false", tests)
-        self.assertIn("fromJSON(needs.accessibility_build.outputs.groups)", tests)
-        self.assertIn("artifact-ids: ${{ needs.accessibility_build.outputs.artifact }}", tests)
-        self.assertIn('--accessibility-group "$staging/accessibility" "$TEST_GROUP"', tests)
+        self.assertIn("fromJSON(needs.accessibility_build.outputs.plan).groups", tests)
+        self.assertIn("TEST_PLAN: ${{ needs.accessibility_build.outputs.plan }}", tests)
+        self.assertIn('--accessibility-group "$RUNNER_TEMP" "$TEST_GROUP"', tests)
         self.assertIn('arguments+=(--debug-without-accessibility)', before)
         self.assertNotIn("if: github.event_name != 'push'", before)
         self.assertIn("needs: release", after)
+
+    def test_accessibility_uploads_are_limited_to_failure_diagnostics(self):
+        jobs = WORKFLOW.read_text().split("\n  accessibility_build:\n")[1].split("\n  release:\n")[0]
+        before, diagnostics = jobs.split("Save accessibility diagnostics")
+        self.assertNotIn("download-artifact", jobs)
+        self.assertNotIn("upload-artifact", before)
+        self.assertIn("if: failure()", diagnostics)
+        self.assertEqual(diagnostics.count("upload-artifact"), 1)
+        paths = textwrap.dedent(diagnostics.split("path: |\n")[1]).strip().splitlines()
+        self.assertEqual(paths, [
+            ".build/check.*/Tests-Accessibility.xcresult/",
+            ".build/check.*/accessibility-test-selection",
+            "${{ runner.temp }}/accessibility.log",
+        ])
 
     def test_other_workflows_do_not_depend_on_getmac(self):
         for name in ("policy-mutation.yml", "signed-build.yml", "release-label.yml"):
@@ -173,17 +187,17 @@ class QualityWorkflowTests(unittest.TestCase):
                                   POLICY_SELECTION_RESULT="success" if event == "pull_request" else "skipped",
                                   POLICY_SELECTED="false", **{key: result})
 
-    def test_accessibility_handoff_is_bound_to_build_attempt_and_commit(self):
-        archive = "accessibility-abc-2.zip"
-        for artifact, name, groups, status in (
-            ("123", archive, "[1, 2]", 0), ("", archive, "[1]", 1), ("123,456", archive, "[1]", 1),
-            ("123", archive, "", 1), ("123", archive, "[]", 1), ("123", archive, "[1, 1]", 1),
-            ("123", archive, "[1, 3]", 1), ("123", "accessibility-abc-1.zip", "[1]", 1),
-            ("123", "accessibility-other-2.zip", "[1]", 1),
+    def test_accessibility_matrix_must_cover_every_assignment(self):
+        for plan, status in (
+            ('{"groups":[1,2],"assignments":[["a"],["b"]]}', 0),
+            ("", 1), ("{}", 1), ('{"groups":[],"assignments":[]}', 1),
+            ('{"groups":[1,2],"assignments":[["a"],[]]}', 1),
+            ('{"groups":[1],"assignments":[["a"],["b"]]}', 1),
+            ('{"groups":[1,1],"assignments":[["a"],["b"]]}', 1),
+            ('{"groups":[1,3],"assignments":[["a"],["b"]]}', 1),
         ):
-            with self.subTest(artifact=artifact, archive=name, groups=groups):
-                result = run_step("Check accessibility artifact handoff", ARTIFACT_ID=artifact,
-                                  ARCHIVE=name, GITHUB_RUN_ATTEMPT="2", GITHUB_SHA="abc", TEST_GROUPS=groups)
+            with self.subTest(plan=plan):
+                result = run_step("Check accessibility test plan", TEST_PLAN=plan)
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
 
     def test_artifact_handoff_requires_an_id_and_the_producing_attempt(self):

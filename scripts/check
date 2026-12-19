@@ -290,21 +290,27 @@ check_debug() {
 }
 
 build_accessibility() {
-    local directory="$1" matrix
+    local directory="$1" matrix stamp
+    local arguments=("$directory")
     mkdir "$directory"
     echo '==> Build and discover accessibility UI tests'
     check_log "$results/accessibility-build.log" xcodebuild "${audit_options[@]}" build-for-testing
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        stamp="$products/Accessibility/Moon Rabbit Accessibility.app/Contents/Resources/MoonRabbitBuildRevision.txt"
+        [[ -n "${GITHUB_SHA:-}" && -f "$stamp" && "$(<"$stamp")" == "$GITHUB_SHA" ]] ||
+            fail "Expected an accessibility app built from the workflow commit."
+    fi
     check_log "$results/accessibility-list.log" xcodebuild "${audit_options[@]}" \
         -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
         -test-enumeration-output-path "$directory/tests.json" test-without-building
-    matrix=$(python3 -B scripts/partition_accessibility.py "$directory")
+    if [[ "$phase" == accessibility-group ]]; then
+        arguments+=("$audit_directory/plan.json")
+    fi
+    matrix=$(python3 -B scripts/partition_accessibility.py "${arguments[@]}")
     if [[ "$phase" == accessibility-build ]]; then
-        # Preserve framework symlinks, executable bits and the embedded XCTest bundle.
-        ditto "$products/Accessibility/Moon Rabbit Accessibility.app" "$directory/Moon Rabbit Accessibility.app"
-        ditto "$products/Accessibility/MoonRabbitUITests-Runner.app" "$directory/MoonRabbitUITests-Runner.app"
-        printf 'Accessibility test products: %s\nTest groups: %s\n' "$directory" "$matrix"
+        printf 'Accessibility test plan: %s\nTest groups: %s\n' "$directory" "$matrix"
         if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-            printf 'products=%s\ngroups=%s\n' "$directory" "$matrix" >> "$GITHUB_OUTPUT"
+            printf 'plan=%s\n' "$(<"$directory/plan.json")" >> "$GITHUB_OUTPUT"
         fi
     fi
 }
@@ -508,6 +514,7 @@ TESTS
 }
 
 phase=all
+audit_group=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
@@ -537,7 +544,7 @@ case "$phase" in
     all) run_debug=true; run_accessibility=true; run_release=true ;;
     debug-only) run_debug=true; run_accessibility=true ;;
     debug-without-accessibility) run_debug=true ;;
-    accessibility-only|accessibility-build) run_accessibility=true ;;
+    accessibility-only|accessibility-build|accessibility-group) run_accessibility=true ;;
     release-only|release-build-only) run_release=true ;;
 esac
 if "$retain_debug_build" && ! "$run_debug"; then
@@ -595,15 +602,10 @@ audit_options=(
     "${xcode_options[@]}" -scheme MoonRabbitAccessibility -destination "platform=macOS,arch=$(uname -m)"
     -parallel-testing-enabled NO -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES
 )
-if [[ "$phase" == accessibility-group ]]; then
-    mkdir -p "$products/Accessibility"
-    ditto "$audit_directory/Moon Rabbit Accessibility.app" "$products/Accessibility/Moon Rabbit Accessibility.app"
-    ditto "$audit_directory/MoonRabbitUITests-Runner.app" "$products/Accessibility/MoonRabbitUITests-Runner.app"
-    test_accessibility "$audit_directory" "$audit_group"
-elif "$run_accessibility"; then
+if "$run_accessibility"; then
     build_accessibility "$results/accessibility"
     if [[ "$phase" != accessibility-build ]]; then
-        test_accessibility "$results/accessibility" all
+        test_accessibility "$results/accessibility" "$audit_group"
     fi
 fi
 if [[ "$phase" == all || "$phase" == release-only || "$phase" == experimental-build-only ]]; then

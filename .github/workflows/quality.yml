@@ -253,9 +253,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 15
     outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
-      archive: ${{ steps.archive.outputs.name }}
-      groups: ${{ steps.build.outputs.groups }}
+      plan: ${{ steps.build.outputs.plan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -265,31 +263,15 @@ jobs:
       - name: Build and discover UI tests
         id: build
         run: bash scripts/check --accessibility-build
-      - name: Archive accessibility test products
-        id: archive
+      - name: Check accessibility test plan
         env:
-          PRODUCTS: ${{ steps.build.outputs.products }}
+          TEST_PLAN: ${{ steps.build.outputs.plan }}
         run: |
-          archive="accessibility-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.zip"
-          bash scripts/package-app --accessibility "$PRODUCTS" "$RUNNER_TEMP/$archive"
-          printf 'name=%s\n' "$archive" >> "$GITHUB_OUTPUT"
-      - name: Upload accessibility test products
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ runner.temp }}/${{ steps.archive.outputs.name }}
-          archive: false
-          retention-days: 7
-          if-no-files-found: error
-      - name: Check accessibility artifact handoff
-        env:
-          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
-          ARCHIVE: ${{ steps.archive.outputs.name }}
-          TEST_GROUPS: ${{ steps.build.outputs.groups }}
-        run: |
-          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ || "$ARCHIVE" != "accessibility-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.zip" ]] ||
-             [[ -z "$TEST_GROUPS" ]] || ! jq -e 'type == "array" and length > 0 and . == [range(1; length + 1)]' <<< "$TEST_GROUPS" >/dev/null; then
-            echo '::error::Missing or invalid accessibility test products.'
+          if [[ -z "$TEST_PLAN" ]] || ! jq -e '
+            (.assignments | type == "array" and length > 0 and all(.[]; type == "array" and length > 0))
+            and .groups == [range(1; (.assignments | length) + 1)]
+          ' <<< "$TEST_PLAN" >/dev/null; then
+            echo '::error::Missing or invalid accessibility test plan.'
             exit 1
           fi
 
@@ -300,7 +282,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.accessibility_build.outputs.groups) }}
+        group: ${{ fromJSON(needs.accessibility_build.outputs.plan).groups }}
     runs-on: ${{ vars.ACCESSIBILITY_RUNNER == 'getmac-tahoe' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 15
     steps:
@@ -309,19 +291,13 @@ jobs:
           persist-credentials: false
       - name: Verify pinned Xcode
         run: bash scripts/verify-quality-xcode
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.accessibility_build.outputs.artifact }}
-          path: ${{ runner.temp }}/audits
-          skip-decompress: true
       - name: Run and verify accessibility tests
         env:
-          ARCHIVE: ${{ needs.accessibility_build.outputs.archive }}
+          TEST_PLAN: ${{ needs.accessibility_build.outputs.plan }}
           TEST_GROUP: ${{ matrix.group }}
         run: |
-          staging="$RUNNER_TEMP/audits"
-          ditto -x -k "$staging/$ARCHIVE" "$staging"
-          bash scripts/check --accessibility-group "$staging/accessibility" "$TEST_GROUP" 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
+          printf '%s\n' "$TEST_PLAN" > "$RUNNER_TEMP/plan.json"
+          bash scripts/check --accessibility-group "$RUNNER_TEMP" "$TEST_GROUP" 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
           {
             echo '### Accessibility timings'
             echo '```'
