@@ -197,7 +197,7 @@ Quality builds the accessibility app and UI test runner on each Mac. Xcode enume
 
 UI workers default to `macos-26`. Set the repository variable `ACCESSIBILITY_RUNNER` to `getmac-tahoe` to opt into GetMac for each group’s local build and test run. Fork PRs and the planning job stay on GitHub. Clear the variable to switch back. Every CI worker requires Apple silicon and Xcode 26.6 (17F113).
 
-The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button, and the description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
+The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button. The audit visits every window, including the terminal behind a reader, so the check uses the actual system button frames from all windows. The description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
 
 | WCAG 2.2 criterion | Blocking check |
 | --- | --- |
