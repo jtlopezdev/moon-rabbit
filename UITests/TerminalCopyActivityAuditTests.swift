@@ -99,14 +99,8 @@ extension TerminalAccessibilityAuditTests {
         // Verify terminal focus before another sheet has a chance to restore it.
         app.typeText("after copy\n")
         expectTerminalOutput("fixture received after copy", in: app)
-        try openActivity(in: app, paused: false)
+        try openActivity(in: app, paused: false, accepted: accepted, empty: empty)
         let sheet = app.sheets.firstMatch
-        let lines = sheet.staticTexts.allElementsBoundByIndex.compactMap { $0.value as? String }
-            .flatMap { $0.components(separatedBy: "\n") }
-        XCTAssertTrue(lines.contains("Writes accepted  \(accepted)"))
-        XCTAssertTrue(lines.contains("No selection  0"))
-        XCTAssertTrue(lines.contains("Empty selection  \(empty)"))
-        XCTAssertTrue(lines.contains("Writes failed  0"))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         try expectReplies(["after copy"], in: app.textViews.element)
@@ -114,7 +108,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func openActivity(in app: XCUIApplication, paused: Bool) throws {
+    private func openActivity(
+        in app: XCUIApplication, paused: Bool, accepted: Int = 0, empty: Int = 0
+    ) throws {
         let menu = app.menuBars.menuBarItems.element(boundBy: 1)
         menu.click()
         menu.menuItems["Copy Activity…"].click()
@@ -124,6 +120,16 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.buttons[paused ? "Resume Counting" : "Pause Counting"].isEnabled)
         XCTAssertTrue(sheet.buttons["Reset Counts"].isEnabled)
         XCTAssertTrue(sheet.buttons["Done"].isEnabled)
-        try auditSheet(sheet, in: app)
+        let body = """
+            Live terminal Copy totals as of opening this sheet. Pausing also pauses Engine Activity. Reset Counts keeps its recent events.
+
+            Writes accepted  \(accepted)
+            No selection  0
+            Empty selection  \(empty)
+            Writes failed  0
+            """
+        let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", body))
+        XCTAssertEqual(matches.count, 1, "Expected activity text: \(body)")
+        try auditSheet(sheet, in: app, verifying: paused ? [body] : ["Counting is on", body])
     }
 }

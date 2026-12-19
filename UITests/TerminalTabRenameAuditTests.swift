@@ -35,13 +35,14 @@ extension TerminalAccessibilityAuditTests {
         let field = sheet.textFields["Tab name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Accessibility fixture")
-        XCTAssertTrue(sheet.staticTexts["Leave the name blank to use the automatic title."].exists)
+        let explanation = "Leave the name blank to use the automatic title."
+        XCTAssertTrue(sheet.staticTexts[explanation].exists)
         XCTAssertTrue(sheet.buttons["Rename"].isEnabled)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
         app.typeKey("a", modifierFlags: .command)
         app.typeText("Review")
         XCTAssertEqual(field.value as? String, "Review")
-        try auditSheet(sheet, in: app)
+        try auditSheet(sheet, in: app, verifying: ["Rename Tab", explanation])
         app.typeKey(key, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
