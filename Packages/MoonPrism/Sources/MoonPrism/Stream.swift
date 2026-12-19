@@ -24,6 +24,15 @@ public struct StreamState: Sendable {
     /// The cursor is on a written rightmost cell awaiting the next printable byte.
     public fileprivate(set) var wrapPending = false
     fileprivate var parser = Parser.ground
+    fileprivate var prefixes: PrintedPrefixes
+
+    /// Where did the first `prefixLength` cells of this row begin?
+    /// Both the origin and the spelling belong to this particular continuation.
+    public func lineStart(row: Int, prefixLength: Int) throws -> LineStart {
+        guard board.rows.indices.contains(row), (1...board.columnCount).contains(prefixLength)
+        else { throw ScreenError.invalidAddress }
+        return prefixes.start(row: row, length: prefixLength, width: board.columnCount)
+    }
 }
 
 /// An ordered observation. A reply describes bytes for the host to deliver.
@@ -53,7 +62,9 @@ extension Screen {
         guard initial.rows.indices.contains(row), initial.rows[row].indices.contains(column) else {
             throw ScreenError.invalidAddress
         }
-        return StreamState(board: initial, row: row, column: column, wrap: wrap)
+        return StreamState(
+            board: initial, row: row, column: column, wrap: wrap,
+            prefixes: PrintedPrefixes(height: initial.rowCount))
     }
 
     /// Feed one chunk of the supported ASCII grammar. A rejected chunk
@@ -92,14 +103,14 @@ extension StreamState {
                 column = 0
                 advanceLine(into: &plan)
             }
-            plan.operations.append(.put(row: row, column: column, byte: value))
+            append(.put(row: row, column: column, byte: value), into: &plan)
             wrapPending = wrap == .delayed && column == board.columnCount - 1
             column = min(column + 1, board.columnCount - 1)
         case .move(let motion):
             try move(motion, into: &plan, error: error)
         case .edit(let change):
             wrapPending = false
-            plan.operations.append(try operation(for: change, error: error))
+            append(try operation(for: change, error: error), into: &plan)
         case .report:
             let reply = "\u{1b}[\(row + 1);\(column + 1)R"
             plan.replies.append((plan.operations.count, Array(reply.utf8)))
@@ -134,10 +145,16 @@ extension StreamState {
 
     private mutating func advanceLine(into plan: inout ChunkPlan) {
         if row == board.rowCount - 1 {
-            plan.operations.append(.deleteTopRow)
+            append(.deleteTopRow, into: &plan)
         } else {
             row += 1
         }
+    }
+
+    // Once emitted, a put at column zero cannot distinguish CR/LF from a wrap.
+    private mutating func append(_ operation: ScreenOperation, into plan: inout ChunkPlan) {
+        prefixes.apply(operation, wrapped: wrapPending)
+        plan.operations.append(operation)
     }
 }
 
