@@ -26,6 +26,16 @@ final class TerminalWindow: NSWindow {
     private weak var observedTabGroup: NSWindowTabGroup?
     private var tabSelectionObservation: NSKeyValueObservation?
 
+    override func sendEvent(_ event: NSEvent) {
+        // Focus even on an activation click. AppKit still decides whether to deliver the press.
+        if event.type == .leftMouseDown, splitDirection != nil, attachedSheet == nil,
+            event.modifierFlags.isDisjoint(with: [.command, .control])
+        {
+            split.focusPane(at: event.locationInWindow)
+        }
+        super.sendEvent(event)
+    }
+
     override func makeKeyAndOrderFront(_ sender: Any?) {
         let wasVisible = isVisible
         super.makeKeyAndOrderFront(sender)

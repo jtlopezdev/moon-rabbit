@@ -113,6 +113,16 @@ final class TerminalPaneChrome: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    func terminal(for hit: NSView) -> NSView? {
+        if hit === self || hit === terminal { return terminal }
+        // A renderer can cover the terminal with a drawing surface. Leave controls and
+        // partial overlays such as Find and the scroller to AppKit.
+        guard hit.superview === terminal, hit.frame == terminal.bounds,
+            !hit.acceptsFirstResponder, !(hit is NSControl)
+        else { return nil }
+        return terminal
+    }
+
     override func layout() {
         super.layout()
         // Give Find and one line of feedback room before adding padding.
@@ -129,6 +139,18 @@ final class TerminalSplitView: NSSplitView {
     private weak var focusedPane: NSView?
     override var dividerThickness: CGFloat { 10 }
 
+    func focusPane(at locationInWindow: NSPoint) {
+        guard let window, let content = window.contentView, let parent = content.superview,
+            let hit = content.hitTest(parent.convert(locationInWindow, from: nil))
+        else { return }
+        for case let pane as TerminalPaneChrome in arrangedSubviews {
+            if let terminal = pane.terminal(for: hit), terminal !== window.firstResponder {
+                window.makeFirstResponder(terminal)
+                return
+            }
+        }
+    }
+
     func setFocusedPane(_ view: NSView) {
         guard focusedPane !== view.superview else { return }
         focusedPane = view.superview
@@ -141,6 +163,6 @@ final class TerminalSplitView: NSSplitView {
         let colors = window.theme.indicatorColors(
             against: window.backgroundColor, appearance: effectiveAppearance)
         colors.fill.setFill()
-        rect.divided(atDistance: 2, from: edge).slice.fill()
+        rect.divided(atDistance: 3, from: edge).slice.fill()
     }
 }

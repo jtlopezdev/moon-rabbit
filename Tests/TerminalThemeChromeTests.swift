@@ -192,7 +192,7 @@ extension TerminalWindowTests {
         let pixels = try renderDivider(split, in: rect)
         for x in 0..<10 {
             let alpha = try #require(pixels.colorAt(x: x, y: 2)?.alphaComponent)
-            #expect(alpha == ((leading ? x < 2 : x >= 8) ? 1 : 0))
+            #expect(alpha == ((leading ? x < 3 : x >= 7) ? 1 : 0))
         }
         return try #require(pixels.colorAt(x: leading ? 0 : 9, y: 2))
     }

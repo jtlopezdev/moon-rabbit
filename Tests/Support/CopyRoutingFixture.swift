@@ -23,31 +23,7 @@
             item = try #require(edit.item(withTitle: "Copy"))
             try #require(item.action == #selector(NSText.copy(_:)))
             try #require(item.keyEquivalent == "c" && item.keyEquivalentModifierMask == .command)
-            try await activateTestWindow()
-        }
-
-        private func activateTestWindow() async throws {
-            // Xcode can start the test host in the background, where nil targets resolve to nil.
-            if !NSApp.isActive {
-                try #require(ProcessInfo.processInfo.environment["MOON_RABBIT_TEST_HOST"] == "1")
-                let configuration = NSWorkspace.OpenConfiguration()
-                configuration.addsToRecentItems = false
-                configuration.allowsRunningApplicationSubstitution = false
-                configuration.promptsUserIfNeeded = false
-                configuration.environment = ["MOON_RABBIT_TEST_HOST": "1"]
-                let host = try await NSWorkspace.shared.openApplication(
-                    at: Bundle.main.bundleURL, configuration: configuration)
-                try #require(host.processIdentifier == ProcessInfo.processInfo.processIdentifier)
-            }
-            window.makeKeyAndOrderFront(nil)
-            do {
-                try await waitFor("the Copy window to become key on an unlocked desktop") {
-                    NSApp.isActive && NSApp.keyWindow === window
-                }
-            } catch {
-                print("Copy test host active: \(NSApp.isActive), window key: \(window.isKeyWindow)")
-                throw error
-            }
+            try await activateTestWindow(window)
         }
 
         func validate(for view: NSView) throws {
