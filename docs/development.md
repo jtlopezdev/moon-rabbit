@@ -29,9 +29,11 @@ GitHub-hosted runners handle the required checks by default, plus release verifi
 | Pull request | Debug with selected agent smokes, accessibility, Release and selected policy mutations | Checked Release app startup |
 | Push to `main` | Release, Debug and accessibility in parallel | Checked Release app startup |
 | Manual Quality | Debug with all agent smokes, accessibility and Release | Checked Release app startup |
-| Manual preview from `main` | Full check, all agent smokes and preview packaging | None |
+| Manual preview from `main` | Full app check, all agent smokes and preview packaging | None |
 
-Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On PRs, pushes to `main` and regular manual runs, the required `quality` check waits for the accessibility build and every UI test group. A preview runs the full suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
+Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux in parallel with the app jobs. The required `quality` check waits for both platforms.
+
+Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On these runs, `quality` waits for the accessibility build and every UI test group. A preview runs the full app suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
 On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Both jobs have 20 minutes each and must pass, even if the other finishes first.
 
