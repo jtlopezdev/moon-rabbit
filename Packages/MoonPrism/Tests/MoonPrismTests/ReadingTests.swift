@@ -4,6 +4,24 @@
 import MoonPrism
 import Testing
 
+@Test func fullSelectionHasNoExcerptLimitOrWhitespaceFilter() {
+    let row = String(repeating: "x", count: 65) + " 界e\u{301} \n"
+    let selection = String(repeating: row, count: 20_000) + " "
+    let first = Reading.capture(selection, byteLimit: .max)
+    guard case .unavailable = Reading.capture(nil, byteLimit: .max),
+        case .empty = Reading.capture("", byteLimit: .max),
+        case .retained(let blank) = Reading.capture(" ", byteLimit: .max),
+        case .retained(let reading) = first,
+        case .retained(let repeatReading) = Reading.capture(selection, byteLimit: .max)
+    else {
+        Issue.record("A full selection must distinguish absence, empty text and literal whitespace")
+        return
+    }
+    #expect(blank.text.utf8.elementsEqual([0x20]))
+    #expect(reading.text.utf8.elementsEqual(selection.utf8))
+    #expect(repeatReading.text.utf8.elementsEqual(selection.utf8))
+}
+
 @Test func distinguishesUnavailableEmptyAndOverBudget() {
     guard case .unavailable = Reading.capture(nil, byteLimit: 0),
         case .empty = Reading.capture("", byteLimit: 0),
