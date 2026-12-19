@@ -42,6 +42,8 @@ SECONDS = {
     "testEveryLineAndSeparatedRunNeedsLegibleStrokes": 0.2,
     "testOutliersCannotRescueFaintText": 0.2,
     "testRejectsMissingInkLinesAndAmbiguousBackgrounds": 0.2,
+    "testRejectsMissingWrappedLinesAndTotals": 0.2,
+    "testUsesTheLessFavorableInteriorBackground": 0.2,
     "testUsesUnroundedSRGBContrastInBothAppearances": 0.2,
 }
 DEFAULT_SECONDS = 12

@@ -120,22 +120,16 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.buttons[paused ? "Resume Counting" : "Pause Counting"].isEnabled)
         XCTAssertTrue(sheet.buttons["Reset Counts"].isEnabled)
         XCTAssertTrue(sheet.buttons["Done"].isEnabled)
-        let totals = """
+        let body = """
+            Live terminal Copy totals as of opening this sheet. Pausing also pauses Engine Activity. Reset Counts keeps its recent events.
+
             Writes accepted  \(accepted)
             No selection  0
             Empty selection  \(empty)
             Writes failed  0
             """
-        let values = sheet.staticTexts.allElementsBoundByIndex.compactMap { $0.value as? String }
-        let lines = values.flatMap { $0.split(separator: "\n") }
-        for line in totals.split(separator: "\n") {
-            XCTAssertTrue(lines.contains(line), "Missing activity text: \(line)")
-        }
-        // Identify the body by its exact totals even when the introductory copy changes.
-        var labels: Set<String> = paused ? [] : ["Counting is on"]
-        if let body = values.first(where: { $0.hasSuffix("\n\n" + totals) }) {
-            labels.insert(body)
-        }
-        try auditSheet(sheet, in: app, verifying: labels)
+        let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", body))
+        XCTAssertEqual(matches.count, 1, "Expected activity text: \(body)")
+        try auditSheet(sheet, in: app, verifying: paused ? [body] : ["Counting is on", body])
     }
 }

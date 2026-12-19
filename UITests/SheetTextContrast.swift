@@ -48,40 +48,77 @@ struct SheetTextContrast {
             Array(ratios[start..<(start + width)])
         }
         let lines = rows.split { row in row.allSatisfy { $0 == 1 } }
-        guard lines.count >= text.split(separator: "\n").count,
-            let minimum = lines.map({ Self.lineRatio($0, width: width) }).min(),
-            minimum > 0
+        let measurements = lines.compactMap { Self.measureLine($0, width: width) }
+        guard measurements.count == lines.count,
+            Self.matchesLayout(lines, height: image.height, text: text),
+            measurements.map(\.words).reduce(0, +)
+                == text.split(whereSeparator: \.isWhitespace).count,
+            let minimum = measurements.map(\.ratio).min()
         else { return nil }
         minimumRatio = minimum
     }
 
-    private static func inkRatios(_ samples: [Double], width: Int) -> [Double]? {
-        // Require clear, nearly uniform margins. Use the less favorable edge
-        // of the background range for both light and dark text.
-        let margins = samples.prefix(width) + samples.suffix(width)
-        guard let low = margins.min(), let high = margins.max(),
-            (high + 0.05) / (low + 0.05) < 1.1
-        else { return nil }
-        let ratios = samples.map { value in
-            let ratio = max((low + 0.05) / (value + 0.05), (value + 0.05) / (high + 0.05))
-            return ratio < 1.1 ? 1 : ratio
+    private static func matchesLayout(
+        _ lines: [ArraySlice<[Double]>], height: Int, text: String
+    ) -> Bool {
+        // A missing wrapped line leaves a full line of space. Only the blank
+        // paragraph break before the Copy totals should have that much space.
+        guard let first = lines.first, let last = lines.last, let band = lines.map(\.count).max(),
+            first.startIndex < band, height - last.endIndex < band
+        else { return false }
+        let gaps = zip(lines, lines.dropFirst()).map { $1.startIndex - $0.endIndex }
+        let breaks = gaps.indices.filter { gaps[$0] >= band }
+        let paragraphs = text.components(separatedBy: "\n\n")
+        guard breaks.count + 1 == paragraphs.count, gaps.allSatisfy({ $0 < 2 * band })
+        else { return false }
+        let ends = breaks.map { $0 + 1 } + [lines.count]
+        var start = 0
+        for (paragraph, end) in zip(paragraphs, ends) {
+            guard end - start >= paragraph.split(separator: "\n").count else { return false }
+            start = end
         }
-        return ratios.count(where: { $0 == 1 }) > ratios.count / 2 ? ratios : nil
+        return true
     }
 
-    private static func lineRatio(_ rows: ArraySlice<[Double]>, width: Int) -> Double {
-        // Separate runs at blank columns so a strong word cannot mask a faint one.
+    private static func inkRatios(_ samples: [Double], width: Int) -> [Double]? {
+        // Estimate the backing from both margins, then include every interior
+        // pixel treated as background in the least favorable contrast estimate.
+        let margins = samples.prefix(width) + samples.suffix(width)
+        guard let lower = margins.min(), let upper = margins.max(),
+            (upper + 0.05) / (lower + 0.05) < 1.1
+        else { return nil }
+        let background = samples.filter { value in
+            max((lower + 0.05) / (value + 0.05), (value + 0.05) / (upper + 0.05)) < 1.1
+        }
+        guard background.count > samples.count / 2,
+            let low = background.min(), let high = background.max()
+        else { return nil }
+        return samples.map { value in
+            max(1, (low + 0.05) / (value + 0.05), (value + 0.05) / (high + 0.05))
+        }
+    }
+
+    private static func measureLine(_ rows: ArraySlice<[Double]>, width: Int)
+        -> (words: Int, ratio: Double)?
+    {
         let columns = (0..<width).map { x in
             rows.map { $0[x] }.filter { $0 > 1 }
         }
-        guard rows.count > 1, columns.joined().count >= max(2, width / 2) else { return 0 }
+        guard rows.count > 1, columns.joined().count >= max(2, width / 2) else { return nil }
         let runs = columns.split(whereSeparator: \.isEmpty)
-        return runs.map { run in
+        // On these stock labels, word gaps are wider than a fifth of the ink
+        // height. Check for whole words that faded into the background.
+        let spaces = zip(runs, runs.dropFirst()).count { left, right in
+            right.startIndex - left.endIndex > rows.count / 5
+        }
+        let ratios = runs.map { run in
             // Require at least a third of ink pixels to reach the text minimum.
             // This allows softened edges without relying on the strongest pixel.
             let ink = run.joined().sorted()
             return ink[ink.count * 2 / 3]
-        }.min() ?? 0
+        }
+        guard let minimum = ratios.min() else { return nil }
+        return (spaces + 1, minimum)
     }
 
     private static func luminances(in image: CGImage) -> [Double]? {
