@@ -66,6 +66,8 @@ open MoonRabbit.xcodeproj
 
 Select the **MoonRabbit** scheme and press **⌘R**.
 
+To try the separate developer build, run `make experimental` and open the **Experimental Moon Rabbit.app** it prints. [Using the two apps together](docs/development.md#experimental-moon-rabbit)
+
 ## Development checks
 
 With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. Moon Rabbit and Moon Prism must each reach 95% executable-line coverage overall and 90% per source file. Every file in `Sources/Policy/` must reach 100%. Run `make test-moon-prism` to check just the isolated engine.

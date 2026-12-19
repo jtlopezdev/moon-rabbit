@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := check
-.PHONY: tools lint check test-codex test-claude test-opencode test-moon-prism test-policy test-policy-mutations test-swiftterm
+.PHONY: tools lint check experimental test-codex test-claude test-opencode test-moon-prism test-policy test-policy-mutations test-swiftterm
 
 tools:
 	@./scripts/install-swiftlint
@@ -7,6 +7,9 @@ tools:
 
 check: test-moon-prism
 	@./scripts/check
+
+experimental:
+	@./scripts/check --experimental-build-only
 
 lint:
 	@./scripts/check --lint

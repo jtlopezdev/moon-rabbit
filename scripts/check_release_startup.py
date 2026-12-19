@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 
 STARTUP_CONFIRMED = "Release startup confirmed the app menu and terminal window."
+EXPERIMENT_CONFIRMED = "Experimental startup confirmed Copy Activity and isolated preferences."
 STARTUP_ISOLATED = "Release startup kept workspace preferences in memory."
 QUALITY_SOURCES = Path(__file__).resolve().parent / "quality"
 PROBE_SOURCE = QUALITY_SOURCES / "ReleaseStartupProbe.m"
@@ -35,7 +36,7 @@ def startup_profile(executable, shell, directory):
 """
 
 
-def exercise_startup(executable, probe, shell, directory):
+def exercise_startup(executable, probe, shell, directory, *, experimental=False):
     # Install the sandbox before launching any app code. A missing probe must
     # never let the real login shell run or let cfprefsd save the workspace.
     profile = directory / "startup.sb"
@@ -57,7 +58,8 @@ def exercise_startup(executable, probe, shell, directory):
     print(result.stdout, end="")
     result.check_returncode()
     output = result.stdout.splitlines()
-    if STARTUP_CONFIRMED not in output:
+    confirmation = EXPERIMENT_CONFIRMED if experimental else STARTUP_CONFIRMED
+    if confirmation not in output:
         raise RuntimeError("The startup probe did not confirm the app menu and terminal window.")
     if STARTUP_ISOLATED not in output:
         raise RuntimeError("The startup probe did not confirm that workspace preferences stayed in memory.")
@@ -72,18 +74,26 @@ def compile_fixture(source, output, *flags):
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path)
-    args = parser.parse_args()
-    executable = (args.app / "Contents/MacOS/Moon Rabbit").resolve(strict=True)
+def check_app(app, *, experimental=False):
+    name = "Experimental Moon Rabbit" if experimental else "Moon Rabbit"
+    executable = (app / "Contents/MacOS" / name).resolve(strict=True)
     with TemporaryDirectory(prefix="moon-rabbit-startup.") as temporary:
         directory = Path(temporary).resolve()
         probe = directory / "startup.dylib"
         shell = directory / "fixture-shell"
         compile_fixture(PROBE_SOURCE, probe, "-fobjc-arc", "-dynamiclib", "-framework", "AppKit")
         compile_fixture(SHELL_SOURCE, shell)
-        exercise_startup(executable, probe, shell, directory)
+        exercise_startup(executable, probe, shell, directory, experimental=experimental)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("experimental", type=Path, nargs="?")
+    args = parser.parse_args()
+    check_app(args.app)
+    if args.experimental:
+        check_app(args.experimental, experimental=True)
 
 
 if __name__ == "__main__":
