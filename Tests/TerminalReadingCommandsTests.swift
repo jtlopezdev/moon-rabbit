@@ -22,6 +22,7 @@ extension TerminalWindowTests {
             let edit = try #require(menu.item(withTitle: "Edit")?.submenu)
             #expect((application.item(withTitle: "Engine Activity…") != nil) == enabled)
             #expect((edit.item(withTitle: "Keep Visible Text") != nil) == enabled)
+            #expect((edit.item(withTitle: "Keep Selection") != nil) == enabled)
         }
     }
 }
@@ -45,7 +46,7 @@ extension TerminalWindowTests {
             #expect(final.textView.string == "done")
             terminal.view.window?.close()
             #expect(terminal.isClosed && fixture.app.delegate.readers.windows.count == 2)
-            #expect(terminal.captureVisibleText(byteLimit: 1024) == .unavailable)
+            #expect(terminal.captureReading(.viewport, byteLimit: 1024) == .unavailable)
             #expect(reader.textView.accessibilityValue() == "visible 界")
             reader.close()
             #expect(fixture.app.delegate.readers.windows == [final])
@@ -88,8 +89,8 @@ extension TerminalWindowTests {
             defer { fixture.close() }
             let session = try await fixture.ready()
             let count = "visible 界".utf8.count
-            #expect(session.captureVisibleText(byteLimit: count) == .retained("visible 界"))
-            #expect(session.captureVisibleText(byteLimit: count - 1) == .exceedsLimit)
+            #expect(session.captureReading(.viewport, byteLimit: count) == .retained("visible 界"))
+            #expect(session.captureReading(.viewport, byteLimit: count - 1) == .exceedsLimit)
             let item = try #require(fixture.edit.item(withTitle: "Keep Visible Text"))
             fixture.edit.update()
             try #require(item.isEnabled)
@@ -109,7 +110,7 @@ extension TerminalWindowTests {
     }
 
     @MainActor
-    private struct ReadingFixture {
+    struct ReadingFixture {
         let suite = UUID().uuidString
         let defaults: UserDefaults
         let activity: TerminalCopyActivity
@@ -159,8 +160,8 @@ extension TerminalWindowTests {
             return session
         }
 
-        func keep() throws -> TerminalReadingWindow {
-            let item = try #require(edit.item(withTitle: "Keep Visible Text"))
+        func keep(_ title: String = "Keep Visible Text") throws -> TerminalReadingWindow {
+            let item = try #require(edit.item(withTitle: title))
             edit.update()
             try #require(item.isEnabled)
             let count = app.delegate.readers.windows.count
@@ -179,8 +180,10 @@ extension TerminalWindowTests {
 #endif
 
 extension TerminalWindowTests {
-    @Test
-    func readingFailuresExplainTheDecisionWithoutOpeningAReader() async throws {
+    @Test(arguments: [TerminalReadingScope.viewport, .selection])
+    func readingFailuresExplainTheDecisionWithoutOpeningAReader(scope: TerminalReadingScope)
+        async throws
+    {
         let sessions = CompositionSessions()
         let app = AppFixture(shellFixture("exit 0"), makeSession: sessions.make)
         defer { app.close() }
@@ -194,24 +197,42 @@ extension TerminalWindowTests {
         app.delegate.windowSelection = {
             TerminalWindowSelection(key: window, main: window, ordered: [window])
         }
-        for result in [TerminalViewportCapture.empty, .unavailable, .exceedsLimit] {
-            session.viewport = result
-            app.delegate.keepVisibleText(NSMenuItem())
-            try await dismissReadingWarning(window, oversize: result == .exceedsLimit)
-        }
+        try await exerciseRefusals(scope, session: session, window: window, app: app)
         #expect(app.delegate.readers.windows.isEmpty)
         #expect(session.requestedLimits == [1_048_576, 1_048_576, 1_048_576])
         #expect(
-            activity.runtime.events.map(\.outcome) == [.emptyViewport, .unavailable, .exceedsLimit])
+            activity.runtime.events.map(\.outcome)
+                == (scope == .selection
+                    ? [.emptySelection, .noSelection, .exceedsLimit]
+                    : [.emptyViewport, .unavailable, .exceedsLimit]))
     }
 
-    private func dismissReadingWarning(_ window: NSWindow, oversize: Bool) async throws {
+    private func exerciseRefusals(
+        _ scope: TerminalReadingScope, session: CompositionSession, window: NSWindow,
+        app: AppFixture
+    ) async throws {
+        let missing = scope == .selection ? "no selected text" : "no visible text"
+        for result in [TerminalReadingCapture.empty, .unavailable, .exceedsLimit] {
+            if scope == .selection {
+                session.selectedText = result
+                session.viewport = .retained("not selected")
+                app.delegate.keepSelection(NSMenuItem())
+            } else {
+                session.viewport = result
+                app.delegate.keepVisibleText(NSMenuItem())
+            }
+            try await dismissReadingWarning(
+                window, message: result == .exceedsLimit ? "exceeds 1 MiB" : missing)
+        }
+    }
+
+    func dismissReadingWarning(_ window: NSWindow, message expected: String) async throws {
         try await waitFor("the viewport warning to open") {
             window.attachedSheet?.isVisible == true
         }
         let content = try #require(window.attachedSheet?.contentView)
         let message = textValues(in: content).joined(separator: " ")
-        #expect(message.contains(oversize ? "exceeds 1 MiB" : "no visible text"))
+        #expect(message.contains(expected))
         let ok = try #require(alertButton("OK", in: content))
         ok.performClick(nil)
         try await waitFor("the viewport warning to close") { window.attachedSheet == nil }

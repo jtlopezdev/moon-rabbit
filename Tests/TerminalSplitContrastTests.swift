@@ -8,11 +8,16 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test(arguments: [false, true], [SplitDirection.right, .below])
-    func splitFocusRemainsVisibleOnProgramBackgrounds(dark: Bool, direction: SplitDirection)
-        async throws
-    {
-        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+    @Test(
+        arguments: [
+            NSAppearance.Name.aqua, .darkAqua, .accessibilityHighContrastAqua,
+            .accessibilityHighContrastDarkAqua,
+        ], [SplitDirection.right, .below])
+    func splitFocusRemainsVisibleOnProgramBackgrounds(
+        name: NSAppearance.Name, direction: SplitDirection
+    ) async throws {
+        let appearance = try #require(NSAppearance(named: name))
+        let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
         let app = AppFixture(shellFixture(splitColorScript(dark: dark)))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -139,33 +144,52 @@ extension TerminalWindowTests {
         return color
     }
 
-    private func checkFocusEdge(_ split: NSSplitView, first: Bool) throws -> NSColor {
+    @discardableResult
+    func checkFocusEdge(_ split: NSSplitView, first: Bool) throws -> NSColor {
         let window = try #require(split.window)
         let start = try #require(split.arrangedSubviews.first?.frame)
         let end = try #require(split.arrangedSubviews.last?.frame)
         let width = split.dividerThickness
         let rect =
             split.isVertical
-            ? NSRect(x: start.maxX, y: 0, width: width, height: 4)
-            : NSRect(x: 0, y: min(start.maxY, end.maxY), width: 4, height: width)
+            ? NSRect(x: start.maxX, y: 0, width: width, height: 64)
+            : NSRect(x: 0, y: min(start.maxY, end.maxY), width: 64, height: width)
         let image = try renderDivider(split, in: rect, over: window.backgroundColor)
-        func pixel(_ distance: Int) throws -> NSColor {
+        func pixel(_ distance: Int, _ row: Int) throws -> NSColor {
             // Bitmap rows run from the top, independent of the split view's coordinates.
             let y = split.isFlipped ? Int(width) - 1 - distance : distance
             return try #require(
-                image.colorAt(x: split.isVertical ? distance : 2, y: split.isVertical ? 2 : y))
+                image.colorAt(x: split.isVertical ? distance : row, y: split.isVertical ? row : y))
         }
         let last = Int(width) - 1
-        let edge = try pixel(first ? 0 : last)
-        let backing = try pixel(last / 2)
+        let edge = try pixel(first ? 0 : last, 2)
+        let backing = try pixel(last / 2, 2)
         // All three points of the marker must be visible, with a clear center and opposite edge.
         for offset in 0...last {
             let distance = first ? offset : last - offset
-            #expect(try pixel(distance) == (offset < 3 ? edge : backing))
+            #expect(try pixel(distance, 2) == (offset < 3 ? edge : backing))
         }
+        try checkDirection(first: first, edge: edge, backing: backing, pixel: pixel)
         let ratio = try contrastColor(edge).ratio(against: contrastColor(backing))
         #expect(ratio >= TerminalContrast.nonTextMinimum, "Focus on first pane \(first)")
         return edge
+    }
+
+    // With equal pane backgrounds, the stripe alone can look like the entire divider.
+    // The centered triangle should taper toward the focused pane, even without color.
+    private func checkDirection(
+        first: Bool, edge: NSColor, backing: NSColor, pixel: (Int, Int) throws -> NSColor
+    ) throws {
+        let near = first ? 2 : 7
+        let far = first ? 7 : 2
+        for distance in [near, far] {
+            #expect(try pixel(distance, 32) == edge)
+            #expect(try pixel(distance, 23) == backing)
+        }
+        for row in [28, 35] {
+            #expect(try pixel(near, row) == backing)
+            #expect(try pixel(far, row) == edge)
+        }
     }
 
     func renderDivider(_ split: NSSplitView, in rect: NSRect, over backing: NSColor? = nil) throws

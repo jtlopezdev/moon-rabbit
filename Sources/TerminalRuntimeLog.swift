@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 final class TerminalRuntimeLog {
     enum Action: String, Codable, CaseIterable {
-        case copy, keepVisibleText, readerCopy, readerFind
+        case copy, keepVisibleText, keepSelection, readerCopy, readerFind
         case findNext, findPrevious, useSelectionForFind, exportScrollback
     }
 
@@ -27,7 +27,9 @@ final class TerminalRuntimeLog {
     }
 
     static let capacity = 256
-    private static let key = "engineActivity.v1"
+    // Older builds reject the entire event array if it includes a Keep Selection action.
+    private static let key = "engineActivity.v2"
+    private static let legacyKey = "engineActivity.v1"
     private static let pauseKey = "copyActivity.paused"
     private let defaults: UserDefaults
     private(set) var events: [Event]
@@ -51,6 +53,7 @@ final class TerminalRuntimeLog {
         clears &+= 1
         events.removeAll()
         defaults.removeObject(forKey: Self.key)
+        defaults.removeObject(forKey: Self.legacyKey)
     }
 
     func measure<Value>(
@@ -78,7 +81,14 @@ final class TerminalRuntimeLog {
             Event(
                 sequence: next, action: action, outcome: outcome,
                 microseconds: Self.microseconds(duration)))
-        if let data = try? JSONEncoder().encode(events) { defaults.set(data, forKey: Self.key) }
+        if let data = try? JSONEncoder().encode(events) { save(data) }
+    }
+
+    private func save(_ data: Data) {
+        // After migration a rollback can start a separate history in the old format.
+        let firstWrite = defaults.object(forKey: Self.key) == nil
+        defaults.set(data, forKey: Self.key)
+        if firstWrite { defaults.removeObject(forKey: Self.legacyKey) }
     }
 
     private static func microseconds(_ duration: Duration) -> Int {
@@ -89,7 +99,8 @@ final class TerminalRuntimeLog {
     }
 
     private static func restoredEvents(in defaults: UserDefaults) -> [Event] {
-        guard let data = defaults.data(forKey: key), data.count <= capacity * 160,
+        guard let data = defaults.data(forKey: key) ?? defaults.data(forKey: legacyKey),
+            data.count <= capacity * 160,
             let entries = try? JSONDecoder().decode([Event].self, from: data),
             entries.count <= capacity
         else { return [] }

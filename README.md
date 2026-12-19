@@ -53,7 +53,7 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 Moon Rabbit uses Swift and AppKit for windows, tabs, and keyboard focus. [SwiftTerm](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) handles terminal emulation, rendering, and local shell sessions.
 
-[Moon Prism](Packages/MoonPrism/) is our headless Swift terminal engine. It builds and tests independently on macOS and Linux. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) uses it to check the current selection for Copy and keep a searchable, independent copy of the visible text. A bounded, local activity report helps evaluate both workflows. The regular release keeps SwiftTerm’s Copy behavior and has no recorder.
+[Moon Prism](Packages/MoonPrism/) is our headless Swift terminal engine. It builds and tests independently on macOS and Linux. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) uses it to check the current selection for Copy and keep searchable readings of the visible text or a selection. A bounded, local activity report helps evaluate those workflows. The regular release keeps SwiftTerm’s Copy behavior and has no recorder.
 
 Install Git and the full version of Xcode, then run the following commands.
 

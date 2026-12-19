@@ -6,18 +6,26 @@ import AppKit
 /// Optional capability. Sampling the terminal is the adapter's responsibility.
 @MainActor
 protocol TerminalReadingSource: TerminalSession {
-    func captureVisibleText(byteLimit: Int) -> TerminalViewportCapture
+    var selectionIsActive: Bool { get }
+    func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture
 }
 
-enum TerminalViewportCapture: Equatable {
+enum TerminalReadingScope {
+    case viewport, selection
+
+    var title: String { self == .viewport ? "Kept Visible Text" : "Kept Selection" }
+    var action: TerminalRuntimeLog.Action { self == .viewport ? .keepVisibleText : .keepSelection }
+}
+
+enum TerminalReadingCapture: Equatable {
     case retained(String)
     case unavailable, empty, exceedsLimit
 
-    var outcome: TerminalRuntimeLog.Outcome {
+    func outcome(for scope: TerminalReadingScope) -> TerminalRuntimeLog.Outcome {
         switch self {
         case .retained: .retained
-        case .unavailable: .unavailable
-        case .empty: .emptyViewport
+        case .unavailable: scope == .selection ? .noSelection : .unavailable
+        case .empty: scope == .selection ? .emptySelection : .emptyViewport
         case .exceedsLimit: .exceedsLimit
         }
     }
@@ -61,6 +69,7 @@ extension TerminalApplicationDelegate {
     func validateReadingCommand(_ item: NSMenuItem) -> Bool? {
         switch item.action {
         case #selector(keepVisibleText(_:)): return readingSource != nil
+        case #selector(keepSelection(_:)): return readingSource?.session.selectionIsActive == true
         case #selector(findInTerminal(_:)):
             return focusedReader != nil || activeController?.canPerformPaneCommands == true
         default: return nil
@@ -75,38 +84,50 @@ extension TerminalApplicationDelegate {
         }
     }
 
-    @objc func keepVisibleText(_ sender: NSMenuItem) {
+    @objc func keepVisibleText(_ sender: NSMenuItem) { keep(.viewport) }
+    @objc func keepSelection(_ sender: NSMenuItem) { keep(.selection) }
+
+    private func keep(_ scope: TerminalReadingScope) {
         guard let activity = copyActivity else { return }
-        let result: (NSWindow, TerminalViewportCapture)? = activity.runtime.measure(
-            .keepVisibleText
-        ) {
+        let result: (NSWindow, TerminalReadingCapture)? = activity.runtime.measure(scope.action) {
             guard let source = readingSource else { return (nil, .staleTarget) }
-            let value = source.session.captureVisibleText(byteLimit: 1_048_576)
-            return ((source.window, value), value.outcome)
+            let value = source.session.captureReading(scope, byteLimit: 1_048_576)
+            return ((source.window, value), value.outcome(for: scope))
         }
         guard let (window, capture) = result else { return }
-        present(capture, from: window, activity: activity)
+        present(capture, scope: scope, from: window, activity: activity)
     }
 
     private func present(
-        _ capture: TerminalViewportCapture, from window: NSWindow, activity: TerminalCopyActivity
+        _ capture: TerminalReadingCapture, scope: TerminalReadingScope, from window: NSWindow,
+        activity: TerminalCopyActivity
     ) {
         switch capture {
         case .retained(let text):
             readers.present(
                 TerminalReadingWindow(
-                    text: text, log: activity.runtime, pasteboard: activity.pasteboard))
+                    text: text, log: activity.runtime, pasteboard: activity.pasteboard,
+                    title: scope.title))
         case .empty, .unavailable:
-            explainReadingFailure("There’s no visible text to keep.", in: window)
+            let reason =
+                scope == .selection
+                ? "There’s no selected text to keep." : "There’s no visible text to keep."
+            explainReadingFailure(scope, reason: reason, in: window)
         case .exceedsLimit:
-            explainReadingFailure(
-                "The visible text exceeds 1 MiB. Try a smaller window.", in: window)
+            let reason =
+                scope == .selection
+                ? "The selection exceeds 1 MiB. Select less text."
+                : "The visible text exceeds 1 MiB. Try a smaller window."
+            explainReadingFailure(scope, reason: reason, in: window)
         }
     }
 
-    private func explainReadingFailure(_ reason: String, in window: NSWindow) {
+    private func explainReadingFailure(
+        _ scope: TerminalReadingScope, reason: String, in window: NSWindow
+    ) {
         let alert = NSAlert()
-        alert.messageText = "Couldn’t Keep Visible Text"
+        alert.messageText =
+            scope == .selection ? "Couldn’t Keep Selection" : "Couldn’t Keep Visible Text"
         alert.informativeText = reason
         alert.addButton(withTitle: "OK")
         alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) { _ in }

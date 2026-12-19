@@ -6,6 +6,35 @@ import XCTest
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
+    func testReturnToLiveAfterDismissingFind() throws {
+        let app = try launchFixture(script: scrollbackScript)
+        expectTerminalOutput("latest line", in: app)
+        let search = openFind(in: app)
+        app.typeText("archive")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        expectTerminalOutput("archive marker", in: app)
+
+        let view = app.menuBars.menuBarItems["View"]
+        view.click()
+        view.menuItems["Return to Live"].click()
+        expectTerminalOutput("latest line", in: app)
+        app.typeText("after\n")
+        expectTerminalOutput("fixture received after", in: app)
+        try expectReplies(["after"], in: app.textViews.element)
+    }
+
+    private var scrollbackScript: String {
+        #"""
+        /bin/stty -echo || exit 1
+        printf '\033]0;Accessibility fixture\007archive marker\n'
+        /usr/bin/jot 140
+        printf 'latest line\n'
+        while IFS= read -r command; do printf 'fixture received %s\n' "$command"; done
+        """#
+    }
+
+    @MainActor
     func testDismissingFindReturnsTypingToTheOriginalSplitPane() throws {
         let app = try launchFixture()
         splitWindow(app)

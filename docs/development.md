@@ -36,9 +36,14 @@ Copy can be enabled for a selection that yields no text, such as a gap left by w
 
 #### Keep a reading while a command runs
 
-With a terminal focused, choose **Edit > Keep Visible Text** (⇧⌘K). The read-only window keeps one plain-text observation in memory. Continue working in the original pane, close it, or let its shell exit. Each reader has its own selection and case-sensitive literal search. Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C within the reader. Close it with ⌘W. Readers are excluded from workspace restoration.
+To keep a reference while the terminal changes, focus the terminal and choose one of the following commands.
 
-The source is the text SwiftTerm exposes to accessibility for the current viewport, including when scrolled back. During synchronized redraw it can be newer than the displayed frame. There is no scrollback outside that view, live tracking, original cell geometry, styling or active link target. The reader can contain sensitive text. Moon Prism accepts at most 1 MiB of UTF-8 per observation, or rejects it whole. That bound applies after projection. It does not bound AppKit memory or the number of windows.
+- **Edit > Keep Visible Text** (⇧⌘K) keeps the current viewport, including when scrolled back. SwiftTerm’s accessibility text can be newer than the displayed frame during synchronized redraw.
+- **Edit > Keep Selection** keeps only the current selection, including selected text outside the viewport. Like Copy, this can reveal text a program conceals on screen. An expired or empty selection opens no reader. Neither command writes to the clipboard.
+
+Moon Prism accepts at most 1 MiB of UTF-8 per reading and rejects larger samples whole. This limit applies after extraction. Each read-only window holds independent plain text in memory, even if the original pane closes. Readers contain no live links or terminal styling and are excluded from workspace restoration.
+
+Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C for case-sensitive literal search and Copy within a reader. For wide tables, turn off **Wrap lines** (⌥⌘L) to scroll horizontally in that window. This changes only how the reader lays out the text. Line breaks already present in the sample remain. Close the reader with ⌘W.
 
 #### Inspect the experiment
 
@@ -48,9 +53,12 @@ The source is the text SwiftTerm exposes to accessibility for the current viewpo
 |---|---|
 | `copy` | Recheck the live recipient and selection through the pasteboard write attempt. A closed recipient is distinct from a missing or empty selection. |
 | `keepVisibleText` | Recheck the target, project the viewport and decide whether to retain it. Excludes window creation and drawing. |
+| `keepSelection` | Recheck the target and classify the selected text at dispatch. Excludes window creation and drawing. Leaves the live Copy totals unchanged. |
 | `readerFind`, `readerCopy` | Search the kept document and select a match, or attempt to copy its selection. |
 | `findNext`, `findPrevious`, `useSelectionForFind` | Dispatch a live Find command from the menu bar, Find Options, Return or Shift-Return. Editing the query is excluded. A dispatch does not establish that a match was found. |
 | `exportScrollback` | Capture the bytes before asking for a destination. A capture says nothing about whether a file was saved. |
+
+The recorder reads an existing v1 history and continues its sequence in v2 on the next recorded action. Older builds cannot read v2. Export a snapshot before switching back to an older build. Histories from separate versions are never merged. **Clear Events** clears both versions.
 
 No input, terminal or clipboard text, search terms, paths, hashes, wall-clock timestamps, user or session identifiers enter the log. The app sends no usage data. Action patterns and durations can still reveal activity. Share an export only if comfortable with that information. The report excludes menu validation, logging overhead and time spent reading. It cannot establish user intent, a successful later paste or end-to-end latency.
 

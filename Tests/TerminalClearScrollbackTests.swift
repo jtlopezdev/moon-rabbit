@@ -156,7 +156,7 @@ extension TerminalWindowTests {
     }
 }
 
-private struct ClearScrollbackFixture {
+struct ClearScrollbackFixture {
     let gate = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     var plan: ShellLaunchPlan {

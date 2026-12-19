@@ -19,6 +19,7 @@ final class TerminalReadingWindow: NSWindow {
 
     init(
         text: String, log: TerminalRuntimeLog, pasteboard: NSPasteboard = .general,
+        title: String = "Kept Visible Text",
         announce: @escaping @MainActor (NSWindow, String) -> Void = announceTerminalStatus
     ) {
         self.log = log
@@ -28,11 +29,11 @@ final class TerminalReadingWindow: NSWindow {
             contentRect: NSRect(x: 0, y: 0, width: 740, height: 440),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered, defer: false)
-        title = "Kept Visible Text"
+        self.title = title
         isReleasedWhenClosed = false
         isRestorable = false
         tabbingMode = .disallowed
-        contentMinSize = NSSize(width: 460, height: 200)
+        contentMinSize = NSSize(width: 340, height: 200)
         contentView = makeContent(text)
         initialFirstResponder = textView
         makeFirstResponder(textView)
@@ -134,8 +135,9 @@ extension TerminalReadingWindow: NSSearchFieldDelegate {
     private func makeContent(_ text: String) -> NSView {
         let view = NSView()
         let strip = makeSearchControls()
+        let options = makeReadingOptions()
         let scroll = makeDocument(text)
-        for child in [strip, scroll] {
+        for child in [strip, options, scroll] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
@@ -143,7 +145,10 @@ extension TerminalReadingWindow: NSSearchFieldDelegate {
             strip.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             strip.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             strip.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
-            scroll.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 10),
+            options.leadingAnchor.constraint(equalTo: strip.leadingAnchor),
+            options.trailingAnchor.constraint(equalTo: strip.trailingAnchor),
+            options.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 8),
+            scroll.topAnchor.constraint(equalTo: options.bottomAnchor, constant: 10),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -171,7 +176,7 @@ extension TerminalReadingWindow: NSSearchFieldDelegate {
         previousButton.action = #selector(previous)
         nextButton.target = self
         nextButton.action = #selector(next)
-        return NSStackView(views: [searchField, status, previousButton, nextButton])
+        return NSStackView(views: [searchField, previousButton, nextButton])
     }
 
     private func makeDocument(_ text: String) -> NSScrollView {
@@ -191,7 +196,7 @@ extension TerminalReadingWindow: NSSearchFieldDelegate {
         textView.usesFindBar = false
         textView.usesFindPanel = false
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        textView.setAccessibilityLabel("Kept visible text")
+        textView.setAccessibilityLabel(String(title.prefix(1)) + title.dropFirst().lowercased())
         textView.string = text
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         scroll.documentView = textView

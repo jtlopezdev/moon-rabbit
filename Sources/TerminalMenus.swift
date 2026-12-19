@@ -9,6 +9,7 @@ enum TerminalHistoryAction {
 
     case previousPrompt
     case nextPrompt
+    case returnToLive
     case lastFailedCommand
     case selectLastCommandOutput
 }
@@ -80,6 +81,7 @@ extension TerminalApplicationDelegate {
         let commands: [(title: String, command: TerminalHistoryAction, key: String)] = [
             ("Previous Prompt", .previousPrompt, TerminalHistoryAction.previousPromptKey),
             ("Next Prompt", .nextPrompt, TerminalHistoryAction.nextPromptKey),
+            ("Return to Live", .returnToLive, ""),
             ("Jump to Last Failed Command", .lastFailedCommand, ""),
             ("Select Last Command Output", .selectLastCommandOutput, ""),
         ]
@@ -90,14 +92,26 @@ extension TerminalApplicationDelegate {
         }
     }
 
+    private func viewCommandTarget(for item: NSMenuItem) -> TerminalWindowController? {
+        let selection = windowSelection()
+        guard let controller = activeController(in: selection), controller.canPerformPaneCommands
+        else { return nil }
+        if item.representedObject as? TerminalHistoryAction == .returnToLive {
+            guard selection.key === controller.window,
+                controller.focusedCommandSession?.isScrolledBack == true
+            else { return nil }
+        }
+        return controller
+    }
+
     @objc private func zoomTerminalText(_ item: NSMenuItem) {
         guard let zoom = item.representedObject as? TerminalTextZoom else { return }
-        activeController?.zoomText(zoom)
+        viewCommandTarget(for: item)?.zoomText(zoom)
     }
 
     @objc private func navigateTerminalHistory(_ item: NSMenuItem) {
         guard let command = item.representedObject as? TerminalHistoryAction else { return }
-        activeController?.performHistoryAction(command)
+        viewCommandTarget(for: item)?.performHistoryAction(command)
     }
 }
 
@@ -131,7 +145,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         case #selector(resizePane(_:)): return paneResizeTarget(for: item) != nil
         case #selector(zoomTerminalText(_:)),
             #selector(navigateTerminalHistory(_:)):
-            return activeController?.canPerformPaneCommands == true
+            return viewCommandTarget(for: item) != nil
         default: return validateFocusedTerminalCommand(item)
         }
     }

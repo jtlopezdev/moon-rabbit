@@ -8,7 +8,7 @@ import Testing
 
 @MainActor
 struct TerminalRuntimeLogTests {
-    private let key = "engineActivity.v1"
+    private let key = "engineActivity.v2"
 
     @Test
     func onlyTheFourAllowedFieldsSurviveRelaunch() throws {
@@ -148,5 +148,35 @@ struct TerminalRuntimeLogTests {
         log.record(.copy, outcome: .noSelection, duration: .seconds(-3))
         log.record(.copy, outcome: .writeFailed, duration: .seconds(Int.max))
         #expect(log.events.map(\.microseconds) == [0, Int.max])
+    }
+}
+
+extension TerminalRuntimeLogTests {
+    @Test
+    func keptSelectionUpgradesTheExistingTrialAndClearRemovesBothVersions() throws {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = "engineActivity.v1"
+        let data = Data(
+            #"[{"sequence":7,"action":"keepVisibleText","outcome":"retained","microseconds":1}]"#
+                .utf8)
+        defaults.set(data, forKey: legacy)
+        let log = TerminalRuntimeLog(defaults: defaults)
+        #expect(log.events.map(\.sequence) == [7])
+        log.record(.keepSelection, outcome: .retained, duration: .zero)
+        #expect(defaults.object(forKey: legacy) == nil)
+        let restored = TerminalRuntimeLog(defaults: defaults)
+        #expect(restored.events.map(\.sequence) == [7, 8])
+        #expect(restored.events.map(\.action) == [.keepVisibleText, .keepSelection])
+        defaults.set(data, forKey: legacy)
+        // A rollback can start a distinct v1 history after the original was upgraded.
+        let resumed = TerminalRuntimeLog(defaults: defaults)
+        resumed.record(.readerFind, outcome: .found, duration: .zero)
+        #expect(defaults.data(forKey: legacy) == data)
+        #expect(resumed.events.map(\.sequence) == [7, 8, 9])
+        resumed.clear()
+        #expect(defaults.object(forKey: legacy) == nil)
+        #expect(TerminalRuntimeLog(defaults: defaults).events.isEmpty)
     }
 }

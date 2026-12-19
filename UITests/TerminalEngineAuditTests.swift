@@ -6,6 +6,32 @@ import XCTest
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
+    func testKeepSelectionAndToggleWrappingWithoutChangingTheClipboard() throws {
+        let (app, board) = try launchEngineFixture()
+        let before = board.changeCount
+        let field = openFind(in: app)
+        app.typeText("314159")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        let edit = app.menuBars.menuBarItems["Edit"]
+        edit.click()
+        edit.menuItems["Keep Selection"].click()
+        let reader = app.windows["Kept Selection"]
+        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        let text = reader.textViews["Kept selection"]
+        XCTAssertEqual(text.value as? String, "314159")
+        let wrap = reader.checkBoxes["Wrap lines"]
+        XCTAssertEqual(wrap.value as? Int, 1)
+        wrap.click()
+        XCTAssertEqual(wrap.value as? Int, 0)
+        try audit(app)
+        app.typeKey("l", modifierFlags: [.option, .command])
+        XCTAssertEqual(wrap.value as? Int, 1)
+        XCTAssertEqual(text.value as? String, "314159")
+        XCTAssertEqual(board.changeCount, before)
+    }
+
+    @MainActor
     func testEngineActivitySnapshotAndRecordingControls() throws {
         let (app, board) = try launchEngineFixture()
         let before = board.changeCount
