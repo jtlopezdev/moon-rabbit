@@ -11,16 +11,22 @@ final class TerminalCopyActivity {
         var key: String { "copyActivity.\(rawValue)" }
     }
 
+    let runtime: TerminalRuntimeLog
+    let panel: TerminalActivityPanel
+    let pasteboard: NSPasteboard
     private let defaults: UserDefaults
     private weak var sheet: NSWindow?
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+        runtime = TerminalRuntimeLog(defaults: defaults)
+        panel = TerminalActivityPanel(log: runtime, pasteboard: pasteboard)
         self.defaults = defaults
     }
 
     var isPaused: Bool {
-        get { defaults.bool(forKey: "copyActivity.paused") }
-        set { defaults.set(newValue, forKey: "copyActivity.paused") }
+        get { runtime.isPaused }
+        set { runtime.isPaused = newValue }
     }
 
     func count(_ outcome: Outcome) -> Int {
@@ -47,7 +53,7 @@ extension TerminalCopyActivity {
         let paused = isPaused
         alert.messageText = paused ? "Counting is paused" : "Counting is on"
         alert.informativeText = """
-            Terminal Copy saves only totals on this Mac. Counts are shown as of opening this sheet.
+            Live terminal Copy totals as of opening this sheet. Pausing also pauses Engine Activity. Reset Counts keeps its recent events.
 
             Writes accepted  \(count(.writeAccepted))
             No selection  \(count(.noSelection))
@@ -71,10 +77,16 @@ extension TerminalCopyActivity {
 
 extension TerminalApplicationDelegate {
     var copyActivityWindow: NSWindow? {
-        guard isRunning, pendingClosePrompt == nil, copyActivity?.isPresenting == false,
-            let window = activeController?.window, window.canPresentSheet
+        guard isRunning, pendingClosePrompt == nil, let copyActivity,
+            !copyActivity.isPresenting, !copyActivity.panel.isPresenting,
+            let window = focusedReader ?? activeController?.window, window.canPresentSheet
         else { return nil }
         return window
+    }
+
+    @objc func showEngineActivity(_ sender: Any?) {
+        guard let window = copyActivityWindow else { return }
+        copyActivity?.panel.present(in: window)
     }
 
     @objc func showCopyActivity(_ sender: Any?) {

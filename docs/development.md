@@ -34,9 +34,29 @@ With a terminal focused, **Edit > Copy** and **⌘C** ask SwiftTerm for the full
 
 Copy can be enabled for a selection that yields no text, such as a gap left by wrapping a wide character. Extracting thousands of selected lines each time the Edit menu updates can stall the menu. The app checks the text once at dispatch. If the selection vanished or is empty, **Nothing Copied** explains why the clipboard is unchanged. If macOS rejects a write after the clipboard was cleared, **Copy Failed** warns that it may be empty. The app never retries or restores stale data over another writer.
 
-**Experimental Moon Rabbit > Copy Activity…** shows four local totals for terminal Copy commands that reached dispatch. A write counts as accepted when the pasteboard accepts it. The other totals distinguish missing selections, empty selections and rejected writes. Menu validation and disabled commands do not count. Pause or resume counting there, or reset all counts without changing the pause setting. Pausing leaves Copy working.
+#### Keep a reading while a command runs
 
-The experiment stores only the four integers and the pause setting. It records no content, commands, keystrokes, paths, hashes, event times or history, and sends no usage data. This is separate from normal workspace restoration, which stores directories. The totals cannot tell us what someone intended to copy or whether a later paste succeeded.
+With a terminal focused, choose **Edit > Keep Visible Text** (⇧⌘K). The read-only window keeps one plain-text observation in memory. Continue working in the original pane, close it, or let its shell exit. Each reader has its own selection and case-sensitive literal search. Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C within the reader. Close it with ⌘W. Readers are excluded from workspace restoration.
+
+The source is the text SwiftTerm exposes to accessibility for the current viewport, including when scrolled back. During synchronized redraw it can be newer than the displayed frame. There is no scrollback outside that view, live tracking, original cell geometry, styling or active link target. The reader can contain sensitive text. Moon Prism accepts at most 1 MiB of UTF-8 per observation, or rejects it whole. That bound applies after projection. It does not bound AppKit memory or the number of windows.
+
+#### Inspect the experiment
+
+**Experimental Moon Rabbit > Engine Activity…** shows a snapshot at opening. Recording starts enabled for a new experimental profile and honors the existing pause setting. This Mac keeps the latest 256 completed events in experimental preferences across launches. New events replace the oldest. Each event has exactly four fields, in completion order, with elapsed time measured on a monotonic clock and truncated to whole microseconds. The panel shows the count, median and 95th percentile per action in that window of events. Both percentiles use nearest rank. **Copy Events** replaces the system clipboard with the snapshot as tab-separated values, oldest first.
+
+| Action | Meaning of duration and result |
+|---|---|
+| `copy` | Recheck the live recipient and selection through the pasteboard write attempt. A closed recipient is distinct from a missing or empty selection. |
+| `keepVisibleText` | Recheck the target, project the viewport and decide whether to retain it. Excludes window creation and drawing. |
+| `readerFind`, `readerCopy` | Search the kept document and select a match, or attempt to copy its selection. |
+| `findNext`, `findPrevious`, `useSelectionForFind` | Dispatch a live Find command. A dispatch does not establish that a match was found. |
+| `exportScrollback` | Capture the bytes before asking for a destination. A capture says nothing about whether a file was saved. |
+
+No input, terminal or clipboard text, search terms, paths, hashes, wall-clock timestamps, user or session identifiers enter the log. The app sends no usage data. Action patterns and durations can still reveal activity. Share an export only if comfortable with that information. The report excludes menu validation, logging overhead and time spent reading. It cannot establish user intent, a successful later paste or end-to-end latency.
+
+**Pause Recording** stops new events and Copy totals together. Commands still work. **Clear Events** removes the recent history and restarts ordering without changing the pause setting. **Experimental Moon Rabbit > Copy Activity…** separately shows four cumulative live Copy totals. A write counts as accepted when the pasteboard accepts it. A stale target counts under missing selections there. **Reset Counts** clears those four totals. Neither reset clears the other view, normal saved workspace directories or any report already copied to the system clipboard.
+
+For a focused trial, keep a viewport immediately before a redraw. Find and copy the same passage in the reader after the shell advances. Compare outcomes separately from timings. Record the source revision from **About Experimental Moon Rabbit** alongside a report when comparing builds. The ring can span revisions, so clear it at the start of a controlled measurement.
 
 **⌘U** uses the Debug host. Run `bash scripts/check --release-only` to test both optimized configurations, including a deliberately supplied feed that must stay out of Experimental. The accessibility fixture uses disposable preferences for the same native controls.
 
@@ -75,7 +95,7 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory. SwiftTerm alone interprets live output.
 
-The only app source that imports MoonPrism is [the Copy adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift). It uses `Reading.capture` with `Int.max` for a single decision and discards the reading. AppKit chooses the responder and owns the pasteboard operation. The trial runs in Experimental and in explicitly configured test fixtures. Debug startup keeps the regular behavior.
+The only app source that imports MoonPrism is [the Copy and reading adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift). It uses `Reading.capture` with `Int.max` for live Copy and a 1 MiB limit for the optional `TerminalReadingSource` capability. The reader owns the accepted string independently of the live session. AppKit chooses the responder and owns the pasteboard operation. The trial runs in Experimental and in explicitly configured test fixtures. Debug startup keeps the regular behavior.
 
 Xcode can link package code even when no source imports it. Release excludes the package object at link time. [The linkage check](../scripts/check-prism-linkage) inspects symbols and linked libraries in both optimized apps and both test hosts. Startup and native menu tests separately verify which behavior runs.
 

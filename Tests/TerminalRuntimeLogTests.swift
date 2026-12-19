@@ -1,0 +1,152 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import Testing
+
+@testable import MoonRabbit
+
+@MainActor
+struct TerminalRuntimeLogTests {
+    private let key = "engineActivity.v1"
+
+    @Test
+    func onlyTheFourAllowedFieldsSurviveRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = TerminalRuntimeLog(defaults: defaults)
+        let secret = "synthetic /a/b 🐇"
+        let result = log.measure(.keepVisibleText) { (secret, .retained) }
+        #expect(result == secret)
+        let domain = try #require(defaults.persistentDomain(forName: suite))
+        #expect(Array(domain.keys) == [key])
+        let bytes = try #require(domain[key] as? Data)
+        #expect(!String(decoding: bytes, as: UTF8.self).contains("synthetic"))
+        let rows = try #require(JSONSerialization.jsonObject(with: bytes) as? [[String: Any]])
+        #expect(rows.count == 1)
+        let row = try #require(rows.first)
+        #expect(Set(row.keys) == ["sequence", "action", "outcome", "microseconds"])
+        #expect(row["action"] as? String == "keepVisibleText")
+        #expect(row["outcome"] as? String == "retained")
+        #expect(row["sequence"] as? Int == 1)
+        #expect(try #require(row["microseconds"] as? Int) >= 0)
+        let reopened = TerminalRuntimeLog(defaults: AppFixture.isolatedDefaults(suiteName: suite))
+        #expect(reopened.events == log.events)
+    }
+
+    @Test
+    func retainsTheLatest256OutcomesAndContinuesAfterRelaunch() {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = TerminalRuntimeLog(defaults: defaults)
+        for index in 1...257 {
+            log.record(.findPrevious, outcome: .dispatched, duration: .microseconds(index))
+        }
+        let restored = TerminalRuntimeLog(defaults: AppFixture.isolatedDefaults(suiteName: suite))
+        #expect(restored.events.map(\.microseconds) == Array(2...257))
+        restored.record(.readerFind, outcome: .noMatch, duration: .seconds(1) + .nanoseconds(1_999))
+        #expect(restored.events.map(\.sequence) == Array(3...258))
+        #expect(restored.events.last?.microseconds == 1_000_001)
+        #expect(restored.events.last?.outcome == .noMatch)
+    }
+
+    @Test
+    func pausingAndClearingTakeEffectInsideAnAction() {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = TerminalRuntimeLog(defaults: defaults)
+        log.measure(.copy) {
+            log.isPaused = true
+            let value = log.measure(.keepVisibleText) { ("still works", .retained) }
+            #expect(value == "still works")
+            log.record(.readerCopy, outcome: .writeAccepted, duration: .zero)
+            log.isPaused = false
+            return ((), .writeAccepted)
+        }
+        #expect(log.events.isEmpty)
+        log.measure(.findNext) {
+            log.clear()
+            log.record(.exportScrollback, outcome: .captured, duration: .zero)
+            return ((), .dispatched)
+        }
+        #expect(log.events.map(\.sequence) == [1])
+        #expect(log.events.map(\.action) == [.exportScrollback])
+        let restored = TerminalRuntimeLog(defaults: defaults)
+        #expect(restored.events == log.events)
+    }
+
+    @Test
+    func recordsInCompletionOrderAndDoesNotCollapseRepeatedActions() {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = TerminalRuntimeLog(defaults: defaults)
+        var calls = 0
+        log.measure(.keepVisibleText) {
+            for _ in 0..<2 {
+                log.measure(.readerCopy) {
+                    calls += 1
+                    return ((), .writeAccepted)
+                }
+            }
+            return ((), .retained)
+        }
+        #expect(calls == 2)
+        #expect(log.events.map(\.sequence) == [1, 2, 3])
+        #expect(log.events.map(\.action) == [.readerCopy, .readerCopy, .keepVisibleText])
+    }
+
+    @Test
+    func clearIsIdempotentAndPreservesOtherPreferences() {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = TerminalRuntimeLog(defaults: defaults)
+        defaults.set(19, forKey: "copyActivity.writeAccepted")
+        log.record(.copy, outcome: .emptySelection, duration: .zero)
+        log.isPaused = true
+        #expect(TerminalRuntimeLog(defaults: defaults).isPaused)
+        log.clear()
+        log.clear()
+        #expect(log.events.isEmpty)
+        #expect(defaults.object(forKey: key) == nil)
+        #expect(defaults.bool(forKey: "copyActivity.paused"))
+        #expect(defaults.integer(forKey: "copyActivity.writeAccepted") == 19)
+    }
+
+    @Test
+    func corruptHistoryCannotInterruptTheNextAction() throws {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let event = TerminalRuntimeLog.Event(
+            sequence: 1, action: .copy, outcome: .writeFailed, microseconds: 19)
+        let duplicate = try JSONEncoder().encode([event, event])
+        let invalid = try JSONEncoder().encode([
+            TerminalRuntimeLog.Event(
+                sequence: .max, action: .copy, outcome: .noSelection, microseconds: 5)
+        ])
+        for badData in [duplicate, invalid, Data([0xff]), Data(repeating: 32, count: 100_000)] {
+            defaults.set(badData, forKey: key)
+            let log = TerminalRuntimeLog(defaults: defaults)
+            #expect(log.events.isEmpty)
+            let result = log.measure(.copy) { (180, .noSelection) }
+            #expect(result == 180)
+            #expect(log.events.map(\.sequence) == [1])
+        }
+    }
+
+    @Test
+    func elapsedMicrosecondsClampInsteadOfOverflowing() {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = TerminalRuntimeLog(defaults: defaults)
+        log.record(.copy, outcome: .noSelection, duration: .seconds(-3))
+        log.record(.copy, outcome: .writeFailed, duration: .seconds(Int.max))
+        #expect(log.events.map(\.microseconds) == [0, Int.max])
+    }
+}

@@ -8,6 +8,10 @@ extension TerminalApplicationDelegate {
 
     func activeController(in selection: TerminalWindowSelection) -> TerminalWindowController? {
         if let panel = panePicker?.window, selection.key === panel { return nil }
+        if (selection.key?.sheetParent ?? selection.key ?? selection.main) is TerminalReadingWindow
+        {
+            return nil
+        }
         return selection.frontController(in: controllers)
     }
 
@@ -88,12 +92,23 @@ extension TerminalApplicationDelegate {
             withTitle: "Clear Scrollback", action: #selector(clearScrollback(_:)),
             keyEquivalent: "k"
         ).target = self
+        if copyActivity != nil {
+            edit.addItem(
+                withTitle: "Keep Visible Text", action: #selector(keepVisibleText(_:)),
+                keyEquivalent: "K"
+            ).target = self
+        }
         edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
         return edit
     }
 
     @objc func findInTerminal(_ sender: NSMenuItem) {
-        activeController?.findInTerminal(sender)
+        if let reader = focusedReader { return reader.find(sender) }
+        guard let controller = activeController, controller.canPerformPaneCommands else { return }
+        guard let activity = copyActivity, let action = liveFindAction(sender) else {
+            return controller.findInTerminal(sender)
+        }
+        activity.runtime.measure(action) { (controller.findInTerminal(sender), .dispatched) }
     }
 
     private enum CloseMenuTarget {

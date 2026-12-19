@@ -22,7 +22,8 @@ extension TerminalApplicationDelegate {
         case #selector(exportScrollback(_:)), #selector(insertFilePaths(_:)):
             return canChooseFile(for: item)
         case #selector(useSelectionForFind(_:)):
-            return focusedCommandSession?.hasTextSelection == true
+            return focusedReader?.hasTextSelection
+                ?? (focusedCommandSession?.hasTextSelection == true)
         case #selector(toggleOptionAsMeta(_:)):
             let session = focusedCommandSession
             item.state = session?.optionAsMetaKey == true ? .on : .off
@@ -43,7 +44,11 @@ extension TerminalApplicationDelegate {
 
     @objc func exportScrollback(_ item: NSMenuItem) {
         guard let source = focusedSheetSource else { return }
-        scrollbackExports.present(source.session.scrollbackExportData(), in: source.window)
+        let snapshot =
+            copyActivity?.runtime.measure(.exportScrollback) {
+                (source.session.scrollbackExportData(), .captured)
+            } ?? source.session.scrollbackExportData()
+        scrollbackExports.present(snapshot, in: source.window)
     }
 
     @objc func insertFilePaths(_ item: NSMenuItem) {
@@ -71,8 +76,10 @@ extension TerminalApplicationDelegate {
     }
 
     @objc func useSelectionForFind(_ item: NSMenuItem) {
+        if let reader = focusedReader { return reader.find(item) }
         guard let session = focusedCommandSession, session.hasTextSelection else { return }
-        session.find(item)
+        guard let copyActivity else { return session.find(item) }
+        copyActivity.runtime.measure(.useSelectionForFind) { (session.find(item), .dispatched) }
     }
 
     @objc func toggleOptionAsMeta(_ item: NSMenuItem) {

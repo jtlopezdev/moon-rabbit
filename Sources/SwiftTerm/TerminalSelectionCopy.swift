@@ -9,21 +9,27 @@
         // SwiftTerm validates the active selection without extracting scrollback.
         // Sample once at dispatch. An exited shell can still have an open document.
         func copySelection(recording activity: TerminalCopyActivity, write: (String) -> Bool) {
+            let outcome = activity.runtime.measure(.copy) { sampleAndWrite(write) }
+            activity.record(outcome ?? .noSelection)
+            if let outcome, outcome != .writeAccepted { explainFailedCopy(outcome) }
+        }
+
+        private func sampleAndWrite(_ write: (String) -> Bool)
+            -> (TerminalCopyActivity.Outcome?, TerminalRuntimeLog.Outcome)
+        {
             guard let session = processDelegate as? SwiftTermSession,
                 session.terminal === self, !session.isClosed
-            else { return activity.record(.noSelection) }
-            let outcome: TerminalCopyActivity.Outcome
+            else { return (nil, .staleTarget) }
             switch Reading.capture(getSelection(), byteLimit: .max) {
             case .retained(let reading):
-                outcome = write(reading.text) ? .writeAccepted : .writeFailed
+                return write(reading.text)
+                    ? (.writeAccepted, .writeAccepted) : (.writeFailed, .writeFailed)
             case .empty:
-                outcome = .emptySelection
+                return (.emptySelection, .emptySelection)
             case .unavailable, .exceedsLimit:
                 // A Swift string's UTF-8 count fits in Int. No excerpt limit applies to Copy.
-                outcome = .noSelection
+                return (.noSelection, .noSelection)
             }
-            activity.record(outcome)
-            if outcome != .writeAccepted { explainFailedCopy(outcome) }
         }
 
         private func explainFailedCopy(_ outcome: TerminalCopyActivity.Outcome) {
@@ -41,6 +47,20 @@
             }
             alert.addButton(withTitle: "OK")
             alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) { _ in }
+        }
+    }
+
+    extension SwiftTermSession: TerminalReadingSource {
+        func captureVisibleText(byteLimit: Int) -> TerminalViewportCapture {
+            guard !isClosed, terminal.processDelegate === self else { return .unavailable }
+            // Sample the accessible viewport once. It can lead a synchronized display update.
+            let sample = terminal.accessibilityValue() as? String
+            switch Reading.capture(sample, byteLimit: byteLimit) {
+            case .retained(let reading): return .retained(reading.text)
+            case .unavailable: return .unavailable
+            case .empty: return .empty
+            case .exceedsLimit: return .exceedsLimit
+            }
         }
     }
 #endif
