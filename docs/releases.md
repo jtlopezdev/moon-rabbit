@@ -24,6 +24,8 @@ Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the com
 
 The preview ZIP and the DMG's companion source ZIP include `Source/Packages/MoonPrism/` with its [separate license and example terms](../Packages/MoonPrism/README.md#origin-and-license). The current application binary does not include Moon Prism.
 
+The Quality workflow also shares test apps between runners. The Sequoia and accessibility ZIPs include the same matching source, pinned dependencies and notices as a preview. Only the accessibility ZIP contains the UI test runner and test groups. Use these builds for testing only.
+
 Before shipping a linked build, review the notices and matching source offer for every binary distribution, including previews and updates. Keep the application GPL-3.0-or-later and preserve the engine's MPL notices and availability under MPL-2.0. Follow [Mozilla's guidance for combining MPL and GPL files](https://www.mozilla.org/en-US/MPL/2.0/combining-mpl-and-gpl/) and [MPL §§3.1–3.4](https://www.mozilla.org/en-US/MPL/2.0/#responsibilities) for distribution under both licenses. Do not apply the Exhibit B incompatibility notice.
 
 ## Classify pull requests while reviewing them
