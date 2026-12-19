@@ -7,9 +7,13 @@
 
 static NSString *const workspaceKey = @"terminalWorkspace";
 static NSString *const isolationKey = @"MoonRabbit.ReleaseStartup.Isolated";
+static NSString *const releaseID = @"io.github.jtlopezdev.moonrabbit";
+static NSString *const experimentalID = @"local.moonrabbit.experimental";
+static NSString *const legacyTheme = @"mercuryMist";
 
 @interface StartupDefaults : NSUserDefaults
 @property(readonly) BOOL readWorkspace;
+@property(atomic) BOOL readLegacyDomain;
 @end
 
 @implementation StartupDefaults {
@@ -64,7 +68,16 @@ static NSString *const isolationKey = @"MoonRabbit.ReleaseStartup.Isolated";
     [self setObject:nil forKey:key];
 }
 
-- (NSDictionary<NSString *, id> *)persistentDomainForName:(__unused NSString *)domainName {
+- (NSDictionary<NSString *, id> *)persistentDomainForName:(NSString *)domainName {
+    if ([domainName isEqualToString:@"local.moonrabbit.app"]) {
+        self.readLegacyDomain = YES;
+        return @{@"terminalTheme": legacyTheme};
+    }
+    if ([domainName isEqualToString:releaseID] &&
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:experimentalID]) {
+        fprintf(stderr, "Experimental startup read the regular app's preferences.\n");
+        exit(1);
+    }
     return nil;
 }
 
@@ -107,19 +120,35 @@ static BOOL hasTerminalWindow(NSApplication *application) {
     return NO;
 }
 
+static void checkVariant(NSMenu *menu, StartupDefaults *defaults) {
+    NSString *identity = NSBundle.mainBundle.bundleIdentifier;
+    NSString *feed = [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
+    BOOL updates = [menu itemWithTitle:@"Check for Updates…"] != nil;
+    BOOL activity = [menu itemWithTitle:@"Copy Activity…"] != nil;
+    NSString *theme = [defaults stringForKey:@"terminalTheme"];
+    if ([identity isEqualToString:experimentalID]) {
+        if (feed != nil || updates || !activity || defaults.readLegacyDomain || theme != nil) {
+            fprintf(stderr, "Expected Copy Activity, no update feed or command and no theme migration.\n");
+            exit(1);
+        }
+        fprintf(stderr, "Experimental startup confirmed Copy Activity and isolated preferences.\n");
+    } else {
+        if (![identity isEqualToString:releaseID] || updates != (feed.length > 0) || activity ||
+            !defaults.readLegacyDomain || ![theme isEqualToString:legacyTheme]) {
+            fprintf(stderr, "Expected regular identity, update menu matching feed and legacy theme.\n");
+            exit(1);
+        }
+        fprintf(stderr, "Release startup confirmed the app menu and terminal window.\n");
+    }
+}
+
 static void observeStartup(unsigned attempt) {
     NSApplication *application = NSApplication.sharedApplication;
     StartupDefaults *defaults = fixtureDefaults(nil, NULL);
     BOOL isolated = [NSUserDefaults.standardUserDefaults objectForKey:isolationKey] != nil;
     if (isolated && defaults.readWorkspace && application.isRunning && application.delegate != nil &&
         [application.mainMenu itemWithTitle:@"File"] != nil && hasTerminalWindow(application)) {
-        NSString *feed = [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
-        NSMenu *applicationMenu = application.mainMenu.itemArray.firstObject.submenu;
-        if (([applicationMenu itemWithTitle:@"Check for Updates…"] != nil) != (feed.length > 0)) {
-            fprintf(stderr, "Release startup did not match the update menu to the configured feed.\n");
-            exit(1);
-        }
-        fprintf(stderr, "Release startup confirmed the app menu and terminal window.\n");
+        checkVariant(application.mainMenu.itemArray.firstObject.submenu, defaults);
         [application terminate:nil];
     } else if (attempt == 100) {
         fprintf(stderr, "Release startup did not publish the menu and fixture shell's window.\n");

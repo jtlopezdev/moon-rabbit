@@ -161,9 +161,9 @@
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 
-		100000000000000000000050 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000053, 100000000000000000000054, 100000000000000000000062); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		100000000000000000000051 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000055, 100000000000000000000056, 100000000000000000000063); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		100000000000000000000052 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000057, 100000000000000000000058); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000050 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000053, 100000000000000000000054, 100000000000000000000062, 100000000000000000000069); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000051 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000055, 100000000000000000000056, 100000000000000000000063, 100000000000000000000070); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000052 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000057, 100000000000000000000058, 100000000000000000000071); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		100000000000000000000059 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000064); defaultConfigurationIsVisible = 0; defaultConfigurationName = Accessibility; };
 		100000000000000000000053 /* Project Debug */ = {
 			isa = XCBuildConfiguration;
@@ -187,6 +187,19 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 			};
 			name = Release;
+		};
+		100000000000000000000069 /* Project Experimental */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000017;
+			buildSettings = {
+				ARCHS = arm64;
+				DEAD_CODE_STRIPPING = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = MOON_RABBIT_EXPERIMENTAL;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Experimental;
 		};
 		100000000000000000000055 /* Application Debug */ = {
 			isa = XCBuildConfiguration;
@@ -227,6 +240,27 @@
 			};
 			name = Release;
 		};
+		100000000000000000000070 /* Application Experimental */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = MoonRabbit;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/MoonRabbitExperimental-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Experimental Moon Rabbit";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Experimental Moon Rabbit can use your microphone for voice input.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				MOON_RABBIT_EXPERIMENTAL_BUNDLE_ID = local.moonrabbit.experimental;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOON_RABBIT_EXPERIMENTAL_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = MoonRabbit;
+				PRODUCT_NAME = "Experimental Moon Rabbit";
+			};
+			name = Experimental;
+		};
 		100000000000000000000057 /* Tests Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -250,6 +284,18 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Moon Rabbit.app/Contents/MacOS/Moon Rabbit";
 			};
 			name = Release;
+		};
+		100000000000000000000071 /* Tests Experimental */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.experimental.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Experimental Moon Rabbit.app/Contents/MacOS/Experimental Moon Rabbit";
+			};
+			name = Experimental;
 		};
 
 		100000000000000000000060 /* SwiftTerm package */ = {

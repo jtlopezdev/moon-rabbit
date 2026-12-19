@@ -16,11 +16,7 @@ enum MoonRabbit {
         #if MOON_RABBIT_ACCESSIBILITY_TESTS
             if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
         #endif
-        TerminalThemePreference.migrateLegacySelection(in: .standard, from: "local.moonrabbit.app")
-        let delegate = TerminalApplicationDelegate(
-            launchPlan: startupLaunchPlan(), makeSession: startupSession)
-        delegate.updater = TerminalUpdater(
-            feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
+        let delegate = startupDelegate()
         let notificationCenter = TerminalNotificationCenter()
         delegate.installNotifications(using: notificationCenter)
         delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
@@ -50,6 +46,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private(set) var notifications: TerminalNotifications?
     var panePicker: TerminalPanePicker?
     var updater: TerminalUpdater?
+    var copyActivity: TerminalCopyActivity?
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
     let themePreference: TerminalThemePreference

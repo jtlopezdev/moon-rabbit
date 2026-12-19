@@ -117,7 +117,7 @@ final class TerminalCloseConfirmation {
             ("Close both panes?", "Commands may still be running in this tab.", "Close")
         case .quit(let count):
             (
-                "Quit Moon Rabbit?",
+                "Quit \(MoonRabbit.displayName)?",
                 count == 1
                     ? "A command may still be running in one session."
                     : "Commands may still be running in \(count) sessions.",

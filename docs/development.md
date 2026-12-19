@@ -10,7 +10,7 @@ For fast feedback, run `make test-policy` to test the Swift policy directly. Run
 
 `make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. App builds in GitHub Actions use Xcode 26.6.
 
-You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. Only the optimized test host uses `local.moonrabbit.optimized-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
+You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The optimized hosts use `local.moonrabbit.optimized-tests` and `local.moonrabbit.experimental-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
 
@@ -18,7 +18,19 @@ After building the Debug tests, `scripts/check` type-checks the app without `Sou
 
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
-The full check launches the Release app in a sandbox with in-memory preferences and a fixture shell, then verifies that the app creates its menu and displays the shell's title in a real terminal window. The Debug and packaged Release bundles must include a microphone usage description. The Release bundle must also have the correct name, category, icon, executable architecture, and minimum macOS version.
+The full check launches each optimized app in its own sandbox with in-memory preferences and a fixture shell. It verifies the menu, legacy theme behavior, workspace access and terminal title. Both bundles must have the correct identity, folder type, single-instance setting, category, icon, microphone purpose, architecture and minimum macOS version. Two disposable apps with distinct identities exercise explicit folder routing and reuse of the correct process when opening another copy. The probe does not request notification permission or change Finder's default handlers.
+
+### Experimental Moon Rabbit
+
+Use the **MoonRabbitExperimental** scheme and press **⌘R**, or run `make experimental` after `make tools`. Open the exact app path it prints. Each build goes into a fresh directory. If an older experimental build is running, macOS can reuse it. Check **About Experimental Moon Rabbit** for the source revision. Let your commands finish before switching builds.
+
+The same application target builds both apps. The optimized Experimental configuration has its own bundle ID, `local.moonrabbit.experimental`, preferences, saved workspace and notification permissions. It skips legacy theme migration. The shared target links Sparkle, but the experimental app has no feed, updater or update menu. Only regular Release goes through packaging and signing.
+
+Keep the installed Moon Rabbit available for fresh sessions. Each process owns its sessions. Switching apps never transfers a shell, restarts a command or repeats a write. Both apps still use your Mac's files, shell configuration, system clipboard and Find pasteboard. Secure Keyboard Entry affects the system while active.
+
+**Experimental Moon Rabbit > Copy Activity…** shows a snapshot of four local counts. Pause or resume counting there, or reset all counts without changing the pause setting. The app stores only those integers and the pause setting for this experiment. It records no content, commands, keystrokes, paths, hashes, event times or history, and sends no usage data. This is separate from normal workspace restoration, which stores directories. This first build provides the controls. The terminal Copy experiment will supply the outcomes.
+
+**⌘U** uses the Debug host. Run `bash scripts/check --release-only` to test both optimized configurations, including a deliberately supplied feed that must stay out of Experimental. The accessibility fixture uses disposable preferences for the same native controls.
 
 ### Quality in GitHub Actions
 
@@ -35,11 +47,11 @@ Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux 
 
 Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On these runs, `quality` waits for the accessibility build and every UI test group. A preview runs the full app suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
-On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Both jobs have 20 minutes each and must pass, even if the other finishes first.
+On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify both optimized configurations and their test hosts. A manual preview has 60 minutes for the combined checks and packaging.
 
 Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon `macos-15` job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
-Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
+Debug, Release and Experimental share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
 | Automated gate | Requirement |
 | --- | --- |

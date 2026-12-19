@@ -3,58 +3,141 @@
 
 import AppKit
 
+private struct Failure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+@MainActor
+private func fixtureConfiguration() -> NSWorkspace.OpenConfiguration {
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = false
+    configuration.addsToRecentItems = false
+    configuration.allowsRunningApplicationSubstitution = false
+    configuration.promptsUserIfNeeded = false
+    configuration.arguments = ["--fixture"]
+    return configuration
+}
+
+// A disposable app receives real open events without registering another Finder handler.
+@MainActor
+private final class FolderProbe: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let directory = Bundle.main.bundleURL.deletingLastPathComponent()
+        let expected = directory.appending(path: "Folder-\(getpid())")
+        guard urls.count == 1,
+            urls[0].resolvingSymlinksInPath().path == expected.resolvingSymlinksInPath().path,
+            FileManager.default.createFile(
+                atPath: expected.appending(path: "opened").path, contents: nil)
+        else { exit(EXIT_FAILURE) }
+    }
+
+    static func verify(in directory: URL, using app: NSRunningApplication)
+        async throws
+    {
+        let folder = directory.appending(path: "Folder-\(app.processIdentifier)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        guard let url = app.bundleURL else { throw Failure(message: "No running bundle.") }
+        let opened = try await NSWorkspace.shared.open(
+            [folder], withApplicationAt: url, configuration: fixtureConfiguration())
+        guard opened.processIdentifier == app.processIdentifier else {
+            throw Failure(message: "Folder opening used a different process.")
+        }
+        for _ in 0..<100 {
+            if FileManager.default.fileExists(atPath: folder.appending(path: "opened").path) {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw Failure(message: "The selected app did not receive the folder.")
+    }
+}
+
 @main
 @MainActor
 enum NotificationActivation {
-    private struct Failure: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
-    }
-
     static func main() async {
-        guard let argument = CommandLine.arguments.dropFirst().first else {
-            fail(Failure(message: "Expected the path to Moon Rabbit's built Info.plist."))
+        let arguments = CommandLine.arguments.dropFirst()
+        guard (1...2).contains(arguments.count) else {
+            fail(Failure(message: "Expected the regular and optionally experimental Info.plists."))
         }
-        if argument == "--fixture" {
+        if arguments.first == "--fixture" {
             let app = NSApplication.shared
+            let delegate = FolderProbe()
+            app.delegate = delegate
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { app.terminate(nil) }
-            app.run()
+            withExtendedLifetime(delegate) { app.run() }
             return
         }
         do {
-            try await verifyActivation(using: URL(fileURLWithPath: argument))
+            try await verifyActivation(using: arguments.map { URL(fileURLWithPath: $0) })
         } catch {
             fail(error)
         }
     }
 
-    private static func verifyActivation(using infoURL: URL) async throws {
+    private static func readBundles(_ infoURLs: [URL]) throws -> [[String: Any]] {
+        let bundles = try infoURLs.map { try readInfo(at: $0) }
+        let identifiers = bundles.compactMap { $0["CFBundleIdentifier"] as? String }
+        guard Set(identifiers).count == bundles.count else {
+            throw Failure(message: "Each built app must have its own bundle identifier.")
+        }
+        return bundles
+    }
+
+    private static func verifyActivation(using infoURLs: [URL]) async throws {
+        let bundles = try readBundles(infoURLs)
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let bundleID = "local.moonrabbit.activation-test.\(directory.lastPathComponent)"
+        let ids = infoURLs.indices.map {
+            "local.moonrabbit.activation-test.\(directory.lastPathComponent).\($0)"
+        }
         defer {
-            for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
+            for app in ids.flatMap(NSRunningApplication.runningApplications(withBundleIdentifier:))
+            {
                 app.forceTerminate()
             }
             try? FileManager.default.removeItem(at: directory)
         }
-        var info = try readInfo(at: infoURL)
+        var running: [(NSRunningApplication, URL)] = []
+        for (info, id) in zip(bundles, ids) {
+            running.append(try await launch(using: info, in: directory, bundleID: id))
+        }
+        if running.count == 2 {
+            for (app, _) in running { try await FolderProbe.verify(in: directory, using: app) }
+            print("Both running identities received their own folder.")
+        }
+        for ((app, alternate), id) in zip(running, ids) {
+            try await verifyReuse(of: app, opening: alternate, bundleID: id)
+        }
+        print("Opening the alternate copy reused the running app.")
+    }
+
+    private static func launch(using info: [String: Any], in directory: URL, bundleID: String)
+        async throws
+        -> (NSRunningApplication, URL)
+    {
+        var info = info
         info["CFBundleIdentifier"] = bundleID
         info["CFBundleName"] = "Moon Rabbit Launch Test"
         info["CFBundleDisplayName"] = "Moon Rabbit Launch Test"
         info["CFBundleDocumentTypes"] = nil
         info["LSUIElement"] = true
-        let source = try makeFixture(named: "Source", in: directory, info: info)
-        let alternate = try makeFixture(named: "Alternate", in: directory, info: info)
-        let running = try await open(source)
-        try await verifyReuse(of: running, opening: alternate, bundleID: bundleID)
-        print("Opening the alternate copy reused the running app.")
+        let source = try makeFixture(named: "Source-\(bundleID)", in: directory, info: info)
+        let alternate = try makeFixture(named: "Alternate-\(bundleID)", in: directory, info: info)
+        let app = try await NSWorkspace.shared.openApplication(
+            at: source, configuration: fixtureConfiguration())
+        guard app.bundleIdentifier == bundleID else {
+            throw Failure(message: "Launch Services selected a different app.")
+        }
+        return (app, alternate)
     }
 
     private static func verifyReuse(
         of running: NSRunningApplication, opening alternate: URL, bundleID: String
     ) async throws {
         // Notification Center may activate a specific bundle URL other than the sender's.
-        let activated = try await open(alternate)
+        let activated = try await NSWorkspace.shared.openApplication(
+            at: alternate, configuration: fixtureConfiguration())
         guard activated.processIdentifier == running.processIdentifier, !running.isTerminated else {
             throw Failure(
                 message: "Opening the alternate copy started PID \(activated.processIdentifier)"
@@ -99,16 +182,6 @@ enum NotificationActivation {
             throw Failure(message: "Could not sign the temporary launch fixture.")
         }
         return bundle
-    }
-
-    private static func open(_ url: URL) async throws -> NSRunningApplication {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        configuration.allowsRunningApplicationSubstitution = false
-        configuration.promptsUserIfNeeded = false
-        configuration.arguments = ["--fixture"]
-        return try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     private static func fail(_ error: any Error) -> Never {
