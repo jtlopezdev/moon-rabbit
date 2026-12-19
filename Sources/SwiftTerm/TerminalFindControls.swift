@@ -37,14 +37,18 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
     required init?(coder: NSCoder) { nil }
 
     private func configureSearchField() {
+        let cell = FindSearchCell(textCell: "")
+        field.cell = cell
+        field.isBezeled = true
+        field.isEditable = true
         field.placeholderString = "Find"
-        field.cell?.setAccessibilityLabel("Find in Terminal")
+        cell.setAccessibilityLabel("Find in Terminal")
         field.delegate = self
         field.target = self
         field.action = #selector(searchFieldAction)
         field.sendsWholeSearchString = true
         field.searchMenuTemplate = makeMenu()
-        let options = (field.cell as? NSSearchFieldCell)?.searchButtonCell
+        let options = cell.searchButtonCell
         options?.image?.accessibilityDescription = "Find Options"
         options?.setAccessibilityLabel("Find Options")
     }
@@ -153,4 +157,18 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
     @objc private func previous() { findBarDelegate?.findBar(self, findNext: false) }
     @objc private func next() { findBarDelegate?.findBar(self, findNext: true) }
     @objc private func dismiss() { findBarDelegate?.findBarClose(self) }
+}
+
+// Find accepts literal terminal text and regular expressions. AppKit finishes
+// pending text checks synchronously when the editor resigns first responder.
+// Keep this policy off the window's shared editor.
+private final class FindSearchCell: NSSearchFieldCell {
+    private lazy var editor: NSTextView = {
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        editor.enabledTextCheckingTypes = 0
+        return editor
+    }()
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
 }

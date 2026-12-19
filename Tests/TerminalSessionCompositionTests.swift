@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import Synchronization
 import Testing
 
@@ -103,12 +104,7 @@ extension TerminalWindowTests {
         try await waitFor("the first directory poll") { poll.waits == 1 }
 
         window.orderOut(nil)
-        try #require(!window.isVisible)
-        let hiddenReads = session.directoryReads
-        session.directory = "/private/var"
-        try await poll.advance()
-        #expect(session.directoryReads == hiddenReads)
-        #expect(window.title == "tmp")
+        try await expectHiddenDirectoryIsSkipped(in: window, session: session, poll: poll)
 
         window.makeKeyAndOrderFront(nil)
         try await waitFor("a directory title update when the window is revealed") {
@@ -116,6 +112,19 @@ extension TerminalWindowTests {
         }
         try await expectOccludedDirectoryIsSkipped(
             in: window, controller: controller, session: session, occlusion: occlusion, poll: poll)
+    }
+
+    private func expectHiddenDirectoryIsSkipped(
+        in window: NSWindow, session: CompositionSession, poll: DirectoryPoll
+    ) async throws {
+        let host = try AppKitHost(window: window)
+        defer { host.close() }
+        let hiddenReads = session.directoryReads
+        session.directory = "/private/var"
+        try await poll.advance()
+        #expect(session.directoryReads == hiddenReads)
+        #expect(window.title == "tmp")
+        try host.checkIsolation()
     }
 
     private func expectOccludedDirectoryIsSkipped(

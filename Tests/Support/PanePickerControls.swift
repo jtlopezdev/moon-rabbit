@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import AppKitTesting
 import Carbon.HIToolbox
 import Testing
 
@@ -37,6 +38,23 @@ struct PanePickerControls {
     }
 
     func dismiss() { picker.dismiss() }
+
+    func expectDismissed(focusing responder: NSResponder, in window: NSWindow) throws {
+        #expect(window.firstResponder === responder)
+        try expectDismissed()
+    }
+
+    func expectDismissed() throws {
+        #expect(!picker.isOpen)
+        // Borrow only after the native action has hidden the panel, before fixture cleanup.
+        let host = try AppKitHost(window: panel)
+        defer { host.close() }
+        let results = try host.byRole(.table, name: "Terminal panes").exactlyOne().tableSnapshot
+        #expect(results.nativeRowCount == 0)
+        #expect(results.axRowCount == 0)
+        #expect(results.nativeSelectedRowIndexes.isEmpty)
+        #expect(results.axSelectedRowIndexes.isEmpty)
+    }
 
     func enterQuery(_ query: String) {
         editor.insertText(

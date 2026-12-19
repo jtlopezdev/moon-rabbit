@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import AppKitTesting
 import Testing
 import UserNotifications
 
@@ -115,26 +116,37 @@ extension TerminalWindowTests {
         defer { feedback.close() }
         feedback.probe.active = true
         let session = try #require(sessions.created.first)
-        var announcements: [String] = []
-        feedback.app.delegate.panePicker = TerminalPanePicker(
-            announce: { [question = waitingStatus] _, message in
-                announcements.append(message)
-                guard announcements.count == 1 else { return }
-                session.latestProgramStatuses = [question]
-                session.onEvent?(.programStatusesChanged)
-            }, reveal: { _ in false })
+        let recorder = AnnouncementRecorder()
+        feedback.app.delegate.panePicker = pickerRestoringQuestion(in: session, recorder: recorder)
         session.latestProgramStatuses = [waitingStatus]
         let picker = try await feedback.openPicker()
         defer { picker.dismiss() }
         picker.enterQuery("Needs Input")
         session.statusesAfterNextRead = []
         session.onEvent?(.programStatusesChanged)
-        try #require(announcements.isEmpty && picker.table.numberOfRows == 1)
+        try #require(recorder.requestCount == 0 && picker.table.numberOfRows == 1)
         session.onEvent?(.programStatusesChanged)
-        #expect(announcements == ["No matching panes"])
+        #expect(recorder.requestCount == 1)
         await feedback.expectStable("Needs Input", dock: "1", posted: [])
         try picker.expectStatus("Needs Input")
-        #expect(announcements == ["No matching panes"])
+        #expect(recorder.requestCount == 1)
+        picker.dismiss()
+        let host = try AppKitHost(window: picker.panel)
+        defer { host.close() }
+        try recorder.expectMessages(["No matching panes"], in: host)
+    }
+
+    private func pickerRestoringQuestion(
+        in session: CompositionSession, recorder: AnnouncementRecorder
+    ) -> TerminalPanePicker {
+        TerminalPanePicker(
+            announce: { [question = waitingStatus] panel, message in
+                #expect(message == "No matching panes")
+                recorder.record(panel, message)
+                guard recorder.requestCount == 1 else { return }
+                session.latestProgramStatuses = [question]
+                session.onEvent?(.programStatusesChanged)
+            }, reveal: { _ in false })
     }
 
     @Test(arguments: [false, true])
