@@ -182,3 +182,53 @@ extension TerminalWindowTests {
         #expect(terminal.subviews.contains { $0 is TerminalFindControls && !$0.isHidden })
     }
 }
+
+extension TerminalWindowTests {
+    @Test(arguments: [true, false])
+    func closeWithoutAKeyWindowRespectsTheFrontReader(hasMain: Bool) throws {
+        let sessions = CompositionSessions()
+        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first)
+        let window = try #require(terminal.window)
+        let reader = TerminalReadingWindow(
+            text: "kept", log: TerminalRuntimeLog(defaults: AppFixture.isolatedDefaults()))
+        app.delegate.readers.present(reader)
+        defer { reader.close() }
+        let selection = TerminalWindowSelection(
+            key: nil, main: hasMain ? reader : nil, ordered: [reader, window])
+        app.delegate.windowSelection = { selection }
+        #expect(app.delegate.activeController == nil)
+        // Workspace restoration still needs the frontmost terminal behind the reader.
+        #expect(selection.frontController(in: app.delegate.controllers) === terminal)
+        try #require(app.delegate.canCloseFromMenu)
+        app.delegate.closeFromMenu(nil)
+        #expect(app.delegate.readers.windows.isEmpty)
+        #expect(sessions.created.first?.closeCalls == 0)
+        #expect(window.isVisible)
+    }
+
+    @Test
+    func utilityAboveReaderDoesNotEnableCommandsOnAnotherTerminal() throws {
+        let sessions = CompositionSessions()
+        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        defer { app.close() }
+        let terminal = try #require(app.delegate.controllers.first)
+        let window = try #require(terminal.window)
+        let reader = TerminalReadingWindow(
+            text: "kept", log: TerminalRuntimeLog(defaults: AppFixture.isolatedDefaults()))
+        let utility = makeUtilityWindow()
+        defer {
+            utility.close()
+            reader.close()
+        }
+        let above = TerminalWindowSelection(
+            key: utility, main: reader, ordered: [utility, reader, window])
+        app.delegate.windowSelection = { above }
+        #expect(app.delegate.activeController == nil)
+        let find = try #require(app.delegate.makeFindMenu().item(withTitle: "Find…"))
+        #expect(!app.delegate.validateMenuItem(find))
+        let focused = TerminalWindowSelection(key: window, main: reader, ordered: [reader, window])
+        #expect(app.delegate.activeController(in: focused) === terminal)
+    }
+}

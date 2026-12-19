@@ -125,8 +125,16 @@ static void checkVariant(NSMenu *menu, StartupDefaults *defaults) {
     NSString *feed = [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
     BOOL updates = [menu itemWithTitle:@"Check for Updates…"] != nil;
     BOOL activity = [menu itemWithTitle:@"Copy Activity…"] != nil;
+    BOOL engine = [menu itemWithTitle:@"Engine Activity…"] != nil;
+    NSMenu *edit = [NSApp.mainMenu itemWithTitle:@"Edit"].submenu;
+    BOOL reader = [edit itemWithTitle:@"Keep Visible Text"] != nil;
+    BOOL experimental = [identity isEqualToString:experimentalID];
+    if (edit == nil || engine != experimental || reader != experimental) {
+        fprintf(stderr, "Experimental commands do not match the app identity.\n");
+        exit(1);
+    }
     NSString *theme = [defaults stringForKey:@"terminalTheme"];
-    if ([identity isEqualToString:experimentalID]) {
+    if (experimental) {
         if (feed != nil || updates || !activity || defaults.readLegacyDomain || theme != nil) {
             fprintf(stderr, "Expected Copy Activity, no update feed or command and no theme migration.\n");
             exit(1);

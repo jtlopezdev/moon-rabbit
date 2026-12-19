@@ -8,11 +8,8 @@ extension TerminalApplicationDelegate {
 
     func activeController(in selection: TerminalWindowSelection) -> TerminalWindowController? {
         if let panel = panePicker?.window, selection.key === panel { return nil }
-        if (selection.key?.sheetParent ?? selection.key ?? selection.main) is TerminalReadingWindow
-        {
-            return nil
-        }
-        return selection.frontController(in: controllers)
+        return selection.frontCommandWindow(in: controllers)?.windowController
+            as? TerminalWindowController
     }
 
     var canOpenTabFromMenu: Bool { canOpenTab(from: activeController) }
@@ -121,7 +118,7 @@ extension TerminalApplicationDelegate {
         let key = selection.key
         guard
             let window = key?.sheetParent ?? key
-                ?? selection.frontController(in: controllers)?.window
+                ?? selection.frontCommandWindow(in: controllers)
         else { return nil }
         if let controller = window.windowController as? TerminalWindowController {
             return controller.canCloseFocusedPane ? .pane(controller) : nil

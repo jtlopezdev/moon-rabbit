@@ -31,7 +31,8 @@ final class TerminalRuntimeLog {
     private static let pauseKey = "copyActivity.paused"
     private let defaults: UserDefaults
     private(set) var events: [Event]
-    private var generation: UInt = 0
+    private var pauses: UInt = 0
+    private var clears: UInt = 0
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -41,27 +42,30 @@ final class TerminalRuntimeLog {
     var isPaused: Bool {
         get { defaults.bool(forKey: Self.pauseKey) }
         set {
-            if newValue { generation &+= 1 }
+            if newValue { pauses &+= 1 }
             defaults.set(newValue, forKey: Self.pauseKey)
         }
     }
 
     func clear() {
-        generation &+= 1
+        clears &+= 1
         events.removeAll()
         defaults.removeObject(forKey: Self.key)
     }
 
-    func measure<Value>(_ action: Action, _ operation: () -> (Value, Outcome)) -> Value {
+    func measure<Value>(
+        _ action: Action, count: (Value) -> Void = { _ in },
+        _ operation: () -> (Value, Outcome)
+    ) -> Value {
         guard !isPaused else { return operation().0 }
-        let started = generation
+        let started = (pauses: pauses, clears: clears)
         let start = ContinuousClock.now
         let (result, outcome) = operation()
         let elapsed = start.duration(to: .now)
-        // A clear or pause inside a nested event loop retires all outstanding measurements.
-        if generation == started {
-            record(action, outcome: outcome, duration: elapsed)
-        }
+        // A nested pause retires both observations. Clear Events only retires the row.
+        guard started.pauses == pauses else { return result }
+        if started.clears == clears { record(action, outcome: outcome, duration: elapsed) }
+        count(result)
         return result
     }
 

@@ -68,6 +68,33 @@
         }
 
         @Test
+        func liveActivityRecordsExplicitFindBarNavigationOnly() async throws {
+            let fixture = CopyRoutingFixture(findNavigationPlan)
+            defer { fixture.close() }
+            let app = fixture.app
+            app.delegate.copyActivity = fixture.activity
+            let terminal = try await findNavigationTerminal(in: app)
+            let field = try enterFindQuery(fixture.marker, in: terminal, app: app)
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            try replaceFindQuery("q", in: field)
+            let log = fixture.activity.runtime
+            #expect(log.events.isEmpty)
+            try await verifyFindNavigation(
+                field: field, editor: editor, terminal: terminal, app: app)
+            let events = log.events
+            #expect(
+                events.map(\.action) == [
+                    .findNext, .findPrevious, .findNext, .findPrevious, .findNext,
+                ])
+            #expect(events.allSatisfy { $0.outcome == .dispatched })
+            fixture.activity.isPaused = true
+            try await verifyFindNavigation(
+                field: field, editor: editor, terminal: terminal, app: app)
+            #expect(log.events == events)
+            try fixture.checkRecordedActivity()
+        }
+
+        @Test
         func liveActivityRecordsExportBeforeChoosingDestination() async throws {
             let fixture = CopyRoutingFixture.liveActivity()
             defer { fixture.close() }

@@ -9,8 +9,9 @@
         // SwiftTerm validates the active selection without extracting scrollback.
         // Sample once at dispatch. An exited shell can still have an open document.
         func copySelection(recording activity: TerminalCopyActivity, write: (String) -> Bool) {
-            let outcome = activity.runtime.measure(.copy) { sampleAndWrite(write) }
-            activity.record(outcome ?? .noSelection)
+            let outcome = activity.runtime.measure(
+                .copy, count: { activity.record($0 ?? .noSelection) }
+            ) { sampleAndWrite(write) }
             if let outcome, outcome != .writeAccepted { explainFailedCopy(outcome) }
         }
 

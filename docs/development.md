@@ -49,7 +49,7 @@ The source is the text SwiftTerm exposes to accessibility for the current viewpo
 | `copy` | Recheck the live recipient and selection through the pasteboard write attempt. A closed recipient is distinct from a missing or empty selection. |
 | `keepVisibleText` | Recheck the target, project the viewport and decide whether to retain it. Excludes window creation and drawing. |
 | `readerFind`, `readerCopy` | Search the kept document and select a match, or attempt to copy its selection. |
-| `findNext`, `findPrevious`, `useSelectionForFind` | Dispatch a live Find command. A dispatch does not establish that a match was found. |
+| `findNext`, `findPrevious`, `useSelectionForFind` | Dispatch a live Find command from the menu bar, Find Options, Return or Shift-Return. Editing the query is excluded. A dispatch does not establish that a match was found. |
 | `exportScrollback` | Capture the bytes before asking for a destination. A capture says nothing about whether a file was saved. |
 
 No input, terminal or clipboard text, search terms, paths, hashes, wall-clock timestamps, user or session identifiers enter the log. The app sends no usage data. Action patterns and durations can still reveal activity. Share an export only if comfortable with that information. The report excludes menu validation, logging overhead and time spent reading. It cannot establish user intent, a successful later paste or end-to-end latency.
