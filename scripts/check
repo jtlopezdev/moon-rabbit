@@ -418,11 +418,14 @@ test_optimized() {
     check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
     bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
     bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
-    # Both optimized hosts must route the next keystroke to the clicked pane.
+    # Check pane routing and scrollback navigation in both optimized hosts.
     cat >> "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/clickingSplitPaneRoutesTypingOnlyToItsChild(direction:padding:)
 MoonRabbitTests/TerminalWindowTests/splitClickKeepsSelectionAndFindInTheirOwnPanes()
 MoonRabbitTests/TerminalWindowTests/splitClickReportsOnlyTheTerminalPressAndRelease()
+MoonRabbitTests/TerminalWindowTests/returnToLiveResumesOutputWithoutChangingSelectionOrTyping()
+MoonRabbitTests/TerminalWindowTests/returnToLiveRechecksTheKeyPaneAndDisplayedBuffer()
+MoonRabbitTests/TerminalWindowTests/returnToLiveCanRevealTheFinalOutput()
 TESTS
     while IFS= read -r identifier; do
         tests+=("-only-testing:$identifier")
@@ -515,7 +518,19 @@ MoonRabbitTests/TerminalWindowTests/onlyTrialMenusOfferEngineActivityAndKeptText
 MoonRabbitTests/TerminalWindowTests/keptTextOutlivesOutputExitAndTheOriginalPane()
 MoonRabbitTests/TerminalWindowTests/keptTextOwnsFindWithoutTargetingTheLivePane()
 MoonRabbitTests/TerminalWindowTests/viewportBoundIsExactAndAStaleRequestCannotFallThrough()
-MoonRabbitTests/TerminalWindowTests/readingFailuresExplainTheDecisionWithoutOpeningAReader()
+MoonRabbitTests/TerminalWindowTests/readingFailuresExplainTheDecisionWithoutOpeningAReader(scope:)
+MoonRabbitTests/TerminalWindowTests/keptSelectionAndViewportRemainDistinctAfterExit()
+MoonRabbitTests/TerminalWindowTests/keepSelectionSamplesAtDispatchAndRejectsAReaderTarget()
+MoonRabbitTests/TerminalWindowTests/keepSelectionValidatesWithoutExtractingText()
+MoonRabbitTests/TerminalWindowTests/keepSelectionCanReadThePreviousMatchAfterReturningToLive()
+MoonRabbitTests/TerminalWindowTests/keepingAnActiveButEmptyGapPreservesTheClipboard()
+MoonRabbitTests/TerminalWindowTests/selectionLimitIsMeasuredInBytesAndNeverTruncates()
+MoonRabbitTests/TerminalWindowTests/keepingAnExpiredSelectionNeverFallsBackToVisibleText()
+MoonRabbitTests/TerminalWindowTests/retainedWrappingIsLocalAndKeepsFindAndCopy()
+MoonRabbitTests/TerminalWindowTests/retainedWrapReflowsOnResize()
+MoonRabbitTests/TerminalWindowTests/retainedWrapShortcutKeepsTheActiveResponder()
+MoonRabbitTests/TerminalWindowTests/retainedWrapKeepsTheScrolledRow(hasDistantSelection:)
+MoonRabbitTests/TerminalRuntimeLogTests/keptSelectionUpgradesTheExistingTrialAndClearRemovesBothVersions()
 MoonRabbitTests/TerminalWindowTests/retainedWindowKeepsExactTextAndCopiesOnlyItsSelection()
 MoonRabbitTests/TerminalWindowTests/retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused()
 MoonRabbitTests/TerminalWindowTests/retainedFindWrapsInBothDirectionsWithoutSharingAQuery()

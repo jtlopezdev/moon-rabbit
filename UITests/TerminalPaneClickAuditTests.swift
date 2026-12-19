@@ -28,6 +28,25 @@ extension TerminalAccessibilityAuditTests {
         expectTerminalOutput("fixture received margin", in: app)
         try expectReplies(["left", "margin"], in: left)
         try expectReplies(["right"], in: right)
+        try dragFocusMarker(in: app, left: left, right: right)
+    }
+
+    @MainActor
+    private func dragFocusMarker(in app: XCUIApplication, left: XCUIElement, right: XCUIElement)
+        throws
+    {
+        let leading = left.frame
+        let trailing = right.frame
+        let edge = left.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+        let gap = trailing.minX - leading.maxX
+        let marker = edge.withOffset(CGVector(dx: gap / 2, dy: 0))
+        marker.click(forDuration: 0.1, thenDragTo: marker.withOffset(CGVector(dx: 32, dy: 0)))
+        XCTAssertGreaterThan(left.frame.width, leading.width)
+        XCTAssertLessThan(right.frame.width, trailing.width)
+        app.typeText("resize\n")
+        expectTerminalOutput("fixture received resize", in: app)
+        try expectReplies(["left", "margin", "resize"], in: left)
+        try expectReplies(["right"], in: right)
     }
 
     @MainActor

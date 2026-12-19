@@ -37,7 +37,6 @@ final class SwiftTermSession: TerminalSession {
     var isRunning: Bool { terminal.process.running }
     var canLaunch: Bool { lifetime == .unlaunched }
     var isClosed: Bool { lifetime == .closed }
-    var hasScrollableHistory: Bool { terminal.canScroll }
     var hasTextSelection: Bool { terminal.getSelection()?.isEmpty == false }
     var optionAsMetaKey: Bool {
         get { terminal.optionAsMetaKey }
@@ -176,27 +175,13 @@ extension SwiftTermSession {
         terminal.performFindPanelAction(sender)
     }
 
-    func clearScrollback() { terminal.clearScrollback() }
     func prepareFileInsertion() -> TerminalFileInsertion? { terminal.prepareFileInsertion() }
-
-    func scrollbackExportData() -> Data { terminal.scrollbackExportData() }
 
     func zoomText(_ zoom: TerminalTextZoom) {
         let current = Int(terminal.font.pointSize)
         let size = zoom.size(after: current)
         guard size != current else { return }
         terminal.font = terminal.font.withSize(CGFloat(size))
-    }
-
-    func performHistoryAction(_ action: TerminalHistoryAction) {
-        switch action {
-        case .previousPrompt, .nextPrompt:
-            terminal.scrollToSemanticPrompt(searchingUpward: action == .previousPrompt)
-        case .lastFailedCommand:
-            terminal.scrollToLastSemanticCommand(matching: TerminalHistory.isFailure)
-        case .selectLastCommandOutput:
-            terminal.selectSemanticCommandOutput()
-        }
     }
 }
 

@@ -24,12 +24,15 @@ final class CompositionSessions {
 
 @MainActor
 final class CompositionSession: TerminalReadingSource {
-    var viewport: TerminalViewportCapture = .unavailable
+    var viewport: TerminalReadingCapture = .unavailable
     private(set) var requestedLimits: [Int] = []
 
-    func captureVisibleText(byteLimit: Int) -> TerminalViewportCapture {
+    var selectionIsActive: Bool { hasTextSelection }
+    var selectedText: TerminalReadingCapture = .unavailable
+
+    func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture {
         requestedLimits.append(byteLimit)
-        return viewport
+        return scope == .selection ? selectedText : viewport
     }
 
     private var episodes = AttentionEpisodes()
@@ -44,6 +47,7 @@ final class CompositionSession: TerminalReadingSource {
     var optionAsMetaKey = true
     var isActivePane: (@MainActor () -> Bool)?
     var hasScrollableHistory = false
+    var isScrolledBack = false
     var hasTextSelection = false
     var latestProgramStatuses: [ProgramStatus] = [] {
         didSet { episodes = episodes.observing(latestProgramStatuses) }

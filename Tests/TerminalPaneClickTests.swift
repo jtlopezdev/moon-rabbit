@@ -26,6 +26,8 @@ extension TerminalWindowTests {
         #expect(controller.terminal === second)
         #expect(window.firstResponder === second)
         #expect(window.accessibilityFocusedUIElement as? NSView === second)
+        let split = try #require(second.superview?.superview as? NSSplitView)
+        try checkFocusEdge(split, first: false)
 
         // Send the next key through the window, without selecting a recipient.
         let key = try fixture.app.keyEvent(
@@ -45,12 +47,16 @@ extension TerminalWindowTests {
         let second = try await fixture.split(.right, in: controller)
         let field = try enterFindQuery("needle", in: second, app: fixture.app)
         try #require(window.firstResponder === field.currentEditor())
+        let split = try #require(first.superview?.superview as? NSSplitView)
+        try checkFocusEdge(split, first: false)
         try fixture.dragWord(in: first)
         #expect(controller.terminal === first && window.firstResponder === first)
+        try checkFocusEdge(split, first: true)
         #expect(first.accessibilitySelectedText() == "ready")
         #expect(field.stringValue == "needle")
         try fixture.click(second, padding: true)
         #expect(window.firstResponder === second)
+        try checkFocusEdge(split, first: false)
         #expect(first.accessibilitySelectedText() == "ready")
         #expect(field.stringValue == "needle")
         try await fixture.checkInput(first, second)

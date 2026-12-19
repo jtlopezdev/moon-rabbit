@@ -162,7 +162,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct KeptTextFixture {
+struct KeptTextFixture {
     let suite = UUID().uuidString
     let defaults: UserDefaults
     let log: TerminalRuntimeLog

@@ -66,11 +66,12 @@ extension TerminalWindowTests {
                     .contains("modal menu ready")
         }
         terminal.selectAll(nil)
+        terminal.scroll(toPosition: 0)
         try #require(terminal.getSelection()?.contains("modal menu ready") == true)
         return window
     }
 
-    private func selectMenuSource(_ window: NSWindow, in app: AppFixture) {
+    func selectMenuSource(_ window: NSWindow, in app: AppFixture) {
         app.delegate.windowSelection = {
             TerminalWindowSelection(
                 key: window.attachedSheet ?? window, main: window, ordered: [window])

@@ -51,10 +51,16 @@
     }
 
     extension SwiftTermSession: TerminalReadingSource {
-        func captureVisibleText(byteLimit: Int) -> TerminalViewportCapture {
+        // Menu validation must not extract a potentially large scrollback selection.
+        var selectionIsActive: Bool { terminal.selectionActive }
+
+        func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture
+        {
             guard !isClosed, terminal.processDelegate === self else { return .unavailable }
-            // Sample the accessible viewport once. It can lead a synchronized display update.
-            let sample = terminal.accessibilityValue() as? String
+            // The viewport projection can lead a synchronized display update.
+            let sample =
+                scope == .selection
+                ? terminal.getSelection() : terminal.accessibilityValue() as? String
             switch Reading.capture(sample, byteLimit: byteLimit) {
             case .retained(let reading): return .retained(reading.text)
             case .unavailable: return .unavailable

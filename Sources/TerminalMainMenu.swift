@@ -94,6 +94,9 @@ extension TerminalApplicationDelegate {
                 withTitle: "Keep Visible Text", action: #selector(keepVisibleText(_:)),
                 keyEquivalent: "K"
             ).target = self
+            edit.addItem(
+                withTitle: "Keep Selection", action: #selector(keepSelection(_:)), keyEquivalent: ""
+            ).target = self
         }
         edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
         return edit

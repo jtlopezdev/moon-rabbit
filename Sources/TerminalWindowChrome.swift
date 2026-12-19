@@ -163,6 +163,30 @@ final class TerminalSplitView: NSSplitView {
         let colors = window.theme.indicatorColors(
             against: window.backgroundColor, appearance: effectiveAppearance)
         colors.fill.setFill()
-        rect.divided(atDistance: 3, from: edge).slice.fill()
+        let stripe = rect.divided(atDistance: 3, from: edge).slice
+        let length = isVertical ? rect.height : rect.width
+        guard length >= 32 else { return stripe.fill() }
+
+        // On matching pane backgrounds, the stripe can look like the entire divider.
+        // Leave a gap for the pointer without changing the divider's drag surface.
+        let margin = floor(length / 2) - 12
+        stripe.divided(atDistance: margin, from: isVertical ? .minYEdge : .minXEdge).slice.fill()
+        stripe.divided(atDistance: margin, from: isVertical ? .maxYEdge : .maxXEdge).slice.fill()
+        drawPointer(in: rect, toward: edge)
+    }
+
+    private func drawPointer(in rect: NSRect, toward edge: CGRectEdge) {
+        func point(_ across: CGFloat, _ along: CGFloat) -> NSPoint {
+            if isVertical { return NSPoint(x: rect.minX + across, y: rect.midY + along) }
+            return NSPoint(x: rect.midX + along, y: rect.minY + across)
+        }
+        let leading = edge == .minXEdge || edge == .minYEdge
+        let base = leading ? dividerThickness - 1 : 1
+        let path = NSBezierPath()
+        path.move(to: point(leading ? 0 : dividerThickness, 0))
+        path.line(to: point(base, -6))
+        path.line(to: point(base, 6))
+        path.close()
+        path.fill()
     }
 }

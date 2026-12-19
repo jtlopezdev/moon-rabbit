@@ -8,7 +8,7 @@ Drop a folder onto Moon Rabbit’s Dock icon to open a new window there. From an
 
 Each tab holds one or two panes. New tabs and splits use the active shell’s local folder when available, falling back to your home folder. Hover over a tab to see the active pane’s folder. Right-click a tab and choose **Rename Tab…** to keep the same name as you change folders or switch panes. You can also choose **Window > Rename Tab…** for the active tab. Clear the name to restore automatic titles.
 
-Click a terminal or its padding to focus that pane, or press **⌘⇧O** to switch panes. The colored edge of the divider sits next to the focused pane. A selection can stay visible in the other pane.
+Click a terminal or its padding to focus that pane, or press **⌘⇧O** to switch panes. The triangle in the divider points toward the focused pane. A selection can stay visible in the other pane.
 
 To resize a split without dragging the divider, choose **Window > Grow Pane** or **Window > Shrink Pane**. Both commands act on the focused pane.
 
@@ -53,7 +53,11 @@ source "/Applications/Moon Rabbit.app/Contents/Resources/ShellIntegration/histor
 
 ## Find and save output
 
-Each pane keeps up to 20,000 lines of scrollback, even after its shell exits. Press **⌘F** to search. The search field’s menu has options for case, whole words, and regular expressions. To save the output as text, choose **File > Export Scrollback…** before closing the pane.
+Each pane keeps up to 20,000 lines of scrollback, even after its shell exits. Press **⌘F** to search. The search field’s menu has options for case, whole words, and regular expressions. Press Escape to close Find and keep the match selected.
+
+When you’re scrolled back, choose **View > Return to Live** to see the latest output and follow new lines in the focused terminal. This keeps your selection and scrollback and sends nothing to the program. You can also use it to see the final output after the shell exits.
+
+To save the output as text, choose **File > Export Scrollback…** before closing the pane.
 
 ## Close panes and restore windows
 
