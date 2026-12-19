@@ -4,10 +4,10 @@
 #if DEBUG || MOON_RABBIT_EXPERIMENTAL
     import AppKit
     import AppKitTesting
+    import SwiftTerm
     import Testing
 
     @testable import MoonRabbit
-    @testable import SwiftTerm
 
     extension TerminalWindowTests {
         @Test(arguments: [2, 80], [false, true])
@@ -89,11 +89,14 @@
             try #require(view.validateUserInterfaceItem(fixture.copy))
             let change = fixture.board.changeCount
             fixture.activity.isPaused = true
-            let cell = try #require(view.cellDimension)
-            let y = view.bounds.maxY - cell.height / 2
-            try view.dragSelection(
-                from: NSPoint(x: 5.5 * cell.width, y: y), to: NSPoint(x: 6.5 * cell.width, y: y),
-                modifiers: .option)
+            let window = try #require(view.window)
+            func center(_ index: Int) throws -> NSPoint {
+                let frame = view.accessibilityFrame(for: NSRange(location: index, length: 1))
+                try #require(!frame.isEmpty)
+                let point = NSPoint(x: frame.midX, y: frame.midY)
+                return view.convert(window.convertPoint(fromScreen: point), from: nil)
+            }
+            try view.dragSelection(from: center(5), to: center(6), modifiers: .option)
             try #require(view.selectionActive && view.getSelection() == "")
             view.copy(fixture.copy)
             #expect(fixture.board.changeCount == change)
