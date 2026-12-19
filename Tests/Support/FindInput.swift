@@ -23,10 +23,10 @@ struct FindInput {
     // Finish any partial line directly, without changing focus again.
     // An extra Return or even one stray character changes this transcript.
     @MainActor
-    func expectLines(_ lines: [String], in pane: LocalProcessTerminalView, marker: String)
-        async throws
-    {
-        let expected = [prompt] + (lines + [marker]).map { "got <\($0)>" }
+    func expectLines(
+        _ lines: [String], in pane: LocalProcessTerminalView, marker: String, pending: String = ""
+    ) async throws {
+        let expected = [prompt] + (lines + [pending + marker]).map { "got <\($0)>" }
         pane.send(txt: marker + "\r")
         let rows = 0..<expected.count
         try await waitFor("the final reply from the \(marker) pane") {

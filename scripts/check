@@ -418,6 +418,12 @@ test_optimized() {
     check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
     bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
     bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
+    # Both optimized hosts must route the next keystroke to the clicked pane.
+    cat >> "$prefix-test-selection" <<'TESTS'
+MoonRabbitTests/TerminalWindowTests/clickingSplitPaneRoutesTypingOnlyToItsChild(direction:padding:)
+MoonRabbitTests/TerminalWindowTests/splitClickKeepsSelectionAndFindInTheirOwnPanes()
+MoonRabbitTests/TerminalWindowTests/splitClickReportsOnlyTheTerminalPressAndRelease()
+TESTS
     while IFS= read -r identifier; do
         tests+=("-only-testing:$identifier")
     done < "$prefix-test-selection"

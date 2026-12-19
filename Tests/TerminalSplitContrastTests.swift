@@ -158,7 +158,11 @@ extension TerminalWindowTests {
         let last = Int(width) - 1
         let edge = try pixel(first ? 0 : last)
         let backing = try pixel(last / 2)
-        #expect(try pixel(first ? last : 0) == backing)
+        // All three points of the marker must be visible, with a clear center and opposite edge.
+        for offset in 0...last {
+            let distance = first ? offset : last - offset
+            #expect(try pixel(distance) == (offset < 3 ? edge : backing))
+        }
         let ratio = try contrastColor(edge).ratio(against: contrastColor(backing))
         #expect(ratio >= TerminalContrast.nonTextMinimum, "Focus on first pane \(first)")
         return edge
