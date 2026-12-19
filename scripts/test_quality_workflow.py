@@ -99,7 +99,7 @@ class QualityWorkflowTests(unittest.TestCase):
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
-            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "success",
+            "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "success", "PRISM_RESULT": "success",
             "ACCESSIBILITY_BUILD_RESULT": "success", "ACCESSIBILITY_RESULT": "success",
             "RELEASE_RESULT": "success",
             "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
@@ -112,7 +112,7 @@ class QualityWorkflowTests(unittest.TestCase):
 
     def test_push_requires_both_phases_and_sequoia(self):
         self.gate(0)
-        for key in ("DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT",
+        for key in ("PRISM_RESULT", "DEBUG_RESULT", "RELEASE_RESULT", "SEQUOIA_RESULT",
                     "ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
             for result in ("", "failure", "cancelled", "skipped"):
                 with self.subTest(key=key, result=result):
@@ -146,6 +146,7 @@ class QualityWorkflowTests(unittest.TestCase):
                                 ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
         self.gate(1, **preview)
         self.gate(0, **preview, PREVIEW_REQUESTED="true")
+        self.gate(1, **(preview | dict(PRISM_RESULT="skipped")), PREVIEW_REQUESTED="true")
         self.gate(1, **(preview | dict(ACCESSIBILITY_RESULT="failure")), PREVIEW_REQUESTED="true")
         self.gate(1, **preview, PREVIEW_REQUESTED="true", GITHUB_REF="refs/heads/topic")
 

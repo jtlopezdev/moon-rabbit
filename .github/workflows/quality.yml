@@ -27,6 +27,23 @@ defaults:
     shell: bash
 
 jobs:
+  moon_prism:
+    name: Moon Prism (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test the isolated package in Debug and Release
+        run: |
+          swift --version
+          make test-moon-prism
+
   policy_changes:
     name: Select policy mutation checks
     if: github.event_name == 'pull_request'
@@ -419,13 +436,14 @@ jobs:
 
   quality:
     if: always()
-    needs: [debug, accessibility_build, accessibility, release, sequoia, policy_changes, policy_mutation]
+    needs: [moon_prism, debug, accessibility_build, accessibility, release, sequoia, policy_changes, policy_mutation]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
     steps:
       - name: Require the expected job results
         env:
+          PRISM_RESULT: ${{ needs.moon_prism.result }}
           DEBUG_RESULT: ${{ needs.debug.result }}
           ACCESSIBILITY_BUILD_RESULT: ${{ needs.accessibility_build.result }}
           ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
@@ -437,6 +455,10 @@ jobs:
         run: |
           expected_release=success
           expected_accessibility=success
+          if [[ "$PRISM_RESULT" != success ]]; then
+            echo "::error::Moon Prism finished as $PRISM_RESULT. Expected success on macOS and Linux."
+            exit 1
+          fi
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/main ]]; then
             echo '::error::Expected a push to main.'
             exit 1

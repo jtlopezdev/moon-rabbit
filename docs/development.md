@@ -49,6 +49,14 @@ Read the clock and home directory at the app boundary and pass the values into p
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
+### Moon Prism
+
+Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory. SwiftTerm alone interprets live output.
+
+Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
+
+`make check` includes this check. Quality runs it in a required matrix on `macos-26` and `ubuntu-24.04` without preparing SwiftTerm. The existing Mac source checks also format and lint the package manifest, sources and tests. They inspect imports even inside conditional compilation. Engine sources use the Swift standard library, tests can also import MoonPrism and Testing, and the manifest can import PackageDescription. The shared mutation and platform observation checks apply to engine sources while allowing a screen to own its state.
+
 ### Xcode Cloud compatibility builds
 
 Use Xcode Cloud to catch SDK and compiler changes ahead of the pinned GitHub build. Its results are advisory. Keep the GitHub Quality run for the exact commit on `main` that the signed build verifies.
