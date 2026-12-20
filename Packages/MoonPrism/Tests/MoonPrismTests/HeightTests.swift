@@ -134,12 +134,17 @@ private func lines(_ state: StreamState) -> [String] {
     for limit in [1, 127, 128, 129, 257, Int.max] {
         let screen = try blank(3, rows: 2)
         let start = try screen.stream(scrollbackLimit: limit)
-        let input = Array(words.joined(separator: "\r\n").utf8)
-        let full = try screen.feed(input, from: start).state
+        // One chunk discards superseded departures before commit. Split
+        // the input to rotate a full page before taking back any rows.
+        let input = Array(words.dropLast(2).joined(separator: "\r\n").utf8)
+        let filled = try screen.feed(input, from: start).state
+        let full = try screen.feed(Array("\r\n298\r\n299".utf8), from: filled).state
         let count = min(limit, 298)
         let tall = try screen.resize(rows: count + 2, from: full).state
         let kept = words.suffix(count + 2).joined(separator: "\n") + "\n"
         #expect(try file(tall) == kept)
+        let partial = try screen.resize(rows: 3, from: full).state
+        #expect(try file(partial) == kept)
         let one = try screen.resize(rows: 1, from: tall).state
         let more = try screen.feed(Array("\r\n300\r\n301".utf8), from: one).state
         let back = try screen.resize(rows: count + 1, from: more).state
