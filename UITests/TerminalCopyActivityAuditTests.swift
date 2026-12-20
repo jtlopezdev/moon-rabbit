@@ -53,7 +53,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.buttons["OK"].isEnabled)
         XCTAssertEqual(board.changeCount, before)
         XCTAssertEqual(board.string(forType: .string), "sentinel")
-        try auditSheet(sheet, in: app)
+        try auditSheet(sheet, in: app, verifying: ["Nothing Copied"])
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         try checkInputAndCopyTotals(in: app, accepted: 0, empty: 1)

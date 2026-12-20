@@ -27,6 +27,19 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func prismAccessibilityStyleAndRTFUseTheSameLogicalRange() throws {
+        let view = wrappedTextView()
+        view.show(
+            [[PrismViewCell(text: "a")], [PrismViewCell(text: "b", underline: true)]],
+            cursor: nil, joins: [false, true])
+        let range = NSRange(location: 1, length: 1)
+        #expect(view.accessibilityStyleRange(for: 1) == range)
+        #expect(view.accessibilityStyleRange(for: 2).location == NSNotFound)
+        let data = try #require(view.accessibilityRTF(for: range))
+        #expect(NSAttributedString(rtf: data, documentAttributes: nil)?.string == "b")
+    }
+
+    @Test
     func prismAccessibilityHandlesMultipleRangesAndRejectsUnknownPositions() {
         let view = wrappedTextView()
         let ranges = [NSRange(location: 3, length: 2), NSRange(location: 7, length: 3)]
@@ -48,7 +61,8 @@ extension TerminalWindowTests {
     @Test
     func prismAccessibilityLocatesTextOnTheOtherSideOfASoftWrap() throws {
         let view = wrappedTextView()
-        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = view

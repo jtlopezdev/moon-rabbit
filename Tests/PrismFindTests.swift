@@ -92,6 +92,44 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func prismFindSkipsTallerOccurrencesOnBothSidesOfAVisibleMatch() throws {
+        let tall: [PrismFindDocument.Row] = [
+            ("xxxA", 0, false, false), ("BCDE", 0, true, false), ("F", 3, true, false),
+        ]
+        let fits: [PrismFindDocument.Row] = [("ABCD", 0, false, false), ("EF", 2, true, false)]
+        let page = PrismFindDocument(rows: tall + fits + tall, first: 3, height: 2)
+        for forward in [true, false] {
+            let match = try #require(
+                try page.find(
+                    "ABCDEF", settings: TerminalFindOptions(), forward: forward, after: nil))
+            #expect(match.scroll == 0)
+            #expect(match.selection == NSRange(location: 0, length: 7))
+        }
+    }
+
+    @Test
+    func prismFindRebasesItsOccurrenceWhenHistoryLeavesThePage() throws {
+        let view = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 180, height: 120))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        view.findPasteboard = board
+        let text = "one one"
+        view.show([prismLine(text)], cursor: nil)
+        var history = ["longer than the occurrence"]
+        view.findDocument = {
+            PrismFindDocument(
+                rows: (history + [text]).map { ($0, 0, false, false) }, first: history.count,
+                height: 1)
+        }
+        try #require(board.setString("one", forType: .string))
+        view.performFindPanelAction(prismFindItem(.next))
+        #expect(view.selectedRange() == NSRange(location: 0, length: 3))
+        history = []
+        view.performFindPanelAction(prismFindItem(.next))
+        #expect(view.selectedRange() == NSRange(location: 4, length: 3))
+    }
+
+    @Test
     func prismViewReadingUsesLogicalTextAndUTF16Ranges() throws {
         let view = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 260, height: 120))
         let lines = ["a🙂", "b", "c"].map(prismLine)
@@ -189,8 +227,10 @@ extension TerminalWindowTests {
         view.setSelectedRange(NSRange(location: 4, length: 3))
         view.performFindPanelAction(prismFindItem(.setFindString))
         #expect(view.findPasteboard.string(forType: .string) == "TWO")
-        view.performFindPanelAction(prismFindItem(.showFindPanel))
         #expect(!bar.isHidden && field.stringValue == "TWO")
+        #expect(field.currentEditor() === view.window?.firstResponder)
+        try chooseFindItem("Done", in: field)
+        view.performFindPanelAction(prismFindItem(.showFindPanel))
         #expect(field.currentEditor() === view.window?.firstResponder)
     }
 }

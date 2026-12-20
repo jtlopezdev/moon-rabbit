@@ -53,6 +53,45 @@ struct LiveParserReportTests {
         #expect(child.export() == "\n\n")
     }
 
+    @Test
+    func oversizedKittyFragmentStillReachesThePendingAssembly() throws {
+        var child = try shell()
+        let body = "i=large:d=0;" + String(repeating: "0", count: 8_000)
+        #expect(child.read(osc + "99;" + body).isEmpty)
+        let effects = child.read(bel + osc + "2;recovered" + st)
+        let prefix = Array(body.utf8.prefix(5_122))
+        #expect(effects == [.report(.kittyNotification(prefix)), .title("recovered")])
+        #expect(child.export() == "\n\n")
+    }
+
+    @Test
+    func kittyPreservesRawFragmentBytesAndDiscardsTheTailUntilTermination() throws {
+        var child = try shell()
+        let start = osc + "99;"
+        let body = Array(("i=x:d=0;" + String(repeating: "a", count: 5_113)).utf8)
+        let partial = body + [0xf0]
+        #expect(partial.count == 5_122)
+        #expect(child.read(start).isEmpty)
+        #expect(child.receive(partial[...]).isEmpty)
+        #expect(child.receive([0x9f, 0x90, 0x87, 27]).isEmpty)
+        #expect(child.read("\\") == [.report(.kittyNotification(partial))])
+        let short = Array("i=x;".utf8) + [0x90, 0x87]
+        #expect(child.read(start).isEmpty)
+        #expect(child.receive((short + [7])[...]) == [.report(.kittyNotification(short))])
+        #expect(child.export() == "\n\n")
+    }
+
+    @Test
+    func cancelledAndBrokenKittyFramesCannotRetypeTheNextCommand() throws {
+        var child = try shell()
+        let invalid = ["\u{18}", "\u{1a}", "\u{1b}[2J" + bel, osc + "2;inner" + bel + st]
+        for ending in invalid {
+            #expect(child.read(osc + "99;i=x;partial" + ending).isEmpty)
+            #expect(child.read(osc + "0;ready" + bel) == [.title("ready")])
+        }
+        #expect(child.export() == "\n\n")
+    }
+
     private func marker(_ text: String) -> String { osc + "133;" + text + bel }
     private func boundary(_ text: String) -> LiveEffect { .report(code: 133, text: text) }
 

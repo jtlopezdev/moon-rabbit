@@ -5,6 +5,21 @@ import MoonPrism
 import Testing
 
 struct LiveSessionTests {
+    @Test(arguments: [false, true])
+    func reflowRetainsTheMissingBeginningOfAVisibleRow(hardBreak: Bool) throws {
+        let size = try #require(LiveSize(columns: 19, rows: 3))
+        var session = LiveSession(size: size, historyLimit: 0)
+        try #require(session.start() == true)
+        let separator = hardBreak ? "\r\n" : ""
+        _ = session.read("https://example.org" + separator + "/guide.txt\r\nnext\r\nlast")
+        for width in [19, 20, 15] {
+            let next = try #require(LiveSize(columns: width, rows: 3))
+            _ = session.resize(next)
+            #expect(session.textRows().map(\.text) == ["/guide.txt", "next", "last"])
+            #expect(session.viewportJoins == [!hardBreak, false, false])
+        }
+    }
+
     @Test
     func sameScreenDifferentFuture() throws {
         var parent = try live(6, 2)

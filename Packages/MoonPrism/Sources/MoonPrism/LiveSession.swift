@@ -19,7 +19,11 @@ public enum LiveEffect: Sendable, Equatable {
     case reply([UInt8])
     case title(String)
     case bell
-    case report(code: Int, text: String)
+    case report(LiveReport)
+
+    public static func report(code: Int, text: String) -> Self {
+        .report(.text(code: code, text: text))
+    }
 }
 
 public enum LiveEnd: Sendable, Equatable {

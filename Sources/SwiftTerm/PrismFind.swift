@@ -27,7 +27,7 @@ final class PrismFind {
             guard let text = view.selectedPlainText, !text.isEmpty else { return }
             bar.searchText = text
             saveQuery(view)
-            hit = nil
+            present(in: view)
         default: present(in: view)
         }
     }

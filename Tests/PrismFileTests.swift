@@ -143,6 +143,18 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func prismDoesNotOfferTheTailOfAURLAsALocalPath() {
+        let suffix = "/guide.txt"
+        let address = "https://example.org\n" + suffix
+        #expect(PrismLinks.token(in: address, at: 23, joins: [false, true]) == nil)
+        #expect(PrismLinks.token(in: address, at: 23, joins: [false, false]) == suffix)
+        #expect(PrismLinks.token(in: suffix, at: 3, joins: [true]) == nil)
+        #expect(PrismLinks.token(in: suffix, at: 3, joins: [false]) == suffix)
+        #expect(
+            PrismLinks.token(in: "./gui\nde.txt", at: 7, joins: [false, true]) == "./guide.txt")
+    }
+
+    @Test
     func prismDetectsOnlyExplicitVisiblePaths() {
         let text = "x ./path /tmp/a ../b"
         #expect(PrismLinks.token(in: text, at: 0) == nil)

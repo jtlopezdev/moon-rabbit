@@ -14,11 +14,17 @@ final class PrismLinks: NSObject {
 
     // Only consider a visible, explicit path token. Never infer a path from
     // hidden hyperlink metadata or from the app's own current directory.
-    static func token(in text: String, at index: Int) -> String? {
-        guard index >= 0, index < text.utf16.count else { return nil }
-        let cursor = String.Index(utf16Offset: index, in: text)
+    static func token(in display: String, at index: Int, joins: [Bool] = []) -> String? {
+        guard index >= 0, index < display.utf16.count else { return nil }
+        let sample = PrismViewReading(display, joins: joins)
+        let position = sample.logical(NSRange(location: index, length: 0)).location
+        let text = sample.text as String
+        guard position < text.utf16.count else { return nil }
+        let cursor = String.Index(utf16Offset: position, in: text)
         guard !text[cursor].isWhitespace else { return nil }
         let start = text[..<cursor].lastIndex(where: \.isWhitespace).map { text.index(after: $0) }
+        // A leading slash can be the tail of a web URL whose first row is offscreen.
+        if start == nil && joins.first == true { return nil }
         let suffix = text[cursor...].prefix { !$0.isWhitespace }
         let value = String(text[(start ?? text.startIndex)..<suffix.endIndex])
         return value.hasPrefix("./") || value.hasPrefix("../") || value.hasPrefix("/") ? value : nil

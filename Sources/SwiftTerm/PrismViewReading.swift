@@ -80,7 +80,8 @@ struct PrismViewReading {
 
     func attributed(_ string: NSAttributedString, in range: NSRange) -> NSAttributedString? {
         guard let layout = physical(range), NSMaxRange(layout) <= string.length else { return nil }
-        let result = NSMutableAttributedString(attributedString: string.attributedSubstring(from: layout))
+        let result = NSMutableAttributedString(
+            attributedString: string.attributedSubstring(from: layout))
         for separator in separators.reversed() where NSLocationInRange(separator, layout) {
             result.deleteCharacters(in: NSRange(location: separator - layout.location, length: 1))
         }
@@ -135,6 +136,19 @@ extension PrismTerminalView {
 
     override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
         reading.attributed(attributedString(), in: range)
+    }
+
+    override func accessibilityRTF(for range: NSRange) -> Data? {
+        guard let text = accessibilityAttributedString(for: range) else { return nil }
+        return text.rtf(from: NSRange(location: 0, length: text.length), documentAttributes: [:])
+    }
+
+    override func accessibilityStyleRange(for index: Int) -> NSRange {
+        let sample = reading
+        guard let layout = sample.physical(NSRange(location: index, length: 1)) else {
+            return PrismViewReading.missing
+        }
+        return sample.logical(super.accessibilityStyleRange(for: layout.location))
     }
 
     override func accessibilityInsertionPointLineNumber() -> Int {

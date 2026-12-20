@@ -165,7 +165,7 @@ extension PrismSession {
             sound()
             onEvent?(.bell)
         case .title(let title): publish(title: title, job: job)
-        case .report(let code, let text): report(code: code, text: text, job: job)
+        case .report(let packet): report(packet, job: job)
         }
     }
 
@@ -174,15 +174,14 @@ extension PrismSession {
         if !isClosed { attention.receive(title: title, job: job) }
     }
 
-    private func report(code: Int, text: String, job: TerminalForegroundJob?) {
-        if code == 52 {
+    private func report(_ packet: LiveReport, job: TerminalForegroundJob?) {
+        switch packet {
+        case .text(52, let text):
             clipboard.receive(text, job: job) { [weak self] bytes in self?.enqueue(bytes) }
-        } else if code == 7501 {
-            attention.receive(status: text, job: job)
-        } else if code == 133 {
-            attention.clearActive()
-        } else {
-            notifications.receive(code: code, payload: Array(text.utf8))
+        case .text(7501, let text): attention.receive(status: text, job: job)
+        case .text(133, _): attention.clearActive()
+        case .text(let code, let text): notifications.receive(code: code, payload: Array(text.utf8))
+        case .kittyNotification(let bytes): notifications.receive(code: 99, payload: bytes)
         }
     }
 

@@ -10,7 +10,7 @@ struct PrismFindDocument {
     private let first: Int
     private let height: Int
     private let text: String
-    private let offsets: [(logical: Int, physical: Int)]
+    private let offsets: [(logical: Int, physical: Int, end: Int)]
 
     init(rows: [Row], first: Int, height: Int) {
         self.first = first
@@ -18,7 +18,7 @@ struct PrismFindDocument {
         var value = ""
         var removed = 0
         var physical = 0
-        var starts = [(Int, Int)]()
+        var starts = [(Int, Int, Int)]()
         for (index, row) in rows.enumerated() {
             if index > 0 {
                 if !row.joined {
@@ -31,9 +31,10 @@ struct PrismFindDocument {
                     removed += 1
                 }
             }
-            starts.append((physical - removed, physical))
+            let length = row.text.utf16.count
+            starts.append((physical - removed, physical, physical - removed + length))
             value += row.text
-            physical += row.text.utf16.count + 1
+            physical += length + 1
         }
         text = value
         offsets = starts
@@ -42,6 +43,8 @@ struct PrismFindDocument {
     struct Hit: Equatable {
         let scroll: Int
         let selection: NSRange
+        // Relative to the selected viewport. Older rows may be evicted
+        // while the same occurrence remains visible and selected.
         let occurrence: NSRange
     }
 
@@ -54,7 +57,12 @@ struct PrismFindDocument {
         var options: NSRegularExpression.Options = [.anchorsMatchLines]
         if !settings.caseSensitive { options.insert(.caseInsensitive) }
         let expression = try NSRegularExpression(pattern: pattern, options: options)
-        guard let match = occurrence(expression, forward: forward, after: after) else { return nil }
+        let previous = after.map {
+            NSRange(location: offsets[first].logical + $0.location, length: $0.length)
+        }
+        guard let match = occurrence(expression, forward: forward, after: previous) else {
+            return nil
+        }
         return hit(match)
     }
 
@@ -65,9 +73,10 @@ struct PrismFindDocument {
     ) -> NSRange? {
         var result: NSRange?
         var wrapped: NSRange?
+        var row = 0
         let all = NSRange(location: 0, length: text.utf16.count)
         expression.enumerateMatches(in: text, range: all) { match, _, stop in
-            guard let range = match?.range, range.length > 0 else { return }
+            guard let range = match?.range, range.length > 0, fits(range, row: &row) else { return }
             if forward {
                 if wrapped == nil { wrapped = range }
                 if range.location >= after.map(NSMaxRange) ?? 0 {
@@ -82,17 +91,31 @@ struct PrismFindDocument {
         return result ?? wrapped
     }
 
+    // A long wrapped match can exceed the viewport even when a later
+    // occurrence fits. Matches arrive in order, so visit each row at most once.
+    private func fits(_ range: NSRange, row: inout Int) -> Bool {
+        while row + 1 < offsets.count, offsets[row + 1].logical <= range.location {
+            row += 1
+        }
+        let last = min(offsets.count, row + height) - 1
+        return NSMaxRange(range) <= offsets[last].end
+    }
+
     private func hit(_ match: NSRange) -> Hit? {
         let range = (text as NSString).rangeOfComposedCharacterSequences(for: match)
         let end = NSMaxRange(range)
         guard let startRow = offsets.lastIndex(where: { $0.logical <= range.location }),
-            let endRow = offsets.lastIndex(where: { $0.logical < end }),
-            endRow - startRow < height
+            let endRow = offsets.lastIndex(where: { $0.logical < end })
         else { return nil }
-        let top = max(endRow - height + 1, min(first, startRow))
         let start = range.location + offsets[startRow].physical - offsets[startRow].logical
         let finish = end + offsets[endRow].physical - offsets[endRow].logical
+        // Selecting the separator itself requires the next row in the view.
+        let last = offsets.lastIndex { $0.physical <= finish } ?? endRow
+        guard last - startRow < height else { return nil }
+        let top = max(last - height + 1, min(first, startRow))
         let selection = NSRange(location: start - offsets[top].physical, length: finish - start)
-        return Hit(scroll: first - top, selection: selection, occurrence: match)
+        let relative = NSRange(
+            location: match.location - offsets[top].logical, length: match.length)
+        return Hit(scroll: first - top, selection: selection, occurrence: relative)
     }
 }

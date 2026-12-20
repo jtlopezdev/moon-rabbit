@@ -50,7 +50,7 @@ extension PrismTerminalView {
         if event.modifierFlags.contains(.command), let session = fileSession {
             let point = convert(event.locationInWindow, from: nil)
             let index = characterIndexForInsertion(at: point)
-            if let token = PrismLinks.token(in: string, at: index),
+            if let token = PrismLinks.token(in: string, at: index, joins: joins),
                 window?.makeFirstResponder(self) == true
             {
                 session.links.present(token)
