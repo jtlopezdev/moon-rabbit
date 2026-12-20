@@ -4,8 +4,14 @@
 enum Instruction {
     case print(UInt8)
     case move(CursorMotion)
+    case margin(MarginChange)
     case edit(ScreenChange)
     case report
+}
+
+enum MarginChange {
+    case enable, disable
+    case right(Int)
 }
 
 enum CursorMotion {
@@ -20,6 +26,7 @@ enum ScreenChange {
 /// Recognize just the trial grammar. Keep a bounded prefix even across long feeds.
 enum Parser: Sendable {
     case ground, escape, csi
+    case privateMode(Int)
     case number(Int)
     case separator(Int)
     case address(Int, Int)
@@ -29,8 +36,8 @@ enum Parser: Sendable {
     func accepting(_ byte: UInt8) -> Transition? {
         switch self {
         case .ground: return groundByte(byte)
-        case .escape: return byte == UInt8(ascii: "[") ? (.csi, nil) : nil
-        case .csi: return controlByte(byte)
+        case .escape, .csi: return controlByte(byte)
+        case .privateMode(let value): return modeByte(byte, after: value)
         case .number(let value): return parameterByte(byte, after: value)
         case .separator, .address: return columnByte(byte)
         }
@@ -47,8 +54,28 @@ enum Parser: Sendable {
     }
 
     private func controlByte(_ byte: UInt8) -> Transition? {
+        switch (self, byte) {
+        case (.escape, UInt8(ascii: "[")): return (.csi, nil)
+        case (.csi, UInt8(ascii: "?")): return (.privateMode(0), nil)
+        case (.csi, _): return commandByte(byte)
+        default: return nil
+        }
+    }
+
+    private func modeByte(_ byte: UInt8, after value: Int) -> Transition? {
+        switch (value, byte) {
+        case (0, UInt8(ascii: "6")): return (.privateMode(6), nil)
+        case (6, UInt8(ascii: "9")): return (.privateMode(69), nil)
+        case (69, UInt8(ascii: "h")): return (.ground, .margin(.enable))
+        case (69, UInt8(ascii: "l")): return (.ground, .margin(.disable))
+        default: return nil
+        }
+    }
+
+    private func commandByte(_ byte: UInt8) -> Transition? {
         switch byte {
         case 49...57: return (.number(Int(byte - 48)), nil)
+        case UInt8(ascii: "H"): return (.ground, .move(.position(0, 0)))
         case UInt8(ascii: "M"): return (.ground, .edit(.deleteTopRow))
         case UInt8(ascii: "P"): return (.ground, .edit(.deleteCharacter))
         default: return nil
@@ -72,6 +99,8 @@ enum Parser: Sendable {
             return append(byte, to: column).map { (.address(row, $0), nil) }
         case (.address(let row, let column), UInt8(ascii: "H")):
             return (.ground, .move(.position(row - 1, column - 1)))
+        case (.address(1, let column), UInt8(ascii: "s")):
+            return (.ground, .margin(.right(column)))
         default: return nil
         }
     }

@@ -11,16 +11,35 @@ public enum LineStart: Sendable, Equatable {
     case unknown
 }
 
+/// The observed successor of a printed prefix on one row.
+public enum LineEnding: Sendable, Equatable {
+    /// An uninterrupted print continued in the next column.
+    case printed(UInt8)
+    /// A line feed followed the print, possibly after a carriage return.
+    case lineFeed
+    /// The next print crossed the full width of the screen.
+    case screenWrap
+    /// The next print crossed a narrower right margin.
+    case marginWrap
+    /// The evidence is insufficient, including when a wrap is still pending.
+    case unknown
+}
+
 /// A nonempty prefix records consecutive columns written in order since
 /// the most recent write at the left edge. No text is retained.
 struct PrintedPrefixes: Sendable {
-    private enum Edge: Sendable {
-        case direct, wrapped, predecessorChanged
+    private enum Edge: Sendable, Equatable {
+        case direct, predecessorChanged
+        case wrapped(width: Int)
     }
 
     private struct Prefix: Sendable {
         var length = 0
+        // Tracing a beginning tolerates positioning between in-order writes.
+        // To establish what came next, require uninterrupted printing as well.
+        var uninterrupted = 0
         var edge = Edge.direct
+        var closed = false
     }
 
     // The most recently edited row lives in active. Its array slot is stale
@@ -28,33 +47,61 @@ struct PrintedPrefixes: Sendable {
     private var rows: [Prefix]
     private var current = 0
     private var active = Prefix()
+    private var printing = false
 
     init(height: Int) {
         rows = Array(repeating: Prefix(), count: height)
     }
 
-    func start(row: Int, length: Int, width: Int) -> LineStart {
+    private func prefix(at row: Int) -> Prefix {
+        row == current ? active : rows[row]
+    }
+
+    func start(row: Int, length: Int) -> LineStart {
         var index = row
         var required = length
         while index >= 0 {
-            let prefix = index == current ? active : rows[index]
+            let prefix = prefix(at: index)
             guard prefix.length >= required else { return .unknown }
-            if prefix.edge == .direct { return .visible(row: index) }
-            if index > 0, prefix.edge == .predecessorChanged { return .unknown }
+            switch prefix.edge {
+            case .direct: return .visible(row: index)
+            case .predecessorChanged: return index == 0 ? .clipped : .unknown
+            case .wrapped(let width): required = width
+            }
             index -= 1
-            required = width
         }
         return .clipped
     }
 
-    mutating func apply(_ operation: ScreenOperation, wrapped: Bool) {
+    func ending(row: Int, length: Int, cells: [UInt8]) -> LineEnding {
+        let source = prefix(at: row)
+        if length < source.uninterrupted { return .printed(cells[length]) }
+        guard length == source.uninterrupted else { return .unknown }
+        if source.closed { return .lineFeed }
+        guard row + 1 < rows.count else { return .unknown }
+        let next = prefix(at: row + 1)
+        guard next.length > 0, next.edge == .wrapped(width: length) else { return .unknown }
+        return length == cells.count ? .screenWrap : .marginWrap
+    }
+
+    mutating func interrupt() {
+        printing = false
+    }
+
+    mutating func lineFeed() {
+        if printing { active.closed = true }
+        interrupt()
+    }
+
+    mutating func apply(_ operation: ScreenOperation, wrapWidth: Int?) {
         switch operation {
         case .put(let row, let column, _):
             selectForEdit(row)
-            write(column: column, wrapped: wrapped)
+            write(column: column, wrapWidth: wrapWidth)
         case .deleteCharacter(let row, let column):
             selectForEdit(row)
             active.length = min(active.length, column)
+            active.uninterrupted = min(active.uninterrupted, column)
         case .erase(let row):
             selectForEdit(row)
             active = Prefix()
@@ -73,13 +120,17 @@ struct PrintedPrefixes: Sendable {
         }
     }
 
-    private mutating func write(column: Int, wrapped: Bool) {
+    private mutating func write(column: Int, wrapWidth: Int?) {
         if column == 0 {
-            active = Prefix(length: 1, edge: wrapped ? .wrapped : .direct)
-        } else if column <= active.length {
-            // A partial repaint cannot claim the untouched suffix.
-            active.length = column + 1
+            let edge = wrapWidth.map { Edge.wrapped(width: $0) } ?? .direct
+            active = Prefix(length: 1, uninterrupted: 1, edge: edge)
+            printing = true
+            return
         }
+        // A partial repaint cannot claim the untouched suffix.
+        if column <= active.length { active.length = column + 1 }
+        printing = printing && column == active.uninterrupted
+        active.uninterrupted = printing ? column + 1 : min(active.uninterrupted, column)
     }
 
     private mutating func selectForEdit(_ row: Int) {
@@ -88,9 +139,10 @@ struct PrintedPrefixes: Sendable {
             current = row
             active = rows[row]
         }
+        active.closed = false
         // Break the join, but keep the fact that this write crossed the edge.
         // If its predecessor drops off the board, we still know it was clipped.
-        if row + 1 < rows.count, rows[row + 1].edge == .wrapped {
+        if row + 1 < rows.count, case .wrapped = rows[row + 1].edge {
             rows[row + 1].edge = .predecessorChanged
         }
     }

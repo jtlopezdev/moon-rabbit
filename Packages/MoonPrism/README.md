@@ -50,7 +50,20 @@ if case .retained(let value) = reading { print(value.text) }  // BC
 
 <!-- SPDX-SnippetEnd -->
 
-The host supplies one projected string. Capture preserves exact Unicode spelling including whitespace, distinguishes nil and empty, and refuses oversized samples whole. Its byte budget measures UTF-8 content after projection. The reader owns selection and search. A reading carries no reference to a live process, screen or action.
+Capture accepts an already projected string, preserving its exact Unicode spelling including whitespace and distinguishing nil from empty. The reader owns selection and search. A reading carries no reference to a live process, screen or action.
+
+## Keep a visible excerpt
+
+For a viewport, use `Reading.capture(rows:byteLimit:)` with the physical rows of a single observation in top-to-bottom order. The host supplies one `ReadingCell` per column in logical order.
+
+- Use `.blank` for unwritten columns and wide continuations. Interior gaps become spaces. Each row loses its unwritten suffix, and the excerpt loses trailing empty rows. Cursor position and visibility have no effect.
+- Use `.text(" ")` for a printed space, even at the margin. Text retains its exact UTF-8 spelling. Empty text counts as a blank.
+- Use `.concealed(wide:)` for a masked glyph without passing its spelling. It contributes one space per occupied column. A wide glyph consumes a second column only when the next cell in the same row is blank.
+- Mark a `ReadingRow` with `continuesPrevious: true` for a soft wrap. Other row boundaries produce a newline. The first observed row may start midline.
+
+Both capture methods reject an oversized reading whole. The budget counts projected UTF-8 content bytes. A host can supply rows lazily from a fixed observation so excess rows need no conversion once the limit is exceeded.
+
+The [viewport examples](Tests/MoonPrismTests/ReadingRowTests.swift) include a wide glyph wrapping after a blank or a printed space. A host must know which occurred for that distinction to survive. The excerpt cannot establish what preceded a clipped line or which writes survived. Supplying observed glyphs and widths here does not extend the stream interpreter's grammar.
 
 ## What can be replayed?
 
@@ -73,9 +86,27 @@ Ask `try state.lineStart(row: 0, prefixLength: 10)` about those ten cells in the
 
 Use a zero-based row and a length from one through the column count. Invalid bounds throw `ScreenError.invalidAddress`. The requested cells must have been printed at their current columns in order from the left edge. Erase and character deletion remove evidence for the affected cells. Repainting only the slash establishes its own beginning. The untouched suffix still predates that slash, so the ten-cell answer is unknown until enough text has been rewritten in order.
 
-Tracing a wrap through a visible predecessor requires a complete printed row that has not changed since the wrap. Replacing that row breaks the join. Once the predecessor scrolls off, the surviving write still tells us it crossed the missing edge. The interpreter keeps bounded evidence per row. It does not retain evicted text or replay a log to answer the question.
+Tracing a wrap through a visible predecessor requires an unchanged printed prefix through the right margin in force at the crossing. Replacing that row breaks the join. Once the predecessor scrolls off, the surviving write still tells us it crossed the missing edge. The interpreter keeps bounded evidence per row. It does not retain evicted text or replay a log to answer the question.
 
 This query describes the current printed prefix. Use a watch to follow an original occurrence across edits. A host deciding whether to offer a link must still recognize the whole candidate and apply its own interaction policy. A known beginning alone cannot establish a complete destination or authorize an action.
+
+## What followed this prefix?
+
+On a blank eight-column board, printing `/file` and printing `/file ` leave identical cells. A third history prints `/file.`, moves back and overwrites the period with a space. All three have the same visible beginning. Only the second establishes that a space followed the path in the same uninterrupted run.
+
+Ask `try state.lineEnding(row: 0, prefixLength: 5)` at the observation of interest. Bounds match `lineStart`. The answer describes what followed those cells on this row. It can be known even if an earlier part of the run has scrolled away.
+
+| Answer | Evidence |
+|---|---|
+| `.printed(byte)` | The next column retains the next byte of the same run. The consumer decides whether that byte is a delimiter. |
+| `.lineFeed` | LF followed the prefix, possibly after CR. The row has received no further edits. |
+| `.screenWrap` | The next print crossed the full width. Its first cell still survives on the row below. |
+| `.marginWrap` | The same crossing happened at a narrower right margin. |
+| `.unknown` | The evidence is insufficient. Examples include seeded cells, blank padding, a pending wrap and a replaced successor. |
+
+The prefix must have been printed from column zero without interruption. Cursor reports and transport boundaries preserve the run. Addressing, changing margins and editing interrupt it. An earlier intact pair of printed cells can still establish what followed the first. When considering a multirow candidate, check its beginning, each crossing and its final boundary separately.
+
+The [line-ending tests](Tests/MoonPrismTests/LineEndingTests.swift) produce the same rows `AAAAEFGH` and `I` three ways. Printing all nine letters in order gives `.screenWrap` after eight. Inserting CRLF there gives `.lineFeed`. Printing `EFGH` first on the right, then `AAAAI` within a four-column margin, gives `.marginWrap` after four and `.unknown` after eight. Joining entire rows in the third case would insert unrelated text into the run. Resetting the margin later preserves evidence of the original crossing.
 
 ## Supported grammar
 
@@ -86,13 +117,18 @@ Boards are nonempty rectangles of printable ASCII bytes. API coordinates are zer
 | Printable ASCII | Write one cell and advance. The wrapping mode controls the right margin |
 | CR | Return to column zero |
 | LF | Move down one row, scrolling at the bottom. Keep the column |
+| `ESC [ H` | Home the cursor |
 | `ESC [ r ; c H` | Address an in-bounds cursor using positive decimal coordinates starting at one, without leading zeros |
+| `ESC [ ? 69 h` / `ESC [ ? 69 l` | Enable horizontal margins / disable and restore full width |
+| `ESC [ 1 ; n s` | With margins enabled, set a width of two through the screen width and home the cursor |
 | `ESC [ 2 K` | Erase the current row |
 | `ESC [ M` | Delete the top row when on row zero |
 | `ESC [ P` | Delete one character and fill the rightmost cell with a space |
 | `ESC [ 6 n` | Emit a cursor report at that point in the event stream |
 
-Use `screen.stream()` for the default `.saturating` mode. Additional writes at the right margin overwrite that cell. With `screen.stream(wrap: .delayed)`, writing the last cell sets `state.wrapPending`. The next printable byte starts at column zero on the next line. Moving to the last column alone never arms a wrap. Cursor reports use the visible position and leave the pending wrap intact, as do empty chunks and partial sequences. CR, LF, cursor addressing, erase and both deletions cancel it.
+Use `screen.stream()` for the default `.saturating` mode. Additional writes at the right margin overwrite that cell. With `screen.stream(wrap: .delayed)`, writing the last cell sets `state.wrapPending`. The next printable byte starts at column zero on the next line. Moving to the last column alone never arms a wrap. Cursor reports use the visible position and leave the pending wrap intact, as do empty chunks and partial sequences. CR, LF, cursor addressing, margin controls, erase and both deletions cancel it.
+
+This subset of [horizontal margins](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) fixes the left edge at column zero. While narrowed, the interpreter rejects addressing outside the width, erase, both deletions and any LF or wrap requiring a partial-width scroll. A rejected operation never scrolls unrelated cells.
 
 Scrolling emits a `.deleteTopRow` edit that moves all surviving rows up and inserts a blank bottom row. A wrapped write at the bottom therefore emits two edits, scroll then put. The [multiline tests](Tests/MoonPrismTests/MultilineTests.swift) follow a path through both edits and beyond the top of the screen. Supply the complete path for the interval being checked, even when a scroll leaves the displayed text unchanged. Discarding an older interval means a later query across it may return `.unknown`.
 

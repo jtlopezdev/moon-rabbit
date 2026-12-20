@@ -38,10 +38,10 @@ Copy can be enabled for a selection that yields no text, such as a gap left by w
 
 To keep a reference while the terminal changes, focus the terminal and choose one of the following commands.
 
-- **Edit > Keep Visible Text** (⇧⌘K) keeps the current viewport, including when scrolled back. SwiftTerm’s accessibility text can be newer than the displayed frame during synchronized redraw.
+- **Edit > Keep Visible Text** (⇧⌘K) keeps the current viewport, including when scrolled back. Moon Prism joins soft wraps, keeps printed spaces and gaps between characters, and masks cells SwiftTerm marks as concealed with spaces. Moving the cursor past the last text adds no padding or empty lines. A blank screen with only a cursor opens no reader. The sampled cells can be newer than the displayed frame during synchronized redraw.
 - **Edit > Keep Selection** keeps only the current selection, including selected text outside the viewport. Like Copy, this can reveal text a program conceals on screen. An expired or empty selection opens no reader. Neither command writes to the clipboard.
 
-Moon Prism accepts at most 1 MiB of UTF-8 per reading and rejects larger samples whole. This limit applies after extraction. Each read-only window holds independent plain text in memory, even if the original pane closes. Readers contain no live links or terminal styling and are excluded from workspace restoration.
+Moon Prism accepts at most 1 MiB of UTF-8 per reading and rejects larger samples whole. This bounds the retained text. SwiftTerm still copies the viewport or extracts the selection before that check. Each read-only window holds independent plain text in memory, even if the original pane closes. Readers contain no live links or terminal styling and are excluded from workspace restoration.
 
 Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C for case-sensitive literal search and Copy within a reader. For wide tables, turn off **Wrap lines** (⌥⌘L) to scroll horizontally in that window. This changes only how the reader lays out the text. Line breaks already present in the sample remain. Close the reader with ⌘W.
 
@@ -104,6 +104,10 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory. SwiftTerm alone interprets live output.
 
 The only app source that imports MoonPrism is [the Copy and reading adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift). It uses `Reading.capture` with `Int.max` for live Copy and a 1 MiB limit for the optional `TerminalReadingSource` capability. The reader owns the accepted string independently of the live session. AppKit chooses the responder and owns the pasteboard operation. The trial runs in Experimental and in explicitly configured test fixtures. Debug startup keeps the regular behavior.
+
+At dispatch the adapter samples one immutable viewport. It maps unwritten cells, glyphs, concealed widths and row continuations to Moon Prism values. Concealed spelling stays in the adapter. Moon Prism assembles the text independently of the accessibility document.
+
+Projection can only use facts that survived in the snapshot. Reflow can turn a gap into a space. SwiftTerm reports both a narrow-margin wrap and a full-width wrap with the same flag, so the reader can join rows that scrollback export separates. Moon Prism’s own interpreter can distinguish those causes for streams it processes in headless experiments.
 
 Xcode can link package code even when no source imports it. Release excludes the package object at link time. [The linkage check](../scripts/check-prism-linkage) inspects symbols and linked libraries in both optimized apps and both test hosts. Startup and native menu tests separately verify which behavior runs.
 
