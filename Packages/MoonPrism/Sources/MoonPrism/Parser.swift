@@ -23,6 +23,16 @@ enum ScreenChange {
     case erase, deleteTopRow, deleteCharacter
 }
 
+// The same physical edits can have different effects on the retained text.
+enum LineAdvance: Equatable {
+    case lineFeed
+    case wrap(width: Int)
+}
+
+enum RowDeparture {
+    case automaticScroll, explicitDeletion
+}
+
 /// Recognize just the trial grammar. Keep a bounded prefix even across long feeds.
 enum Parser: Sendable {
     case ground, escape, csi
@@ -109,5 +119,21 @@ enum Parser: Sendable {
         let digit = Int(byte - 48)
         guard value <= (Int.max - digit) / 10 else { return nil }
         return value * 10 + digit
+    }
+}
+
+// On a margin change, some terminals home and others preserve the position.
+// Exact export requires an explicit position before relying on that cursor.
+enum PositionRule: Sendable {
+    case ordinary, positioned, requiresAddress
+
+    func accepting(_ instruction: Instruction, wrapPending: Bool) -> Self? {
+        guard self != .ordinary else { return .ordinary }
+        switch instruction {
+        case .move(.position): return .positioned
+        case .margin(.right): return .requiresAddress
+        case .margin: return wrapPending ? .requiresAddress : self
+        default: return self == .requiresAddress ? nil : self
+        }
     }
 }

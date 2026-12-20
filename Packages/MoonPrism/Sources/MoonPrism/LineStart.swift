@@ -107,6 +107,8 @@ struct PrintedPrefixes: Sendable {
             active = Prefix()
         case .deleteTopRow:
             removeTopRow()
+        case .reflow:
+            self = PrintedPrefixes(height: rows.count)
         }
     }
 

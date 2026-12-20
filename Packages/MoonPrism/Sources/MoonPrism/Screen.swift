@@ -15,6 +15,8 @@ public enum ScreenOperation: Sendable, Equatable {
     case erase(row: Int)
     /// Shift all remaining rows up and append one blank row.
     case deleteTopRow
+    /// Movement evidence from a width change. Only a stream can produce this edit.
+    case reflow(Reflow)
 }
 
 private final class Scope: Sendable {}
@@ -62,9 +64,7 @@ public struct Board: Sendable, Equatable {
     ) throws -> Edit {
         switch operation {
         case .put(let row, let column, let byte):
-            try validate(row: row, column: column)
-            guard (32...126).contains(byte) else { throw ScreenError.invalidByte }
-            rows[row][column] = byte
+            try put(byte, row: row, column: column)
         case .deleteCharacter(let row, let column):
             try validate(row: row, column: column)
             rows[row].remove(at: column)
@@ -72,6 +72,8 @@ public struct Board: Sendable, Equatable {
         case .erase(let row):
             try validate(row: row)
             rows[row] = Array(repeating: 32, count: columnCount)
+        case .reflow:
+            throw ResizeError.requiresStream
         case .deleteTopRow:
             let width = columnCount
             transfers.remove(rows.removeFirst())
@@ -80,6 +82,12 @@ public struct Board: Sendable, Equatable {
         let from = at
         at = Cut(scope: from.scope, node: node, depth: from.depth + 1)
         return Edit(from: from, to: at, operation: operation)
+    }
+
+    private mutating func put(_ byte: UInt8, row: Int, column: Int) throws {
+        try validate(row: row, column: column)
+        guard (32...126).contains(byte) else { throw ScreenError.invalidByte }
+        rows[row][column] = byte
     }
 
     private func validate(row: Int) throws {
@@ -115,6 +123,24 @@ public final class Screen {
     ) {
         let result = try apply([operation], to: board)
         return (result.board, result.edits[0])
+    }
+
+    /// Reflow retained and visible rows at a new width, keeping the same height.
+    /// A real width change consumes one identity. An unchanged width consumes none.
+    public func resize(columns: Int, from state: StreamState) throws -> StreamStep {
+        try requireOwned(state.board)
+        guard columns != state.board.columnCount else {
+            return StreamStep(state: state, events: [])
+        }
+        guard columns > 0, columns <= Int(UInt16.max) else { throw ResizeError.invalidColumns }
+        let plan = try state.reflow(columns: columns)
+        guard lastNode < UInt64.max else { throw ScreenError.exhausted }
+        let from = state.board.at
+        let to = Cut(scope: from.scope, node: lastNode + 1, depth: from.depth + 1)
+        let board = Board(rows: plan.cells, at: to)
+        let edit = Edit(from: from, to: to, operation: .reflow(plan.mapping))
+        lastNode = to.node
+        return StreamStep(state: state.resized(board: board, plan: plan), events: [.edit(edit)])
     }
 
     func requireOwned(_ board: Board) throws {
