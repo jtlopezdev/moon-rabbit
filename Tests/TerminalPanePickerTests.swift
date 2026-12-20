@@ -13,7 +13,7 @@ extension TerminalWindowTests {
         let target = try openPickerTarget(in: app, from: origin)
         let tab = try #require(target.window)
         let left = target.terminal
-        let right = try app.splitRight(in: target)
+        let right = try await app.activateAndSplitRight(in: target)
         target.simulateTerminalTitle("Deploy")
         try #require(tab.makeFirstResponder(left))
         try app.press("t", keyCode: UInt16(kVK_ANSI_T), in: tab)

@@ -102,7 +102,7 @@ extension TerminalWindowTests {
         try await nameAndSetDirectory(first, title: "Review", directory: "/private/var")
         let build = try await addWorkspaceTab(
             to: first, title: "Build", directory: "/private/etc", in: app)
-        let split = try app.splitRight(in: build)
+        let split = try await app.activateAndSplitRight(in: build)
         try await changeWorkspaceDirectory(in: split, to: "/private/tmp")
         let review = try #require(first.terminalWindow)
         try await app.selectOtherNativeTab(review)

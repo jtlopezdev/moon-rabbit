@@ -202,6 +202,19 @@ struct AppFixture {
         try #require(controller.terminalWindow?.splitDirection == direction)
     }
 
+    // In a background host, ⌘D can split a different window because AppKit supplies
+    // no key or main window and menu routing falls back to window order.
+    func activateAndSplitRight(in controller: TerminalWindowController) async throws
+        -> LocalProcessTerminalView
+    {
+        let window = try #require(controller.window)
+        try await activateTestWindow(window)
+        let others = delegate.controllers.filter { $0 !== controller }
+        let counts = others.map { $0.terminalPanes.count }
+        defer { #expect(others.map { $0.terminalPanes.count } == counts) }
+        return try splitRight(in: controller)
+    }
+
     func splitRight(in controller: TerminalWindowController) throws -> LocalProcessTerminalView {
         let window = try #require(controller.window)
         let original = controller.terminal
