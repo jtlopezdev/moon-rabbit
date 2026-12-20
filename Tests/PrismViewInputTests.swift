@@ -99,7 +99,13 @@
             view.show([[PrismViewCell(text: "A")]], cursor: nil)
             let context = try #require(view.inputContext)
             let client = try #require(context.client as? PrismViewComposition)
+            let document = window.convertToScreen(view.convert(view.visibleRect, to: nil))
+            #expect(context.client.documentVisibleRect == document)
+            let caret = try #require(context.client.unionRectInVisibleSelectedRange)
+            #expect(caret.width == 0 && caret.height == view.cursorRect.height)
             view.selectAll(nil)
+            let selection = try #require(context.client.unionRectInVisibleSelectedRange)
+            #expect(selection.width > 0 && document.intersects(selection))
             if #available(macOS 15.4, *) { context.textInputClientDidUpdateSelection() }
             #expect(client.nextResponder === view)
             #expect(!client.acceptsFirstResponder)
@@ -107,6 +113,8 @@
             #expect(client.window === window)
             window.contentView = nil
             #expect(client.window == nil)
+            #expect(context.client.documentVisibleRect == .zero)
+            #expect(context.client.unionRectInVisibleSelectedRange == .zero)
         }
 
         @Test

@@ -105,6 +105,25 @@
             return window.convertToScreen(view.convert(view.cursorRect, to: nil))
         }
 
+        // macOS 26 asks the input client for both screen rectangles during a
+        // selection update. The attached terminal owns the visible document.
+        var documentVisibleRect: NSRect {
+            guard let view, let window else { return .zero }
+            return window.convertToScreen(view.convert(view.visibleRect, to: nil))
+        }
+
+        var unionRectInVisibleSelectedRange: NSRect {
+            guard let view, let window else { return .zero }
+            if !hasMarkedText(), view.selectedRanges.contains(where: { $0.rangeValue.length > 0 }),
+                let selected = (view as any NSTextInputClient).unionRectInVisibleSelectedRange
+            {
+                return selected
+            }
+            var caret = view.cursorRect
+            caret.size.width = 0
+            return window.convertToScreen(view.convert(caret, to: nil))
+        }
+
         func characterIndex(for point: NSPoint) -> Int { NSNotFound }
     }
 #endif
