@@ -8,6 +8,30 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func prismFindFitsTheShortestSplit() throws {
+        let app = AppFixture(shellFixture("IFS= read -r line"), makeSession: startupSession)
+        defer { app.close() }
+        let controller = try #require(app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        try app.splitPane(.below, in: controller)
+        window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
+        try #require(window.frame.size == window.minSize)
+        let view = try #require(controller.terminalView as? PrismTerminalView)
+        try app.press("f", keyCode: 3, in: window)
+        let bar = try #require(view.subviews.compactMap { $0 as? TerminalFindControls }.first)
+        let field = try #require(findSearchField(in: bar))
+        try chooseFindItem("Regular Expression", in: field)
+        for (query, message) in [("[", invalidPatternMessage), ("z", "No matches")] {
+            try replaceFindQuery(query, in: field)
+            view.layoutSubtreeIfNeeded()
+            let label = try #require(visibleFindFeedback(in: bar).first)
+            #expect(label.stringValue == message)
+            #expect(view.bounds.contains(bar.frame))
+            try expectFindFeedbackFits(label, in: bar)
+        }
+    }
+
+    @Test
     func prismFindReachesHistoryAndReturnsInputToTheSameChild() async throws {
         let plan = shellFixture(
             #"""

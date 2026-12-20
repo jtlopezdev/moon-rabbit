@@ -10,6 +10,10 @@ import SwiftTerm
 final class LegacyFindControls: TerminalFindControls, TerminalFindBar {
     weak var findBarDelegate: TerminalFindBarDelegate?
 
+    // SwiftTerm places the bar eight points below the pane edge. Preserve
+    // its original 44-point layout inside the shortest 52-point pane.
+    override var feedbackInsets: (above: CGFloat, below: CGFloat) { (2, 2) }
+
     // Startup assigns activity after constructing the session. Read it when the bar opens.
     static func provider(for terminal: SystemAppearanceTerminalView) -> () -> any TerminalFindBar {
         { [weak terminal] in LegacyFindControls(log: terminal?.copyActivity?.runtime) }

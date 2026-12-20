@@ -30,6 +30,9 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
     var onCommand: ((TerminalFindCommand) -> Void)?
     private(set) var settings = TerminalFindOptions()
 
+    // Clear the search field's focus ring and the rounded bottom corners.
+    var feedbackInsets: (above: CGFloat, below: CGFloat) { (6, 4) }
+
     var searchText: String {
         get { field.stringValue }
         set { field.stringValue = newValue }
@@ -80,7 +83,7 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
         let stack = NSStackView(views: [field, feedback])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6  // Keep the search field's focus ring clear of the feedback.
+        stack.spacing = feedbackInsets.above
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         let preferredWidth = widthAnchor.constraint(equalToConstant: 320)
@@ -90,7 +93,7 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -feedbackInsets.below),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor),
             feedback.widthAnchor.constraint(equalTo: field.widthAnchor),
         ])
