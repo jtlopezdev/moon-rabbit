@@ -6,6 +6,7 @@ import SwiftTerm
 
 extension SwiftTermSession {
     var hasScrollableHistory: Bool { terminal.canScroll }
+    var supportsSemanticHistory: Bool { true }
     var isScrolledBack: Bool { terminal.scrollPosition < 1 && hasScrollableHistory }
 
     func clearScrollback() { terminal.clearScrollback() }

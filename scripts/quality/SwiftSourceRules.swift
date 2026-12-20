@@ -71,8 +71,11 @@ private final class SourceRuleVisitor: SyntaxVisitor {
         switch module {
         case "SwiftTerm" where !file.hasPrefix(sourceDirectory + "SwiftTerm/"):
             return "Sources/SwiftTerm/"
-        case "MoonPrism" where file != sourceDirectory + "SwiftTerm/TerminalSelectionCopy.swift":
-            return "Sources/SwiftTerm/TerminalSelectionCopy.swift"
+        case "MoonPrism":
+            let adapters = ["TerminalSelectionCopy.swift", "PrismSession.swift"]
+            guard adapters.contains(where: { file == sourceDirectory + "SwiftTerm/" + $0 })
+            else { return "the Copy or live session adapter in Sources/SwiftTerm/" }
+            return nil
         case "Sparkle" where file != sourceDirectory + "TerminalUpdater.swift":
             return "Sources/TerminalUpdater.swift"
         default:

@@ -1,0 +1,71 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+import MoonPrism
+import Testing
+
+struct LiveSessionTests {
+    @Test
+    func sameScreenDifferentFuture() throws {
+        var parent = try live(6, 2)
+        let hidden = "\u{1b}[?1049hstatus"
+        var sibling = parent
+        #expect(parent.read("secret" + hidden).isEmpty)
+        #expect(sibling.read("second" + hidden).isEmpty)
+        #expect(parent.viewport() == sibling.viewport())
+        #expect(parent.export() == "status\n\n")
+        let next = try #require(LiveSize(columns: 3, rows: 2))
+        #expect(parent.resize(next) == true)
+        _ = parent.read("\u{1b}[?1049l")
+        _ = sibling.read("\u{1b}[?1049l")
+        #expect(parent.export().contains("secret\n"))
+        #expect(sibling.export() == "second\n\n")
+        #expect(parent.columns == 3 && parent.rows == 2)
+    }
+
+    @Test
+    func childCanAskTwiceAcrossAnySplit() throws {
+        let data = Array("a好\u{1b}[6n\u{1b}[6n\u{1b}]0;demo\u{7}\u{7}".utf8)
+        let reply = LiveEffect.reply(Array("\u{1b}[1;4R".utf8))
+        for boundary in 0...data.count {
+            var value = try live(12, 3)
+            let before = value.receive(data[..<boundary])
+            let after = value.receive(data[boundary...])
+            #expect(before + after == [reply, reply, .title("demo"), .bell])
+            #expect(value.export() == "a好\n\n\n")
+        }
+    }
+
+    @Test
+    func aSessionLaunchesAndTerminatesOnce() throws {
+        let size = try #require(LiveSize(columns: 6, rows: 2))
+        var value = LiveSession(size: size)
+        #expect(value.receive([65]).isEmpty)
+        #expect(value.input([65]) == nil)
+        #expect(value.start() == true)
+        #expect(value.start() == false)
+        #expect(value.input([65]) == .input([65]))
+        #expect(value.input([65]) == .input([65]))
+        _ = value.read("ready")
+        #expect(value.end(.exited(0)) == true)
+        #expect(value.end(.launchFailed) == false)
+        #expect(value.input([13]) == nil)
+        #expect(value.read("\u{7}late").isEmpty)
+        #expect(value.export() == "ready\n\n")
+        #expect(value.close() == true)
+        #expect(value.close() == false)
+        #expect(value.start() == false)
+    }
+
+    private func live(_ width: Int, _ height: Int) throws -> LiveSession {
+        var value = LiveSession(size: try #require(LiveSize(columns: width, rows: height)))
+        #expect(value.start() == true)
+        return value
+    }
+}
+
+extension LiveSession {
+    mutating func read(_ text: String) -> [LiveEffect] {
+        receive(Array(text.utf8)[...])
+    }
+}

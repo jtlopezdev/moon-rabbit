@@ -19,6 +19,24 @@ swift test -c release
 
 Start with [the interaction test](Tests/MoonPrismTests/InteractionTests.swift) to see a repaint that leaves the cursor and text unchanged but ends following.
 
+## Live sessions
+
+[LiveSession](Sources/MoonPrism/LiveSession.swift) is a value that can drive an interactive pane. The host owns the process, serializes observations, checks whether a recipient is still eligible and performs I/O. A copy can simulate another future, including an incomplete UTF-8 scalar or pending control sequence. Copying it never copies a child or grants permission to deliver an effect.
+
+1. Create a `LiveSize` with 2–1,000 columns and 1–500 rows. Create one session per child and call `start()` once. The main page keeps 2,000 previous physical rows by default. A supplied limit is clamped to 0–20,000.
+2. Feed ordered byte slices to `receive`. Handle returned effects in order, including repeated replies. A complete cursor query produces a reply in that call. A query needs neither another read nor a draw. For keyboard input, commit `input` on the session only when the host admits the request. A proposal alone says nothing about delivery.
+3. Apply each observed rectangle with `resize`. Normal text reflows on width changes. A height change uses unused space and bounded history. The alternate page has no scrollback and preserves clipped columns across width changes until edited. Both pages resize, including the inactive one.
+4. Use `viewport()` for styled cells, `captureViewport(byteLimit:)` for a retained reading and `export()` for the active document including its history. Raw cells include rendition and original spelling. Mask concealed glyphs at display boundaries. The reading and export already mask them. A clipped alternate row can export more than the viewport shows.
+5. Call `end` on failed launch or final child status after draining output. A truncated scalar becomes U+FFFD. The document remains readable and resizable. `close()` retires the session. Relaunch requires a fresh value.
+
+The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replacement, common C0 and ESC actions, cursor motion and addressing, region scrolling, insert/delete, erase, saved cursor, delayed wrap, basic SGR with indexed and RGB colors, alternate pages, application cursor keys and bracketed paste mode. It answers status, position, primary device attributes and text-area size queries. Titles, bells and selected notification and status reports become host proposals. Unsupported strings such as DCS and OSC 52 are discarded. CSI is limited to 512 parameter bytes, 64 values of at most 65,535 each, and OSC to 4,096 bytes. Excessive string nesting discards input until cancellation or end of stream.
+
+The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the OSC 7501 capability query, matching its BEL or ST terminator, and the OSC 133 prompt markers used to clear active attention. The host validates status fields and supplies the observed foreground group. Repaint detection uses row and scroll position. It does not track prompts through reflow or maintain a navigation index.
+
+The [width rules](Sources/MoonPrism/LiveGlyph.swift) use one or two columns per visible glyph and cap a cluster at 128 UTF-8 bytes. Ambiguous widths use one column. Font shaping and terminal-specific emoji widths are outside this contract. A presentation selector following a resize can narrow a glyph in place without undoing a prior wrap.
+
+The separate `Screen` experiments below keep strict rejection and original-write evidence. The live parser must recover from unsupported input and projects styled, variable-width cells. It shares height placement and reading logic with the experiments. Live readings preserve text without promising that the original writes survived. See [transport and lifecycle tests](Tests/MoonPrismTests/LiveSessionTests.swift) and [command tests](Tests/MoonPrismTests/LiveCommandTests.swift).
+
 ## Keep and follow
 
 The same two deletions move the watched text and then destroy its first letter. The reader keeps both letters. You can copy this example under [MIT-0](LICENSES/MIT-0.txt).
@@ -122,7 +140,7 @@ The [export tests](Tests/MoonPrismTests/ScrollbackTests.swift) cover three disti
 
 Recording accepts a stricter subset of the grammar below. After setting a margin width, or enabling or disabling margins while a wrap is pending, explicitly home or address the cursor before any other non-margin instruction. Terminals can disagree on cursor position in that interval. A rejected feed leaves the parent usable for branching. If capturing a particular stream, abandon that capture on rejection. Skipping the rejected bytes would describe a different history.
 
-Moon Rabbit continues to resize and save live terminals through SwiftTerm. The independent experiments use synthetic streams and do not observe or store application sessions.
+The independent recording experiments use synthetic streams and do not observe or store application sessions. Live Moon Prism panes use the active page's own export.
 
 ## Resize a recording
 
@@ -166,6 +184,8 @@ Moon Prism lays out the text before placing the cursor. This deliberately differ
 
 ## Supported grammar
 
+The following grammar applies to the strict `Screen` experiments. See [live sessions](#live-sessions) for the streaming decoder.
+
 Boards are nonempty rectangles of printable ASCII bytes. API coordinates are zero-based. Column ranges are half-open. The direct edit API and the incremental parser share one board implementation.
 
 | Input | Effect |
@@ -194,7 +214,7 @@ This is an experimental subset. Keep arbitrary PTY traffic on an established ter
 
 ## Origin and license
 
-Moon Prism continues the original Swift experiment from `terminal-engine` at commit `4e1ff385e8f9392f48ab71cf187cccfc962c2185` (multiline execution), following `a217aba7f3cd61e0b5c5839b5a7e14d60f458144` (first implementation). The import renamed `TerminalEngine` and its tests and split operations to meet the host repository's lint rules. Use those original revisions for historical studies that import `TerminalEngine`. Develop new capabilities here in `Packages/MoonPrism`. Moon Rabbit still uses SwiftTerm for live sessions.
+Moon Prism continues the original Swift experiment from `terminal-engine` at commit `4e1ff385e8f9392f48ab71cf187cccfc962c2185` (multiline execution), following `a217aba7f3cd61e0b5c5839b5a7e14d60f458144` (first implementation). The import renamed `TerminalEngine` and its tests and split operations to meet the host repository's lint rules. Use those original revisions for historical studies that import `TerminalEngine`. Develop new capabilities here in `Packages/MoonPrism`. SwiftTerm remains Moon Rabbit's default.
 
 Copyright (c) 2026 James Lopez. The original experiment had no license file. This distribution places the package, tests and documentation under the [Mozilla Public License 2.0](LICENSE) (`MPL-2.0`), except for the marked Swift example above. The standard MPL secondary license provisions apply.
 

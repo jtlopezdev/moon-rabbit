@@ -36,12 +36,12 @@ extension TerminalApplicationDelegate {
     }
 
     private func canNavigatePrompt(in windowNumber: Int) -> Bool {
-        guard let controller = activeController, let window = controller.window else {
-            return false
-        }
+        guard let controller = activeController, let window = controller.window,
+            let session = controller.focusedCommandSession
+        else { return false }
         let isSourceWindow =
             windowNumber > 0 ? window.windowNumber == windowNumber : window.isKeyWindow
-        return isSourceWindow && controller.focusedCommandSession?.hasScrollableHistory == true
+        return isSourceWindow && session.supportsSemanticHistory && session.hasScrollableHistory
     }
 
     private func makeFileMenu() -> NSMenu {

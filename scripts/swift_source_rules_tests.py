@@ -76,6 +76,7 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             ("Sources/SwiftTerm", "Fixture.swift", "import SwiftTerm"),
             ("Sources/SwiftTerm/Nested", "Fixture.swift", "import SwiftTerm"),
             ("Sources/SwiftTerm", "TerminalSelectionCopy.swift", "import MoonPrism"),
+            ("Sources/SwiftTerm", "PrismSession.swift", "import MoonPrism"),
             ("Tests", "Fixture.swift", "import MoonPrism"),
             ("Sources", "TerminalUpdater.swift", "import Sparkle"),
             ("Tests", "Fixture.swift", "import SwiftTerm\nimport Sparkle"),
@@ -85,6 +86,14 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             with self.subTest(directory=directory, filename=filename, declaration=declaration):
                 result = self.check(declaration, directory=directory, filename=filename)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_moon_prism_adapters_require_the_full_relative_path(self):
+        for name in ("TerminalSelectionCopy.swift", "PrismSession.swift"):
+            result = self.check(
+                "import MoonPrism", directory="Sources/SwiftTerm/Nested", filename=name,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("(app_dependency_import)", result.stderr)
 
     def test_sparkle_owner_matches_the_full_relative_path(self):
         result = self.check(

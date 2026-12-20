@@ -9,7 +9,17 @@ func startupSession(_ frame: CGRect) -> any TerminalSession {
 }
 
 @MainActor
-func startupSession(_ frame: CGRect, copyActivity: TerminalCopyActivity?) -> any TerminalSession {
+func startupSession(
+    _ frame: CGRect, copyActivity: TerminalCopyActivity?,
+    trialEnvironment: [String: String] = ProcessInfo.processInfo.environment
+) -> any TerminalSession {
+    #if DEBUG || MOON_RABBIT_EXPERIMENTAL
+        if trialEnvironment["MOON_RABBIT_PRISM_LIVE"] == "1" {
+            let session = PrismSession(frame: frame)
+            if let copyActivity { session.terminal.recordCopy(with: copyActivity) }
+            return session
+        }
+    #endif
     #if MOON_RABBIT_ACCESSIBILITY_TESTS
         let clipboard = auditClipboard
         // Show the requested destination to XCTest without launching an external app.

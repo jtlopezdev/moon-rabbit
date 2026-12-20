@@ -47,6 +47,8 @@ final class CompositionSession: TerminalReadingSource {
     var optionAsMetaKey = true
     var isActivePane: (@MainActor () -> Bool)?
     var hasScrollableHistory = false
+    var supportsSemanticHistory = true
+    private(set) var historyActions: [TerminalHistoryAction] = []
     var isScrolledBack = false
     var hasTextSelection = false
     var latestProgramStatuses: [ProgramStatus] = [] {
@@ -91,7 +93,7 @@ final class CompositionSession: TerminalReadingSource {
     func scrollbackExportData() -> Data { output }
     func zoomText(_ zoom: TerminalTextZoom) {}
     func applyFont(_ font: NSFont) {}
-    func performHistoryAction(_ action: TerminalHistoryAction) {}
+    func performHistoryAction(_ action: TerminalHistoryAction) { historyActions.append(action) }
 
     func launch(_ plan: ShellLaunchPlan) {
         launchCalls += 1

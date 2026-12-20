@@ -96,11 +96,15 @@ extension TerminalApplicationDelegate {
         let selection = windowSelection()
         guard let controller = activeController(in: selection), controller.canPerformPaneCommands
         else { return nil }
-        if item.representedObject as? TerminalHistoryAction == .returnToLive {
-            guard selection.key === controller.window,
-                controller.focusedCommandSession?.isScrolledBack == true
-            else { return nil }
+        guard let action = item.representedObject as? TerminalHistoryAction else {
+            return controller
         }
+        if action != .returnToLive {
+            return controller.activePane.session.supportsSemanticHistory ? controller : nil
+        }
+        guard selection.key === controller.window,
+            controller.focusedCommandSession?.isScrolledBack == true
+        else { return nil }
         return controller
     }
 
