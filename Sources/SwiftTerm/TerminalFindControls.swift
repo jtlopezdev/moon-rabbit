@@ -95,7 +95,7 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -feedbackInsets.below),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            feedback.widthAnchor.constraint(equalTo: field.widthAnchor),
+            feedback.widthAnchor.constraint(lessThanOrEqualTo: field.widthAnchor),
         ])
     }
 

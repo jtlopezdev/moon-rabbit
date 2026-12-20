@@ -198,6 +198,7 @@ extension TerminalWindowTests {
         #expect(children.contains { $0.accessibilityValue() as? String == "No matches" })
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == ["No matches"])
         let feedback = try #require(visibleFindFeedback(in: bar).first)
+        #expect(feedback.bounds.width < field.bounds.width)
         let gap =
             field.convert(field.bounds, to: bar).minY
             - feedback.convert(feedback.bounds, to: bar).maxY

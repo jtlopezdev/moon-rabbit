@@ -50,7 +50,7 @@ extension TerminalWindowTests {
         let pixels = try #require(bar.bitmapImageRepForCachingDisplay(in: rect))
         bar.cacheDisplay(in: rect, to: pixels)
         let center = pixels.pixelsWide / 2
-        let fill = try #require(pixels.colorAt(x: pixels.pixelsWide - 6, y: pixels.pixelsHigh / 2))
+        let fill = try #require(pixels.colorAt(x: pixels.pixelsWide / 2, y: 3))
         for edge in [0, pixels.pixelsHigh - 1] {
             let backing = try #require(pixels.colorAt(x: center, y: edge))
             #expect(backing.alphaComponent == 1)
