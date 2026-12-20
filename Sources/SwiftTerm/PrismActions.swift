@@ -37,7 +37,9 @@ extension PrismSession {
         if action == .returnToLive { scroll(by: .min) }
     }
 
-    func prepareFileInsertion() -> TerminalFileInsertion? {
+    func prepareFileInsertion() -> TerminalFileInsertion? { preparePaste() }
+
+    func preparePaste() -> (@MainActor (String) -> Void)? {
         guard isRunning, let target = targets.snapshot() else { return nil }
         return { [weak self] text in
             guard let self, targets.snapshot() === target, isActivePane?() != false else {

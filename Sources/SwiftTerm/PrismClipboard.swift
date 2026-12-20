@@ -52,13 +52,13 @@ final class PrismClipboard {
     }
 
     func receive(
-        _ text: String, job: TerminalForegroundJob?,
+        _ text: String, origin: PrismOutput.Origin,
         reply: @escaping @MainActor ([UInt8]) -> Void
     ) {
         guard let request = TerminalClipboardRequest(text), let session, session.isRunning,
             session.isActivePane?() == true, let window = session.terminal.window,
             isTargetWindow(window), window.attachedSheet == nil,
-            let target = session.targets.snapshot(), target.matches(job)
+            let target = session.targets.snapshot(), target.matches(origin.job), origin.isCurrent
         else { return }
         let board = session.terminal.clipboard
         switch request {

@@ -90,17 +90,17 @@ private struct LivePageLayout {
     mutating func append(_ source: LiveRowGrid) {
         // The first retained row may continue a line whose beginning was evicted.
         // Starting a new layout must not turn that suffix into an independent line.
-        if total == 0 || !source.joined { begin(joined: source.joined) }
+        if total == 0 || !source.joined { begin(source.origin) }
         start = (total - 1, line.cells.count)
         for cell in source.cells where cell.width != 0 {
-            if line.cells.count + cell.width > columns { begin(joined: true) }
+            if line.cells.count + cell.width > columns { begin(.wrapped) }
             line.put(cell, at: line.cells.count)
         }
     }
 
-    private mutating func begin(joined: Bool) {
+    private mutating func begin(_ origin: LiveRowGrid.Origin) {
         if total > 0 { finish() }
-        line = LiveRowGrid(joined: joined)
+        line = LiveRowGrid(origin: origin)
         total += 1
     }
 

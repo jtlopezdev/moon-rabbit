@@ -115,6 +115,42 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func prismRechecksTheVisibleTokenBeforeOpening() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: root.appending(path: "read.txt"))
+        let app = AppFixture(
+            shellFixture(repaintFileAsSuffix).startingIn(root.path), makeSession: startupSession)
+        defer { app.close() }
+        let view = try #require(app.delegate.controllers.first?.prism)
+        try await waitFor("independent file") { view.string.hasPrefix("./read.txt") }
+        let window = try #require(view.window)
+        let session = view.smokeSession
+        session.links.open = { _ in Issue.record("Opened a clipped path") }
+        let target = try #require(session.targets.snapshot())
+        try await clickFileLink(view, in: window)
+        try Data().write(to: root.appending(path: "advance"))
+        try await waitFor("same spelling with missing beginning") {
+            session.machine.viewportClips.first?.start == true
+                && view.string.hasPrefix("./read.txt")
+        }
+        #expect(session.targets.snapshot() === target)
+        #expect(session.links.token(at: 3) == nil)
+        try await chooseFileButton("Open File", in: window)
+    }
+
+    private var repaintFileAsSuffix: String {
+        #"""
+        printf './read.txt'
+        while [ ! -f advance ]; do /bin/sleep 0.02; done
+        set -- $(/bin/stty size)
+        printf '\033[H\033[2K%*s./read.txt\033[H\033[M' "$2" x
+        IFS= read -r line
+        """#
+    }
+
+    @Test
     func prismRequiresConfirmationAndDismissesItWhenTheChildStops() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -152,6 +188,20 @@ extension TerminalWindowTests {
         #expect(PrismLinks.token(in: suffix, at: 3, joins: [false]) == suffix)
         #expect(
             PrismLinks.token(in: "./gui\nde.txt", at: 7, joins: [false, true]) == "./guide.txt")
+    }
+
+    @Test
+    func prismRejectsOnlyTokensTouchingAClippedEdge() {
+        let text = "界 ./ok /guide.txt\n/suffix ../other"
+        let clips = [(start: false, end: true), (start: true, end: false)]
+        for joins in [[false, false], [false, true]] {
+            #expect(PrismLinks.token(in: text, at: 5, joins: joins, clips: clips) == "./ok")
+            #expect(PrismLinks.token(in: text, at: 10, joins: joins, clips: clips) == nil)
+            #expect(PrismLinks.token(in: text, at: 20, joins: joins, clips: clips) == nil)
+            #expect(PrismLinks.token(in: text, at: 29, joins: joins, clips: clips) == "../other")
+        }
+        #expect(PrismLinks.token(in: "./guide.txt", at: 2, clips: [clips[0]]) == nil)
+        #expect(PrismLinks.token(in: "./guide.txt", at: 2, clips: [clips[1]]) == nil)
     }
 
     @Test

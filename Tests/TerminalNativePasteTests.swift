@@ -71,7 +71,8 @@ extension TerminalWindowTests {
         #expect(paste.keyEquivalent == "v" && paste.keyEquivalentModifierMask == .command)
         let action = try #require(paste.action)
         let responder = try #require(window.firstResponder)
-        try #require(responder is LocalProcessTerminalView)
+        let controller = try #require(window.windowController as? TerminalWindowController)
+        try #require(responder === controller.terminalView)
         // Use the pane's responder when the test host is in the background.
         try #require(app.application.sendAction(action, to: responder, from: paste))
     }

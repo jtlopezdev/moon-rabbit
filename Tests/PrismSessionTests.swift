@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import MoonPrism
 import Testing
 
 @testable import MoonRabbit
@@ -12,6 +13,7 @@ extension TerminalWindowTests {
         let probe = ShellProbe(makeSession: startupSession)
         defer { probe.session.close() }
         let view = try #require(probe.session.view as? PrismTerminalView)
+        let prediction = try predictExchange(view.smokeSession.machine)
         probe.session.launch(
             shellFixture(
                 #"""
@@ -28,8 +30,25 @@ extension TerminalWindowTests {
         #expect(probe.endings == [.exited(7)])
         #expect(view.string.contains("hello世界"))
         let file = String(decoding: probe.session.scrollbackExportData(), as: UTF8.self)
+        #expect(file.utf8.elementsEqual(prediction.utf8))
         #expect(file.hasPrefix("hello世界\n"))
         #expect(!file.contains("alt"))
+    }
+
+    // Predict from a copy before the PTY exists. The child independently
+    // checks both replies before it sends the assumed second observation.
+    private func predictExchange(_ initial: LiveSession) throws -> String {
+        var branch = initial
+        try #require(branch.start() == true)
+        let query = Array("\u{1b}[2;5H\u{1b}[6n\u{1b}[6n".utf8)
+        let answer = LiveEffect.reply(Array("\u{1b}[2;5R".utf8))
+        let result = branch.replay([.output(query)])
+        try #require(result.effects == [[answer, answer]])
+        let text = Array("\u{1b}[Hhello\u{1b}[?1049halt\u{1b}[?1049l世界".utf8)
+        let finish = result.state.replay([.output(text)])
+        #expect(finish.effects == [[]])
+        #expect(initial.phase == .ready)
+        return finish.state.export()
     }
 
     @Test

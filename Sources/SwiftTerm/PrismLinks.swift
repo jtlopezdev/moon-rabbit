@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class PrismLinks: NSObject {
+    typealias RowClip = (start: Bool, end: Bool)
     private weak var session: PrismSession?
     private weak var sheet: NSWindow?
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
@@ -14,7 +15,9 @@ final class PrismLinks: NSObject {
 
     // Only consider a visible, explicit path token. Never infer a path from
     // hidden hyperlink metadata or from the app's own current directory.
-    static func token(in display: String, at index: Int, joins: [Bool] = []) -> String? {
+    static func token(
+        in display: String, at index: Int, joins: [Bool] = [], clips: [RowClip] = []
+    ) -> String? {
         guard index >= 0, index < display.utf16.count else { return nil }
         let sample = PrismViewReading(display, joins: joins)
         let position = sample.logical(NSRange(location: index, length: 0)).location
@@ -26,8 +29,36 @@ final class PrismLinks: NSObject {
         // A leading slash can be the tail of a web URL whose first row is offscreen.
         if start == nil && joins.first == true { return nil }
         let suffix = text[cursor...].prefix { !$0.isWhitespace }
-        let value = String(text[(start ?? text.startIndex)..<suffix.endIndex])
+        let range = (start ?? text.startIndex)..<suffix.endIndex
+        guard let visible = sample.physical(NSRange(range, in: text)),
+            !clipped(visible, in: display, clips: clips)
+        else { return nil }
+        let value = String(text[range])
         return value.hasPrefix("./") || value.hasPrefix("../") || value.hasPrefix("/") ? value : nil
+    }
+
+    // Check both ends and every intermediate wrap. A narrowed alternate
+    // page can hide columns between two otherwise visible fragments.
+    private static func clipped(
+        _ range: NSRange, in display: String, clips: [RowClip]
+    ) -> Bool {
+        let span = range.location...NSMaxRange(range)
+        let rows = display.split(separator: "\n", omittingEmptySubsequences: false)
+        var position = 0
+        for (row, clip) in zip(rows, clips) {
+            if clip.start && span.contains(position) { return true }
+            position += row.utf16.count
+            if clip.end && span.contains(position) { return true }
+            position += 1
+        }
+        return false
+    }
+
+    func token(at index: Int) -> String? {
+        guard let session else { return nil }
+        let view = session.terminal
+        return Self.token(
+            in: view.string, at: index, joins: view.joins, clips: session.machine.viewportClips)
     }
 
     private func focused(in window: NSWindow) -> Bool {
@@ -35,7 +66,7 @@ final class PrismLinks: NSObject {
         return session.terminal.window === window && window.firstResponder === session.terminal
     }
 
-    func present(_ path: String) {
+    func present(_ path: String, at index: Int) {
         guard let window = session?.terminal.window, focused(in: window),
             window.attachedSheet == nil, let target = session?.targets.snapshot()
         else { return }
@@ -46,6 +77,7 @@ final class PrismLinks: NSObject {
             [weak self, weak window] response in
             guard let self, let window, let url, response == .alertSecondButtonReturn,
                 focused(in: window), session?.targets.snapshot() === target,
+                token(at: index)?.utf8.elementsEqual(path.utf8) == true,
                 destination(path) == url
             else { return }
             open(url)

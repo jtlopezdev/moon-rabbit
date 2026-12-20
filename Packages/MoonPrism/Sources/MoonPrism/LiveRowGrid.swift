@@ -4,8 +4,20 @@
 // A row stores only its used prefix. A wrap just before a wide glyph can leave
 // a column unoccupied. The prefix omits that column, but keeps printed spaces.
 struct LiveRowGrid: Sendable {
-    var joined = false
+    // A removed predecessor must neither join its replacement nor turn the
+    // surviving suffix into an independent beginning. A repaint without an
+    // erase cannot establish that the whole suffix was replaced.
+    enum Origin: Sendable {
+        case independent, wrapped, detached
+    }
+
+    var origin = Origin.independent
+    var joined: Bool { origin == .wrapped }
     var cells = [LiveCell]()
+
+    mutating func detach() {
+        if joined { origin = cells.isEmpty ? .independent : .detached }
+    }
 
     // A wide glyph clipped by the alternate page's right edge contributes
     // neither half. Preserve a visible trailing continuation for the reader.

@@ -65,7 +65,7 @@ extension TerminalWindowTests {
             """#)
     }
 
-    private func clipboardSession(_ board: NSPasteboard) -> PrismSession {
+    func clipboardSession(_ board: NSPasteboard) -> PrismSession {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         session.terminal.clipboard = board
         session.clipboard = PrismClipboard(session: session, isTargetWindow: { _ in true })

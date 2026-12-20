@@ -27,7 +27,9 @@ Start with [the interaction test](Tests/MoonPrismTests/InteractionTests.swift) t
 2. Feed ordered byte slices to `receive`. Handle returned effects in order, including repeated replies. A complete cursor query produces a reply in that call. A query needs neither another read nor a draw. For keyboard input, commit `input` on the session only when the host admits the request. A proposal alone says nothing about delivery.
 3. Apply each observed rectangle with `resize`. Normal text reflows on width changes. A height change uses unused space and bounded history. The alternate page has no scrollback and preserves clipped columns across width changes until edited. Both pages resize, including the inactive one.
 4. Use `viewport()` for styled cells, `captureViewport(byteLimit:)` for a retained reading and `export()` for the active document including its history. Raw cells include rendition and original spelling. Mask concealed glyphs at display boundaries. The reading and export already mask them. A clipped alternate row can export more than the viewport shows.
-5. Call `end` on failed launch or final child status after draining output. A truncated scalar becomes U+FFFD. The document remains readable and resizable. `close()` retires the session. Relaunch requires a fresh value.
+5. Call `end` on failed launch or final child status after draining output. A truncated scalar becomes U+FFFD. The document remains readable and resizable. `close()` retires the session, freezing the viewport and history. Relaunch requires a fresh value.
+
+For actions on visible text, sample `viewportClips` with the cells and `viewportJoins`. A row can have a missing beginning even after deletion separated it from its predecessor. Its ending can continue below the viewport or into hidden columns. A consumer can decline a proposed path touching either clipped edge. Repainting over a detached prefix without first erasing it can leave that beginning uncertain.
 
 The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replacement, common C0 and ESC actions, cursor motion and addressing, region scrolling, insert/delete, erase, saved cursor, delayed wrap, basic SGR with indexed and RGB colors, alternate pages, application cursor keys and bracketed paste mode. It answers status, position, primary device attributes and text-area size queries. Titles, bells and selected notification and status reports become host proposals. OSC 52 produces a host proposal. The host validates clipboard requests and owns consent and delivery. Unsupported strings such as DCS are discarded. CSI accepts up to 512 parameter bytes and 64 values of at most 65,535 each. Text OSC commands are limited to 4,096 bytes. For Kitty notifications (OSC 99), the decoder forwards up to 5,122 raw bytes after the command delimiter. This covers 1,024 metadata bytes, the separator, 4,096 encoded bytes and one overflow byte. The host can then discard a corrupt assembly through its matching completion. Excessive string nesting discards input until cancellation or end of stream.
 
@@ -36,6 +38,27 @@ The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the O
 The [width rules](Sources/MoonPrism/LiveGlyph.swift) use one or two columns per visible glyph and cap a cluster at 128 UTF-8 bytes. Ambiguous widths use one column. Font shaping and terminal-specific emoji widths are outside this contract. A presentation selector following a resize can narrow a glyph in place without undoing a prior wrap.
 
 The separate `Screen` experiments below keep strict rejection and original-write evidence. The live parser must recover from unsupported input and projects styled, variable-width cells. It shares height placement and reading logic with the experiments. Live readings preserve text without promising that the original writes survived. See [transport and lifecycle tests](Tests/MoonPrismTests/LiveSessionTests.swift) and [command tests](Tests/MoonPrismTests/LiveCommandTests.swift).
+
+### Predict an exchange and test it
+
+Use [`LiveSession.replay`](Sources/MoonPrism/LiveReplay.swift) to run a script against a copy. It calls the same decoder and page operations as the live host. Give it observed or hypothetical child bytes, input requests with a host admission decision, resizes, scrolling or history clears. Each observation gets one group of proposed effects, even when that group is empty. Compare predictions at the step where the answer is due. The returned state can start another branch.
+
+```swift
+// Given a running session at six columns and two rows.
+let prefix = session.replay([.output(Array("abc\u{1b}[18".utf8))])
+let finish = LiveObservation.output([116])  // t completes the size query
+let resize = LiveObservation.resize(try #require(LiveSize(columns: 4, rows: 3)))
+let early = prefix.state.replay([resize, finish])
+let late = prefix.state.replay([finish, resize])
+#expect(prefix.effects == [[]])
+#expect(early.effects == [[], [.reply(Array("\u{1b}[8;3;4t".utf8))]])
+#expect(late.effects == [[.reply(Array("\u{1b}[8;2;6t".utf8))], []])
+#expect(early.state.viewport() == late.state.viewport())
+```
+
+Run `swift test --filter LiveReplayTests` here. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. Only admission returns a scrolled viewport to live output. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
+
+Swift string equality treats canonically equivalent spellings as equal. Compare UTF-8 bytes when the exact spelling matters. A prediction can check proposed replies. A separate controlled child must establish receipt.
 
 ## Keep and follow
 

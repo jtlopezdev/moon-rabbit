@@ -11,7 +11,7 @@ final class PrismTerminalView: NSTextView {
     var onInput: (([UInt8]) -> Void)? {
         didSet { if onInput == nil { composition.cancel() } }
     }
-    var onPaste: ((String) -> Void)?
+    var onPaste: (@MainActor (String) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onScroll: ((Int) -> Void)?
     var optionAsMetaKey = true
@@ -219,10 +219,18 @@ extension PrismTerminalView {
     override func paste(_ sender: Any?) {
         // A lazy pasteboard owner can run AppKit callbacks during a read.
         let source = window
-        guard acceptsTerminalPaste, let text = clipboard.string(forType: .string),
-            window === source, acceptsTerminalPaste
+        let board = clipboard
+        guard acceptsTerminalPaste, let deliver = preparePaste() else { return }
+        let count = board.changeCount
+        guard let text = board.string(forType: .string),
+            clipboard === board, board.changeCount == count, window === source, acceptsTerminalPaste
         else { return }
-        onPaste?(text)
+        deliver(text)
+    }
+
+    private func preparePaste() -> (@MainActor (String) -> Void)? {
+        guard let fileSession else { return onPaste }
+        return fileSession.preparePaste()
     }
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {

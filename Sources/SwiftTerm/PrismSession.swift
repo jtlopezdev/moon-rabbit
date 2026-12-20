@@ -93,6 +93,7 @@ final class PrismSession: TerminalSession {
     }
 
     private func stopDelivery() {
+        output.stop()
         writer.close()
         clipboard.deactivate()
         links.deactivate()
@@ -143,7 +144,7 @@ extension PrismSession {
         return true
     }
 
-    private func accept(_ slice: ArraySlice<UInt8>, job: TerminalForegroundJob?) {
+    private func accept(_ slice: ArraySlice<UInt8>, origin: PrismOutput.Origin) {
         guard machine.phase == .running else { return }
         let effects = machine.receive(slice)
         var rang = false
@@ -152,20 +153,20 @@ extension PrismSession {
                 if rang { continue }
                 rang = true
             }
-            deliver(effect, job: job)
+            deliver(effect, origin: origin)
         }
         if !isClosed { render() }
     }
 
-    private func deliver(_ effect: LiveEffect, job: TerminalForegroundJob?) {
+    private func deliver(_ effect: LiveEffect, origin: PrismOutput.Origin) {
         switch effect {
         case .input: break  // Only proposed by input(), never by receive().
         case .reply(let bytes): enqueue(bytes)
         case .bell:
             sound()
             onEvent?(.bell)
-        case .title(let title): publish(title: title, job: job)
-        case .report(let packet): report(packet, job: job)
+        case .title(let title): publish(title: title, job: origin.job)
+        case .report(let packet): report(packet, origin: origin)
         }
     }
 
@@ -174,11 +175,11 @@ extension PrismSession {
         if !isClosed { attention.receive(title: title, job: job) }
     }
 
-    private func report(_ packet: LiveReport, job: TerminalForegroundJob?) {
+    private func report(_ packet: LiveReport, origin: PrismOutput.Origin) {
         switch packet {
         case .text(52, let text):
-            clipboard.receive(text, job: job) { [weak self] bytes in self?.enqueue(bytes) }
-        case .text(7501, let text): attention.receive(status: text, job: job)
+            clipboard.receive(text, origin: origin) { [weak self] bytes in self?.enqueue(bytes) }
+        case .text(7501, let text): attention.receive(status: text, job: origin.job)
         case .text(133, _): attention.clearActive()
         case .text(let code, let text): notifications.receive(code: code, payload: Array(text.utf8))
         case .kittyNotification(let bytes): notifications.receive(code: 99, payload: bytes)
@@ -227,7 +228,7 @@ extension PrismSession: LocalProcessDelegate {
     }
 
     nonisolated func dataReceived(slice: ArraySlice<UInt8>) {
-        output.receive(slice) { [weak self] in self?.accept($0[...], job: $1) }
+        output.receive(slice) { [weak self] in self?.accept($0[...], origin: $1) }
     }
 
     nonisolated func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
