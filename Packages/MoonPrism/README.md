@@ -108,6 +108,22 @@ The prefix must have been printed from column zero without interruption. Cursor 
 
 The [line-ending tests](Tests/MoonPrismTests/LineEndingTests.swift) produce the same rows `AAAAEFGH` and `I` three ways. Printing all nine letters in order gives `.screenWrap` after eight. Inserting CRLF there gives `.lineFeed`. Printing `EFGH` first on the right, then `AAAAI` within a four-column margin, gives `.marginWrap` after four and `.unknown` after eight. Joining entire rows in the third case would insert unrelated text into the run. Resetting the margin later preserves evidence of the original crossing.
 
+## Export a retained history
+
+Start with a fresh screen of unwritten spaces and call `try screen.stream(scrollbackLimit: 100)`. This starts at home with delayed wrap. The limit counts previous physical rows in addition to the live board. Zero retains only the board. A seed containing other bytes is rejected. Only the caller can establish that the initial spaces were unwritten.
+
+Feed supported bytes from the start of the session. Call `try step.state.scrollbackExport(byteLimit: 65536)` at an observation of interest. The result contains the complete retained UTF-8 bytes, including separators, or the request throws. An ordinary stream has no recording. A negative limit is invalid. Storage grows with the live cell count and actual retained rows. Keeping older states can keep their rows alive.
+
+The [export tests](Tests/MoonPrismTests/ScrollbackTests.swift) cover three distinctions.
+
+- Automatic scrolling retains the departing row. Explicit deletion discards it. Older rows fall out in arrival order. Export starts directly with the oldest retained row even if its beginning has been lost.
+- Each row ends at its last written cell. Preserve interior gaps and printed spaces. Join a continuation across a full screen edge. Use LF for other boundaries, including a narrow margin wrap. Keep trailing blank rows and append one final LF if any bytes have accumulated. One unwritten row gives zero bytes and two give two LFs.
+- An LF can break a join without editing either row. Repainting can preserve a join while destroying a watched write. Exporting the spelling of a clipped line leaves `lineStart` board-relative. Neither an excerpt nor a list of edits can reconstruct the recording.
+
+Recording accepts a stricter subset of the grammar below. After setting a margin width, or enabling or disabling margins while a wrap is pending, explicitly home or address the cursor before any other non-margin instruction. Terminals can disagree on cursor position in that interval. A rejected feed leaves the parent usable for branching. If capturing a particular stream, abandon that capture on rejection. Skipping the rejected bytes would describe a different history.
+
+Moon Rabbit continues to save live scrollback through SwiftTerm. The export experiment uses synthetic streams at a fixed size. It does not observe or store application sessions.
+
 ## Supported grammar
 
 Boards are nonempty rectangles of printable ASCII bytes. API coordinates are zero-based. Column ranges are half-open. The direct edit API and the incremental parser share one board implementation.
@@ -134,7 +150,7 @@ Scrolling emits a `.deleteTopRow` edit that moves all surviving rows up and inse
 
 Spaces between control sequence tokens are for readability. LF and CR are accepted only between completed instructions. A valid prefix can end anywhere. A malformed or unsupported chunk throws and commits no edits or replies for that call. Prior successful calls stand, so chunk invariance applies to supported streams only. Temporary storage grows with edits and replies in the supplied chunk.
 
-This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no scrollback, resizing, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
+This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no resizing, alternate screen, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
 
 ## Origin and license
 

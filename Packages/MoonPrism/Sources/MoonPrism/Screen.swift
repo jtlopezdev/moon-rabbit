@@ -57,7 +57,9 @@ public struct Board: Sendable, Equatable {
         self.at = at
     }
 
-    fileprivate mutating func advance(_ operation: ScreenOperation, node: UInt64) throws -> Edit {
+    fileprivate mutating func advance(
+        _ operation: ScreenOperation, node: UInt64, transfers: inout RowTransfers
+    ) throws -> Edit {
         switch operation {
         case .put(let row, let column, let byte):
             try validate(row: row, column: column)
@@ -72,7 +74,7 @@ public struct Board: Sendable, Equatable {
             rows[row] = Array(repeating: 32, count: columnCount)
         case .deleteTopRow:
             let width = columnCount
-            rows.removeFirst()
+            transfers.remove(rows.removeFirst())
             rows.append(Array(repeating: 32, count: width))
         }
         let from = at
@@ -119,8 +121,17 @@ public final class Screen {
         guard board.at.scope === initial.at.scope else { throw ScreenError.foreignScreen }
     }
 
-    // The parser commits once per chunk. Reserve node numbers only after validation.
     func apply(_ operations: [ScreenOperation], to board: Board) throws -> (
+        board: Board, edits: [Edit]
+    ) {
+        var transfers = RowTransfers()
+        return try apply(operations, to: board, transfers: &transfers)
+    }
+
+    // The parser commits once per chunk. Reserve node numbers only after validation.
+    func apply(
+        _ operations: [ScreenOperation], to board: Board, transfers: inout RowTransfers
+    ) throws -> (
         board: Board, edits: [Edit]
     ) {
         try requireOwned(board)
@@ -130,8 +141,9 @@ public final class Screen {
         var node = lastNode
         let edits = try operations.map { operation in
             node += 1
-            return try next.advance(operation, node: node)
+            return try next.advance(operation, node: node, transfers: &transfers)
         }
+        precondition(transfers.departures.isEmpty)
         lastNode = node
         return (next, edits)
     }

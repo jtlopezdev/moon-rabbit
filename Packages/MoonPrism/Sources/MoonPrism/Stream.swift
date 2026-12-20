@@ -25,6 +25,7 @@ public struct StreamState: Sendable {
     public fileprivate(set) var wrapPending = false
     fileprivate var parser = Parser.ground
     fileprivate var prefixes: PrintedPrefixes
+    var scrollback: Scrollback?
     // This trial supports only margins anchored at column zero.
     fileprivate var rightMargin: Int?
     fileprivate var printWidth: Int { rightMargin ?? board.columnCount }
@@ -86,7 +87,9 @@ extension Screen {
         try requireOwned(state.board)
         var next = state
         let plan = try next.decode(bytes)
-        let result = try apply(plan.operations, to: state.board)
+        var transfers = RowTransfers(scrollback: next.scrollback, departures: plan.departures[...])
+        let result = try apply(plan.operations, to: state.board, transfers: &transfers)
+        next.scrollback = transfers.scrollback
         next.board = result.board
         return StreamStep(state: next, events: plan.events(for: result.edits))
     }
@@ -102,6 +105,7 @@ extension StreamState {
             guard let parsed = parser.accepting(byte) else { throw error }
             parser = parsed.parser
             guard let instruction = parsed.instruction else { continue }
+            try scrollback?.validate(instruction, pending: wrapPending, error: error)
             try planInstruction(instruction, into: &plan, error: error)
         }
         return plan
@@ -187,21 +191,28 @@ extension StreamState {
     private mutating func advanceLine(into plan: inout ChunkPlan, error: StreamError) throws {
         if row == board.rowCount - 1 {
             guard printWidth == board.columnCount else { throw error }
-            append(.deleteTopRow, into: &plan)
+            append(.deleteTopRow, into: &plan, scrolling: true)
         } else {
             row += 1
         }
+        let joined = wrapPending && printWidth == board.columnCount
+        scrollback?.land(on: row, joined: joined)
     }
 
     // Once emitted, a put at column zero cannot distinguish CR/LF from a wrap.
-    private mutating func append(_ operation: ScreenOperation, into plan: inout ChunkPlan) {
+    private mutating func append(
+        _ operation: ScreenOperation, into plan: inout ChunkPlan, scrolling: Bool = false
+    ) {
         prefixes.apply(operation, wrapWidth: wrapPending ? printWidth : nil)
+        scrollback?.apply(operation, scrolling: scrolling, departures: &plan.departures)
         plan.operations.append(operation)
     }
 }
 
 private struct ChunkPlan {
     var operations = [ScreenOperation]()
+    // For a recording, one entry per top-row removal in order. Nil means discard.
+    var departures = [RowShape?]()
     // Count preceding edits so two replies at the same cut retain their order.
     var replies = [(after: Int, bytes: [UInt8])]()
 
