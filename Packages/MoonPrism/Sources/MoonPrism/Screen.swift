@@ -15,8 +15,9 @@ public enum ScreenOperation: Sendable, Equatable {
     case erase(row: Int)
     /// Shift all remaining rows up and append one blank row.
     case deleteTopRow
-    /// Movement evidence from a width change. Only a stream can produce this edit.
-    case reflow(Reflow)
+    /// Only a stream resize produces this edit. Keep its coordinate evidence
+    /// indirect so ordinary writes do not pay for the larger payload.
+    indirect case reflow(Reflow)
 }
 
 private final class Scope: Sendable {}
