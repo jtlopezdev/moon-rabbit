@@ -19,6 +19,11 @@ struct RetainedRow: Sendable {
         self.mask = mask
     }
 
+    func cells(fillingWith blank: [UInt8]) -> [UInt8] {
+        if bytes.isEmpty { return blank }
+        return bytes + blank.dropFirst(bytes.count)
+    }
+
     var written: [Bool] { mask ?? Array(repeating: true, count: bytes.count) }
 }
 

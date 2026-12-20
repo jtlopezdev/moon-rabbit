@@ -41,13 +41,13 @@ public struct StreamState: Sendable {
         scrollback = scrollbackLimit.map { Scrollback(board: board, limit: $0) }
     }
 
-    func reflow(columns: Int) throws -> ReflowPlan {
+    var cursor: Cursor { Cursor(row: row, column: column, pending: wrapPending) }
+
+    func recordingForResize() throws -> Scrollback {
         guard let scrollback else { throw ScrollbackError.notRecorded }
         guard rightMargin == nil else { throw ResizeError.activeMargins }
         guard positionRule == .positioned else { throw ResizeError.requiresAddress }
-        return ReflowPlan(
-            source: scrollback.recordedRows(board: board), columns: columns,
-            cursor: Cursor(row: row, column: column, pending: wrapPending))
+        return scrollback
     }
 
     func resized(board: Board, plan: ReflowPlan) -> Self {
@@ -57,7 +57,6 @@ public struct StreamState: Sendable {
         result.row = plan.cursor.row
         result.column = plan.cursor.column
         result.wrapPending = plan.cursor.pending
-        // A physical join in the new layout is not evidence of a print at that edge.
         result.prefixes.apply(.reflow(plan.mapping), wrapWidth: nil)
         return result
     }

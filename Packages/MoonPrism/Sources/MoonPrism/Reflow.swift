@@ -2,13 +2,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 public enum ResizeError: Error, Equatable {
-    case invalidColumns, activeMargins, requiresAddress, requiresStream
+    case invalidColumns, invalidRows, activeMargins, requiresAddress, requiresStream
 }
 
 /// Coordinate evidence only. An edit path never keeps a copy of the terminal's text.
 public struct Reflow: Sendable, Equatable {
     public let columns: Int
-    let origins: [RowOrigin]
+    public let rows: Int
+    let movement: Movement
+
+    enum Movement: Sendable, Equatable {
+        case wrap([RowOrigin])
+        case shift(Int)
+    }
 }
 
 /// Destination of column zero and the number of cells carried from one old row.
@@ -25,6 +31,7 @@ struct RecordedRows {
     let height: Int
     let historyLimit: Int
     let padding: Int
+    let unused: Int
 }
 
 struct Cursor {
@@ -40,18 +47,17 @@ struct ReflowPlan {
     let scrollback: Scrollback
     let cursor: Cursor
     let mapping: Reflow
+}
 
-    init(source: RecordedRows, columns: Int, cursor: Cursor) {
-        let layout = Layout(source: source, columns: columns)
+extension ReflowPlan {
+    init(source: RecordedRows, columns: Int, height: Int, cursor: Cursor) {
+        let layout = Layout(source: source, columns: columns, height: height)
         let result = layout.repack()
         let blank = Array(repeating: UInt8(32), count: columns)
-        cells = result.rows.suffix(source.height).map { row in
-            if row.bytes.isEmpty { return blank }
-            return row.bytes + blank.dropFirst(row.bytes.count)
-        }
+        cells = result.rows.suffix(height).map { $0.cells(fillingWith: blank) }
         scrollback = Scrollback(rows: result)
         self.cursor = layout.place(cursor)
-        mapping = Reflow(columns: columns, origins: layout.origins)
+        mapping = Reflow(columns: columns, rows: height, movement: .wrap(layout.origins))
     }
 }
 
@@ -74,8 +80,11 @@ private struct Layout {
     let columns: Int
     let lines: [Line]
     let top: Int
+    let height: Int
+    let omitted: Int
 
-    init(source: RecordedRows, columns: Int) {
+    init(source: RecordedRows, columns: Int, height: Int) {
+        self.height = height
         self.source = source
         self.columns = columns
         var lines = [Line]()
@@ -93,7 +102,11 @@ private struct Layout {
             length = 0
         }
         self.lines = lines
-        top = max(0, first - source.padding - source.height)
+        // A height change can also use untouched initial rows. Width alone
+        // preserves those original breaks, even when they push text into history.
+        let available = height == source.height ? source.padding : source.unused
+        omitted = min(available, max(source.padding, first - height))
+        top = max(0, first - omitted - height)
     }
 
     // Repack only the suffix that fits the new physical row budget. A small
@@ -101,7 +114,7 @@ private struct Layout {
     func repack() -> RecordedRows {
         var rows = [RetainedRow]()
         let earliest = top - min(top, source.historyLimit)
-        for line in lines.dropLast(source.padding) where line.first + line.count > earliest {
+        for line in lines.dropLast(omitted) where line.first + line.count > earliest {
             let input = source.rows[line.rows]
             let bytes = input.flatMap(\.bytes)
             let written = input.flatMap(\.written)
@@ -116,13 +129,13 @@ private struct Layout {
                 rows.append(row)
             }
         }
-        let padding = max(0, source.height - rows.count)
-        while rows.count < source.height {
+        let padding = max(0, height - rows.count)
+        while rows.count < height {
             rows.append(RetainedRow(bytes: [], joined: false, mask: nil))
         }
         return RecordedRows(
-            rows: rows, columns: columns, height: source.height, historyLimit: source.historyLimit,
-            padding: padding)
+            rows: rows, columns: columns, height: height, historyLimit: source.historyLimit,
+            padding: padding, unused: source.unused - omitted + padding)
     }
 
     private var liveStart: Int { source.rows.count - source.height }
@@ -157,7 +170,7 @@ private struct Layout {
             let column = offset - part * columns
             let pending = row >= 0 && column == columns && offset == line.length
             return Cursor(
-                row: min(max(0, row), source.height - 1), column: min(column, columns - 1),
+                row: min(max(0, row), height - 1), column: min(column, columns - 1),
                 pending: pending)
         }
         preconditionFailure("The cursor belongs to one of the recorded rows")

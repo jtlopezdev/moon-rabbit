@@ -99,17 +99,29 @@ public struct Watch: Sendable, Equatable {
     }
 
     private mutating func reflow(_ layout: Reflow) -> Bool {
+        switch layout.movement {
+        case .shift(let offset):
+            return update {
+                $0.row += offset
+                return (0..<layout.rows).contains($0.row)
+            }
+        case .wrap(let origins):
+            return rewrap(origins: origins, columns: layout.columns)
+        }
+    }
+
+    private mutating func rewrap(origins: [RowOrigin], columns: Int) -> Bool {
         var result = [Span]()
         for span in spans {
-            let origin = layout.origins[span.row]
+            let origin = origins[span.row]
             guard span.columns.upperBound <= origin.length else { return false }
             let start = origin.column + span.columns.lowerBound
-            var row = origin.row + start / layout.columns
+            var row = origin.row + start / columns
             guard row >= 0 else { return false }
-            var column = start % layout.columns
+            var column = start % columns
             var remaining = span.columns.count
             while remaining > 0 {
-                let count = min(remaining, layout.columns - column)
+                let count = min(remaining, columns - column)
                 let piece = Span(row: row, columns: column..<(column + count))
                 Self.append(piece, to: &result)
                 remaining -= count
