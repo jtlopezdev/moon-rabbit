@@ -2,26 +2,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import SwiftTerm
+
+struct TerminalFindOptions: Equatable {
+    var caseSensitive = false
+    var regex = false
+    var wholeWord = false
+}
+
+enum TerminalFindCommand {
+    case edit, options
+    case navigate(forward: Bool)
+    case dismiss
+}
+
+enum TerminalFindFeedback {
+    case clear, notFound
+    case message(String)
+}
 
 @MainActor
-final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchFieldDelegate {
+class TerminalFindControls: NSVisualEffectView, NSSearchFieldDelegate {
     private let log: TerminalRuntimeLog?
     private let field = NSSearchField()
     private let feedback = TerminalTextLabel.wrapping("")
     private let windowIsKey: @MainActor (NSWindow) -> Bool
     private let announce: @MainActor (NSWindow, String) -> Void
-    weak var findBarDelegate: TerminalFindBarDelegate?
-    private(set) var options = SearchOptions()
+    var onCommand: ((TerminalFindCommand) -> Void)?
+    private(set) var settings = TerminalFindOptions()
 
     var searchText: String {
         get { field.stringValue }
         set { field.stringValue = newValue }
-    }
-
-    // Startup assigns activity after constructing the session. Read it when the bar opens.
-    static func provider(for terminal: SystemAppearanceTerminalView) -> () -> any TerminalFindBar {
-        { [weak terminal] in TerminalFindControls(log: terminal?.copyActivity?.runtime) }
     }
 
     init(
@@ -83,12 +94,12 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         ])
     }
 
-    func setFindStatus(_ status: TerminalFindStatus) {
+    func showFeedback(_ status: TerminalFindFeedback) {
         let message =
             switch status {
             case .notFound: "No matches"
-            case .message(let message): options.regex ? "\(message). Turn it off." : message
-            case .none, .found, .matches: ""
+            case .message(let message): settings.regex ? "\(message). Turn it off." : message
+            case .clear: ""
             }
         guard feedback.stringValue != message else { return }
         feedback.stringValue = message
@@ -103,7 +114,7 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        findBarDelegate?.findBarSearchTextChanged(self)
+        dispatch(.edit)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool
@@ -135,44 +146,46 @@ final class TerminalFindControls: NSVisualEffectView, TerminalFindBar, NSSearchF
         return menu
     }
 
-    private func optionItem(_ title: String, for option: WritableKeyPath<SearchOptions, Bool>)
+    private func optionItem(_ title: String, for option: WritableKeyPath<TerminalFindOptions, Bool>)
         -> NSMenuItem
     {
         let item = NSMenuItem(title: title, action: #selector(toggleOption(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = option
-        item.state = options[keyPath: option] ? .on : .off
+        item.state = settings[keyPath: option] ? .on : .off
         return item
     }
 
     @objc private func toggleOption(_ item: NSMenuItem) {
-        guard let option = item.representedObject as? WritableKeyPath<SearchOptions, Bool> else {
+        guard let option = item.representedObject as? WritableKeyPath<TerminalFindOptions, Bool>
+        else {
             return
         }
-        options[keyPath: option].toggle()
+        settings[keyPath: option].toggle()
         field.searchMenuTemplate = makeMenu()
-        findBarDelegate?.findBarOptionsChanged(self)
+        dispatch(.options)
     }
 
     @objc private func searchFieldAction() {
         if searchText.isEmpty {
-            findBarDelegate?.findBarSearchTextChanged(self)
+            dispatch(.edit)
         } else {
             next()
         }
     }
 
+    func dispatch(_ command: TerminalFindCommand) { onCommand?(command) }
+
     private func navigate(forward: Bool) {
-        guard let findBarDelegate else { return }
-        guard let log else { return findBarDelegate.findBar(self, findNext: forward) }
+        guard let log else { return dispatch(.navigate(forward: forward)) }
         log.measure(forward ? .findNext : .findPrevious) {
-            (findBarDelegate.findBar(self, findNext: forward), .dispatched)
+            (dispatch(.navigate(forward: forward)), .dispatched)
         }
     }
 
     @objc private func previous() { navigate(forward: false) }
     @objc private func next() { navigate(forward: true) }
-    @objc private func dismiss() { findBarDelegate?.findBarClose(self) }
+    @objc private func dismiss() { dispatch(.dismiss) }
 }
 
 // Find accepts literal terminal text and regular expressions. AppKit finishes

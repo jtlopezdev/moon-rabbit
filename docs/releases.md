@@ -22,7 +22,7 @@ Signed builds set `CFBundleVersion` to `git rev-list --count HEAD` using the com
 
 ### Moon Prism in source archives
 
-The preview ZIP and the DMG's companion source ZIP include `Source/Packages/MoonPrism/` with its [separate license and example terms](../Packages/MoonPrism/README.md#origin-and-license). The regular Release and preview executables exclude Moon Prism. Debug, Accessibility and Experimental link it. The [combined-build terms](../README.md#license) apply to those builds.
+The preview ZIP and the DMG's companion source ZIP include `Source/Packages/MoonPrism/` with its [separate license and example terms](../Packages/MoonPrism/README.md#origin-and-license). Every configuration links Moon Prism, including previews and the regular Release. The [combined-build terms](../README.md#license) apply to all of them.
 
 The Quality workflow shares the checked Release app with the Sequoia test Mac. Its ZIP includes the same matching source, pinned dependencies and notices as a preview. Use this build for testing only. Accessibility workers exchange test assignments and keep Xcode’s test runner on the Mac that built it.
 

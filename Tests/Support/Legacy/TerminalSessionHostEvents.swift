@@ -3,6 +3,8 @@
 
 import SwiftTerm
 
+@testable import MoonRabbit
+
 struct TerminalSessionHostEvents: TerminalHostEventReceiver {
     let targets: TerminalInputTargets
     let attention: any TerminalHostEventReceiver

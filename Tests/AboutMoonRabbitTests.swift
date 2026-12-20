@@ -41,7 +41,7 @@ extension TerminalWindowTests {
                 == URL(string: "https://github.com/jtlopezdev/moon-rabbit/releases")
         )
         #expect(credits.string.contains("© 2026 James Lopez · GPL-3.0-or-later"))
-        #expect(credits.string.contains("Built with SwiftTerm"))
+        #expect(credits.string.contains("Moon Prism terminal · SwiftTerm PTY"))
         #expect(credits.string.hasSuffix("Source revision\n\(revision)"))
         #expect(credits.isSelectable)
     }

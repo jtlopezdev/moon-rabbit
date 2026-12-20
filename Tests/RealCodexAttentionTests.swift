@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
@@ -39,7 +38,7 @@ extension TerminalWindowTests {
     ) async throws {
         let window = try #require(codex.window)
         let shellCommand = agentSmokeShellCommand(launcher)
-        codex.terminal.send(txt: shellCommand + "\r")
+        codex.prism.sendText(shellCommand + "\r")
         try await app.selectOtherNativeTab(start)
         try await waitForAgentSmoke("real Codex CLI to start in the background", in: codex) {
             codexIsIdle(codex)
@@ -62,7 +61,7 @@ extension TerminalWindowTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         try #require(board.writeObjects([image as NSURL]))
-        try #require(codex.terminal.performDragOperation(FileDropDraggingInfo(board)))
+        try #require(codex.prism.performDragOperation(FileDropDraggingInfo(board)))
         try await waitForAgentSmoke("Codex to attach the dropped screenshot", in: codex) {
             agentSmokeTranscript(codex).contains("[Image #1]")
         }
@@ -78,24 +77,26 @@ extension TerminalWindowTests {
         try await waitForAgentSmoke("Codex to mark the completed screenshot turn", in: codex) {
             agentSmokeTranscript(codex).contains("Fixture received both screenshots.")
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
-                && codex.terminal.sessionStatuses.contains {
+                && codex.prism.sessionStatuses.contains {
                     $0.id.isEmpty && $0.app == "codex" && $0.state == .done
                 }
         }
         try await app.selectOtherNativeTab(window)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
-        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: codex.terminal)
+        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: codex.prism)
         try await waitForAgentSmoke("Codex to acknowledge completion on input", in: codex) {
             codexIsIdle(codex) && window.tab.accessoryView == nil
         }
-        try app.type("\u{7F}", keyCode: UInt16(kVK_Delete), in: codex.terminal)
+        try app.type("\u{7F}", keyCode: UInt16(kVK_Delete), in: codex.prism)
     }
 
     private func attachPromisedImage(_ data: Data, in codex: TerminalWindowController)
         async throws
     {
-        let view = try #require(codex.terminal as? SystemAppearanceTerminalView)
-        try #require(view.receivePromisedFiles([ScreenshotPromiseFixture(data: data)]))
+        let view = codex.prism
+        let target = try #require(view.smokeSession.targets.snapshot())
+        let item = TerminalDropItem.promise(ScreenshotPromiseFixture(data: data))
+        try #require(view.receiveDrop([item], for: target))
         try await waitForAgentSmoke("Codex to attach the promised screenshot", in: codex) {
             agentSmokeTranscript(codex).contains("[Image #2]")
         }
@@ -104,18 +105,18 @@ extension TerminalWindowTests {
     private func submitCodexLine(
         _ text: String, in codex: TerminalWindowController, app: AppFixture
     ) async throws {
-        codex.terminal.pasteText(text)
+        codex.prism.smokeSession.paste(text)
         try await waitForAgentSmoke("Codex to show the entered line", in: codex) {
             agentSmokeTranscript(codex).contains(text)
         }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: codex.terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: codex.prism)
     }
 
     private func waitForQuestion(
         _ question: String, in codex: TerminalWindowController, window: NSWindow
     ) async throws {
         try await waitForAgentSmoke("real Codex CLI to request an answer", in: codex) {
-            let isWaiting = codex.terminal.sessionStatuses.contains {
+            let isWaiting = codex.prism.sessionStatuses.contains {
                 $0.app == "codex" && $0.state == .blocked
             }
             return isWaiting && window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
@@ -133,7 +134,7 @@ extension TerminalWindowTests {
     private func answerCodexQuestion(
         in codex: TerminalWindowController, window: NSWindow, app: AppFixture
     ) async throws {
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: codex.terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: codex.prism)
         try await waitForAgentSmoke(
             "the fixture model to acknowledge the selected answer", in: codex
         ) {
@@ -148,7 +149,7 @@ extension TerminalWindowTests {
     ) async throws {
         try await submitCodexLine("Ask the cancellation question.", in: codex, app: app)
         try await waitForQuestion("Cancel the terminal test?", in: codex, window: window)
-        try app.type("\u{1B}", keyCode: UInt16(kVK_Escape), in: codex.terminal)
+        try app.type("\u{1B}", keyCode: UInt16(kVK_Escape), in: codex.prism)
         try await waitForAgentSmoke("Codex to recover from cancellation", in: codex) {
             agentSmokeTranscript(codex).contains("Conversation interrupted")
                 && !codex.needsInput && window.tab.accessoryView == nil
@@ -163,7 +164,7 @@ extension TerminalWindowTests {
             agentSmokeTranscript(codex).contains("Agent shell returned: 0")
                 && !codex.needsInput && window.tab.accessoryView == nil
         }
-        codex.terminal.send(txt: #"printf '%s-%s\n' 'shell' 'responsive'"# + "\r")
+        codex.prism.sendText(#"printf '%s-%s\n' 'shell' 'responsive'"# + "\r")
         try await waitForAgentSmoke("zsh to execute another command", in: codex) {
             agentSmokeTranscript(codex).contains("shell-responsive")
         }
@@ -171,7 +172,7 @@ extension TerminalWindowTests {
 
     private func codexIsIdle(_ codex: TerminalWindowController) -> Bool {
         !codex.needsInput
-            && codex.terminal.sessionStatuses.contains {
+            && codex.prism.sessionStatuses.contains {
                 $0.app == "codex" && $0.state == .idle
             }
     }

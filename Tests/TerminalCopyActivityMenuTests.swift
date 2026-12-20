@@ -29,7 +29,7 @@ extension TerminalWindowTests {
         #expect(!activity.isPaused)
         activity.record(.writeFailed)
         #expect(activity.count(.writeFailed) == 1)
-        let terminal = try #require(fixture.app.delegate.controllers.first?.terminal)
+        let terminal = try #require(fixture.app.delegate.controllers.first?.terminalView)
         #expect(fixture.window.firstResponder === terminal)
         #expect(fixture.window.accessibilityFocusedUIElement as? NSView === terminal)
     }

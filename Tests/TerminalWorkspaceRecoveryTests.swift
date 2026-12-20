@@ -31,7 +31,8 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let directory = conflict == .openFolder ? "/private/etc" : "/private/tmp"
         try await waitFor("the requested shell directory") {
-            workspaceOutput(controller.terminal).contains("started:\(directory)")
+            String(decoding: controller.activePane.session.scrollbackExportData(), as: UTF8.self)
+                .contains("started:\(directory)")
                 && !controller.requiresCloseConfirmation
         }
         try #require(app.delegate.controllers.count == 1)
@@ -71,7 +72,8 @@ extension TerminalWindowTests {
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         try await waitFor("the shell in the restored group") {
-            workspaceOutput(controller.terminal).contains("started:/private/etc")
+            String(decoding: controller.activePane.session.scrollbackExportData(), as: UTF8.self)
+                .contains("started:/private/etc")
                 && !controller.requiresCloseConfirmation
         }
         try #require(app.delegate.controllers.count == 1)

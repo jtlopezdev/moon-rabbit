@@ -52,7 +52,7 @@ struct LiveTerminal: Sendable {
         case 133: return promptBoundary(text)
         case 7501 where text == "?":
             return .reply(Array(("\u{1b}]7501;?" + (bell ? "\u{7}" : "\u{1b}\\")).utf8))
-        case 9, 99, 777, 7501: return .report(code: code, text: text)
+        case 9, 52, 99, 777, 7501: return .report(code: code, text: text)
         default: return nil
         }
     }

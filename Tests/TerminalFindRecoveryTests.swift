@@ -52,7 +52,7 @@ extension TerminalWindowTests {
         try expectSelectedQuery(query, in: field)
         try recorder.expectMessages([], in: host)
         for _ in 0..<2 {
-            bar.setFindStatus(.notFound)
+            bar.showFeedback(.notFound)
             try expectFindFailure(in: host, recorder: recorder)
             try expectSelectedQuery(query, in: field)
         }
@@ -138,7 +138,7 @@ extension TerminalWindowTests {
     {
         let recorder = AnnouncementRecorder()
         pane.findBarProvider = {
-            TerminalFindControls(windowIsKey: { _ in keyWindow }, announce: recorder.record)
+            LegacyFindControls(windowIsKey: { _ in keyWindow }, announce: recorder.record)
         }
         return recorder
     }

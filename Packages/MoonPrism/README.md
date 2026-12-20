@@ -5,7 +5,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # Moon Prism
 
-A headless Swift 6 library for experimenting with terminal interactions. A reader can keep an excerpt while a program keeps writing. A follower needs evidence that the original text survived. The two decisions have different inputs and lifetimes.
+Moon Rabbit’s terminal engine is a headless Swift 6 library. A reader can keep an excerpt while a program keeps writing. A follower needs evidence that the original text survived. The two decisions have different inputs and lifetimes.
 
 ## Run independently
 
@@ -23,13 +23,13 @@ Start with [the interaction test](Tests/MoonPrismTests/InteractionTests.swift) t
 
 [LiveSession](Sources/MoonPrism/LiveSession.swift) is a value that can drive an interactive pane. The host owns the process, serializes observations, checks whether a recipient is still eligible and performs I/O. A copy can simulate another future, including an incomplete UTF-8 scalar or pending control sequence. Copying it never copies a child or grants permission to deliver an effect.
 
-1. Create a `LiveSize` with 2–1,000 columns and 1–500 rows. Create one session per child and call `start()` once. The main page keeps 2,000 previous physical rows by default. A supplied limit is clamped to 0–20,000.
+1. Create a `LiveSize` with 2–1,000 columns and 1–500 rows. Create one session per child and call `start()` once. The main page keeps 2,000 previous physical rows by default. A supplied limit is clamped to 0–20,000. Moon Rabbit requests 20,000.
 2. Feed ordered byte slices to `receive`. Handle returned effects in order, including repeated replies. A complete cursor query produces a reply in that call. A query needs neither another read nor a draw. For keyboard input, commit `input` on the session only when the host admits the request. A proposal alone says nothing about delivery.
 3. Apply each observed rectangle with `resize`. Normal text reflows on width changes. A height change uses unused space and bounded history. The alternate page has no scrollback and preserves clipped columns across width changes until edited. Both pages resize, including the inactive one.
 4. Use `viewport()` for styled cells, `captureViewport(byteLimit:)` for a retained reading and `export()` for the active document including its history. Raw cells include rendition and original spelling. Mask concealed glyphs at display boundaries. The reading and export already mask them. A clipped alternate row can export more than the viewport shows.
 5. Call `end` on failed launch or final child status after draining output. A truncated scalar becomes U+FFFD. The document remains readable and resizable. `close()` retires the session. Relaunch requires a fresh value.
 
-The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replacement, common C0 and ESC actions, cursor motion and addressing, region scrolling, insert/delete, erase, saved cursor, delayed wrap, basic SGR with indexed and RGB colors, alternate pages, application cursor keys and bracketed paste mode. It answers status, position, primary device attributes and text-area size queries. Titles, bells and selected notification and status reports become host proposals. Unsupported strings such as DCS and OSC 52 are discarded. CSI is limited to 512 parameter bytes, 64 values of at most 65,535 each, and OSC to 4,096 bytes. Excessive string nesting discards input until cancellation or end of stream.
+The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replacement, common C0 and ESC actions, cursor motion and addressing, region scrolling, insert/delete, erase, saved cursor, delayed wrap, basic SGR with indexed and RGB colors, alternate pages, application cursor keys and bracketed paste mode. It answers status, position, primary device attributes and text-area size queries. Titles, bells and selected notification and status reports become host proposals. OSC 52 produces a host proposal. The host validates clipboard requests and owns consent and delivery. Unsupported strings such as DCS are discarded. CSI is limited to 512 parameter bytes, 64 values of at most 65,535 each, and OSC to 4,096 bytes. Excessive string nesting discards input until cancellation or end of stream.
 
 The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the OSC 7501 capability query, matching its BEL or ST terminator, and the OSC 133 prompt markers used to clear active attention. The host validates status fields and supplies the observed foreground group. Repaint detection uses row and scroll position. It does not track prompts through reflow or maintain a navigation index.
 

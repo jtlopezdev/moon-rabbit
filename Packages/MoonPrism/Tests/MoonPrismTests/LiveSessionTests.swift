@@ -24,6 +24,23 @@ struct LiveSessionTests {
     }
 
     @Test
+    func activeRowsDistinguishMarginGapsFromTypedSpacesAndHideInactiveContent() throws {
+        var session = try live(4, 2)
+        _ = session.read("123界\rA\r\n123 A")
+        let rows = session.textRows()
+        #expect(rows.map(\.text) == ["123", "A", "123 ", "A"])
+        #expect(rows.map(\.unused) == [1, 3, 0, 3])
+        #expect(rows.map(\.joined) == [false, true, false, true])
+        session.scroll(by: 1)
+        #expect(session.viewportJoins == [true, false])
+        _ = session.read("\u{1b}[?1049h\u{1b}[8mX\u{1b}[0mZ界")
+        #expect(session.resize(try #require(LiveSize(columns: 3, rows: 2))))
+        #expect(session.textRows().map(\.text) == [" Z", ""])
+        #expect(session.textRows().map(\.unused) == [1, 3])
+        #expect(session.export() == " Z界\n\n")
+    }
+
+    @Test
     func childCanAskTwiceAcrossAnySplit() throws {
         let data = Array("a好\u{1b}[6n\u{1b}[6n\u{1b}]0;demo\u{7}\u{7}".utf8)
         let reply = LiveEffect.reply(Array("\u{1b}[1;4R".utf8))

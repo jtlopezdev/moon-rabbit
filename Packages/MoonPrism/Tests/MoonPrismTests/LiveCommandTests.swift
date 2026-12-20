@@ -156,11 +156,32 @@ extension LiveCommandTests {
         var shell = try child()
         let osc = escape + "]"
         let result = shell.read(
-            osc + "52;c;?\u{7}" + osc + "7501;state=done\u{7}" + osc + "2;ok\u{7}")
+            osc + "999;c;?\u{7}" + osc + "7501;state=done\u{7}" + osc + "2;ok\u{7}")
         #expect(result == [.report(code: 7501, text: "state=done"), .title("ok")])
         #expect(shell.export() == "\n\n\n\n")
         _ = shell.read("\(csi)8msecret\(csi)0m\(escape)=\u{e}")
         #expect(shell.export() == "      \n\n\n\n")
+    }
+
+    @Test
+    func clipboardReportsLeaveConsentToTheHostAndDoNotBlockTheNextQuery() throws {
+        let osc = escape + "]52;"
+        let stream = osc + "p;?\(escape)\\\(csi)6n" + osc + "c;dGV4dA==\u{7}"
+        let bytes = Array(stream.utf8)
+        for cut in 0...bytes.count {
+            var shell = try child()
+            let before = shell.receive(bytes[..<cut])
+            let after = shell.receive(bytes[cut...])
+            #expect(
+                before + after == [
+                    .report(code: 52, text: "p;?"), .reply(Array("\(csi)1;1R".utf8)),
+                    .report(code: 52, text: "c;dGV4dA=="),
+                ])
+        }
+        var shell = try child()
+        #expect(shell.read(osc + "p;?\n\u{7}").isEmpty)
+        #expect(shell.read(osc + "c;" + String(repeating: "A", count: 4092) + "\u{7}").isEmpty)
+        #expect(shell.export() == "\n\n\n\n")
     }
 
     @Test

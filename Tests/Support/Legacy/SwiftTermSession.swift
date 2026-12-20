@@ -4,6 +4,8 @@
 import AppKit
 import SwiftTerm
 
+@testable import MoonRabbit
+
 @MainActor
 final class SwiftTermSession: TerminalSession {
     private enum Lifetime {
@@ -70,7 +72,7 @@ final class SwiftTermSession: TerminalSession {
         terminal.registerFileDrops()
         terminal.optionAsMetaSide = .left
         terminal.optionAsMetaKeyForFunctionalKeys = true
-        terminal.findBarProvider = TerminalFindControls.provider(for: terminal)
+        terminal.findBarProvider = LegacyFindControls.provider(for: terminal)
         clipboard = TerminalClipboard(
             terminal: terminal, pasteboard: clipboardPasteboard, isTargetWindow: isClipboardTarget)
         links = TerminalLinks(terminal: terminal, open: openRelativeFile)

@@ -8,21 +8,34 @@ executable="$1"
 configuration="$2"
 log="$3"
 
-# Inspect what survived the link, not the package build products or imports.
-# Keep one host symbol as evidence that the binary is still inspectable.
+# Xcode can place unoptimized app code in a dylib. Follow only the dylib
+# referenced by the executable, even if a previous build left one nearby.
+xcrun otool -L "$executable" | tail -n +2 > "$log"
+if [[ "$configuration" == Debug || "$configuration" == Accessibility ]] &&
+    grep -Fq "@rpath/${executable##*/}.debug.dylib (" "$log"; then
+    executable="$executable.debug.dylib"
+    xcrun otool -L "$executable" | tail -n +2 >> "$log"
+fi
+
+# Inspect the app, excluding its test bundle. The retired SwiftTerm view
+# and session are reference fixtures and must never ship in the host.
 xcrun nm -jU "$executable" | xcrun swift-demangle --compact | LC_ALL=C awk '
     /(^|[^[:alnum:]_.])MoonRabbit\./ && !host { host = 1; print }
-    /(^|[^[:alnum:]_.])MoonPrism\./ { print "defined:", $0 }
+    /(^|[^[:alnum:]_.])MoonRabbit\.(SwiftTermSession|SystemAppearanceTerminalView)([^[:alnum:]_]|$)/ && !legacy {
+        legacy = 1; print "legacy:", $0
+    }
+    /(^|[^[:alnum:]_.])MoonPrism\.LiveSession([^[:alnum:]_]|$)/ && !live { live = 1; print "defined:", $0 }
     END { if (!host) { print "error: No defined Moon Rabbit symbols." > "/dev/stderr"; exit 1 } }
-' > "$log"
+' >> "$log"
 
 # A dynamically linked package can have no definitions in the app itself.
-xcrun otool -L "$executable" | tail -n +2 >> "$log"
 LC_ALL=C awk -v configuration="$configuration" '
+    /^legacy:/ { legacy = 1 }
     /^defined:/ || /[[:space:]\/](lib)?MoonPrism[.\/[:space:]]/ { prism = 1 }
     END {
-        if ((configuration == "Release" && !prism) || (configuration == "Experimental" && prism)) exit 0
-        print "error: Expected Moon Prism linkage only in Experimental. Check " configuration " at " FILENAME "." > "/dev/stderr"
+        if (prism && !legacy) exit 0
+        reason = legacy ? "Unexpected legacy SwiftTerm adapter" : "Expected live Moon Prism linkage"
+        print "error: " reason " in " configuration ". See " FILENAME "." > "/dev/stderr"
         exit 1
     }
 ' "$log"

@@ -23,15 +23,26 @@ class PrismLinkageTests(unittest.TestCase):
                 cwd=cls.root, check=True, timeout=60,
             )
 
-        (cls.root / "Prism.swift").write_text('public func sample() -> String { "ABC" }')
+        (cls.root / "Prism.swift").write_text('public enum LiveSession { public static func sample() -> Int { 1 } }')
         compile_swift("-module-name", "MoonPrism", "-emit-object", "-emit-module", "-parse-as-library",
                       "Prism.swift", "-o", "Prism.o")
         compile_swift("-emit-library", "Prism.o", "-o", "libMoonPrism.dylib")
         (cls.root / "Host.swift").write_text('func host() { print("MoonPrism") }\nhost()')
         compile_swift("-module-name", "MoonRabbit", "Host.swift", "-o", "regular")
-        (cls.root / "Host.swift").write_text('import MoonPrism\nfunc host() { print(sample()) }\nhost()')
+        host = "import MoonPrism\npublic func host() { print(LiveSession.sample()) }\n"
+        (cls.root / "Host.swift").write_text(host + "host()")
         for name, product in (("static", "Prism.o"), ("dynamic", "libMoonPrism.dylib")):
             compile_swift("-module-name", "MoonRabbit", "-I", ".", "Host.swift", product, "-o", name)
+        for name in ("SwiftTermSession", "SystemAppearanceTerminalView"):
+            (cls.root / "Host.swift").write_text(host + f"public class {name} {{}}\nhost()")
+            compile_swift("-module-name", "MoonRabbit", "-I", ".", "Host.swift", "Prism.o", "-o", name)
+        (cls.root / "Host.swift").write_text(host)
+        compile_swift("-emit-library", "-module-name", "MoonRabbit", "-I", ".", "Host.swift", "Prism.o",
+                      "-Xlinker", "-install_name", "-Xlinker", "@rpath/Moon Rabbit.debug.dylib",
+                      "-o", "Moon Rabbit.debug.dylib")
+        (cls.root / "Stub.swift").write_text('print("Debug")')
+        compile_swift("Stub.swift", "Moon Rabbit.debug.dylib", "-o", "Moon Rabbit")
+        (cls.root / "regular.debug.dylib").symlink_to("Moon Rabbit.debug.dylib")
 
     def inspect(self, name, config):
         return subprocess.run(
@@ -39,15 +50,26 @@ class PrismLinkageTests(unittest.TestCase):
             text=True, capture_output=True, timeout=30,
         )
 
-    def test_only_experimental_may_link_prism_and_must_link_it(self):
+    def test_every_app_must_link_prism(self):
         for name in ("regular", "static", "dynamic"):
-            for config in ("Experimental", "Release"):
+            for config in ("Debug", "Accessibility", "Experimental", "Release"):
                 with self.subTest(name=name, config=config):
                     result = self.inspect(name, config)
-                    expected = (name == "regular") == (config == "Release")
+                    expected = name != "regular"
                     self.assertEqual(result.returncode == 0, expected, result.stderr)
                     if not expected:
                         self.assertIn("Moon Prism linkage", result.stderr)
+
+    def test_unoptimized_builds_follow_the_linked_debug_dylib(self):
+        for config in ("Debug", "Accessibility"):
+            result = self.inspect("Moon Rabbit", config)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_app_with_both_engines_fails(self):
+        for name in ("SwiftTermSession", "SystemAppearanceTerminalView"):
+            result = self.inspect(name, "Release")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("legacy SwiftTerm adapter", result.stderr)
 
     def test_missing_host_symbols_cannot_pass_as_release(self):
         result = self.inspect("Prism.o", "Release")

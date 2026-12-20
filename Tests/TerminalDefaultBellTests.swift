@@ -11,7 +11,30 @@ extension TerminalWindowTests {
     @Test
     func defaultBellCoalescesABurstWithoutFlashing() async throws {
         let session = try #require(
-            startupSession(TerminalWindow.defaultContentRect) as? SwiftTermSession)
+            startupSession(TerminalWindow.defaultContentRect) as? PrismSession)
+        defer { session.close() }
+        session.terminal.wantsLayer = true
+        var events = [String]()
+        session.sound = { events.append("sound") }
+        session.onEvent = { event in
+            if case .bell = event { events.append("bell") }
+        }
+        session.launch(shellFixture("printf ready; IFS= read -r line"))
+        try await waitFor("the bell control") { session.terminal.string.hasPrefix("ready") }
+        #expect(events.isEmpty)
+        session.dataReceived(slice: Array((String(repeating: "\u{7}", count: 64) + ">").utf8)[...])
+        try await waitFor("the complete burst") { session.terminal.string.hasPrefix("ready>") }
+        #expect(events == ["sound", "bell"])
+        let layer = try #require(session.terminal.layer)
+        #expect(layer.sublayers?.contains { $0.animation(forKey: "visualBell") != nil } != true)
+        session.dataReceived(slice: [7])
+        try await waitFor("the next bell") { events.count >= 4 }
+        #expect(events == ["sound", "bell", "sound", "bell"])
+    }
+
+    @Test
+    func legacyBellCoalescesABurstWithoutFlashing() async throws {
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
         let terminal = try #require(session.view as? LocalProcessTerminalView)
         let recorder = TerminalEventRecorder(session)

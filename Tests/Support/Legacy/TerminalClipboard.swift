@@ -4,6 +4,8 @@
 import AppKit
 import SwiftTerm
 
+@testable import MoonRabbit
+
 @MainActor
 final class TerminalClipboard {
     private weak var terminal: SystemAppearanceTerminalView?

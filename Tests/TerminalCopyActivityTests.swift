@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
@@ -20,13 +19,13 @@ extension TerminalWindowTests {
         let second = delegate.makeTerminalTab(nil)
         defer { second.window?.close() }
         for controller in [first, second] {
-            let view = try #require(controller.terminalView as? SystemAppearanceTerminalView)
+            let view = try #require(controller.terminalView as? PrismTerminalView)
             #expect(view.copyActivity === delegate.copyActivity)
             let board = NSPasteboard.withUniqueName()
             defer { board.releaseGlobally() }
-            view.selectionPasteboard = board
-            view.feed(text: "hello")
-            view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 5, row: 0))
+            view.clipboard = board
+            view.show(["hello".map { PrismViewCell(text: String($0)) }], cursor: nil)
+            view.setSelectedRange(NSRange(location: 0, length: 5))
             view.copy(NSMenuItem())
             #expect(board.data(forType: .string) == Data("hello".utf8))
         }

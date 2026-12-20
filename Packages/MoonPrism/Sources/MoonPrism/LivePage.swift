@@ -46,6 +46,14 @@ struct LivePage: Sendable {
         visibleRows(back: back).map { physicalRow(at: $0).visible(columns) }
     }
 
+    func viewportJoins(back: Int) -> [Bool] {
+        visibleRows(back: back).map { physicalRow(at: $0).joined }
+    }
+
+    func textRows() -> [LiveTextRow] {
+        (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
+    }
+
     func captureViewport(back: Int, byteLimit: Int) -> ReadingCapture {
         let sample = visibleRows(back: back).lazy.map { index in
             physicalRow(at: index).reading(columns)

@@ -29,8 +29,7 @@ func makeAgentSmokeApp(in directory: String) -> AppFixture {
         launchPlan: ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
             directory: directory),
-        defaults: AppFixture.isolatedDefaults()
-    ) { SwiftTermSession(frame: $0) }
+        defaults: AppFixture.isolatedDefaults(), makeSession: startupSession)
     // Native tab selection models the user's view in the isolated test host.
     delegate.terminalAttention = TerminalAttentionEnvironment(
         isApplicationActive: { true },
@@ -53,7 +52,7 @@ func agentSmokeShellCommand(_ launcher: String) -> String {
 
 @MainActor
 func agentSmokeTranscript(_ controller: TerminalWindowController) -> String {
-    String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
+    String(decoding: controller.activePane.session.scrollbackExportData(), as: UTF8.self)
 }
 
 @MainActor
@@ -63,13 +62,13 @@ func waitForAgentSmoke(
     do {
         try await waitFor(description, timeout: .seconds(20)) {
             // Check the condition once per poll, including after the shell's final output.
-            let running = controller.terminal.process.running
+            let running = controller.activePane.session.isRunning
             if condition() { return true }
             guard running else { throw WaitFailure.shellExited(description) }
             return false
         }
     } catch {
-        print("Program status records: \(controller.terminal.sessionStatuses)")
+        print("Program attention: \(controller.activePane.session.attentionEpisodes)")
         print(
             "Native tab badge: \(controller.window?.tab.accessoryView?.accessibilityLabel() ?? "none")"
         )
@@ -93,7 +92,9 @@ struct AppFixture {
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
         defaults: UserDefaults = AppFixture.isolatedDefaults(),
         directoryTitlePolling: TerminalDirectoryTitlePolling = .init(),
-        makeSession: @escaping TerminalSessionFactory = startupSession
+        // Historical AppKit controls exercise SwiftTerm internals in the test bundle.
+        // Production startup, native UI audits and agent runs use the app factory.
+        makeSession: @escaping TerminalSessionFactory = { SwiftTermSession(frame: $0) }
     ) {
         // Share queries between this app's panes without touching the user's Find pasteboard.
         let board = NSPasteboard.withUniqueName()
@@ -103,6 +104,7 @@ struct AppFixture {
         ) { frame in
             let session = makeSession(frame)
             (session.view as? LocalProcessTerminalView)?.findPasteboard = board
+            (session.view as? PrismTerminalView)?.findPasteboard = board
             return session
         }
         self.init(unlaunched: delegate, findPasteboard: board)

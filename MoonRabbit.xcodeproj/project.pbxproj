@@ -234,8 +234,6 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				/* Xcode links package objects even with no imports. Keep the trial out of Release. */
-				EXCLUDED_SOURCE_FILE_NAMES = MoonPrism.o;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/MoonRabbit-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Moon Rabbit";

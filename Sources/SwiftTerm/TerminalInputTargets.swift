@@ -14,7 +14,7 @@ final class TerminalInputTarget: Sendable {
         self.watch = watch
     }
 
-    fileprivate func matches(_ current: TerminalForegroundJob?) -> Bool {
+    func matches(_ current: TerminalForegroundJob?) -> Bool {
         current == job && watch.isCurrent
     }
 }

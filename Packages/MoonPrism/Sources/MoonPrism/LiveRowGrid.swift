@@ -86,7 +86,18 @@ struct LiveRowGrid: Sendable {
     }
 
     func append(to output: inout String) {
-        for cell in cells where cell.width != 0 {
+        append(cells[...], to: &output)
+    }
+
+    func textRow(_ columns: Int) -> LiveTextRow {
+        let visible = visiblePrefix(columns)
+        var text = ""
+        append(visible, to: &text)
+        return (text, columns - visible.count, joined, visible.first?.width == 2)
+    }
+
+    private func append(_ prefix: ArraySlice<LiveCell>, to output: inout String) {
+        for cell in prefix where cell.width != 0 {
             if cell.style.concealed {
                 output += cell.width == 2 ? "  " : " "
             } else {

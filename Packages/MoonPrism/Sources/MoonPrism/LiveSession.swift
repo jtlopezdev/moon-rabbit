@@ -34,6 +34,11 @@ public enum LivePhase: Sendable, Equatable {
     case closed
 }
 
+/// The physical row's visible text, its unwritten suffix in columns and
+/// whether it continues the previous row or starts with a wide glyph.
+/// Concealed text is masked.
+public typealias LiveTextRow = (text: String, unused: Int, joined: Bool, startsWide: Bool)
+
 /// An ordered continuation for one child. Copies have no connection to that child.
 public struct LiveSession: Sendable {
     public private(set) var phase = LivePhase.ready
@@ -61,6 +66,11 @@ public struct LiveSession: Sendable {
     }
 
     public func viewport() -> [[LiveCell]] { terminal.page.viewport(back: offset) }
+
+    public var viewportJoins: [Bool] { terminal.page.viewportJoins(back: offset) }
+
+    /// Sample the active page including history, excluding hidden columns.
+    public func textRows() -> [LiveTextRow] { terminal.page.textRows() }
 
     public func captureViewport(byteLimit: Int) -> ReadingCapture {
         guard phase != .closed else { return .unavailable }

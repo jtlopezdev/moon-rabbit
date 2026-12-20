@@ -4,6 +4,8 @@
 import SwiftTerm
 import Synchronization
 
+@testable import MoonRabbit
+
 extension ProgramStatus {
     fileprivate init(_ record: TerminalProgramStatus) {
         let state: ProgramStatus.State =

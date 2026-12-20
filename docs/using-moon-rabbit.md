@@ -31,7 +31,7 @@ To find a pane across windows, press **⌘⇧P**. You can combine search terms. 
 | Find text in this pane | ⌘F |
 | Use selected text as the search query | ⌘E |
 | Find the next or previous match | ⌘G or ⌘⇧G |
-| Go to the previous or next marked prompt | ⌘↑ or ⌘↓ |
+| Scroll through earlier output | ⇧Page Up or ⇧Page Down |
 | Clear scrollback and keep the live screen | ⌘K |
 | Save scrollback and the live screen as text | ⌘⇧S |
 
@@ -41,21 +41,13 @@ Right Option types symbols and accents from your Mac keyboard layout. Left Optio
 
 Moon Rabbit opens your account’s login shell and falls back to `/bin/zsh` if the shell is unavailable. It sets `SHELL` to the path it launches.
 
-With shell prompt markers (OSC 133), use **View > Previous Prompt** and **View > Next Prompt** to move between commands. If your shell also marks output and exit status, try **Select Last Command Output** or **Jump to Last Failed Command** in the same menu. These actions work on output still in scrollback.
-
-- **zsh** gets prompt markers automatically in login shells started by Moon Rabbit.
-- **Fish 4 or later** supplies its own markers.
-- **Bash** needs the bundled hook. Run the command below in Moon Rabbit, or add it to your Bash login profile after configuring your prompt. The Bash included with macOS supports prompt navigation. Bash 4.4 and later also support output selection and failed-command history.
-
-```bash
-source "/Applications/Moon Rabbit.app/Contents/Resources/ShellIntegration/history.bash"
-```
+Moon Prism uses prompt markers to clear active task status. Previous Prompt, Next Prompt, Jump to Last Failed Command and Select Last Command Output are currently unavailable. Use Find to locate earlier output.
 
 ## Find and save output
 
 Each pane keeps up to 20,000 lines of scrollback, even after its shell exits. Press **⌘F** to search. The search field’s menu has options for case, whole words, and regular expressions. Press Escape to close Find and keep the match selected.
 
-When you’re scrolled back, choose **View > Return to Live** to see the latest output and follow new lines in the focused terminal. This keeps your selection and scrollback and sends nothing to the program. You can also use it to see the final output after the shell exits.
+When you’re scrolled back, choose **View > Return to Live** to see the latest output and follow new lines in the focused terminal. This preserves scrollback and sends nothing to the program. You can also use it to see the final output after the shell exits. Copy a selection before moving away from it. A change to the displayed text can clear it.
 
 To save the output as text, choose **File > Export Scrollback…** before closing the pane.
 
@@ -83,8 +75,8 @@ Choose **Moon Rabbit > Enable Desktop Notifications…** to allow alerts. When t
 
 - **Insert paths** with **Edit > Insert File Paths…**. Choose one or more files or folders, then choose **Insert**. Moon Rabbit quotes their paths in the focused pane and leaves the command for you to finish.
 - **Drop files** from Finder or drag the floating macOS screenshot thumbnail into a pane to insert paths in drag order. Wait for the paths to appear before typing. New input cancels a pending drop. If your agent treats images as attachments, wait for the attachment to appear before sending your prompt.
-- **Open relative paths** with Command-click. If the local shell hasn’t reported its folder, review the full path before opening it.
-- **Clipboard access** requires confirmation for pastes Moon Rabbit flags as unsafe. If a program asks to read the clipboard, choose **Allow Once** to share its current contents. Programs can copy to the clipboard from the focused pane in the active window.
+- **Open local paths** with Command-click on a visible path beginning with `./`, `../` or `/` while the shell is in the foreground. Check the full destination in the confirmation sheet. Return and Escape both cancel.
+- **Clipboard access** requires confirmation for ordinary multiline pastes. Programs using bracketed paste receive multiline text directly. Embedded escape sequences are rejected. If a program asks to read the clipboard, choose **Allow Once** to share its current contents. Programs can copy to the clipboard from the active pane in the key window.
 - **Secure Keyboard Entry** is in the Moon Rabbit menu. Turn it on to protect keystrokes from system event monitors while a terminal pane has keyboard focus. A dash means protection is suspended or a change is pending. It starts off each time you launch the app.
 - **Voice input** uses the local program’s own shortcut. Allow microphone access when macOS asks. Manage access in **System Settings > Privacy & Security > Microphone**.
 
