@@ -7,10 +7,9 @@
 enum LiveGlyph {
     static func joins(_ scalar: Unicode.Scalar, to previous: String) -> Bool {
         guard !scalar.isASCII, !previous.isEmpty else { return false }
-        guard previous.utf8.count + scalar.utf8.count <= 128 else { return false }
         var joined = previous
         joined.unicodeScalars.append(scalar)
-        return joined.count == 1
+        return joined.utf8.count <= 128 && joined.count == 1
     }
 
     static func width(_ text: String) -> Int {
