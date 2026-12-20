@@ -33,7 +33,7 @@ Quit with **⌘Q** to keep your windows, named tabs, and splits for next time. M
 | Focus the other pane | ⌘⇧O |
 | Search all panes by name, folder, or status | ⌘⇧P |
 | Find text in the current pane | ⌘F |
-| Jump to the previous or next [marked prompt](docs/using-moon-rabbit.md#shell-history) | ⌘↑ or ⌘↓ |
+| Scroll through earlier output | ⇧Page Up or ⇧Page Down |
 | Close the active pane or tab | ⌘W |
 
 Try **⌘⇧P** and type part of a folder name. Press Return to switch to that pane. Right-click a tab and choose **Rename Tab…** to give it a name that stays put as you change folders.
@@ -51,9 +51,9 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 ## Run locally
 
-Moon Rabbit uses Swift and AppKit for windows, tabs, and keyboard focus. [SwiftTerm](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) handles terminal emulation, rendering, and local shell sessions.
+[Moon Prism](Packages/MoonPrism/) is the terminal engine in every build. It interprets the session, maintains the screen and scrollback, and reflows text on resize. AppKit displays the cells and handles input. The pinned [SwiftTerm fork](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) still starts the local shell and supplies the PTY.
 
-[Moon Prism](Packages/MoonPrism/) is our headless Swift terminal engine. It builds and tests independently on macOS and Linux. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) uses it to check Copy and keep searchable readings. You can also [run real shells with Moon Prism](docs/development.md#live-moon-prism-sessions) in a developer build. The regular release keeps SwiftTerm and has no recorder.
+The engine builds and tests independently on macOS and Linux. See [live sessions and compatibility](docs/development.md#live-moon-prism-sessions) for the supported behavior. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) adds searchable retained readings and optional activity tracking. The regular app has no recorder.
 
 Install Git and the full version of Xcode, then run the following commands.
 

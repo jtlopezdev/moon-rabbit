@@ -14,7 +14,7 @@ final class TerminalInputTarget: Sendable {
         self.watch = watch
     }
 
-    fileprivate func matches(_ current: TerminalForegroundJob?) -> Bool {
+    func matches(_ current: TerminalForegroundJob?) -> Bool {
         current == job && watch.isCurrent
     }
 }
@@ -32,8 +32,8 @@ final class TerminalInputTargets: Sendable {
         self.foregroundJob = foregroundJob
     }
 
-    // OSC 52 preparation and user input can run under SwiftTerm's terminal lock.
-    // Read only the independent process snapshot here. Calling the view would reenter it.
+    // Sample the process independently before acquiring the pending target lock.
+    // Neither the lock nor a live view is needed to check the watched identity.
     func snapshot() -> TerminalInputTarget? {
         let job = foregroundJob()
         return pending.withLock { state in
@@ -44,8 +44,8 @@ final class TerminalInputTargets: Sendable {
         }
     }
 
-    // SwiftTerm reports our own file paste synchronously as user input. Inserting
-    // these quoted paths must not cancel another drop pending on the same shell.
+    // Drops share the foreground recipient. Delivering one batch of quoted
+    // paths must leave other pending drops for that recipient intact.
     @MainActor
     func insertFiles(_ paste: () -> Void) {
         insertingFiles.withValue(true, operation: paste)

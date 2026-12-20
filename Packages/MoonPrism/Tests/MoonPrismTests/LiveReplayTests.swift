@@ -1,0 +1,116 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+import MoonPrism
+import Testing
+
+struct LiveReplayTests {
+    private func running() throws -> LiveSession {
+        var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
+        try #require(session.start() == true)
+        return session
+    }
+
+    @Test
+    func resizeBeforeOrAfterTheLastByteChangesTheAnswer() throws {
+        let root = try running()
+        let prefix = root.replay([.output(Array("abc\u{1b}[18".utf8))])
+        #expect(prefix.effects == [[]])
+        let resize = LiveObservation.resize(try #require(LiveSize(columns: 4, rows: 3)))
+        let finish = LiveObservation.output(Array("t\u{1b}[18t\u{7}".utf8))
+        let before = LiveEffect.reply(Array("\u{1b}[8;2;6t".utf8))
+        let after = LiveEffect.reply(Array("\u{1b}[8;3;4t".utf8))
+        for _ in 0..<2 {
+            let early = prefix.state.replay([resize, finish])
+            let late = prefix.state.replay([finish, resize])
+            #expect(early.effects == [[], [after, after, .bell]])
+            #expect(late.effects == [[before, before, .bell], []])
+            #expect(early.state.viewport() == late.state.viewport())
+            #expect(early.state.textRows().map(\.text) == ["abc", "", ""])
+        }
+        #expect(prefix.state.columns == 6)
+        #expect(root.export() == "\n\n")
+    }
+
+    @Test
+    func aPendingCursorMoveUsesTheWidthAtCompletion() throws {
+        let start = try running()
+        let pending = start.replay([.output(Array("abcde\u{1b}[1;5".utf8))])
+        let narrow = LiveObservation.resize(try #require(LiveSize(columns: 4, rows: 2)))
+        let finish = LiveObservation.output(Array("HX\u{1b}[6n".utf8))
+        // At four columns, column five is clamped to the last cell.
+        let early = pending.state.replay([narrow, finish])
+        #expect(early.state.export() == "abcXe\n")
+        #expect(early.effects == [[], [.reply(Array("\u{1b}[1;4R".utf8))]])
+        let late = pending.state.replay([finish, narrow])
+        #expect(late.state.export() == "abcdX\n")
+        #expect(late.effects == [[.reply(Array("\u{1b}[1;6R".utf8))], []])
+        #expect(pending.state.export() == "abcde\n\n")
+    }
+
+    @Test
+    func everySplitAgreesWithIndependentReplyAndDisplayPredictions() throws {
+        let start = try running()
+        let bytes = Array("a好\u{1b}[6n\u{1b}]0;done\u{7}".utf8)
+        let reply = LiveEffect.reply(Array("\u{1b}[1;4R".utf8))
+        let ready = "a好\u{1b}[6n".utf8.count
+        for cut in 0...bytes.count {
+            let run = start.replay([.output(Array(bytes[..<cut])), .output(Array(bytes[cut...]))])
+            let expected: [LiveEffect] = [reply, .title("done")]
+            let complete = cut == bytes.count ? 2 : (cut >= ready ? 1 : 0)
+            #expect(
+                run.effects == [
+                    Array(expected.prefix(complete)), Array(expected.dropFirst(complete)),
+                ])
+            #expect(run.state.export() == "a好\n\n")
+            #expect(run.state.cursor?.column == 3)
+        }
+    }
+
+    @Test
+    func admissionBelongsToTheHostAndEchoIsAnIndependentObservation() throws {
+        let start = try running()
+        let old = start.replay([.output(Array("one\r\ntwo\r\nthree".utf8)), .scroll(by: 1)])
+        let key = LiveObservation.input([120], admitted: true)
+        let refused = old.state.replay([.input([120], admitted: false)])
+        let accepted = old.state.replay([key, key])
+        #expect(refused.effects == [[.input([120])]])
+        #expect(accepted.effects == [[.input([120])], [.input([120])]])
+        #expect(refused.state.scrolledBack == 1)
+        #expect(accepted.state.scrolledBack == 0)
+        #expect(accepted.state.export() == "one\ntwo\nthree\n")
+        let echoed = accepted.state.replay([.output([120]), .clearHistory])
+        #expect(echoed.effects == [[], []])
+        #expect(echoed.state.export() == "two\nthreex\n")
+        #expect(old.state.historyCount == 1)
+        #expect(old.state.scrolledBack == 1)
+    }
+
+    @Test
+    func onlyClosingRetiresTheReading() throws {
+        let initial = try running()
+        var ended = initial.replay([
+            .output(Array("old\r\nmid\r\nnew".utf8)), .scroll(by: 1),
+        ]).state
+        try #require(ended.end(.exited(0)) == true)
+        var closed = ended
+        try #require(closed.close() == true)
+        let follow = LiveObservation.scroll(by: .min)
+        #expect(ended.replay([follow]).state.scrolledBack == 0)
+        #expect(closed.replay([follow]).state.scrolledBack == 1)
+        #expect(ended.replay([.clearHistory]).state.export() == "mid\nnew\n")
+        #expect(closed.replay([.clearHistory]).state.export() == "old\nmid\nnew\n")
+    }
+
+    @Test
+    func endedSessionDeclinesLateBytesAndInput() throws {
+        var ended = try running()
+        try #require(ended.end(.exited(0)) == true)
+        let run = ended.replay([
+            .output([7]), .input([13], admitted: true), .input([], admitted: false),
+        ])
+        #expect(run.effects == [[], [], []])
+        #expect(run.state.phase == .ended(.exited(0)))
+        #expect(run.state.export() == "\n\n")
+    }
+}

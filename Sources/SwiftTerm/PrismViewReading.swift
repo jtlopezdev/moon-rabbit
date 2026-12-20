@@ -1,0 +1,176 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+/// Remove only the layout separators at soft wraps. A selection containing
+/// just such a separator is empty, distinct from no active selection.
+struct PrismViewReading {
+    let text: NSString
+    private let separators: [Int]
+    private let starts: [Int]
+
+    init(_ string: String, joins: [Bool]) {
+        var hidden = [Int]()
+        var lines = [0]
+        var row = 0
+        var value = ""
+        var offset = 0
+        for line in string.split(separator: "\n", omittingEmptySubsequences: false) {
+            if row > 0 {
+                if joins.indices.contains(row), joins[row] {
+                    hidden.append(offset + hidden.count)
+                } else {
+                    value += "\n"
+                    offset += 1
+                    lines.append(offset)
+                }
+            }
+            value += line
+            offset += line.utf16.count
+            row += 1
+        }
+        separators = hidden
+        starts = lines
+        text = value as NSString
+    }
+
+    func logical(_ range: NSRange) -> NSRange {
+        guard range.location != NSNotFound else { return range }
+        let before = separators.prefix { $0 < range.location }.count
+        let through = separators.prefix { $0 < NSMaxRange(range) }.count
+        return NSRange(location: range.location - before, length: range.length + before - through)
+    }
+
+    // At a wrap, the start belongs to the following row and the end to the
+    // previous one. Empty ranges map to the next insertion position.
+    func physical(_ range: NSRange) -> NSRange? {
+        guard isValid(range) else { return nil }
+        var start = range.location
+        var end = NSMaxRange(range)
+        for separator in separators {
+            if separator <= start { start += 1 }
+            if separator < end { end += 1 }
+        }
+        return NSRange(location: start, length: max(0, end - start))
+    }
+
+    func line(for index: Int) -> Int {
+        guard index <= text.length else { return NSNotFound }
+        return starts.lastIndex { $0 <= index } ?? NSNotFound
+    }
+
+    func range(forLine line: Int) -> NSRange {
+        guard starts.indices.contains(line) else { return Self.missing }
+        let end = starts.indices.contains(line + 1) ? starts[line + 1] : text.length
+        return NSRange(location: starts[line], length: end - starts[line])
+    }
+
+    static let missing = NSRange(location: NSNotFound, length: 0)
+
+    private func isValid(_ range: NSRange) -> Bool {
+        range.location >= 0 && range.location <= text.length && range.length >= 0
+            && range.length <= text.length - range.location
+    }
+
+    func string(in range: NSRange) -> String? {
+        guard isValid(range) else { return nil }
+        return text.substring(with: range)
+    }
+
+    func attributed(_ string: NSAttributedString, in range: NSRange) -> NSAttributedString? {
+        guard let layout = physical(range), NSMaxRange(layout) <= string.length else { return nil }
+        let result = NSMutableAttributedString(
+            attributedString: string.attributedSubstring(from: layout))
+        for separator in separators.reversed() where NSLocationInRange(separator, layout) {
+            result.deleteCharacters(in: NSRange(location: separator - layout.location, length: 1))
+        }
+        return result
+    }
+}
+
+extension PrismTerminalView {
+    private var reading: PrismViewReading { PrismViewReading(string, joins: joins) }
+
+    // NSTextView normally exposes no descendants, even while the Find field
+    // and its feedback advertise this text view as their accessibility parent.
+    override func accessibilityChildren() -> [Any]? {
+        let bars = subviews.filter { $0 is TerminalFindControls && !$0.isHidden }
+        return NSAccessibility.unignoredChildren(from: bars)
+    }
+
+    var selectedPlainText: String? {
+        let sample = reading
+        let parts = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+            .compactMap { sample.string(in: sample.logical($0)) }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    override func accessibilityValue() -> String? { reading.text as String }
+    override func accessibilityNumberOfCharacters() -> Int { reading.text.length }
+    override func accessibilityVisibleCharacterRange() -> NSRange {
+        NSRange(location: 0, length: reading.text.length)
+    }
+    override func accessibilitySelectedText() -> String? { selectedPlainText }
+    override func accessibilitySelectedTextRange() -> NSRange { reading.logical(selectedRange()) }
+    override func accessibilitySelectedTextRanges() -> [NSValue]? {
+        let sample = reading
+        return selectedRanges.map { NSValue(range: sample.logical($0.rangeValue)) }
+    }
+    override func accessibilityString(for range: NSRange) -> String? {
+        reading.string(in: range)
+    }
+
+    override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        guard let layout = reading.physical(range) else { return }
+        setSelectedRange(layout)
+    }
+
+    override func setAccessibilitySelectedTextRanges(_ ranges: [NSValue]?) {
+        guard let ranges, !ranges.isEmpty else { return }
+        let sample = reading
+        let layout = ranges.compactMap { sample.physical($0.rangeValue) }
+        guard layout.count == ranges.count else { return }
+        selectedRanges = layout.map { NSValue(range: $0) }
+    }
+
+    override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+        reading.attributed(attributedString(), in: range)
+    }
+
+    override func accessibilityRTF(for range: NSRange) -> Data? {
+        guard let text = accessibilityAttributedString(for: range) else { return nil }
+        return text.rtf(from: NSRange(location: 0, length: text.length), documentAttributes: [:])
+    }
+
+    override func accessibilityStyleRange(for index: Int) -> NSRange {
+        let sample = reading
+        guard let layout = sample.physical(NSRange(location: index, length: 1)) else {
+            return PrismViewReading.missing
+        }
+        return sample.logical(super.accessibilityStyleRange(for: layout.location))
+    }
+
+    override func accessibilityInsertionPointLineNumber() -> Int {
+        let sample = reading
+        return sample.line(for: sample.logical(selectedRange()).location)
+    }
+
+    override func accessibilityRange(forLine line: Int) -> NSRange { reading.range(forLine: line) }
+    override func accessibilityLine(for index: Int) -> Int { reading.line(for: index) }
+
+    override func accessibilityRange(for index: Int) -> NSRange {
+        let text = reading.text
+        guard index >= 0, index < text.length else { return PrismViewReading.missing }
+        return text.rangeOfComposedCharacterSequence(at: index)
+    }
+
+    override func accessibilityFrame(for range: NSRange) -> NSRect {
+        guard let layout = reading.physical(range) else { return .zero }
+        return super.accessibilityFrame(for: layout)
+    }
+
+    override func accessibilityRange(for point: NSPoint) -> NSRange {
+        reading.logical(super.accessibilityRange(for: point))
+    }
+}

@@ -46,6 +46,28 @@ struct LivePage: Sendable {
         visibleRows(back: back).map { physicalRow(at: $0).visible(columns) }
     }
 
+    func viewportJoins(back: Int) -> [Bool] {
+        visibleRows(back: back).map { physicalRow(at: $0).joined }
+    }
+
+    func viewportClips(back: Int) -> [LiveRowClip] {
+        let visible = visibleRows(back: back)
+        let below = visible.upperBound
+        let continues = below < historyCount + rows && physicalRow(at: below).joined
+        var previousHidden = true
+        return visible.map { index in
+            let line = physicalRow(at: index)
+            let start = line.origin == .detached || (line.joined && previousHidden)
+            previousHidden = line.cells.count > columns
+            let end = previousHidden || (index + 1 == below && continues)
+            return (start, end)
+        }
+    }
+
+    func textRows() -> [LiveTextRow] {
+        (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
+    }
+
     func captureViewport(back: Int, byteLimit: Int) -> ReadingCapture {
         let sample = visibleRows(back: back).lazy.map { index in
             physicalRow(at: index).reading(columns)
@@ -102,7 +124,7 @@ struct LivePage: Sendable {
         } else {
             return
         }
-        lines[row].joined = joined
+        if joined { lines[row].origin = .wrapped } else { lines[row].detach() }
         occupy(row)
     }
 
@@ -144,11 +166,11 @@ struct LivePage: Sendable {
             lines.insert(contentsOf: blanks, at: bottom + 1 - amount)
         } else {
             lines.removeSubrange((bottom + 1 - amount)...bottom)
-            if amount < size { lines[start].joined = false }
+            if amount < size { lines[start].detach() }
             lines.insert(contentsOf: blanks, at: start)
         }
-        if !keep { lines[start].joined = false }
-        if bottom + 1 < rows { lines[bottom + 1].joined = false }
+        if !keep { lines[start].detach() }
+        if bottom + 1 < rows { lines[bottom + 1].detach() }
         occupy(bottom)
     }
 }

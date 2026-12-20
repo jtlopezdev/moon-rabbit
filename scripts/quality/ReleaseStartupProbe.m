@@ -114,6 +114,12 @@ static BOOL hasTerminalWindow(NSApplication *application) {
     for (NSWindow *window in application.windows) {
         if (window.isVisible && [window.title isEqualToString:@"Moon Rabbit startup fixture"] &&
             [window.firstResponder conformsToProtocol:@protocol(NSTextInputClient)]) {
+            // A linked engine alone cannot identify the session handling the fixture.
+            NSString *responder = NSStringFromClass(window.firstResponder.class);
+            if (![responder isEqualToString:@"MoonRabbit.PrismTerminalView"]) {
+                fprintf(stderr, "Expected Moon Prism at startup, found %s.\n", responder.UTF8String);
+                exit(1);
+            }
             return YES;
         }
     }
@@ -139,14 +145,14 @@ static void checkVariant(NSMenu *menu, StartupDefaults *defaults) {
             fprintf(stderr, "Expected Copy Activity, no update feed or command and no theme migration.\n");
             exit(1);
         }
-        fprintf(stderr, "Experimental startup confirmed Copy Activity and isolated preferences.\n");
+        fprintf(stderr, "Experimental startup confirmed Moon Prism, Copy Activity and isolated preferences.\n");
     } else {
         if (![identity isEqualToString:releaseID] || updates != (feed.length > 0) || activity ||
             !defaults.readLegacyDomain || ![theme isEqualToString:legacyTheme]) {
             fprintf(stderr, "Expected regular identity, update menu matching feed and legacy theme.\n");
             exit(1);
         }
-        fprintf(stderr, "Release startup confirmed the app menu and terminal window.\n");
+        fprintf(stderr, "Release startup confirmed the app menu and Moon Prism terminal window.\n");
     }
 }
 

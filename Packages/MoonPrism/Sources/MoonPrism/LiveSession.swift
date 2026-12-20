@@ -19,7 +19,11 @@ public enum LiveEffect: Sendable, Equatable {
     case reply([UInt8])
     case title(String)
     case bell
-    case report(code: Int, text: String)
+    case report(LiveReport)
+
+    public static func report(code: Int, text: String) -> Self {
+        .report(.text(code: code, text: text))
+    }
 }
 
 public enum LiveEnd: Sendable, Equatable {
@@ -33,6 +37,14 @@ public enum LivePhase: Sendable, Equatable {
     case ended(LiveEnd)
     case closed
 }
+
+/// The physical row's visible text, its unwritten suffix in columns and
+/// whether it continues the previous row or starts with a wide glyph.
+/// Concealed text is masked.
+public typealias LiveTextRow = (text: String, unused: Int, joined: Bool, startsWide: Bool)
+
+/// Edges where a visible fragment may be missing adjacent text.
+public typealias LiveRowClip = (start: Bool, end: Bool)
 
 /// An ordered continuation for one child. Copies have no connection to that child.
 public struct LiveSession: Sendable {
@@ -61,6 +73,14 @@ public struct LiveSession: Sendable {
     }
 
     public func viewport() -> [[LiveCell]] { terminal.page.viewport(back: offset) }
+
+    public var viewportJoins: [Bool] { terminal.page.viewportJoins(back: offset) }
+
+    /// Includes deleted predecessors, hidden columns and offscreen continuations.
+    public var viewportClips: [LiveRowClip] { terminal.page.viewportClips(back: offset) }
+
+    /// Sample the active page including history, excluding hidden columns.
+    public func textRows() -> [LiveTextRow] { terminal.page.textRows() }
 
     public func captureViewport(byteLimit: Int) -> ReadingCapture {
         guard phase != .closed else { return .unavailable }
@@ -115,10 +135,12 @@ public struct LiveSession: Sendable {
     }
 
     public mutating func scroll(by lines: Int) {
+        guard phase != .closed else { return }
         offset += min(max(lines, -offset), historyCount - offset)
     }
 
     public mutating func clearHistory() {
+        guard phase != .closed else { return }
         terminal.page.eraseDisplay(3)
         offset = 0
     }

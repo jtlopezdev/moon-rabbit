@@ -41,18 +41,19 @@ struct LiveTerminal: Sendable {
         case .escape(let code): escape(code)
         case .csi(let prefix, let parameters, let final):
             return command(LiveCommand(prefix: prefix, parameters: parameters, final: final))
-        case .osc(let code, let text, let bell): return report(code, text, bell: bell)
+        case .osc(let packet, let bell): return report(packet, bell: bell)
         }
         return nil
     }
 
-    private mutating func report(_ code: Int, _ text: String, bell: Bool) -> LiveEffect? {
-        switch code {
-        case 0, 2: return .title(text)
-        case 133: return promptBoundary(text)
-        case 7501 where text == "?":
+    private mutating func report(_ packet: LiveReport, bell: Bool) -> LiveEffect? {
+        switch packet {
+        case .text(0, let text), .text(2, let text): return .title(text)
+        case .text(133, let text): return promptBoundary(text)
+        case .text(7501, "?"):
             return .reply(Array(("\u{1b}]7501;?" + (bell ? "\u{7}" : "\u{1b}\\")).utf8))
-        case 9, 99, 777, 7501: return .report(code: code, text: text)
+        case .text(9, _), .text(52, _), .text(777, _), .text(7501, _), .kittyNotification:
+            return .report(packet)
         default: return nil
         }
     }

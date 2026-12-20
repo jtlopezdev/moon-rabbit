@@ -34,7 +34,7 @@ extension LiveToken {
         return .csi(prefix: prefix, parameters: parameters, final: final)
     }
 
-    private static func number(_ digits: ArraySlice<UInt8>) -> Int? {
+    static func number(_ digits: ArraySlice<UInt8>) -> Int? {
         var value = 0
         for byte in digits {
             guard (48...57).contains(byte) else { return nil }

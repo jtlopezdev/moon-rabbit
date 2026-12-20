@@ -1,12 +1,23 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
+/// OSC 99 can split text between frames. Its host assembly needs the raw
+/// prefix, including the first byte beyond its 1,024 + 1 + 4,096 byte bound.
+public enum LiveReport: Sendable, Equatable {
+    case text(code: Int, text: String)
+    case kittyNotification([UInt8])
+}
+
 enum LiveToken: Sendable, Equatable {
     case print(Unicode.Scalar)
     case control(UInt8)
     case escape(UInt8)
     case csi(prefix: UInt8?, parameters: [Int], final: UInt8)
-    case osc(code: Int, text: String, bell: Bool)
+    case osc(LiveReport, bell: Bool)
+
+    static func osc(code: Int, text: String, bell: Bool) -> Self {
+        .osc(.text(code: code, text: text), bell: bell)
+    }
 }
 
 /// Owns the incomplete instruction between reads. Neither a resize nor a
@@ -21,6 +32,7 @@ struct LiveParser: Sendable {
     // nil means discard to the terminator. The rest of a rejected string
     // must never be reinterpreted as text or delivered as another command.
     private var payload: [UInt8]?
+    private var kitty = false
     private var openStrings = [UInt8]()
     private var escaped = false
 
@@ -115,10 +127,24 @@ struct LiveParser: Sendable {
         }
         escaped = byte == 27
         if escaped { return [] }
-        // Validate control characters against the completed command's grammar.
-        if payload?.count == 4096 { payload = nil }
-        payload?.append(byte)
+        collect(byte)
         return []
+    }
+
+    private mutating func collect(_ byte: UInt8) {
+        guard let count = payload?.count else { return }
+        if kitty {
+            // One byte past the longest metadata, separator and encoded field
+            // makes overflow observable without retaining the rest of the frame.
+            if count < 1_024 + 1 + 4_096 + 1 { payload?.append(byte) }
+        } else if count == 4096 {
+            payload = nil
+        } else if byte == 59, let payload, LiveToken.number(payload[...]) == 99 {
+            kitty = true
+            self.payload = []
+        } else {
+            payload?.append(byte)
+        }
     }
 
     private mutating func checkNestedString(_ byte: UInt8) {
@@ -134,9 +160,13 @@ struct LiveParser: Sendable {
         openStrings.removeLast()
         guard openStrings.isEmpty else { return [] }
         phase = .ground
-        defer { payload = nil }
-        guard let payload, let token = LiveToken.operatingSystemCommand(payload, bell: bell)
-        else { return [] }
+        defer {
+            payload = nil
+            kitty = false
+        }
+        guard let payload else { return [] }
+        if kitty { return [.osc(.kittyNotification(payload), bell: bell)] }
+        guard let token = LiveToken.operatingSystemCommand(payload, bell: bell) else { return [] }
         return [token]
     }
 }

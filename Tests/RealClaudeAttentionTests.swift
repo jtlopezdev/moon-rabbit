@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
@@ -31,9 +30,9 @@ extension TerminalWindowTests {
     private func launchClaude(_ launcher: String, in claude: TerminalWindowController) async throws
     {
         let command = agentSmokeShellCommand(launcher)
-        claude.terminal.send(txt: command + "\r")
+        claude.prism.sendText(command + "\r")
         try await waitForAgentSmoke("Claude to negotiate program status", in: claude) {
-            claude.terminal.sessionStatuses.contains {
+            claude.prism.sessionStatuses.contains {
                 $0.app == "claude-code" && $0.state == .idle
             }
                 && agentSmokeTranscript(claude).contains("Claude Code")
@@ -54,7 +53,7 @@ extension TerminalWindowTests {
         try await waitForAgentSmoke(
             "Claude to display its question in the background tab", in: claude
         ) {
-            claude.terminal.sessionStatuses.contains {
+            claude.prism.sessionStatuses.contains {
                 $0.app == "claude-code" && $0.state == .blocked
             } && agentSmokeTranscript(claude).contains("Choose a fixture color.")
                 && agentSmokeTranscript(claude).contains("Enter to select")
@@ -67,15 +66,15 @@ extension TerminalWindowTests {
         let window = try #require(claude.window)
         try app.press("U", keyCode: UInt16(kVK_ANSI_U), in: other, modifiers: [.command, .shift])
         try await waitFor("the shortcut to focus Claude’s terminal") {
-            other.tabGroup?.selectedWindow === window && window.firstResponder === claude.terminal
+            other.tabGroup?.selectedWindow === window && window.firstResponder === claude.prism
         }
         // Claude Code 2.1.337 briefly ignores keys after rendering the question.
         try await Task.sleep(for: .seconds(1))
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.prism)
         try await waitForAgentSmoke("Claude to acknowledge the selected answer", in: claude) {
             !claude.needsInput
                 && agentSmokeTranscript(claude).contains("Claude fixture accepted Blue.")
-                && claude.terminal.sessionStatuses.contains {
+                && claude.prism.sessionStatuses.contains {
                     $0.app == "claude-code" && $0.state == .done
                 }
         }
@@ -86,10 +85,10 @@ extension TerminalWindowTests {
         try await submitClaudeLine("/exit", in: claude, app: app)
         try await waitForAgentSmoke("the original zsh to resume after Claude exits", in: claude) {
             agentSmokeTranscript(claude).contains("Agent shell returned: 0")
-                && claude.terminal.sessionStatuses.isEmpty
+                && claude.prism.sessionStatuses.isEmpty
                 && claude.window?.tab.accessoryView == nil
         }
-        claude.terminal.send(txt: #"printf '%s-%s\n' 'shell' 'responsive'"# + "\r")
+        claude.prism.sendText(#"printf '%s-%s\n' 'shell' 'responsive'"# + "\r")
         try await waitForAgentSmoke("zsh to execute another command", in: claude) {
             agentSmokeTranscript(claude).contains("shell-responsive")
         }
@@ -98,10 +97,10 @@ extension TerminalWindowTests {
     private func submitClaudeLine(
         _ text: String, in claude: TerminalWindowController, app: AppFixture
     ) async throws {
-        claude.terminal.send(txt: text)
+        claude.prism.sendText(text)
         try await waitForAgentSmoke("Claude to show the entered line", in: claude) {
             agentSmokeTranscript(claude).contains(text)
         }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.prism)
     }
 }

@@ -11,8 +11,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-STARTUP_CONFIRMED = "Release startup confirmed the app menu and terminal window."
-EXPERIMENT_CONFIRMED = "Experimental startup confirmed Copy Activity and isolated preferences."
+STARTUP_CONFIRMED = "Release startup confirmed the app menu and Moon Prism terminal window."
+EXPERIMENT_CONFIRMED = "Experimental startup confirmed Moon Prism, Copy Activity and isolated preferences."
 STARTUP_ISOLATED = "Release startup kept workspace preferences in memory."
 QUALITY_SOURCES = Path(__file__).resolve().parent / "quality"
 PROBE_SOURCE = QUALITY_SOURCES / "ReleaseStartupProbe.m"

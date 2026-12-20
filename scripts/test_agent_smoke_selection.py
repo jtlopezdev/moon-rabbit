@@ -43,7 +43,9 @@ class AgentSmokeSelectionTests(unittest.TestCase):
         for changed in (
             "Sources/TerminalMenus.swift",
             "Sources/Policy/TerminalFileDrop.swift",
-            "Sources/SwiftTerm/SystemAppearanceTerminalView.swift",
+            "Sources/SwiftTerm/PrismTerminalView.swift",
+            "Packages/MoonPrism/Package.swift",
+            "Packages/MoonPrism/Sources/MoonPrism/LiveSession.swift",
             "Sources/TerminalFilePromises.swift",
             "Resources/ShellIntegration/zsh/.zshenv",
             "Config/SwiftTermRevision",

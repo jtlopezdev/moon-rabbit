@@ -61,6 +61,14 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
     def test_app_dependency_imports_are_restricted_to_their_owners(self):
         for directory, declaration in (
             ("Sources", "import SwiftTerm"),
+            ("Sources", "import class SwiftTerm.LocalProcess"),
+            ("Sources/SwiftTerm", "import SwiftTerm"),
+            ("Sources/SwiftTerm", "import class SwiftTerm.Terminal"),
+            ("Sources/SwiftTerm", "import class SwiftTerm.LocalProcessTerminalView"),
+            ("Sources/SwiftTerm", "#if DEBUG\nimport class `SwiftTerm`.TerminalView\n#endif"),
+            ("Sources/SwiftTerm", "import struct SwiftTerm.LocalProcess"),
+            ("Sources/SwiftTerm", "import SwiftTerm.LocalProcess"),
+            ("Sources/SwiftTerm", "import class SwiftTerm.Nested.LocalProcess"),
             ("Sources/SwiftTermHelpers", "internal import SwiftTerm"),
             ("Sources/Other", "@preconcurrency import class SwiftTerm.TerminalView"),
             ("Sources", "#if MOON_RABBIT_EXPERIMENTAL\nimport MoonPrism\n#endif"),
@@ -73,8 +81,10 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
 
     def test_import_boundary_accepts_its_owners_and_test_targets(self):
         for directory, filename, declaration in (
-            ("Sources/SwiftTerm", "Fixture.swift", "import SwiftTerm"),
-            ("Sources/SwiftTerm/Nested", "Fixture.swift", "import SwiftTerm"),
+            ("Sources/SwiftTerm", "Fixture.swift", "import class SwiftTerm.LocalProcess"),
+            ("Sources/SwiftTerm/Nested", "Fixture.swift", "import protocol SwiftTerm.LocalProcessDelegate"),
+            ("Sources/SwiftTerm", "Fixture.swift", "import enum SwiftTerm.LocalProcessError"),
+            ("Sources/SwiftTerm", "Fixture.swift", "import enum SwiftTerm.LocalProcessLaunchDirectory"),
             ("Sources/SwiftTerm", "TerminalSelectionCopy.swift", "import MoonPrism"),
             ("Sources/SwiftTerm", "PrismSession.swift", "import MoonPrism"),
             ("Tests", "Fixture.swift", "import MoonPrism"),

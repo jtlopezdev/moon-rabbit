@@ -3,7 +3,6 @@
 
 import AppKit
 import Carbon.HIToolbox
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
@@ -49,8 +48,9 @@ private struct CodexProject {
         let delegate = TerminalApplicationDelegate(
             launchPlan: plan, defaults: AppFixture.isolatedDefaults()
         ) { frame in
-            SwiftTermSession(
-                frame: frame, parentEnvironment: ["HOME": home.path], clipboardPasteboard: board)
+            let session = PrismSession(frame: frame, parentEnvironment: ["HOME": home.path])
+            session.terminal.clipboard = board
+            return session
         }
         let app = AppFixture(unlaunched: delegate)
         delegate.application(app.application, open: [directory])
@@ -58,23 +58,23 @@ private struct CodexProject {
         return app
     }
 
-    func verifyLogin(_ pane: LocalProcessTerminalView) async throws {
+    func verifyLogin(_ pane: PrismTerminalView) async throws {
         try await waitFor("login shell in the Unicode project") { pane.shellPrompt == "shell[0]>" }
-        let record = home.appending(path: "login-\(pane.process.shellPid)")
+        let record = home.appending(path: "login-\(pane.smokeSession.process.shellPid)")
         let login = try String(contentsOf: record, encoding: .utf8)
         try #require(login == "\(directory.path)\n\(home.path)/bin/codex\nlogin-hook\n")
-        try #require(pane.process.directorySample().current == directory.path)
+        try #require(pane.smokeSession.process.directorySample().current == directory.path)
     }
 }
 
 @MainActor
 private struct SiblingDraft {
-    let pane: LocalProcessTerminalView
+    let pane: PrismTerminalView
     let screen: [String]
     let capture: URL
 
     func check() throws {
-        #expect(pane.process.running)
+        #expect(pane.smokeSession.process.running)
         #expect(pane.projectRows == screen)
         #expect(try Data(contentsOf: capture) == Data("echo rabbit".utf8))
     }
@@ -86,7 +86,7 @@ private struct CodexWindow {
     let project: CodexProject
     let controller: TerminalWindowController
     let window: NSWindow
-    let left: LocalProcessTerminalView
+    let left: PrismTerminalView
 
     init(app: AppFixture, project: CodexProject) throws {
         self.app = app
@@ -94,7 +94,7 @@ private struct CodexWindow {
         try #require(app.delegate.controllers.count == 1)
         controller = try #require(app.delegate.controllers.first)
         window = try #require(controller.window)
-        left = controller.terminal
+        left = controller.prism
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -104,7 +104,7 @@ private struct CodexWindow {
         try #require(left.hasScrollbackMarker)
         try type("codex\r", in: left)
         try await waitForAgentSmoke("Codex in the alternate buffer", in: controller) {
-            left.terminalInputStateSnapshot()?.isAlternateBuffer == true
+            left.smokeSession.alternate == true
                 && left.sessionStatuses.contains { $0.app == "codex" && $0.state == .idle }
         }
         try type("/plan ", in: left)
@@ -126,7 +126,8 @@ private struct CodexWindow {
     }
 
     func splitAndTypeDraft() async throws -> SiblingDraft {
-        let right = try app.splitRight(in: controller)
+        try app.press("d", keyCode: 2, in: window)
+        let right = controller.prism
         try await project.verifyLogin(right)
         try type("capture\r", in: right)
         try await waitFor("the sibling's input reader") { right.shows("draft>") }
@@ -175,7 +176,7 @@ private struct CodexWindow {
         try await waitFor("exit command") { left.shows("/exit") }
         try type("\r", in: left)
         try await waitForAgentSmoke("the original shell to resume", in: controller) {
-            left.terminalInputStateSnapshot()?.isAlternateBuffer == false
+            left.smokeSession.alternate == false
                 && left.shellPrompt != nil && left.sessionStatuses.isEmpty
         }
         // The status on the restored command line predates the CLI. Check the fresh prompt.
@@ -203,14 +204,14 @@ private struct CodexWindow {
     }
 
     private func requireFocus(
-        on target: LocalProcessTerminalView, awayFrom other: LocalProcessTerminalView
+        on target: PrismTerminalView, awayFrom other: PrismTerminalView
     ) throws {
-        try #require(controller.terminal === target && window.firstResponder === target)
+        try #require(controller.prism === target && window.firstResponder === target)
         try #require(window.accessibilityFocusedUIElement as? NSView === target)
         try #require(target.isAccessibilityFocused() && !other.isAccessibilityFocused())
     }
 
-    private func type(_ text: String, in pane: LocalProcessTerminalView) throws {
+    private func type(_ text: String, in pane: PrismTerminalView) throws {
         let keys: [Character: Int] = [
             "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D,
             "e": kVK_ANSI_E, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "l": kVK_ANSI_L,
@@ -225,8 +226,8 @@ private struct CodexWindow {
     }
 }
 
-extension LocalProcessTerminalView {
-    fileprivate var projectRows: [String] { visibleRowsText(0..<terminalDimensions.rows) }
+extension PrismTerminalView {
+    fileprivate var projectRows: [String] { string.components(separatedBy: "\n") }
 
     fileprivate var shellPrompt: String? {
         let row = projectRows.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -241,6 +242,7 @@ extension LocalProcessTerminalView {
     }
 
     fileprivate var hasScrollbackMarker: Bool {
-        String(decoding: getBufferAsData(), as: UTF8.self).contains("project-scrollback")
+        String(decoding: smokeSession.scrollbackExportData(), as: UTF8.self).contains(
+            "project-scrollback")
     }
 }

@@ -4,6 +4,8 @@
 import Foundation
 import SwiftTerm
 
+@testable import MoonRabbit
+
 extension SwiftTermSession {
     var hasScrollableHistory: Bool { terminal.canScroll }
     var supportsSemanticHistory: Bool { true }

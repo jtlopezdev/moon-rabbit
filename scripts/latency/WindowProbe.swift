@@ -87,7 +87,12 @@ private final class WindowProbe: NSObject, @preconcurrency SCStreamOutput, SCStr
             let view = window.firstResponder as? NSView
         else { fail("Moon Rabbit has no visible terminal window") }
         self.window = window
-        renderer = view.subviews.contains { $0.layer is CAMetalLayer } ? "Metal" : "Core Graphics"
+        if view is NSTextView {
+            renderer = "AppKit text"
+        } else {
+            renderer =
+                view.subviews.contains { $0.layer is CAMetalLayer } ? "Metal" : "Core Graphics"
+        }
         super.init()
     }
 
@@ -137,7 +142,8 @@ private final class WindowProbe: NSObject, @preconcurrency SCStreamOutput, SCStr
     }
 
     private func startWorkload() {
-        guard let terminal = window.firstResponder as? NSTextInputClient,
+        // The native text view delegates input to a separate composition client.
+        guard let view = window.firstResponder as? NSView, let terminal = view.inputContext?.client,
             let command = environment["MOON_RABBIT_BENCH_COMMAND"]
         else { fail("Missing terminal input or benchmark command") }
         log("Starting PTY workload")

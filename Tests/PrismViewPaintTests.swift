@@ -1,174 +1,172 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#if DEBUG || MOON_RABBIT_EXPERIMENTAL
-    import AppKit
-    import Testing
+import AppKit
+import Testing
 
-    @testable import MoonRabbit
+@testable import MoonRabbit
 
-    extension TerminalWindowTests {
-        @Test
-        func livePrismProjectsReadableColorCombinations() throws {
-            let face = TerminalFontPreference.systemFont
-            for dark in [true, false] {
-                let paint = PrismViewPaint(font: face, theme: .moonRabbit, dark: dark)
-                for index in UInt8.min...UInt8.max {
-                    let glyph = PrismViewCell(
-                        text: "A", foreground: .indexed(index), background: .indexed(index))
-                    let colors = paint.colors(for: glyph)
-                    let ink = try prismSample(colors.text)
-                    let background = try prismSample(colors.backing)
-                    #expect(ink.ratio(against: background) >= TerminalContrast.textMinimum)
-                }
+extension TerminalWindowTests {
+    @Test
+    func livePrismProjectsReadableColorCombinations() throws {
+        let face = TerminalFontPreference.systemFont
+        for dark in [true, false] {
+            let paint = PrismViewPaint(font: face, theme: .moonRabbit, dark: dark)
+            for index in UInt8.min...UInt8.max {
+                let glyph = PrismViewCell(
+                    text: "A", foreground: .indexed(index), background: .indexed(index))
+                let colors = paint.colors(for: glyph)
+                let ink = try prismSample(colors.text)
+                let background = try prismSample(colors.backing)
+                #expect(ink.ratio(against: background) >= TerminalContrast.textMinimum)
             }
-        }
-
-        @Test
-        func livePrismPreservesStylesAcrossRuns() throws {
-            let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 220, height: 160))
-            let decorated = PrismViewCell(
-                text: "R", foreground: .rgb(0, 0, 0), background: .indexed(196), bold: true,
-                italic: true, underline: true, inverse: true)
-            view.show([[PrismViewCell(text: "X"), decorated]], cursor: nil)
-            let text = view.attributedString()
-            #expect(text.string == "XR")
-            #expect(
-                text.attribute(.underlineStyle, at: 1, effectiveRange: nil) as? Int
-                    == NSUnderlineStyle.single.rawValue)
-            let red = try #require(
-                text.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor)
-            #expect(red.usingColorSpace(.sRGB)?.redComponent == 1)
-            #expect(red.usingColorSpace(.sRGB)?.greenComponent == 0)
-        }
-
-        @Test
-        func livePrismDrawsVisibleCursorAndAccessibleText() throws {
-            let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
-            let window = NSWindow(
-                contentRect: view.frame, styleMask: [], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            defer { window.close() }
-            window.contentView = view
-            view.applyTheme(.mercuryMist)
-            for name in [NSAppearance.Name.aqua, .darkAqua] {
-                let requested = try #require(NSAppearance(named: name))
-                window.appearance = requested
-                view.layoutSubtreeIfNeeded()
-                let line = ["M", "", ""].map { PrismViewCell(text: $0) }
-                view.show([line], cursor: (0, 2))
-                #expect(view.accessibilityValue() == "M")
-                let cursor = try prismPixels(in: view)
-                let background = try prismPixel(cursor, x: 40, y: 3)
-                try expectPrismInk(in: cursor, against: background, cell: view.minimumViewportSize)
-                let ink = try prismPixel(cursor, x: Int(view.minimumViewportSize.width), y: 3)
-                #expect(ink.ratio(against: background) >= TerminalContrast.nonTextMinimum)
-                view.show([line], cursor: nil)
-                let hidden = try prismPixels(in: view)
-                let cleared = try prismPixel(hidden, x: Int(view.minimumViewportSize.width), y: 3)
-                #expect(cleared.ratio(against: background) < 1.05)
-            }
-        }
-
-        @Test
-        func livePrismDoesNotSubstituteLaterCellContentsOnCopy() {
-            let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 140))
-            view.show([[PrismViewCell(text: "é")]], cursor: nil)
-            view.selectAll(nil)
-            view.applyTheme(.marsAfterglow)
-            #expect(view.selectedRange().length == 1)
-            view.show([[PrismViewCell(text: "e\u{301}")]], cursor: nil)
-            #expect(view.string.utf8.elementsEqual("e\u{301}".utf8))
-            #expect(view.selectedRange().length == 0)
-        }
-
-        @Test
-        func livePrismRendersTextUnderTheSameGridAsTheCursor() throws {
-            let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 420, height: 220))
-            let line = [
-                PrismViewCell(text: "M"), PrismViewCell(text: "M"), PrismViewCell(text: "A"),
-            ]
-            let full = [
-                PrismViewCell(text: "界", width: 2), PrismViewCell(text: "", width: 0),
-                PrismViewCell(text: "A"),
-            ]
-            view.show([line, full], cursor: nil)
-            let layout = try #require(view.layoutManager)
-            let container = try #require(view.textContainer)
-            layout.ensureLayout(for: container)
-            let normal = layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: 2))
-            let wide = layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: 5))
-            #expect(abs(normal.x - wide.x) < 0.5)
-            #expect(abs(normal.x - view.minimumViewportSize.width) <= 1)
-        }
-
-        @Test
-        func livePrismViewportKeepsTheLastCellInView() throws {
-            let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 515, height: 325))
-            let original = CGRect(x: 0, y: 0, width: 515, height: 325)
-            #expect(view.frame == original)
-            let row = Array(repeating: PrismViewCell(text: "M"), count: view.columns)
-            let screen = Array(repeating: row, count: view.rows)
-            view.show(screen, cursor: (view.rows - 1, view.columns - 1))
-            let layout = try #require(view.layoutManager)
-            let container = try #require(view.textContainer)
-            layout.ensureLayout(for: container)
-            let lines = layout.usedRect(for: container)
-            #expect(view.frame == original)
-            #expect(view.textContainerOrigin == .zero)
-            #expect(lines.maxY <= view.bounds.height)
-            #expect(lines.maxY > view.bounds.height - view.minimumViewportSize.height)
-            #expect(lines.maxX <= view.bounds.width)
-            #expect(lines.maxX > view.bounds.width - view.minimumViewportSize.width / 2)
-            let last = layout.glyphIndexForCharacter(at: view.string.utf16.count - 1)
-            let bottom = layout.lineFragmentRect(forGlyphAt: last, effectiveRange: nil)
-            #expect(bottom.maxY == lines.maxY)
-        }
-
-        @Test
-        func livePrismKeepsUnicodeSeparatorsInsidePhysicalCells() {
-            let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 340, height: 160))
-            let row = [
-                PrismViewCell(text: "A"), PrismViewCell(text: "\u{2028}"),
-                PrismViewCell(text: "\u{2029}"), PrismViewCell(text: "B"),
-            ]
-            view.show([row], cursor: nil)
-            #expect(view.string == "A��B")
-        }
-
-        private func prismPixels(in view: NSView) throws -> NSBitmapImageRep {
-            let pixels = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: pixels)
-            return pixels
-        }
-
-        private func expectPrismInk(
-            in image: NSBitmapImageRep, against background: TerminalContrast,
-            cell: CGSize
-        ) throws {
-            var maximum = 0.0
-            let scale = image.pixelsWide / Int(image.size.width)
-            for y in 0..<Int(cell.height) * scale {
-                for x in 0..<(Int(cell.width) * scale / 2) {
-                    let color = try #require(image.colorAt(x: x, y: y))
-                    maximum = max(maximum, try prismSample(color).ratio(against: background))
-                }
-            }
-            #expect(maximum >= TerminalContrast.textMinimum)
-        }
-
-        private func prismPixel(_ image: NSBitmapImageRep, x: Int, y: Int) throws
-            -> TerminalContrast
-        {
-            let scaled = image.pixelsWide / Int(image.size.width)
-            let color = try #require(image.colorAt(x: x * scaled, y: y * scaled))
-            return try prismSample(color)
-        }
-
-        private func prismSample(_ color: NSColor) throws -> TerminalContrast {
-            let rgb = try #require(color.usingColorSpace(.sRGB))
-            return TerminalContrast(
-                red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)
         }
     }
-#endif
+
+    @Test
+    func livePrismPreservesStylesAcrossRuns() throws {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 220, height: 160))
+        let decorated = PrismViewCell(
+            text: "R", foreground: .rgb(0, 0, 0), background: .indexed(196), bold: true,
+            italic: true, underline: true, inverse: true)
+        view.show([[PrismViewCell(text: "X"), decorated]], cursor: nil)
+        let text = view.attributedString()
+        #expect(text.string == "XR")
+        #expect(
+            text.attribute(.underlineStyle, at: 1, effectiveRange: nil) as? Int
+                == NSUnderlineStyle.single.rawValue)
+        let red = try #require(
+            text.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor)
+        #expect(red.usingColorSpace(.sRGB)?.redComponent == 1)
+        #expect(red.usingColorSpace(.sRGB)?.greenComponent == 0)
+    }
+
+    @Test
+    func livePrismDrawsVisibleCursorAndAccessibleText() throws {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let window = NSWindow(
+            contentRect: view.frame, styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        view.applyTheme(.mercuryMist)
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let requested = try #require(NSAppearance(named: name))
+            window.appearance = requested
+            view.layoutSubtreeIfNeeded()
+            let line = ["M", "", ""].map { PrismViewCell(text: $0) }
+            view.show([line], cursor: (0, 2))
+            #expect(view.accessibilityValue() == "M")
+            let cursor = try prismPixels(in: view)
+            let background = try prismPixel(cursor, x: 40, y: 3)
+            try expectPrismInk(in: cursor, against: background, cell: view.minimumViewportSize)
+            let ink = try prismPixel(cursor, x: Int(view.minimumViewportSize.width), y: 3)
+            #expect(ink.ratio(against: background) >= TerminalContrast.nonTextMinimum)
+            view.show([line], cursor: nil)
+            let hidden = try prismPixels(in: view)
+            let cleared = try prismPixel(hidden, x: Int(view.minimumViewportSize.width), y: 3)
+            #expect(cleared.ratio(against: background) < 1.05)
+        }
+    }
+
+    @Test
+    func livePrismDoesNotSubstituteLaterCellContentsOnCopy() {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 140))
+        view.show([[PrismViewCell(text: "é")]], cursor: nil)
+        view.selectAll(nil)
+        view.applyTheme(.marsAfterglow)
+        #expect(view.selectedRange().length == 1)
+        view.show([[PrismViewCell(text: "e\u{301}")]], cursor: nil)
+        #expect(view.string.utf8.elementsEqual("e\u{301}".utf8))
+        #expect(view.selectedRange().length == 0)
+    }
+
+    @Test
+    func livePrismRendersTextUnderTheSameGridAsTheCursor() throws {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 420, height: 220))
+        let line = [
+            PrismViewCell(text: "M"), PrismViewCell(text: "M"), PrismViewCell(text: "A"),
+        ]
+        let full = [
+            PrismViewCell(text: "界", width: 2), PrismViewCell(text: "", width: 0),
+            PrismViewCell(text: "A"),
+        ]
+        view.show([line, full], cursor: nil)
+        let layout = try #require(view.layoutManager)
+        let container = try #require(view.textContainer)
+        layout.ensureLayout(for: container)
+        let normal = layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: 2))
+        let wide = layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: 5))
+        #expect(abs(normal.x - wide.x) < 0.5)
+        #expect(abs(normal.x - view.minimumViewportSize.width) <= 1)
+    }
+
+    @Test
+    func livePrismViewportKeepsTheLastCellInView() throws {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 515, height: 325))
+        let original = CGRect(x: 0, y: 0, width: 515, height: 325)
+        #expect(view.frame == original)
+        let row = Array(repeating: PrismViewCell(text: "M"), count: view.columns)
+        let screen = Array(repeating: row, count: view.rows)
+        view.show(screen, cursor: (view.rows - 1, view.columns - 1))
+        let layout = try #require(view.layoutManager)
+        let container = try #require(view.textContainer)
+        layout.ensureLayout(for: container)
+        let lines = layout.usedRect(for: container)
+        #expect(view.frame == original)
+        #expect(view.textContainerOrigin == .zero)
+        #expect(lines.maxY <= view.bounds.height)
+        #expect(lines.maxY > view.bounds.height - view.minimumViewportSize.height)
+        #expect(lines.maxX <= view.bounds.width)
+        #expect(lines.maxX > view.bounds.width - view.minimumViewportSize.width / 2)
+        let last = layout.glyphIndexForCharacter(at: view.string.utf16.count - 1)
+        let bottom = layout.lineFragmentRect(forGlyphAt: last, effectiveRange: nil)
+        #expect(bottom.maxY == lines.maxY)
+    }
+
+    @Test
+    func livePrismKeepsUnicodeSeparatorsInsidePhysicalCells() {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 340, height: 160))
+        let row = [
+            PrismViewCell(text: "A"), PrismViewCell(text: "\u{2028}"),
+            PrismViewCell(text: "\u{2029}"), PrismViewCell(text: "B"),
+        ]
+        view.show([row], cursor: nil)
+        #expect(view.string == "A��B")
+    }
+
+    private func prismPixels(in view: NSView) throws -> NSBitmapImageRep {
+        let pixels = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: pixels)
+        return pixels
+    }
+
+    private func expectPrismInk(
+        in image: NSBitmapImageRep, against background: TerminalContrast,
+        cell: CGSize
+    ) throws {
+        var maximum = 0.0
+        let scale = image.pixelsWide / Int(image.size.width)
+        for y in 0..<Int(cell.height) * scale {
+            for x in 0..<(Int(cell.width) * scale / 2) {
+                let color = try #require(image.colorAt(x: x, y: y))
+                maximum = max(maximum, try prismSample(color).ratio(against: background))
+            }
+        }
+        #expect(maximum >= TerminalContrast.textMinimum)
+    }
+
+    private func prismPixel(_ image: NSBitmapImageRep, x: Int, y: Int) throws
+        -> TerminalContrast
+    {
+        let scaled = image.pixelsWide / Int(image.size.width)
+        let color = try #require(image.colorAt(x: x * scaled, y: y * scaled))
+        return try prismSample(color)
+    }
+
+    private func prismSample(_ color: NSColor) throws -> TerminalContrast {
+        let rgb = try #require(color.usingColorSpace(.sRGB))
+        return TerminalContrast(
+            red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)
+    }
+}

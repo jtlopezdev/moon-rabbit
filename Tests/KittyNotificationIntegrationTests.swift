@@ -59,14 +59,22 @@ extension TerminalWindowTests {
                 "paneID"] as? String)
     }
 
-    @Test
-    func oversizedKittyFrameSuppressesItsMatchingCompletionAndRecovers() async throws {
-        let app = AppFixture(kittyNotificationShell)
+    @Test(arguments: [true, false])
+    func oversizedKittyFrameSuppressesItsMatchingCompletionAndRecovers(mainline: Bool) async throws
+    {
+        let app =
+            mainline
+            ? AppFixture(kittyNotificationShell, makeSession: startupSession)
+            : AppFixture(kittyNotificationShell)
         defer { app.close() }
         let probe = NotificationProbe()
         probe.install(in: app)
         let controller = try #require(app.delegate.controllers.first)
-        controller.terminal.send(txt: "oversized\n")
+        if mainline {
+            controller.prism.sendText("oversized\n")
+        } else {
+            controller.terminal.send(txt: "oversized\n")
+        }
         try await expectKittyFence("Oversize fence", observedBy: probe)
         #expect(probe.posted.map(\.content.title).sorted() == ["Next message", "Terminal"])
     }

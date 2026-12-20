@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Darwin
-import SwiftTerm
 import Synchronization
+
+import class SwiftTerm.LocalProcess
 
 // forkpty returns before the child's initial exec. Start observing replacements
 // when a launched program produces output, and check for startup execs at close.

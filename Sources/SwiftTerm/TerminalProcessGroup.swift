@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Darwin
-import SwiftTerm
+
+import class SwiftTerm.LocalProcess
+import enum SwiftTerm.LocalProcessLaunchDirectory
 
 extension TerminalForegroundJob {
     var hasExited: Bool {

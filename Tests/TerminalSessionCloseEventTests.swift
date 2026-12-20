@@ -84,8 +84,8 @@ extension TerminalWindowTests {
                 ProgramStatus(id: "prompt", state: .blocked, isAcknowledged: false),
             ]
         } else {
-            let terminal = try #require(session.view as? LocalProcessTerminalView)
-            terminal.send(txt: "done-with-blocked-child\n")
+            let prism = try #require(session as? PrismSession)
+            try #require(prism.send(Array("done-with-blocked-child\n".utf8)))
         }
         try await waitFor("the child's two attention episodes") {
             session.attentionEpisodes.count == 2

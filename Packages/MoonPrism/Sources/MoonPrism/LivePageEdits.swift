@@ -72,13 +72,14 @@ extension LivePage {
         case 2: lines[row].cells = []
         default: return
         }
+        if lines[row].cells.isEmpty { lines[row].origin = .independent }
         breakAfter(row)
     }
 
     private mutating func breakAfter(_ index: Int) {
         occupy(index)
         interrupt()
-        if index + 1 < rows { lines[index + 1].joined = false }
+        if index + 1 < rows { lines[index + 1].detach() }
     }
 
     mutating func eraseDisplay(_ mode: Int) {
@@ -87,7 +88,7 @@ extension LivePage {
             eraseLine(mode)
             let range = mode == 0 ? (row + 1)..<rows : 0..<row
             lines.replaceSubrange(range, with: repeatElement(LiveRowGrid(), count: range.count))
-            if mode == 0 { unused = rows - row - 1 } else { lines[row].joined = false }
+            if mode == 0 { unused = rows - row - 1 } else { lines[row].detach() }
         case 2:
             lines = Array(repeating: LiveRowGrid(), count: rows)
             unused = rows - 1
@@ -95,7 +96,7 @@ extension LivePage {
         default:
             guard mode == 3 else { return }
             retained = LivePageHistory(limit: retained.limit)
-            lines[0].joined = false
+            lines[0].detach()
         }
     }
 }

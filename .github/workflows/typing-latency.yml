@@ -12,7 +12,9 @@ on:
       - '.github/workflows/typing-latency.yml'
       - 'scripts/check-release-coverage'
       - 'scripts/latency/**'
-      - 'Sources/SwiftTerm/SwiftTermSession.swift'
+      - 'Sources/SwiftTerm/**'
+      - 'Packages/MoonPrism/Package.swift'
+      - 'Packages/MoonPrism/Sources/**'
       - 'Config/SwiftTerm*'
 
 permissions:

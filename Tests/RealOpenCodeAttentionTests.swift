@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
@@ -32,7 +31,7 @@ extension TerminalWindowTests {
     private func launchOpenCode(_ launcher: String, in controller: TerminalWindowController)
         async throws
     {
-        controller.terminal.send(txt: agentSmokeShellCommand(launcher) + "\r")
+        controller.prism.sendText(agentSmokeShellCommand(launcher) + "\r")
         try await waitForAgentSmoke(
             "OpenCode to show its fixture model and report idle", in: controller
         ) {
@@ -46,11 +45,11 @@ extension TerminalWindowTests {
         app: AppFixture
     ) async throws {
         let prompt = "Ask the fixture color question."
-        controller.terminal.send(txt: "\u{1B}[200~" + prompt + "\u{1B}[201~")
+        controller.prism.sendText("\u{1B}[200~" + prompt + "\u{1B}[201~")
         try await waitForAgentSmoke("OpenCode to show the prompt", in: controller) {
             agentSmokeTranscript(controller).contains(prompt)
         }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.prism)
         try await app.selectOtherNativeTab(other)
         try await waitForAgentSmoke("the background turn to start", in: controller) {
             openCodeRootStatus(in: controller) == .working
@@ -73,9 +72,9 @@ extension TerminalWindowTests {
         try app.press("U", keyCode: UInt16(kVK_ANSI_U), in: other, modifiers: [.command, .shift])
         try await waitFor("the shortcut to focus OpenCode’s terminal") {
             other.tabGroup?.selectedWindow === window
-                && window.firstResponder === controller.terminal
+                && window.firstResponder === controller.prism
         }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.terminal)
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.prism)
         try await waitForAgentSmoke(
             "OpenCode to show the accepted answer and return to idle", in: controller
         ) {
@@ -87,15 +86,15 @@ extension TerminalWindowTests {
     private func exitOpenCode(in controller: TerminalWindowController, app: AppFixture) async throws
     {
         try app.type(
-            "\u{04}", keyCode: UInt16(kVK_ANSI_D), in: controller.terminal, modifiers: .control)
+            "\u{04}", keyCode: UInt16(kVK_ANSI_D), in: controller.prism, modifiers: .control)
         try await waitForAgentSmoke(
             "the original zsh to resume after OpenCode exits", in: controller
         ) {
             agentSmokeTranscript(controller).contains("Agent shell returned: 0")
-                && controller.terminal.sessionStatuses.isEmpty
+                && controller.prism.sessionStatuses.isEmpty
                 && controller.window?.tab.accessoryView == nil
         }
-        controller.terminal.send(txt: #"printf '%s-%s\n' 'shell' 'responsive'"# + "\r")
+        controller.prism.sendText(#"printf '%s-%s\n' 'shell' 'responsive'"# + "\r")
         try await waitForAgentSmoke("zsh to execute another command", in: controller) {
             agentSmokeTranscript(controller).contains("shell-responsive")
         }
@@ -103,6 +102,6 @@ extension TerminalWindowTests {
 
     private func openCodeRootStatus(in controller: TerminalWindowController) -> ProgramStatus.State?
     {
-        controller.terminal.sessionStatuses.first { $0.id.isEmpty && $0.app == "opencode" }?.state
+        controller.prism.sessionStatuses.first { $0.id.isEmpty && $0.app == "opencode" }?.state
     }
 }

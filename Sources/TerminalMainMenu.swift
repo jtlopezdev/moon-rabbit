@@ -164,7 +164,7 @@ private final class TerminalMainMenu: NSMenu {
             let windowNumber = event.windowNumber
             let canNavigatePrompt = self.canNavigatePrompt
             // NSMenu can claim the key even when the corresponding item is unavailable.
-            // AppKit and SwiftTerm check application key equivalents on the main thread.
+            // AppKit checks application key equivalents on the main thread.
             guard MainActor.assumeIsolated({ canNavigatePrompt(windowNumber) }) else {
                 return false
             }

@@ -81,6 +81,14 @@ class ReleaseStartupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
             self.run_fixture()
 
+    def test_earlier_probes_without_an_engine_observation_cannot_pass(self):
+        for marker, experimental in (
+            ("Release startup confirmed the app menu and terminal window.", False),
+            ("Experimental startup confirmed Copy Activity and isolated preferences.", True),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
+                self.run_fixture(f"{marker}\n{STARTUP_ISOLATED}\n", experimental=experimental)
+
     def test_a_confirmation_followed_by_failure_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_fixture(f"{STARTUP_CONFIRMED}\n", returncode=1)

@@ -182,7 +182,7 @@ SWIFT
 
 check_host() {
     local path host=() flags
-    echo '==> Compile the app without SwiftTerm'
+    echo '==> Compile the app host without Moon Prism or SwiftTerm'
     while IFS= read -r -d '' path; do
         case "$path" in
             Sources/SwiftTerm/*) ;;
@@ -212,11 +212,11 @@ SWIFT
     check_log "$results/host-debug.log" xcrun swiftc "${flags[@]}" -D DEBUG
     check_log "$results/host-experimental.log" xcrun swiftc "${flags[@]}" -D MOON_RABBIT_EXPERIMENTAL
     check_log "$results/host-accessibility.log" xcrun swiftc "${flags[@]}" -D MOON_RABBIT_ACCESSIBILITY_TESTS
-    printf 'func misplacedView() -> SystemAppearanceTerminalView? { nil }\n' > "$results/BadHost.swift"
+    printf 'func misplacedView() -> PrismTerminalView? { nil }\n' > "$results/BadHost.swift"
     if xcrun swiftc "${flags[@]}" "$results/BadHost.swift" > "$results/bad-host.log" 2>&1; then
         fail "The host compiled with an adapter-only view."
     fi
-    grep -Fq "cannot find type 'SystemAppearanceTerminalView' in scope" "$results/bad-host.log" ||
+    grep -Fq "cannot find type 'PrismTerminalView' in scope" "$results/bad-host.log" ||
         fail "Host compilation did not diagnose a dependency on the terminal adapter."
 }
 
@@ -234,6 +234,7 @@ check_debug() {
     check_host
     debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
     check_bundle_identifier "$debug_info" local.moonrabbit.debug
+    bash scripts/check-prism-linkage "${debug_info%/*}/MacOS/Moon Rabbit" Debug "$results/debug-prism.log"
     if "$retain_debug_build"; then
         debug_test_runs=("$products"/MoonRabbit_*.xctestrun)
         [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
@@ -295,6 +296,9 @@ build_accessibility() {
     mkdir "$directory"
     echo '==> Build and discover accessibility UI tests'
     check_log "$results/accessibility-build.log" xcodebuild "${audit_options[@]}" build-for-testing
+    bash scripts/check-prism-linkage \
+        "$products/Accessibility/Moon Rabbit Accessibility.app/Contents/MacOS/Moon Rabbit Accessibility" \
+        Accessibility "$results/accessibility-prism.log"
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
         stamp="$products/Accessibility/Moon Rabbit Accessibility.app/Contents/Resources/MoonRabbitBuildRevision.txt"
         [[ -n "${GITHUB_SHA:-}" && -f "$stamp" && "$(<"$stamp")" == "$GITHUB_SHA" ]] ||
@@ -418,8 +422,8 @@ test_optimized() {
     check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
     bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
     bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
-    if [[ "$configuration" == Experimental ]]; then
-        cat >> "$prefix-test-selection" <<'TESTS'
+    # Verify the mainline session and pane behavior in both optimized hosts.
+    cat >> "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/prismRepliesInOrderAndDrainsFinalOutput()
 MoonRabbitTests/TerminalWindowTests/prismTTYDeliveryThroughTheFirstResponder()
 MoonRabbitTests/TerminalWindowTests/prismResizeChangesTheActualChildAndItsNextReply()
@@ -429,10 +433,6 @@ MoonRabbitTests/TerminalWindowTests/prismSplitRechecksTheRecipientBeforeDeliveri
 MoonRabbitTests/TerminalWindowTests/prismEditsInVimAndReturnsToTheOriginalPage()
 MoonRabbitTests/TerminalWindowTests/prismKeepsTheForegroundGroupAtOutputReceipt()
 MoonRabbitTests/TerminalWindowTests/prismAnswersTheAgentAndClearsAttentionAtThePrompt()
-TESTS
-    fi
-    # Check pane routing, scrollback navigation and saved bytes in both optimized hosts.
-    cat >> "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/clickingSplitPaneRoutesTypingOnlyToItsChild(direction:padding:)
 MoonRabbitTests/TerminalWindowTests/splitClickKeepsSelectionAndFindInTheirOwnPanes()
 MoonRabbitTests/TerminalWindowTests/splitClickReportsOnlyTheTerminalPressAndRelease()
