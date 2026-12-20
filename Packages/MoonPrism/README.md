@@ -117,12 +117,31 @@ Feed supported bytes from the start of the session. Call `try step.state.scrollb
 The [export tests](Tests/MoonPrismTests/ScrollbackTests.swift) cover three distinctions.
 
 - Automatic scrolling retains the departing row. Explicit deletion discards it. Older rows fall out in arrival order. Export starts directly with the oldest retained row even if its beginning has been lost.
-- Each row ends at its last written cell. Preserve interior gaps and printed spaces. Join a continuation across a full screen edge. Use LF for other boundaries, including a narrow margin wrap. Keep trailing blank rows and append one final LF if any bytes have accumulated. One unwritten row gives zero bytes and two give two LFs.
+- Join a continuation across a full screen edge. Each logical line ends at its last written cell. Preserve interior gaps and printed spaces, even across a reflow boundary. Use LF for other boundaries, including a narrow margin wrap. Keep trailing blank rows and append one final LF if any bytes have accumulated. One unwritten row gives zero bytes and two give two LFs.
 - An LF can break a join without editing either row. Repainting can preserve a join while destroying a watched write. Exporting the spelling of a clipped line leaves `lineStart` board-relative. Neither an excerpt nor a list of edits can reconstruct the recording.
 
 Recording accepts a stricter subset of the grammar below. After setting a margin width, or enabling or disabling margins while a wrap is pending, explicitly home or address the cursor before any other non-margin instruction. Terminals can disagree on cursor position in that interval. A rejected feed leaves the parent usable for branching. If capturing a particular stream, abandon that capture on rejection. Skipping the rejected bytes would describe a different history.
 
-Moon Rabbit continues to save live scrollback through SwiftTerm. The export experiment uses synthetic streams at a fixed size. It does not observe or store application sessions.
+Moon Rabbit continues to resize and save live terminals through SwiftTerm. The independent experiments use synthetic streams and do not observe or store application sessions.
+
+## Reflow a recording at a new width
+
+Call `let narrow = try screen.resize(columns: 2, from: state)` between feeds. Continue with `narrow.state`, or branch again from `state`. The height stays fixed. Use a stream started with `stream(scrollbackLimit:)`, even if the budget is zero. Ordinary boards lack the evidence that distinguishes unwritten cells from printed spaces.
+
+The [cursor-placement test](Tests/MoonPrismTests/ResizeTests.swift) starts with a six-column, three-row screen and two rows of available history. Print `ABCDEFG` and put the cursor either inside the wrapped text or on the blank row below it. Both placements give the same layout and file at each width.
+
+| Width | Previous rows | Visible rows, without padding | Export |
+|---|---|---|---|
+| 6 | None | `ABCDEF`, `G`, blank | `ABCDEFG\n\n` |
+| 2 | `AB`, `CD` | `EF`, `G`, blank | `ABCDEFG\n\n` |
+| 6 again | None | `ABCDEF`, `G`, blank | `ABCDEFG\n\n` |
+
+Moon Prism lays out the text before placing the cursor. This deliberately differs from SwiftTerm cases where cursor placement determines whether a paragraph reflows. The engine joins full-width continuations, preserves hard breaks and splits each retained line at the new width. It keeps the newest physical rows that fit. Widening can bring history back onto the board, but cannot recover evictions. If fewer rows remain than the board height, the engine appends blank rows. Those rows contribute to the exported line endings while present. On a later resize, unused fill rows give way to returning text before anything is evicted. For example, writing `ABCD` on a two-by-two screen, widening to four columns, then returning to two restores both original rows even with zero history. Cursor addressing and reports leave fill rows reusable. Advancing onto one or editing it makes it and any preceding rows part of the recording. A top-row removal replaces the bottom row with an ordinary blank.
+
+- **Cursor and input.** Carry the insertion offset within the line, counting a pending wrap as one position past the last cell. At the exact end of a full line, keep the cursor in the final cell with a wrap pending. Clamp a position in excess padding to the last column and a position above the board to the top row. If the cursor was on a fill row that no longer fits, it lands on the bottom row. A partial control sequence continues at the new geometry.
+- **Following.** A width change issues one `.reflow` edit. Include it in the path. A [watch on `CDEF`](Tests/MoonPrismTests/ReflowWatchTests.swift) can split into `CD` and `EF` and later reunite. Read `watch.spans` in order. The original `row` and `columns` properties describe the first fragment. Losing any cell to history, eviction or discarded padding ends following, even if its spelling later returns. The edit stores coordinates without keeping the text.
+- **Print evidence.** A new row boundary cannot establish where a program printed a character. Width changes clear the old prefix evidence. `lineStart` and `lineEnding` return `.unknown` until subsequent writes establish an answer.
+- **Refusals.** A new width must be in `1...65535`. Disable horizontal margins and explicitly position the cursor if required before changing width. A failed resize consumes no edit identities. Requesting the current width on the owning screen leaves the continuation unchanged and emits no events. Applying a reflow edit directly to a board throws because the board lacks the recording.
 
 ## Supported grammar
 
@@ -148,9 +167,9 @@ This subset of [horizontal margins](https://invisible-island.net/xterm/ctlseqs/c
 
 Scrolling emits a `.deleteTopRow` edit that moves all surviving rows up and inserts a blank bottom row. A wrapped write at the bottom therefore emits two edits, scroll then put. The [multiline tests](Tests/MoonPrismTests/MultilineTests.swift) follow a path through both edits and beyond the top of the screen. Supply the complete path for the interval being checked, even when a scroll leaves the displayed text unchanged. Discarding an older interval means a later query across it may return `.unknown`.
 
-Spaces between control sequence tokens are for readability. LF and CR are accepted only between completed instructions. A valid prefix can end anywhere. A malformed or unsupported chunk throws and commits no edits or replies for that call. Prior successful calls stand, so chunk invariance applies to supported streams only. Temporary storage grows with edits and replies in the supplied chunk.
+Spaces between control sequence tokens are for readability. LF and CR are accepted only between completed instructions. A valid prefix can end anywhere. A malformed or unsupported chunk throws and commits no edits or replies for that call. Prior successful calls stand, so chunk invariance applies to supported streams only. Temporary storage grows with edits and replies in the supplied chunk. Each removal has an ordered slot, but the plan keeps sparse cell masks only for rows that can still enter history at commit.
 
-This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no resizing, alternate screen, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
+This is an experimental subset. Keep arbitrary PTY traffic on an established terminal backend. There is no height resizing, alternate screen, Unicode cell layout, rendering, PTY or persistent checkpoint format yet.
 
 ## Origin and license
 

@@ -77,3 +77,29 @@ struct ScreenTests {
         #expect(owner.initial.rows == before)
     }
 }
+
+@Test func pendingScrollsReleaseEvictedShapesBeforeCommit() throws {
+    let screen = try Screen(rows: [Array(repeating: 32, count: 65535)])
+    for limit in [0, 1, 2] {
+        var recording = Scrollback(board: screen.initial, limit: limit)
+        var departures = RowDepartures()
+        for column in [0, 1, 2, 3] {
+            recording.apply(
+                .put(row: 0, column: column, byte: 65), removal: .explicitDeletion,
+                departures: &departures)
+            recording.apply(.deleteTopRow, removal: .automaticScroll, departures: &departures)
+            let shapes = departures.slots.compactMap { $0 }
+            let expected = Array((1...(column + 1)).suffix(limit))
+            #expect(shapes.map(\.length) == expected)
+            for shape in shapes {
+                #expect(shape.mask?.count == (shape.length > 1 ? shape.length : nil))
+            }
+            recording.apply(.deleteTopRow, removal: .explicitDeletion, departures: &departures)
+        }
+        #expect(departures.slots.count == 8)
+        #expect(
+            departures.slots.enumerated().allSatisfy {
+                $0.offset.isMultiple(of: 2) || $0.element == nil
+            })
+    }
+}

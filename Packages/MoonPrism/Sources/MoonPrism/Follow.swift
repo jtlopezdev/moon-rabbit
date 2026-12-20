@@ -21,16 +21,37 @@ public enum Continuity: Sendable, Equatable {
     case unknown(from: Cut, to: Cut)
 }
 
-/// A position in a specific board. A watch retains no board or history.
+/// Positions of the original cells on a specific board. No board or history is retained.
 public struct Watch: Sendable, Equatable {
-    public let at: Cut
-    public let row: Int
-    public let columns: Range<Int>
+    /// One contiguous fragment, with zero-based coordinates.
+    public struct Span: Sendable, Equatable {
+        public fileprivate(set) var row: Int
+        public fileprivate(set) var columns: Range<Int>
+
+        fileprivate mutating func deleteCharacter(at column: Int) -> Bool {
+            if column < columns.lowerBound {
+                columns = (columns.lowerBound - 1)..<(columns.upperBound - 1)
+                return true
+            }
+            return !columns.contains(column)
+        }
+    }
+
+    public private(set) var at: Cut
+    // The ordinary one-row watch needs no array allocation.
+    private var first: Span
+    private var rest = [Span]()
+
+    /// The first fragment's row. After reflow, use spans to see the entire occurrence.
+    public var row: Int { first.row }
+    /// The first fragment's columns.
+    public var columns: Range<Int> { first.columns }
+    /// All fragments in the order of the original cells.
+    public var spans: [Span] { [first] + rest }
 
     fileprivate init(at: Cut, row: Int, columns: Range<Int>) {
         self.at = at
-        self.row = row
-        self.columns = columns
+        first = Span(row: row, columns: columns)
     }
 
     /// Check the entire path before blaming any edit. Even a destructive
@@ -43,39 +64,72 @@ public struct Watch: Sendable, Equatable {
         }
         guard expected == target else { return .unknown(from: expected, to: target) }
 
-        var span = Span(row: row, columns: columns)
+        var next = self
         for edit in path {
-            guard span.advance(through: edit.operation) else { return .lost(by: edit) }
+            guard next.advance(through: edit.operation) else { return .lost(by: edit) }
         }
-        return .live(Watch(at: target, row: span.row, columns: span.columns))
+        next.at = target
+        return .live(next)
     }
-}
 
-private struct Span {
-    var row: Int
-    var columns: Range<Int>
-
-    /// Move the span if its original cells survive the operation.
-    mutating func advance(through operation: ScreenOperation) -> Bool {
+    private mutating func advance(through operation: ScreenOperation) -> Bool {
         switch operation {
         case .put(let r, let c, _):
-            return r != row || !columns.contains(c)
+            return update { $0.row != r || !$0.columns.contains(c) }
         case .erase(let r):
-            return r != row
+            return update { $0.row != r }
         case .deleteCharacter(let r, let c):
-            return r != row || deleteCharacter(at: c)
+            return update { $0.row != r || $0.deleteCharacter(at: c) }
         case .deleteTopRow:
-            guard row > 0 else { return false }
-            row -= 1
-            return true
+            return update {
+                $0.row -= 1
+                return $0.row >= 0
+            }
+        case .reflow(let layout):
+            return reflow(layout)
         }
     }
 
-    private mutating func deleteCharacter(at column: Int) -> Bool {
-        if column < columns.lowerBound {
-            columns = (columns.lowerBound - 1)..<(columns.upperBound - 1)
-            return true
+    private mutating func update(_ survives: (inout Span) -> Bool) -> Bool {
+        guard survives(&first) else { return false }
+        for index in rest.indices {
+            guard survives(&rest[index]) else { return false }
         }
-        return !columns.contains(column)
+        return true
+    }
+
+    private mutating func reflow(_ layout: Reflow) -> Bool {
+        var result = [Span]()
+        for span in spans {
+            let origin = layout.origins[span.row]
+            guard span.columns.upperBound <= origin.length else { return false }
+            let start = origin.column + span.columns.lowerBound
+            var row = origin.row + start / layout.columns
+            guard row >= 0 else { return false }
+            var column = start % layout.columns
+            var remaining = span.columns.count
+            while remaining > 0 {
+                let count = min(remaining, layout.columns - column)
+                let piece = Span(row: row, columns: column..<(column + count))
+                Self.append(piece, to: &result)
+                remaining -= count
+                row += 1
+                column = 0
+            }
+        }
+        first = result[0]
+        rest = Array(result.dropFirst())
+        return true
+    }
+
+    /// Widening can reunite fragments of the original range.
+    private static func append(_ piece: Span, to result: inout [Span]) {
+        if let last = result.last, last.row == piece.row,
+            last.columns.upperBound == piece.columns.lowerBound
+        {
+            result[result.count - 1].columns = last.columns.lowerBound..<piece.columns.upperBound
+        } else {
+            result.append(piece)
+        }
     }
 }

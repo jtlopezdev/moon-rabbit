@@ -25,10 +25,42 @@ public struct StreamState: Sendable {
     public fileprivate(set) var wrapPending = false
     fileprivate var parser = Parser.ground
     fileprivate var prefixes: PrintedPrefixes
-    var scrollback: Scrollback?
+    private var positionRule: PositionRule
+    fileprivate(set) var scrollback: Scrollback?
     // This trial supports only margins anchored at column zero.
     fileprivate var rightMargin: Int?
     fileprivate var printWidth: Int { rightMargin ?? board.columnCount }
+
+    init(board: Board, row: Int, column: Int, wrap: WrapMode, scrollbackLimit: Int? = nil) {
+        self.board = board
+        self.row = row
+        self.column = column
+        self.wrap = wrap
+        prefixes = PrintedPrefixes(height: board.rowCount)
+        positionRule = scrollbackLimit == nil ? .ordinary : .positioned
+        scrollback = scrollbackLimit.map { Scrollback(board: board, limit: $0) }
+    }
+
+    func reflow(columns: Int) throws -> ReflowPlan {
+        guard let scrollback else { throw ScrollbackError.notRecorded }
+        guard rightMargin == nil else { throw ResizeError.activeMargins }
+        guard positionRule == .positioned else { throw ResizeError.requiresAddress }
+        return ReflowPlan(
+            source: scrollback.recordedRows(board: board), columns: columns,
+            cursor: Cursor(row: row, column: column, pending: wrapPending))
+    }
+
+    func resized(board: Board, plan: ReflowPlan) -> Self {
+        var result = self
+        result.board = board
+        result.scrollback = plan.scrollback
+        result.row = plan.cursor.row
+        result.column = plan.cursor.column
+        result.wrapPending = plan.cursor.pending
+        // A physical join in the new layout is not evidence of a print at that edge.
+        result.prefixes.apply(.reflow(plan.mapping), wrapWidth: nil)
+        return result
+    }
 
     /// Where did the first `prefixLength` cells of this row begin?
     /// Both the origin and the spelling belong to this particular continuation.
@@ -49,25 +81,6 @@ public struct StreamState: Sendable {
     }
 }
 
-/// An ordered observation. A reply describes bytes for the host to deliver.
-public enum StreamEvent: Sendable, Equatable {
-    case edit(Edit)
-    case reply([UInt8])
-}
-
-public struct StreamStep: Sendable {
-    public let state: StreamState
-    public let events: [StreamEvent]
-
-    /// The evidence a watch needs when following across this step.
-    public var edits: [Edit] {
-        events.compactMap { event in
-            guard case .edit(let edit) = event else { return nil }
-            return edit
-        }
-    }
-}
-
 extension Screen {
     /// Begin on the initial board with a zero-based cursor.
     public func stream(
@@ -76,9 +89,7 @@ extension Screen {
         guard initial.rows.indices.contains(row), initial.rows[row].indices.contains(column) else {
             throw ScreenError.invalidAddress
         }
-        return StreamState(
-            board: initial, row: row, column: column, wrap: wrap,
-            prefixes: PrintedPrefixes(height: initial.rowCount))
+        return StreamState(board: initial, row: row, column: column, wrap: wrap)
     }
 
     /// Feed one chunk of the supported ASCII grammar. A rejected chunk
@@ -87,7 +98,8 @@ extension Screen {
         try requireOwned(state.board)
         var next = state
         let plan = try next.decode(bytes)
-        var transfers = RowTransfers(scrollback: next.scrollback, departures: plan.departures[...])
+        var transfers = RowTransfers(
+            scrollback: next.scrollback, departures: plan.departures.slots[...])
         let result = try apply(plan.operations, to: state.board, transfers: &transfers)
         next.scrollback = transfers.scrollback
         next.board = result.board
@@ -105,7 +117,9 @@ extension StreamState {
             guard let parsed = parser.accepting(byte) else { throw error }
             parser = parsed.parser
             guard let instruction = parsed.instruction else { continue }
-            try scrollback?.validate(instruction, pending: wrapPending, error: error)
+            guard let rule = positionRule.accepting(instruction, wrapPending: wrapPending)
+            else { throw error }
+            positionRule = rule
             try planInstruction(instruction, into: &plan, error: error)
         }
         return plan
@@ -134,11 +148,12 @@ extension StreamState {
     private mutating func write(
         _ value: UInt8, into plan: inout ChunkPlan, error: StreamError
     ) throws {
-        if wrapPending {
+        let crossing = wrapPending ? printWidth : nil
+        if let crossing {
             column = 0
-            try advanceLine(into: &plan, error: error)
+            try advanceLine(.wrap(width: crossing), into: &plan, error: error)
         }
-        append(.put(row: row, column: column, byte: value), into: &plan)
+        append(.put(row: row, column: column, byte: value), into: &plan, wrappedAt: crossing)
         wrapPending = wrap == .delayed && column == printWidth - 1
         column = min(column + 1, printWidth - 1)
     }
@@ -167,8 +182,7 @@ extension StreamState {
         case .carriageReturn:
             column = 0
         case .lineFeed:
-            prefixes.lineFeed()
-            try advanceLine(into: &plan, error: error)
+            try advanceLine(.lineFeed, into: &plan, error: error)
         case .position(let r, let c):
             guard r < board.rowCount, c < printWidth else { throw error }
             prefixes.interrupt()
@@ -188,44 +202,26 @@ extension StreamState {
         }
     }
 
-    private mutating func advanceLine(into plan: inout ChunkPlan, error: StreamError) throws {
+    private mutating func advanceLine(
+        _ cause: LineAdvance, into plan: inout ChunkPlan, error: StreamError
+    ) throws {
+        if cause == .lineFeed { prefixes.lineFeed() }
         if row == board.rowCount - 1 {
             guard printWidth == board.columnCount else { throw error }
-            append(.deleteTopRow, into: &plan, scrolling: true)
+            append(.deleteTopRow, into: &plan, removal: .automaticScroll)
         } else {
             row += 1
         }
-        let joined = wrapPending && printWidth == board.columnCount
-        scrollback?.land(on: row, joined: joined)
+        scrollback?.land(on: row, after: cause)
     }
 
     // Once emitted, a put at column zero cannot distinguish CR/LF from a wrap.
     private mutating func append(
-        _ operation: ScreenOperation, into plan: inout ChunkPlan, scrolling: Bool = false
+        _ operation: ScreenOperation, into plan: inout ChunkPlan, wrappedAt: Int? = nil,
+        removal: RowDeparture = .explicitDeletion
     ) {
-        prefixes.apply(operation, wrapWidth: wrapPending ? printWidth : nil)
-        scrollback?.apply(operation, scrolling: scrolling, departures: &plan.departures)
+        prefixes.apply(operation, wrapWidth: wrappedAt)
+        scrollback?.apply(operation, removal: removal, departures: &plan.departures)
         plan.operations.append(operation)
-    }
-}
-
-private struct ChunkPlan {
-    var operations = [ScreenOperation]()
-    // For a recording, one entry per top-row removal in order. Nil means discard.
-    var departures = [RowShape?]()
-    // Count preceding edits so two replies at the same cut retain their order.
-    var replies = [(after: Int, bytes: [UInt8])]()
-
-    func events(for edits: [Edit]) -> [StreamEvent] {
-        var events = [StreamEvent]()
-        events.reserveCapacity(edits.count + replies.count)
-        var start = 0
-        for reply in replies {
-            events.append(contentsOf: edits[start..<reply.after].lazy.map(StreamEvent.edit))
-            events.append(.reply(reply.bytes))
-            start = reply.after
-        }
-        events.append(contentsOf: edits[start...].lazy.map(StreamEvent.edit))
-        return events
     }
 }
