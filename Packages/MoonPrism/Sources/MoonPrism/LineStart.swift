@@ -107,9 +107,28 @@ struct PrintedPrefixes: Sendable {
             active = Prefix()
         case .deleteTopRow:
             removeTopRow()
-        case .reflow:
-            self = PrintedPrefixes(height: rows.count)
+        case .reflow(let layout):
+            resize(layout)
         }
+    }
+
+    private mutating func resize(_ layout: Reflow) {
+        // Rewrapping creates boundaries with no evidence of a print there.
+        guard case .shift(let offset) = layout.movement else {
+            self = PrintedPrefixes(height: layout.rows)
+            return
+        }
+        // A vertical move keeps existing evidence on surviving rows. History
+        // carries text and joins, but cannot establish a new printed prefix.
+        var moved = Array(repeating: Prefix(), count: layout.rows)
+        for row in rows.indices where moved.indices.contains(row + offset) {
+            moved[row + offset] = prefix(at: row)
+        }
+        let destination = current + offset
+        if !moved.indices.contains(destination) { printing = false }
+        current = min(max(0, destination), layout.rows - 1)
+        rows = moved
+        active = moved[current]
     }
 
     private mutating func removeTopRow() {

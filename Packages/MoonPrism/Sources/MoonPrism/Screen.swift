@@ -125,15 +125,40 @@ public final class Screen {
         return (result.board, result.edits[0])
     }
 
-    /// Reflow retained and visible rows at a new width, keeping the same height.
-    /// A real width change consumes one identity. An unchanged width consumes none.
-    public func resize(columns: Int, from state: StreamState) throws -> StreamStep {
+    /// Change the height without rewrapping physical rows.
+    public func resize(rows: Int, from state: StreamState) throws -> StreamStep {
         try requireOwned(state.board)
-        guard columns != state.board.columnCount else {
+        guard rows != state.board.rowCount else {
             return StreamStep(state: state, events: [])
         }
-        guard columns > 0, columns <= Int(UInt16.max) else { throw ResizeError.invalidColumns }
-        let plan = try state.reflow(columns: columns)
+        guard rows > 0, rows <= Int(UInt16.max) else { throw ResizeError.invalidRows }
+        let plan = try state.recordingForResize().resize(
+            rows: rows, board: state.board, cursor: state.cursor)
+        return try commit(plan, from: state)
+    }
+
+    /// Reflow retained and visible rows at a new width, keeping the same height.
+    public func resize(columns: Int, from state: StreamState) throws -> StreamStep {
+        try resize(columns: columns, rows: state.board.rowCount, from: state)
+    }
+
+    /// Commit a single observed geometry. No intermediate rectangle can evict text.
+    public func resize(columns: Int, rows: Int, from state: StreamState) throws -> StreamStep {
+        guard columns != state.board.columnCount else {
+            return try resize(rows: rows, from: state)
+        }
+        try requireOwned(state.board)
+        guard (1...Int(UInt16.max)).contains(columns) else { throw ResizeError.invalidColumns }
+        guard rows == state.board.rowCount || (1...Int(UInt16.max)).contains(rows) else {
+            throw ResizeError.invalidRows
+        }
+        let plan = try ReflowPlan(
+            source: state.recordingForResize().recordedRows(board: state.board),
+            columns: columns, height: rows, cursor: state.cursor)
+        return try commit(plan, from: state)
+    }
+
+    private func commit(_ plan: ReflowPlan, from state: StreamState) throws -> StreamStep {
         guard lastNode < UInt64.max else { throw ScreenError.exhausted }
         let from = state.board.at
         let to = Cut(scope: from.scope, node: lastNode + 1, depth: from.depth + 1)

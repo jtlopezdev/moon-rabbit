@@ -55,6 +55,13 @@ private struct LiveRow: Sendable {
     var written: [Bool]
     var joined = false
 
+    static func restoring(_ row: RetainedRow, blank: LiveRow) -> LiveRow {
+        let mask =
+            row.bytes.isEmpty
+            ? blank.written : row.written + blank.written.dropFirst(row.bytes.count)
+        return LiveRow(written: mask, joined: row.joined)
+    }
+
     // A reflow boundary can land inside an unwritten gap before a later glyph.
     func shape(continued: Bool) -> RowShape {
         let length = continued ? written.count : (written.lastIndex(of: true) ?? -1) + 1
@@ -64,49 +71,17 @@ private struct LiveRow: Sendable {
     }
 }
 
-// Branching copies only the page directory and the changed page, even when
-// a one-byte feed evicts a row from a long history.
-private struct RetainedRows: Sendable, RandomAccessCollection {
-    private static let pageSize = 128
-    let limit: Int
-    private var pages = [[RetainedRow]]()
-    private(set) var count = 0
-    private var oldest = 0
-
-    init(limit: Int) {
-        self.limit = limit
-    }
-
-    mutating func append(_ row: RetainedRow) {
-        let size = Self.pageSize
-        if count < limit {
-            if count.isMultiple(of: size) { pages.append([]) }
-            pages[count / size].append(row)
-            count += 1
-        } else {
-            pages[oldest / size][oldest % size] = row
-            oldest = (oldest + 1) % limit
-        }
-    }
-
-    var startIndex: Int { 0 }
-    var endIndex: Int { count }
-
-    subscript(position: Int) -> RetainedRow {
-        let tail = count - oldest
-        let index = position < tail ? oldest + position : position - tail
-        return pages[index / Self.pageSize][index % Self.pageSize]
-    }
-}
-
 struct Scrollback: Sendable {
     private let blank: LiveRow
     private var live: [LiveRow]
     private var history: RetainedRows
-    // Unused blank rows introduced by widening can yield to returning text.
+    // Height may drop untouched initial rows below the first. Width must
+    // preserve those hard breaks and can reuse only geometry-created padding.
+    private var unused: Int
     private var padding = 0
 
     init(board: Board, limit: Int) {
+        unused = board.rowCount - 1
         history = RetainedRows(limit: limit)
         blank = LiveRow(written: Array(repeating: false, count: board.columnCount))
         live = Array(repeating: blank, count: board.rowCount)
@@ -121,6 +96,7 @@ struct Scrollback: Sendable {
         let first = live.removeFirst()
         live.append(blank)
         padding = 0
+        unused = 0
         if cause == .automaticScroll {
             return history.limit == 0 ? nil : first.shape(continued: live[0].joined)
         }
@@ -150,7 +126,8 @@ struct Scrollback: Sendable {
     }
 
     private mutating func occupy(_ row: Int) {
-        padding = min(padding, live.count - row - 1)
+        unused = min(unused, live.count - row - 1)
+        padding = min(padding, unused)
     }
 
     private mutating func breakAfter(_ row: Int) {
@@ -175,21 +152,18 @@ struct Scrollback: Sendable {
         trimUnwrittenSuffixes(in: &rows)
         return RecordedRows(
             rows: rows, columns: board.columnCount, height: live.count, historyLimit: history.limit,
-            padding: padding)
+            padding: padding, unused: unused)
     }
 
     init(rows: RecordedRows) {
         padding = rows.padding
+        unused = rows.unused
         let columns = rows.columns
         let empty = LiveRow(written: Array(repeating: false, count: columns))
         blank = empty
         history = RetainedRows(limit: rows.historyLimit)
         for row in rows.rows.dropLast(rows.height) { history.append(row) }
-        live = rows.rows.suffix(rows.height).map { row in
-            if row.bytes.isEmpty { return empty }
-            let written = row.written + empty.written.dropFirst(row.bytes.count)
-            return LiveRow(written: written, joined: row.joined)
-        }
+        live = rows.rows.suffix(rows.height).map { LiveRow.restoring($0, blank: empty) }
     }
 
     func export(board: Board, byteLimit: Int) throws -> [UInt8] {
@@ -204,5 +178,40 @@ struct Scrollback: Sendable {
                 board.rows[index].prefix(shape.length), joined: shape.joined, gaps: gaps)
         }
         return try document.finish()
+    }
+}
+
+extension Scrollback {
+    func resize(rows: Int, board: Board, cursor: Cursor) -> ReflowPlan {
+        let change = HeightChange(
+            from: live.count, to: rows, unused: unused, history: history.count)
+        var next = self
+        let cells = next.moveRows(change, board: board)
+        let mapping = Reflow(
+            columns: board.columnCount, rows: rows, movement: .shift(change.offset))
+        return ReflowPlan(
+            cells: cells, scrollback: next, cursor: change.place(cursor), mapping: mapping)
+    }
+
+    private mutating func moveRows(_ change: HeightChange, board: Board) -> [[UInt8]] {
+        let returning = history.takeNewest(change.restored)
+        // Keep at most the budget's worth of departing rows, in screen order.
+        for row in (0..<change.kept.lowerBound).suffix(history.limit) {
+            retain(board.rows[row], shape: shape(at: row))
+        }
+        let dropped = live.count - change.kept.upperBound
+        unused = unused - dropped + change.fill
+        padding = max(0, padding - dropped) + change.fill
+
+        var masks = returning.map { LiveRow.restoring($0, blank: blank) }
+        masks.append(contentsOf: live[change.kept])
+        masks += repeatElement(blank, count: change.fill)
+        live = masks
+
+        let empty = Array(repeating: UInt8(32), count: board.columnCount)
+        var cells = returning.map { $0.cells(fillingWith: empty) }
+        cells.append(contentsOf: board.rows[change.kept])
+        cells += repeatElement(empty, count: change.fill)
+        return cells
     }
 }
