@@ -418,7 +418,7 @@ test_optimized() {
     check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
     bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
     bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
-    # Check pane routing and scrollback navigation in both optimized hosts.
+    # Check pane routing, scrollback navigation and saved bytes in both optimized hosts.
     cat >> "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/clickingSplitPaneRoutesTypingOnlyToItsChild(direction:padding:)
 MoonRabbitTests/TerminalWindowTests/splitClickKeepsSelectionAndFindInTheirOwnPanes()
@@ -426,6 +426,10 @@ MoonRabbitTests/TerminalWindowTests/splitClickReportsOnlyTheTerminalPressAndRele
 MoonRabbitTests/TerminalWindowTests/returnToLiveResumesOutputWithoutChangingSelectionOrTyping()
 MoonRabbitTests/TerminalWindowTests/returnToLiveRechecksTheKeyPaneAndDisplayedBuffer()
 MoonRabbitTests/TerminalWindowTests/returnToLiveCanRevealTheFinalOutput()
+MoonRabbitTests/TerminalWindowTests/exportJoinsOnlyScreenEdgeWraps(narrowMargin:)
+MoonRabbitTests/TerminalWindowTests/exportPreservesBlankRowsWithoutCursorPadding(rows:)
+MoonRabbitTests/TerminalWindowTests/exportKeepsPrintedSpacesAndMaskedColumnsAfterExit()
+MoonRabbitTests/TerminalWindowTests/exportRetainsHistoryAndLiveRowsAcrossClear()
 TESTS
     while IFS= read -r identifier; do
         tests+=("-only-testing:$identifier")

@@ -159,12 +159,19 @@ extension TerminalWindowTests {
     private func saveExport(_ chooser: ExportDestinationProbe, to directory: URL) async throws
         -> String
     {
+        let bytes = try await saveExportBytes(chooser, to: directory)
+        return try #require(String(data: bytes, encoding: .utf8))
+    }
+
+    func saveExportBytes(_ chooser: ExportDestinationProbe, to directory: URL) async throws
+        -> Data
+    {
         let destination = directory.appending(path: "transcript.txt")
         try chooser.select(destination)
         try await waitFor("the transcript to be written") {
             FileManager.default.fileExists(atPath: destination.path)
         }
-        return try String(contentsOf: destination, encoding: .utf8)
+        return try Data(contentsOf: destination)
     }
 
     var scrollbackExportShell: ShellLaunchPlan {
