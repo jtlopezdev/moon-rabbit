@@ -28,7 +28,7 @@ extension TerminalWindowTests {
         }
     }
 
-    func expectFeedbackContrast(_ label: NSTextField) throws {
+    func expectFeedbackContrast(_ label: NSTextField, in bar: TerminalFindControls? = nil) throws {
         let window = try #require(label.window)
         let original = window.appearance
         defer { window.appearance = original }
@@ -39,6 +39,22 @@ extension TerminalWindowTests {
             window.contentView?.layoutSubtreeIfNeeded()
             try #require(label.effectiveAppearance.bestMatch(from: appearances) == name)
             try expectVisibleInk(label, in: name)
+            if let bar { try expectFeedbackBacking(label, in: bar) }
+        }
+    }
+
+    private func expectFeedbackBacking(_ label: NSTextField, in bar: TerminalFindControls) throws {
+        // Include the extra point around the cell seen in the native accessibility audit.
+        let rect = label.convert(label.bounds, to: bar).insetBy(dx: -1, dy: -1)
+        try #require(bar.bounds.contains(rect))
+        let pixels = try #require(bar.bitmapImageRepForCachingDisplay(in: rect))
+        bar.cacheDisplay(in: rect, to: pixels)
+        let center = pixels.pixelsWide / 2
+        let fill = try #require(pixels.colorAt(x: pixels.pixelsWide - 6, y: pixels.pixelsHigh / 2))
+        for edge in [0, pixels.pixelsHigh - 1] {
+            let backing = try #require(pixels.colorAt(x: center, y: edge))
+            #expect(backing.alphaComponent == 1)
+            #expect(backing == fill)
         }
     }
 

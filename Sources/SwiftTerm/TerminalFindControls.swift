@@ -21,7 +21,7 @@ enum TerminalFindFeedback {
 }
 
 @MainActor
-class TerminalFindControls: NSVisualEffectView, NSSearchFieldDelegate {
+class TerminalFindControls: NSView, NSSearchFieldDelegate {
     private let log: TerminalRuntimeLog?
     private let field = NSSearchField()
     private let feedback = TerminalTextLabel.wrapping("")
@@ -44,16 +44,18 @@ class TerminalFindControls: NSVisualEffectView, NSSearchFieldDelegate {
         self.windowIsKey = windowIsKey
         self.announce = announce
         super.init(frame: .zero)
-        material = .popover
-        blendingMode = .withinWindow
-        state = .active
-        wantsLayer = true
-        layer?.cornerRadius = 8
         configureSearchField()
         installControls()
     }
 
     required init?(coder: NSCoder) { nil }
+
+    // AppKit's accessibility frame extends beyond the static text cell.
+    // Give the glyphs and the surrounding pixels the same opaque backing.
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+    }
 
     private func configureSearchField() {
         let cell = FindSearchCell(textCell: "")
@@ -78,7 +80,7 @@ class TerminalFindControls: NSVisualEffectView, NSSearchFieldDelegate {
         let stack = NSStackView(views: [field, feedback])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 2
+        stack.spacing = 6  // Keep the search field's focus ring clear of the feedback.
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         let preferredWidth = widthAnchor.constraint(equalToConstant: 320)
@@ -88,7 +90,7 @@ class TerminalFindControls: NSVisualEffectView, NSSearchFieldDelegate {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor),
             feedback.widthAnchor.constraint(equalTo: field.widthAnchor),
         ])

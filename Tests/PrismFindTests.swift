@@ -197,6 +197,12 @@ extension TerminalWindowTests {
         #expect(children.contains { $0 === field.cell })
         #expect(children.contains { $0.accessibilityValue() as? String == "No matches" })
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == ["No matches"])
+        let feedback = try #require(visibleFindFeedback(in: bar).first)
+        let gap =
+            field.convert(field.bounds, to: bar).minY
+            - feedback.convert(feedback.bounds, to: bar).maxY
+        #expect(gap >= 6)
+        try expectFeedbackContrast(feedback, in: bar)
         try chooseFindItem("Regular Expression", in: field)
         try replaceFindQuery("[", in: field)
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == [invalidPatternMessage])
