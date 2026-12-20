@@ -1,0 +1,140 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+/// Physical PTY geometry. Both pages must be able to fit a double-width glyph.
+public struct LiveSize: Sendable, Equatable {
+    public let columns: Int
+    public let rows: Int
+
+    public init?(columns: Int, rows: Int) {
+        guard (2...1_000).contains(columns), (1...500).contains(rows) else { return nil }
+        self.columns = columns
+        self.rows = rows
+    }
+}
+
+/// Only the host performs I/O. A terminal report must not acknowledge user work.
+public enum LiveEffect: Sendable, Equatable {
+    case input([UInt8])
+    case reply([UInt8])
+    case title(String)
+    case bell
+    case report(code: Int, text: String)
+}
+
+public enum LiveEnd: Sendable, Equatable {
+    case exited(Int32?)
+    case launchFailed
+}
+
+public enum LivePhase: Sendable, Equatable {
+    case ready
+    case running
+    case ended(LiveEnd)
+    case closed
+}
+
+/// An ordered continuation for one child. Copies have no connection to that child.
+public struct LiveSession: Sendable {
+    public private(set) var phase = LivePhase.ready
+    public private(set) var size: LiveSize
+    private var parser = LiveParser()
+    private var terminal: LiveTerminal
+    private var offset = 0
+
+    public init(size: LiveSize, historyLimit: Int = 2_000) {
+        self.size = size
+        terminal = LiveTerminal(size: size, historyLimit: max(0, min(historyLimit, 20_000)))
+    }
+
+    public var columns: Int { size.columns }
+    public var rows: Int { size.rows }
+    public var historyCount: Int { terminal.page.historyCount }
+    public var scrolledBack: Int { offset }
+    public var alternate: Bool { terminal.alternate }
+    public var applicationCursor: Bool { terminal.applicationCursor }
+    public var bracketedPaste: Bool { terminal.bracketedPaste }
+
+    public var cursor: (row: Int, column: Int)? {
+        guard offset == 0, terminal.showCursor, phase == .running else { return nil }
+        return (terminal.page.row, terminal.page.column)
+    }
+
+    public func viewport() -> [[LiveCell]] { terminal.page.viewport(back: offset) }
+
+    public func captureViewport(byteLimit: Int) -> ReadingCapture {
+        guard phase != .closed else { return .unavailable }
+        return terminal.page.captureViewport(back: offset, byteLimit: byteLimit)
+    }
+
+    /// Export the active page. The saved main page is private while an alternate is visible.
+    public func export() -> String { terminal.page.export() }
+
+    public mutating func start() -> Bool {
+        guard phase == .ready else { return false }
+        phase = .running
+        return true
+    }
+
+    public mutating func input(_ bytes: [UInt8]) -> LiveEffect? {
+        guard phase == .running, !bytes.isEmpty else { return nil }
+        offset = 0
+        return .input(bytes)
+    }
+
+    public mutating func receive(_ bytes: ArraySlice<UInt8>) -> [LiveEffect] {
+        guard phase == .running else { return [] }
+        var effects = [LiveEffect]()
+        let anchor = viewportAnchor
+        for byte in bytes {
+            for token in parser.accept(byte) {
+                if let effect = terminal.apply(token) { effects.append(effect) }
+            }
+        }
+        restoreViewport(anchor)
+        return effects
+    }
+
+    private var viewportAnchor: (resets: UInt64, scrolls: UInt64) {
+        (terminal.viewportResets, terminal.page.scrollCount)
+    }
+
+    private mutating func restoreViewport(_ anchor: (resets: UInt64, scrolls: UInt64)) {
+        guard offset != 0 else { return }
+        let follow = anchor.resets != terminal.viewportResets
+        scroll(by: follow ? -offset : Int(clamping: terminal.page.scrollCount &- anchor.scrolls))
+    }
+
+    /// Commit one observed rectangle, including the inactive page.
+    public mutating func resize(_ destination: LiveSize) -> Bool {
+        guard phase != .closed, size != destination else { return false }
+        terminal.resize(destination)
+        size = destination
+        offset = min(offset, historyCount)
+        return true
+    }
+
+    public mutating func scroll(by lines: Int) {
+        offset += min(max(lines, -offset), historyCount - offset)
+    }
+
+    public mutating func clearHistory() {
+        terminal.page.eraseDisplay(3)
+        offset = 0
+    }
+
+    public mutating func end(_ reason: LiveEnd) -> Bool {
+        guard phase == .running else { return false }
+        let anchor = viewportAnchor
+        for token in parser.finish() { _ = terminal.apply(token) }
+        restoreViewport(anchor)
+        phase = .ended(reason)
+        return true
+    }
+
+    public mutating func close() -> Bool {
+        guard phase != .closed else { return false }
+        phase = .closed
+        return true
+    }
+}

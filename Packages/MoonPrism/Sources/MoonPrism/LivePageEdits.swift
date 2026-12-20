@@ -1,0 +1,101 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+extension LivePage {
+    mutating func print(_ scalar: Unicode.Scalar, style: LiveStyle, wrap: Bool, insert: Bool) {
+        if !scalar.isASCII, combine(scalar, concealed: style.concealed, wrap: wrap, insert: insert)
+        {
+            return
+        }
+        let text = String(scalar)
+        let width = scalar.isASCII ? 1 : min(columns, LiveGlyph.width(text))
+        guard width > 0 else { return }
+        put(LiveCell(text: text, width: width, style: style), wrap: wrap, insert: insert)
+    }
+
+    // Keep a cluster together even if the next scalar arrives in a later feed.
+    // A presentation selector can change its width after its first write.
+    private mutating func combine(
+        _ scalar: Unicode.Scalar, concealed: Bool, wrap: Bool, insert: Bool
+    ) -> Bool {
+        guard let last = lastPrint else { return false }
+        var cell = lines[last.row].cells[last.column]
+        guard LiveGlyph.joins(scalar, to: cell.text) else { return false }
+        cell.text.unicodeScalars.append(scalar)
+        // The display and reader can only mask a complete grapheme.
+        cell.style.concealed = cell.style.concealed || concealed
+        let width = min(columns, LiveGlyph.width(cell.text))
+        if width == cell.width {
+            lines[last.row].put(cell, at: last.column)
+        } else {
+            move(row: last.row, column: last.column)
+            if insert { editCells(-cell.width) } else { eraseCells(cell.width) }
+            cell.width = width
+            put(cell, wrap: wrap, insert: insert)
+        }
+        return true
+    }
+
+    private mutating func put(_ cell: LiveCell, wrap: Bool, insert: Bool) {
+        if wrap && (pending || column + cell.width > columns) {
+            advance(joined: true)
+            column = 0
+        }
+        column = min(column, columns - cell.width)
+        if insert { editCells(cell.width) }
+        lines[row].put(cell, at: column)
+        lastPrint = Cursor(row: row, column: column, pending: false)
+        occupy(row)
+        let next = column + cell.width
+        column = min(columns - 1, next)
+        pending = wrap && next == columns
+    }
+
+    mutating func editCells(_ count: Int) {
+        let remaining = columns - column
+        let delta = min(remaining, max(-remaining, count))
+        lines[row].shift(delta, at: column, columns: columns)
+        breakAfter(row)
+    }
+
+    mutating func eraseCells(_ count: Int) {
+        let end = column + min(columns - column, max(0, count))
+        lines[row].erase(column..<end)
+        if end == columns { breakAfter(row) }
+        interrupt()
+    }
+
+    mutating func eraseLine(_ mode: Int) {
+        switch mode {
+        case 0: lines[row].erase(column..<Int.max)
+        case 1: lines[row].erase(0..<(column + 1))
+        case 2: lines[row].cells = []
+        default: return
+        }
+        breakAfter(row)
+    }
+
+    private mutating func breakAfter(_ index: Int) {
+        occupy(index)
+        interrupt()
+        if index + 1 < rows { lines[index + 1].joined = false }
+    }
+
+    mutating func eraseDisplay(_ mode: Int) {
+        switch mode {
+        case 0, 1:
+            eraseLine(mode)
+            let range = mode == 0 ? (row + 1)..<rows : 0..<row
+            lines.replaceSubrange(range, with: repeatElement(LiveRowGrid(), count: range.count))
+            if mode == 0 { unused = rows - row - 1 } else { lines[row].joined = false }
+        case 2:
+            lines = Array(repeating: LiveRowGrid(), count: rows)
+            unused = rows - 1
+            interrupt()
+        default:
+            guard mode == 3 else { return }
+            retained = LivePageHistory(limit: retained.limit)
+            lines[0].joined = false
+        }
+    }
+}

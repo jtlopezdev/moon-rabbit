@@ -1,6 +1,6 @@
 # Developing Moon Rabbit
 
-Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm for the terminal itself. See the project’s [design and review rules](../AGENTS.md).
+Moon Rabbit uses Swift and AppKit for window and pane management and SwiftTerm as its default terminal. See the project’s [design and review rules](../AGENTS.md).
 
 ## Development checks
 
@@ -30,7 +30,7 @@ The same application target builds both apps. The optimized Experimental configu
 
 Keep the installed Moon Rabbit available for fresh sessions. Each process owns its sessions. Switching apps never transfers a shell, restarts a command or repeats a write. Both apps still use your Mac's files, shell configuration, system clipboard and Find pasteboard. Secure Keyboard Entry affects the system while active.
 
-With a terminal focused, **Edit > Copy** and **⌘C** ask SwiftTerm for the full selection when the command runs. The document can still be open after the shell exits. Moon Prism distinguishes unavailable text, an empty extraction and exact nonempty text. Moon Rabbit copies any nonempty string SwiftTerm returns, including literal spaces, without adding a size limit. As in the regular app, this can include text that a program conceals on screen. Find field editing, copy on selection and program clipboard requests follow their existing paths.
+With the default engine focused, **Edit > Copy** and **⌘C** ask SwiftTerm for the full selection when the command runs. The document can still be open after the shell exits. Moon Prism distinguishes unavailable text, an empty extraction and exact nonempty text. Moon Rabbit copies any nonempty string SwiftTerm returns, including literal spaces, without adding a size limit. As in the regular app, this can include text that a program conceals on screen. Find field editing, copy on selection and program clipboard requests follow their existing paths.
 
 Copy can be enabled for a selection that yields no text, such as a gap left by wrapping a wide character. Extracting thousands of selected lines each time the Edit menu updates can stall the menu. The app checks the text once at dispatch. If the selection vanished or is empty, **Nothing Copied** explains why the clipboard is unchanged. If macOS rejects a write after the clipboard was cleared, **Copy Failed** warns that it may be empty. The app never retries or restores stale data over another writer.
 
@@ -101,11 +101,11 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 ### Moon Prism
 
-Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory. SwiftTerm alone interprets live output.
+Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory.
 
-The only app source that imports MoonPrism is [the Copy and reading adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift). It uses `Reading.capture` with `Int.max` for live Copy and a 1 MiB limit for the optional `TerminalReadingSource` capability. The reader owns the accepted string independently of the live session. AppKit chooses the responder and owns the pasteboard operation. The trial runs in Experimental and in explicitly configured test fixtures. Debug startup keeps the regular behavior.
+The two app imports are [the Copy and reading adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift) and [the live session](../Sources/SwiftTerm/PrismSession.swift). The former uses `Reading.capture` with `Int.max` for live Copy and a 1 MiB limit for the optional `TerminalReadingSource` capability. The reader owns the accepted string independently of the live session. AppKit chooses the responder and owns the pasteboard operation.
 
-At dispatch the adapter samples one immutable viewport. It maps unwritten cells, glyphs, concealed widths and row continuations to Moon Prism values. Concealed spelling stays in the adapter. Moon Prism assembles the text independently of the accessibility document.
+With SwiftTerm, the adapter samples one immutable viewport at dispatch. It maps unwritten cells, glyphs, concealed widths and row continuations to Moon Prism values. Concealed spelling stays in the adapter. Moon Prism assembles the text independently of the accessibility document.
 
 Projection can only use facts that survived in the snapshot. Reflow can turn a gap into a space. SwiftTerm reports both a narrow-margin wrap and a full-width wrap with the same flag, so the reader can join rows that scrollback export separates. Moon Prism’s own interpreter can distinguish those causes for streams it processes in headless experiments.
 
@@ -114,6 +114,25 @@ Xcode can link package code even when no source imports it. Release excludes the
 Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. It compares SwiftPM’s target file lists with the Swift files under `Sources/` and `Tests/`. This catches a test file omitted from both builds and a library file placed outside coverage. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
 
 `make check` includes this check. Quality runs it in a required matrix on `macos-26` and `ubuntu-24.04` without preparing SwiftTerm. The existing Mac source checks also format and lint the package manifest, sources and tests. They inspect imports even inside conditional compilation. Engine sources use the Swift standard library, tests can also import MoonPrism and Testing, and the manifest can import PackageDescription. The shared mutation and platform observation checks apply to engine sources while allowing a screen to own its state.
+
+#### Live Moon Prism sessions
+
+Run `make tools` and `make experimental`. Quit any older Experimental instance after finishing its commands. In Terminal, use the app path printed by the build in place of the example path below.
+
+```sh
+app="/path/to/Experimental Moon Rabbit.app"
+MOON_RABBIT_PRISM_LIVE=1 "$app/Contents/MacOS/Experimental Moon Rabbit"
+```
+
+Alternatively, set `MOON_RABBIT_PRISM_LIVE` to `1` in the Run action of a local Debug or Experimental scheme. Leave it unset for SwiftTerm. This choice applies to new sessions for the lifetime of that app process. It cannot transfer a running child. Regular Release ignores the variable and excludes Moon Prism.
+
+Each pane has one Moon Prism continuation and one native AppKit text view. SwiftTerm’s `LocalProcess` starts and reaps the child and supplies the PTY. Only Moon Prism parses output, owns modes, cells, scrollback and geometry, and proposes replies. The host sends the new size to a running PTY before committing it. It submits replies before drawing. A reply never acknowledges a result badge or cancels pending user input.
+
+The private serial delivery queue combines short reads into at most sixteen pending 64 KiB batches. Saturation blocks that producer. Sustained UI stalls can still exhaust the PTY’s finite exit drain. Input and replies share a 1 MiB ordered writer. Excess submissions are rejected whole with a beep. A failed write stops the writer because a prefix may already have reached the child. Closing cancels queued work. After natural exit the final page stays readable.
+
+Try typing in each side of a split, resizing a wrapped line, scrolling into earlier output and returning to live text. The [native tests](../Tests/PrismSessionTests.swift) use the startup factory and controlled children. [Interactive zsh](../Tests/PrismInputTests.swift), [Vim](../Tests/PrismChildTests.swift), [split routing](../Tests/PrismPaneTests.swift) and [output during a busy window](../Tests/PrismDeliveryTests.swift) cover different failure modes.
+
+This trial supports a [subset of terminal instructions](../Packages/MoonPrism/README.md#live-sessions). Selection and native Find operate on the displayed viewport. Changing its bytes clears selection. Copy masks concealed glyphs. Keep Visible Text joins soft wraps from engine rows. Paste and file insertion accept single-line text after checking current PTY control bytes. Shell prompt navigation, terminal mouse and focus reporting, program clipboard access, images and full SwiftTerm compatibility remain outside this trial. Use the default engine for workloads that depend on them.
 
 ### Xcode Cloud compatibility builds
 

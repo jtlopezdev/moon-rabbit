@@ -418,6 +418,19 @@ test_optimized() {
     check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
     bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
     bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
+    if [[ "$configuration" == Experimental ]]; then
+        cat >> "$prefix-test-selection" <<'TESTS'
+MoonRabbitTests/TerminalWindowTests/prismRepliesInOrderAndDrainsFinalOutput()
+MoonRabbitTests/TerminalWindowTests/prismTTYDeliveryThroughTheFirstResponder()
+MoonRabbitTests/TerminalWindowTests/prismResizeChangesTheActualChildAndItsNextReply()
+MoonRabbitTests/TerminalWindowTests/prismRunsInteractiveZshWithoutUserConfiguration()
+MoonRabbitTests/TerminalWindowTests/prismDrainsWhileTheWindowIsBusy()
+MoonRabbitTests/TerminalWindowTests/prismSplitRechecksTheRecipientBeforeDeliveringInput()
+MoonRabbitTests/TerminalWindowTests/prismEditsInVimAndReturnsToTheOriginalPage()
+MoonRabbitTests/TerminalWindowTests/prismKeepsTheForegroundGroupAtOutputReceipt()
+MoonRabbitTests/TerminalWindowTests/prismAnswersTheAgentAndClearsAttentionAtThePrompt()
+TESTS
+    fi
     # Check pane routing, scrollback navigation and saved bytes in both optimized hosts.
     cat >> "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/clickingSplitPaneRoutesTypingOnlyToItsChild(direction:padding:)

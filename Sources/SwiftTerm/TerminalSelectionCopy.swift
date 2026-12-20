@@ -10,18 +10,33 @@
         // SwiftTerm validates the active selection without extracting scrollback.
         // Sample once at dispatch. An exited shell can still have an open document.
         func copySelection(recording activity: TerminalCopyActivity, write: (String) -> Bool) {
-            let outcome = activity.runtime.measure(
-                .copy, count: { activity.record($0 ?? .noSelection) }, { sampleAndWrite(write) })
-            if let outcome, outcome != .writeAccepted { explainFailedCopy(outcome) }
+            activity.copySelection(
+                from: self,
+                isOpen: {
+                    guard let session = processDelegate as? SwiftTermSession else { return false }
+                    return session.terminal === self && !session.isClosed
+                }, selection: { getSelection() }, write: write)
+        }
+    }
+
+    extension TerminalCopyActivity {
+        func copySelection(
+            from view: NSView, isOpen: () -> Bool, selection: () -> String?,
+            write: (String) -> Bool
+        ) {
+            let outcome: Outcome? = runtime.measure(
+                .copy, count: { record($0 ?? .noSelection) },
+                {
+                    guard isOpen() else { return (nil, .staleTarget) }
+                    return sampleAndWrite(selection(), write: write)
+                })
+            if let outcome, outcome != .writeAccepted { explainFailedCopy(outcome, in: view) }
         }
 
-        private func sampleAndWrite(_ write: (String) -> Bool)
-            -> (TerminalCopyActivity.Outcome?, TerminalRuntimeLog.Outcome)
+        private func sampleAndWrite(_ selection: String?, write: (String) -> Bool)
+            -> (Outcome?, TerminalRuntimeLog.Outcome)
         {
-            guard let session = processDelegate as? SwiftTermSession,
-                session.terminal === self, !session.isClosed
-            else { return (nil, .staleTarget) }
-            switch Reading.capture(getSelection(), byteLimit: .max) {
+            switch Reading.capture(selection, byteLimit: .max) {
             case .retained(let reading):
                 return write(reading.text)
                     ? (.writeAccepted, .writeAccepted) : (.writeFailed, .writeFailed)
@@ -33,8 +48,8 @@
             }
         }
 
-        private func explainFailedCopy(_ outcome: TerminalCopyActivity.Outcome) {
-            guard let window, window.isKeyWindow, window.firstResponder === self,
+        private func explainFailedCopy(_ outcome: Outcome, in view: NSView) {
+            guard let window = view.window, window.isKeyWindow, window.firstResponder === view,
                 window.canPresentSheet
             else { return }
             let alert = NSAlert()
@@ -62,12 +77,7 @@
                 scope == .selection
                 ? Reading.capture(terminal.getSelection(), byteLimit: byteLimit)
                 : captureViewport(byteLimit: byteLimit)
-            switch capture {
-            case .retained(let reading): return .retained(reading.text)
-            case .unavailable: return .unavailable
-            case .empty: return .empty
-            case .exceedsLimit: return .exceedsLimit
-            }
+            return capture.terminalCapture
         }
 
         private func captureViewport(byteLimit: Int) -> ReadingCapture {
@@ -79,6 +89,17 @@
                 ReadingRow(cells: row.cells.map(ReadingCell.init), continuesPrevious: row.isWrapped)
             }
             return Reading.capture(rows: rows, byteLimit: byteLimit)
+        }
+    }
+
+    extension ReadingCapture {
+        var terminalCapture: TerminalReadingCapture {
+            switch self {
+            case .retained(let reading): .retained(reading.text)
+            case .unavailable: .unavailable
+            case .empty: .empty
+            case .exceedsLimit: .exceedsLimit
+            }
         }
     }
 

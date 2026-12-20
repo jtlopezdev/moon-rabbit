@@ -1,0 +1,154 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+/// One independently resizable terminal page. The normal page retains
+/// scrollback. The alternate page preserves hidden columns without reflow.
+struct LivePage: Sendable {
+    var columns: Int
+    var rows: Int { lines.count }
+    var top = 0
+    var bottom: Int
+    var row = 0
+    var column = 0
+    var pending = false
+    var saved = Cursor(row: 0, column: 0, pending: false)
+    var scrollCount: UInt64 = 0
+    var retained: LivePageHistory
+    var lines: [LiveRowGrid]
+    var unused: Int
+    // A reflow can split the preceding glyph from the insertion cursor.
+    var lastPrint: Cursor?
+    let alternate: Bool
+
+    init(columns: Int, rows: Int, historyLimit: Int, alternate: Bool) {
+        self.columns = columns
+        self.alternate = alternate
+        bottom = rows - 1
+        unused = rows - 1
+        lines = Array(repeating: LiveRowGrid(), count: rows)
+        retained = LivePageHistory(limit: alternate ? 0 : historyLimit)
+    }
+
+    var cells: [[LiveCell]] { viewport(back: 0) }
+    var historyCount: Int { retained.count }
+    var cursor: Cursor { Cursor(row: row, column: column, pending: pending) }
+
+    private func visibleRows(back: Int) -> Range<Int> {
+        let start = historyCount - min(historyCount, max(0, back))
+        return start..<(start + rows)
+    }
+
+    private func physicalRow(at index: Int) -> LiveRowGrid {
+        index < historyCount ? retained[index] : lines[index - historyCount]
+    }
+
+    func viewport(back: Int) -> [[LiveCell]] {
+        visibleRows(back: back).map { physicalRow(at: $0).visible(columns) }
+    }
+
+    func captureViewport(back: Int, byteLimit: Int) -> ReadingCapture {
+        let sample = visibleRows(back: back).lazy.map { index in
+            physicalRow(at: index).reading(columns)
+        }
+        return Reading.capture(rows: sample, byteLimit: byteLimit)
+    }
+
+    func export() -> String {
+        var result = ""
+        for index in 0..<(historyCount + rows) {
+            let line = physicalRow(at: index)
+            if index > 0 && !line.joined { result.append("\n") }
+            line.append(to: &result)
+        }
+        if !result.isEmpty { result.append("\n") }
+        return result
+    }
+
+    mutating func move(row: Int, column: Int) {
+        self.row = min(max(0, row), rows - 1)
+        self.column = min(max(0, column), columns - 1)
+        interrupt()
+    }
+
+    mutating func margins(top: Int, bottom: Int) {
+        guard top >= 0, top < bottom, bottom < rows else { return }
+        self.top = top
+        self.bottom = bottom
+        move(row: 0, column: 0)
+    }
+
+    mutating func save() { saved = cursor }
+
+    mutating func restore() {
+        move(row: saved.row, column: saved.column)
+        pending = saved.pending
+    }
+
+    mutating func interrupt() {
+        pending = false
+        lastPrint = nil
+    }
+
+    mutating func occupy(_ index: Int) { unused = min(unused, rows - index - 1) }
+
+    mutating func lineFeed() { advance(joined: false) }
+
+    mutating func advance(joined: Bool) {
+        interrupt()
+        if row == bottom {
+            scroll(1)
+        } else if row + 1 < rows {
+            row += 1
+        } else {
+            return
+        }
+        lines[row].joined = joined
+        occupy(row)
+    }
+
+    mutating func reverseIndex() {
+        interrupt()
+        if row == top {
+            scroll(-1)
+        } else {
+            row = max(0, row - 1)
+        }
+    }
+
+    mutating func scroll(_ lines: Int) {
+        let keep = top == 0 && bottom == rows - 1
+        if keep && lines > 0 { retainDepartures(min(lines, rows)) }
+        shift(from: top, by: lines, keep: keep)
+    }
+
+    private mutating func retainDepartures(_ amount: Int) {
+        guard retained.limit > 0 else { return }
+        for line in lines.prefix(amount) { retained.append(line) }
+        scrollCount &+= UInt64(amount)
+    }
+
+    mutating func editLines(_ count: Int) {
+        guard (top...bottom).contains(row) else { return }
+        shift(from: row, by: -max(-rows, count), keep: false)
+        column = 0
+    }
+
+    private mutating func shift(from start: Int, by count: Int, keep: Bool) {
+        interrupt()
+        let size = bottom - start + 1
+        let amount = abs(min(size, max(-size, count)))
+        guard amount > 0 else { return }
+        let blanks = repeatElement(LiveRowGrid(), count: amount)
+        if count > 0 {
+            lines.removeSubrange(start..<(start + amount))
+            lines.insert(contentsOf: blanks, at: bottom + 1 - amount)
+        } else {
+            lines.removeSubrange((bottom + 1 - amount)...bottom)
+            if amount < size { lines[start].joined = false }
+            lines.insert(contentsOf: blanks, at: start)
+        }
+        if !keep { lines[start].joined = false }
+        if bottom + 1 < rows { lines[bottom + 1].joined = false }
+        occupy(bottom)
+    }
+}

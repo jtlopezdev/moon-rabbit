@@ -1,0 +1,142 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+/// Terminal interpretation has no access to the child, display or pasteboard.
+/// The other page stays intact across a switch, including partial wrap state.
+struct LiveTerminal: Sendable {
+    var page: LivePage
+    private var other: LivePage
+    private let historyLimit: Int
+    private(set) var viewportResets: UInt64 = 0
+    private(set) var alternate = false
+    var applicationCursor = false
+    var bracketedPaste = false
+    var showCursor = true
+    var origin = false
+    var insert = false
+    var wrap = true
+    var style = LiveStyle()
+    private var saved = LiveStyle()
+    private var otherSaved = LiveStyle()
+    private var normalStyle = LiveStyle()
+    private var prompt = LivePromptGroup()
+
+    init(size: LiveSize, historyLimit: Int) {
+        self.historyLimit = historyLimit
+        page = LivePage(
+            columns: size.columns, rows: size.rows, historyLimit: historyLimit, alternate: false)
+        other = LivePage(columns: size.columns, rows: size.rows, historyLimit: 0, alternate: true)
+    }
+
+    mutating func resize(_ size: LiveSize) {
+        page.resize(columns: size.columns, rows: size.rows)
+        other.resize(columns: size.columns, rows: size.rows)
+    }
+
+    mutating func apply(_ token: LiveToken) -> LiveEffect? {
+        switch token {
+        case .print(let scalar):
+            page.print(scalar, style: style, wrap: wrap, insert: insert)
+        case .control(let code): return control(code)
+        case .escape(let code): escape(code)
+        case .csi(let prefix, let parameters, let final):
+            return command(LiveCommand(prefix: prefix, parameters: parameters, final: final))
+        case .osc(let code, let text, let bell): return report(code, text, bell: bell)
+        }
+        return nil
+    }
+
+    private mutating func report(_ code: Int, _ text: String, bell: Bool) -> LiveEffect? {
+        switch code {
+        case 0, 2: return .title(text)
+        case 133: return promptBoundary(text)
+        case 7501 where text == "?":
+            return .reply(Array(("\u{1b}]7501;?" + (bell ? "\u{7}" : "\u{1b}\\")).utf8))
+        case 9, 99, 777, 7501: return .report(code: code, text: text)
+        default: return nil
+        }
+    }
+
+    private mutating func promptBoundary(_ text: String) -> LiveEffect? {
+        guard !alternate, let marker = LiveParserPrompt(text) else { return nil }
+        if marker.startsLine && (page.column != 0 || page.pending) {
+            page.move(row: page.row, column: 0)
+            page.lineFeed()
+        }
+        let row = page.scrollCount &+ UInt64(page.row)
+        guard prompt.opens(marker, at: row) else { return nil }
+        return .report(code: 133, text: text)
+    }
+
+    private mutating func control(_ code: UInt8) -> LiveEffect? {
+        switch code {
+        case 7: return .bell
+        case 8, 13: page.move(row: page.row, column: code == 8 ? page.column - 1 : 0)
+        case 9: page.move(row: page.row, column: (page.column / 8 + 1) * 8)
+        case 10...12: page.lineFeed()
+        default: break
+        }
+        return nil
+    }
+
+    private mutating func escape(_ code: UInt8) {
+        switch Unicode.Scalar(code) {
+        case "7", "8": remember(saving: code == 55)
+        case "D", "E":
+            let column = code == 69 ? 0 : page.column
+            page.lineFeed()
+            page.move(row: page.row, column: column)
+        case "M": page.reverseIndex()
+        case "c": reset()
+        default: break
+        }
+    }
+
+    private mutating func reset() {
+        let generation = viewportResets
+        if let size = LiveSize(columns: page.columns, rows: page.rows) {
+            self = Self(size: size, historyLimit: historyLimit)
+            viewportResets = generation &+ 1
+        }
+    }
+
+    mutating func eraseDisplay(_ mode: Int) {
+        page.eraseDisplay(mode)
+        // Even if later bytes replenish history in the same read, the
+        // original viewport stopped existing at this instruction.
+        if mode == 3 { viewportResets &+= 1 }
+    }
+
+    mutating func remember(saving: Bool) {
+        if saving {
+            page.save()
+            saved = style
+        } else {
+            page.restore()
+            style = saved
+        }
+    }
+
+    mutating func selectAlternate(_ enabled: Bool, mode: Int) {
+        guard alternate != enabled else { return }
+        let clear = enabled ? mode == 1049 : mode == 1047
+        if enabled { normalStyle = style }
+        prompt.submitted()
+        alternate = enabled
+        viewportResets &+= 1
+        swap(&page, &other)
+        swap(&saved, &otherSaved)
+        if clear {
+            let blank = LivePage(
+                columns: page.columns, rows: page.rows, historyLimit: 0, alternate: true)
+            if enabled {
+                page = blank
+                saved = LiveStyle()
+            } else {
+                other = blank
+                otherSaved = LiveStyle()
+            }
+        }
+        if !enabled { style = normalStyle }
+    }
+}
