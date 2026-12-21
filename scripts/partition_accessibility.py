@@ -15,28 +15,26 @@ from partition_tests import discovered_tests
 # These estimates only determine scheduling. Xcode discovers the tests to run.
 SECONDS = {
     "testCancelClipboardRequestsWithEscapeAndReturn": 25,
-    "testEscapeFromCloseConfirmationPreservesWaitingInput": 12,
     "testEscapeFromReplacePreservesTheExistingExport": 21,
-    "testFindFeedbackInSplitWindow": 11,
     "testInsertFilePathsWithoutDragging": 19,
     "testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement": 16,
-    "testJumpToWaitingTerminalFromAboutPanel": 10,
     "testJumpToWaitingTerminalFromFind": 9,
     "testMixedFileDrag": 9,
-    "testReleaseOutsideCloseKeepsTheTerminalAndItsInput": 17,
     "testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn": 19,
     "testReplaceSavesTheReviewedScrollback": 19,
     "testScrollAndCancelALongFileDestinationFromTheKeyboard": 13,
-    "testSwitchAndClosePanesFromTheKeyboard": 12,
     "testSwitchPaneAccessibility": 3,
-    "testSwitchPaneEscapeReturnsToFindField": 7,
-    "testSwitchPaneEscapeReturnsToInvokingPane": 9,
-    "testSwitchPaneSearchMovesKeyboardFocusToExactPane": 10,
     "testTabWithNeedsInputBadge": 12,
-    "testTerminalCommandsWithTheAboutPanelKey": 12,
     # Combined workflows from a full local run on macOS 27.3.
     "testEscapeAndReturnCancelOpeningALocalFile": 21,
-    "testTerminalWindowBeforeAndAfterSplit": 7,
+    # Combined foreground journeys measured alongside the hidden AppKit cases.
+    "testTerminalWindowBeforeAndAfterSplit": 12,
+    "testTerminalCommandsWithTheAboutPanelKey": 19,
+    "testEscapeAndReleaseOutsideClosePreserveWaitingInput": 23,
+    "testKeptSelectionAndVisibleTextPreserveFocusAndClipboard": 21,
+    "testCopyAtTheMarginPreservesTheLastWriteAcrossAnEmptySelection": 16,
+    "testFindSwitchCloseAndReturnToLive": 23,
+    "testSwitchPaneRestoresFocusOnEscapeAndRoutesReturnToTheExactPane": 20,
 }
 DEFAULT_SECONDS = 12
 TARGET_SECONDS = 180

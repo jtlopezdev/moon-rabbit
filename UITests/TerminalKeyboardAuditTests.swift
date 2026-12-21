@@ -6,10 +6,9 @@ import XCTest
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
-    func testReturnToLiveAfterDismissingFind() throws {
-        let app = try launchFixture(script: scrollbackScript)
-        expectTerminalOutput("latest line", in: app)
+    private func returnToLive(in app: XCUIApplication) throws {
         let search = openFind(in: app)
+        app.typeKey("a", modifierFlags: .command)
         app.typeText("archive")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 5))
@@ -19,9 +18,9 @@ extension TerminalAccessibilityAuditTests {
         view.click()
         view.menuItems["Return to Live"].click()
         expectTerminalOutput("latest line", in: app)
-        app.typeText("after\n")
-        expectTerminalOutput("fixture received after", in: app)
-        try expectReplies(["after"], in: app.textViews.element)
+        app.typeText("resumed\n")
+        expectTerminalOutput("fixture received resumed", in: app)
+        try expectReplies(["after find", "surviving pane", "resumed"], in: app.textViews.element)
     }
 
     private var scrollbackScript: String {
@@ -35,8 +34,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func testDismissingFindReturnsTypingToTheOriginalSplitPane() throws {
-        let app = try launchFixture()
+    func testFindSwitchCloseAndReturnToLive() throws {
+        let app = try launchFixture(script: scrollbackScript)
+        expectTerminalOutput("latest line", in: app)
         splitWindow(app)
         let left = app.textViews.element(boundBy: 0)
         let right = app.textViews.element(boundBy: 1)
@@ -55,6 +55,13 @@ extension TerminalAccessibilityAuditTests {
         expectTerminalOutput("fixture received left", in: app)
         try expectReplies(["left"], in: left)
         try expectReplies(["after find"], in: right)
+
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(right.waitForNonExistence(timeout: 5))
+        app.typeText("surviving pane\n")
+        expectTerminalOutput("fixture received surviving pane", in: app)
+        try expectReplies(["after find", "surviving pane"], in: app.textViews.element)
+        try returnToLive(in: app)
     }
 
     @MainActor
@@ -72,32 +79,6 @@ extension TerminalAccessibilityAuditTests {
         app.typeText("oo")
         XCTAssertEqual(search.value as? String, "oo")
         XCTAssertEqual(board.string(forType: .string), "oo")
-    }
-
-    @MainActor
-    func testSwitchAndClosePanesFromTheKeyboard() throws {
-        let app = try launchFixture()
-        app.typeText("left pane\n")
-        expectTerminalOutput("fixture received left pane", in: app)
-        splitWindow(app)
-        app.typeText("right pane\n")
-        expectTerminalOutput("fixture received right pane", in: app)
-        let left = app.textViews.element(boundBy: 0)
-        let right = app.textViews.element(boundBy: 1)
-        XCTAssertLessThan(left.frame.maxX, right.frame.minX)
-        try expectReplies(["left pane"], in: left)
-        try expectReplies(["right pane"], in: right)
-
-        app.typeKey("o", modifierFlags: [.command, .shift])
-        app.typeText("back\n")
-        expectTerminalOutput("fixture received back", in: app)
-        try expectReplies(["left pane", "back"], in: left)
-        try expectReplies(["right pane"], in: right)
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(right.waitForNonExistence(timeout: 5))
-        app.typeText("surviving pane\n")
-        expectTerminalOutput("fixture received surviving pane", in: app)
-        try expectReplies(["right pane", "surviving pane"], in: app.textViews.element)
     }
 
     @MainActor
@@ -148,20 +129,30 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func testEscapeFromCloseConfirmationPreservesWaitingInput() throws {
+    func testEscapeAndReleaseOutsideClosePreserveWaitingInput() throws {
         let app = try launchTerminalWithPartialInput()
         app.typeKey("w", modifierFlags: .command)
         let sheet = try closeConfirmation(in: app)
         app.typeKey(.escape, modifierFlags: [])
         try expectCancelledClose(of: sheet, in: app)
+        app.typeText("led\n")
+        expectTerminalOutput("fixture received cancelled", in: app)
+        try expectReplies(["cancelled"], in: app.textViews.element)
+
+        // A distinct reply prevents the first cancellation from satisfying the next wait.
+        app.typeText("preser")
+        expectTerminalOutput("preser", in: app)
+        try releaseOutsideClose(in: app)
+        app.typeText("ved\n")
+        expectTerminalOutput("fixture received preserved", in: app)
+        try expectReplies(["cancelled", "preserved"], in: app.textViews.element)
     }
 
     @MainActor
-    func testReleaseOutsideCloseKeepsTheTerminalAndItsInput() throws {
-        let app = try launchTerminalWithPartialInput()
+    private func releaseOutsideClose(in app: XCUIApplication) throws {
         let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow]
         let middle = CGVector(dx: 0.5, dy: 0.5)
-        XCTAssertTrue(close.isHittable)
+        XCTAssertTrue(close.isHittable || close.wait(for: \.isHittable, toEqual: true, timeout: 5))
         close.coordinate(withNormalizedOffset: middle).click(
             forDuration: 0.2,
             thenDragTo: app.textViews.element.coordinate(withNormalizedOffset: middle))
@@ -205,9 +196,6 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
         try audit(app)
-        app.typeText("led\n")
-        expectTerminalOutput("fixture received cancelled", in: app)
-        try expectReplies(["cancelled"], in: app.textViews.element)
     }
 
     @MainActor

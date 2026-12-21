@@ -27,23 +27,56 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func testCopyWritesALiteralSpaceAtTheMargin() throws {
-        let (app, board) = try selectMarginSpace(literal: true)
+    func testCopyAtTheMarginPreservesTheLastWriteAcrossAnEmptySelection() throws {
+        let board = NSPasteboard.withUniqueName()
+        addTeardownBlock { @MainActor in board.releaseGlobally() }
+        XCTAssertTrue(board.setString("sentinel", forType: .string))
         let before = board.changeCount
+        let app = try launchFixture(
+            .copyActivity, script: marginScript, clipboardName: board.name.rawValue)
+        // Wait for the scroller to settle before the child measures the margin.
+        app.typeKey(.return, modifierFlags: [])
+        expectTerminalOutput("C A", in: app)
+        let name = try XCTUnwrap(app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"])
+        let find = NSPasteboard(name: NSPasteboard.Name(name))
+        XCTAssertTrue(find.setString(" ", forType: .string))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        XCTAssertEqual(board.changeCount, before)
         app.typeKey("c", modifierFlags: .command)
         XCTAssertFalse(app.sheets.firstMatch.exists)
         let after = board.changeCount
         XCTAssertNotEqual(after, before)
         XCTAssertEqual(board.string(forType: .string), " ")
-        try checkInputAndCopyTotals(in: app, accepted: 1, empty: 0)
+        try copyEmptyMargin(in: app, board: board, change: after)
         XCTAssertEqual(board.changeCount, after)
         XCTAssertEqual(board.string(forType: .string), " ")
     }
 
+    // A wide glyph wraps, leaving a gap that Find matches as a space even after A
+    // replaces the glyph. Keep the preceding literal space on the private board.
+    private var marginScript: String {
+        #"""
+        /bin/stty -echo || exit 1
+        printf '\033]0;Accessibility fixture\007'
+        IFS= read -r ready && [[ -z "$ready" ]] || exit 2
+        size=$(/bin/stty size) || exit 3
+        width=${size##* }
+        printf '%0*dC A' "$((width - 2))" 0
+        # Remove the first match before Find Previous searches for the gap.
+        IFS= read -r reply && printf '\033[2J\033[Hfixture received %s\n' "$reply"
+        printf '%0*dC界\rA' "$((width - 2))" 0
+        IFS= read -r reply && printf '\nfixture received %s\n' "$reply"
+        IFS= read -r finish
+        """#
+    }
+
     @MainActor
-    func testCopyPreservesTheClipboardAtAnEmptyMargin() throws {
-        let (app, board) = try selectMarginSpace(literal: false)
-        let before = board.changeCount
+    private func copyEmptyMargin(in app: XCUIApplication, board: NSPasteboard, change: Int) throws {
+        app.typeText("after space\n")
+        expectTerminalOutput("CA", in: app)
+        try expectReplies(["after space"], in: app.textViews.element)
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        XCTAssertEqual(board.changeCount, change)
         app.typeKey("c", modifierFlags: .command)
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
@@ -51,59 +84,24 @@ extension TerminalAccessibilityAuditTests {
         let message = "The selection has no text to copy. The clipboard is unchanged."
         XCTAssertTrue(sheet.staticTexts[message].exists)
         XCTAssertTrue(sheet.buttons["OK"].isEnabled)
-        XCTAssertEqual(board.changeCount, before)
-        XCTAssertEqual(board.string(forType: .string), "sentinel")
+        XCTAssertEqual(board.changeCount, change)
+        XCTAssertEqual(board.string(forType: .string), " ")
         try auditSheet(sheet, in: app, verifying: ["Nothing Copied"])
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        try checkInputAndCopyTotals(in: app, accepted: 0, empty: 1)
-        XCTAssertEqual(board.changeCount, before)
-        XCTAssertEqual(board.string(forType: .string), "sentinel")
+        try checkInputAndCopyTotals(in: app)
     }
 
     @MainActor
-    private func selectMarginSpace(literal: Bool) throws -> (XCUIApplication, NSPasteboard) {
-        // Place C one cell before the edge. A wide glyph wraps, leaving an unprinted
-        // cell that Find matches as a space even after A replaces the wide glyph.
-        let suffix = literal ? "C A" : #"C界\rA"#
-        let script = #"""
-            /bin/stty -echo || exit 1
-            printf '\033]0;Accessibility fixture\007'
-            IFS= read -r ready && [[ -z "$ready" ]] || exit 2
-            size=$(/bin/stty size) || exit 3
-            width=${size##* }
-            printf '%0*d\#(suffix)' "$((width - 2))" 0
-            IFS= read -r reply && printf '\nfixture received %s\n' "$reply"
-            IFS= read -r finish
-            """#
-        let board = NSPasteboard.withUniqueName()
-        addTeardownBlock { @MainActor in board.releaseGlobally() }
-        XCTAssertTrue(board.setString("sentinel", forType: .string))
-        let before = board.changeCount
-        let app = try launchFixture(
-            .copyActivity, script: script, clipboardName: board.name.rawValue)
-        // A scroller change during launch can clip the right margin after the child prints.
-        app.typeKey(.return, modifierFlags: [])
-        expectTerminalOutput(literal ? "C A" : "CA", in: app)
-        let name = try XCTUnwrap(app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"])
-        let find = NSPasteboard(name: NSPasteboard.Name(name))
-        XCTAssertTrue(find.setString(" ", forType: .string))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        XCTAssertEqual(board.changeCount, before)
-        return (app, board)
-    }
-
-    @MainActor
-    private func checkInputAndCopyTotals(in app: XCUIApplication, accepted: Int, empty: Int) throws
-    {
+    private func checkInputAndCopyTotals(in app: XCUIApplication) throws {
         // Verify terminal focus before another sheet has a chance to restore it.
-        app.typeText("after copy\n")
-        expectTerminalOutput("fixture received after copy", in: app)
-        try openActivity(in: app, paused: false, accepted: accepted, empty: empty)
+        app.typeText("after gap\n")
+        expectTerminalOutput("fixture received after gap", in: app)
+        try openActivity(in: app, paused: false, accepted: 1, empty: 1)
         let sheet = app.sheets.firstMatch
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        try expectReplies(["after copy"], in: app.textViews.element)
+        try expectReplies(["after space", "after gap"], in: app.textViews.element)
         try audit(app)
     }
 

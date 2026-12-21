@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := check
-.PHONY: tools lint check experimental test-codex test-claude test-opencode test-moon-prism test-policy test-policy-mutations test-swiftterm
+.PHONY: tools lint check experimental test-codex test-claude test-opencode test-hosted-accessibility test-moon-prism test-policy test-policy-mutations test-swiftterm
 
 tools:
 	@./scripts/install-swiftlint
@@ -22,6 +22,15 @@ test-claude:
 
 test-opencode:
 	@bash scripts/test-agent opencode
+
+test-hosted-accessibility:
+	@bash scripts/prepare-swiftterm
+	@xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbit -configuration Debug \
+		-destination "platform=macOS,arch=$$(uname -m)" -parallel-testing-enabled NO \
+		-derivedDataPath .build/HostedAccessibility -clonedSourcePackagesDirPath .build/SourcePackages \
+		-disableAutomaticPackageResolution -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES \
+		CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual INFOPLIST_KEY_LSUIElement=YES \
+		-only-testing:MoonRabbitTests/TerminalHostedAccessibilityTests test
 
 test-moon-prism:
 	@python3 -B scripts/check_moon_prism.py
