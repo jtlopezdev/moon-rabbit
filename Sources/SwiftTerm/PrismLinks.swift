@@ -84,7 +84,7 @@ final class PrismLinks: NSObject {
         }
     }
 
-    private func confirmation(for url: URL?) -> NSAlert {
+    func confirmation(for url: URL?) -> NSAlert {
         let alert = NSAlert()
         if let url {
             alert.messageText = "Open this local file?"

@@ -93,7 +93,7 @@ final class TerminalCloseConfirmation {
         }
     }
 
-    private static func makeAlert(for prompt: TerminalClosePrompt) -> NSAlert {
+    static func makeAlert(for prompt: TerminalClosePrompt) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         let cancel = alert.addButton(withTitle: "Cancel")

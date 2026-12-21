@@ -170,11 +170,11 @@ struct KeptTextFixture {
     let window: TerminalReadingWindow
     let recorder = AnnouncementRecorder()
 
-    init(_ text: String, visible: Bool = true) {
+    init(_ text: String, visible: Bool = true, title: String = "Kept Visible Text") {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         log = TerminalRuntimeLog(defaults: defaults)
         window = TerminalReadingWindow(
-            text: text, log: log, pasteboard: board, announce: recorder.record)
+            text: text, log: log, pasteboard: board, title: title, announce: recorder.record)
         if visible { window.makeKeyAndOrderFront(nil) }
     }
 

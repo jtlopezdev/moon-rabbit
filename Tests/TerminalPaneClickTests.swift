@@ -22,7 +22,7 @@ extension TerminalWindowTests {
         try fixture.app.pressFocusPaneShortcut(in: window)
         try #require(window.firstResponder === first)
         let sends = first.process.sendCount
-        try fixture.click(second, padding: padding)
+        try PaneClickFixture.click(second, padding: padding)
         #expect(controller.terminal === second)
         #expect(window.firstResponder === second)
         #expect(window.accessibilityFocusedUIElement as? NSView === second)
@@ -54,7 +54,7 @@ extension TerminalWindowTests {
         try checkFocusEdge(split, first: true)
         #expect(first.accessibilitySelectedText() == "ready")
         #expect(field.stringValue == "needle")
-        try fixture.click(second, padding: true)
+        try PaneClickFixture.click(second, padding: true)
         #expect(window.firstResponder === second)
         try checkFocusEdge(split, first: false)
         #expect(first.accessibilitySelectedText() == "ready")
@@ -97,7 +97,7 @@ extension TerminalWindowTests {
         let second = try await fixture.split(.right, in: controller)
         try #require(window.firstResponder === second)
         for flags: NSEvent.ModifierFlags in [.command, .control] {
-            try fixture.click(first, padding: true, modifiers: flags)
+            try PaneClickFixture.click(first, padding: true, modifiers: flags)
             #expect(window.firstResponder === second)
         }
         try await fixture.checkInput(first, second)
@@ -117,12 +117,12 @@ extension TerminalWindowTests {
         }
         let firstSends = first.process.sendCount
         let secondSends = second.process.sendCount
-        try fixture.click(first, padding: false)
+        try PaneClickFixture.click(first, padding: false)
         #expect(window.firstResponder === first)
         try await waitFor("SwiftTerm mouse reports") { first.process.sendCount >= firstSends + 2 }
         #expect(first.process.sendCount == firstSends + 2)
         #expect(second.process.sendCount == secondSends)
-        try fixture.click(second, padding: true)
+        try PaneClickFixture.click(second, padding: true)
         #expect(window.firstResponder === second)
         await drainTerminalCallbacks()
         #expect(first.process.sendCount == firstSends + 2)
@@ -187,7 +187,9 @@ private struct PaneClickFixture {
         split.focusPane(at: view.convert(point, to: nil))
     }
 
-    func click(_ terminal: NSView, padding: Bool, modifiers: NSEvent.ModifierFlags = []) throws {
+    static func click(_ terminal: NSView, padding: Bool, modifiers: NSEvent.ModifierFlags = [])
+        throws
+    {
         let chrome = try #require(terminal.superview as? TerminalPaneChrome)
         let content = try #require(terminal.window?.contentView)
         let x = padding ? terminal.frame.minX / 2 : terminal.frame.midX
@@ -203,12 +205,12 @@ private struct PaneClickFixture {
         let y = terminal.bounds.maxY - cell.height / 2
         let start = NSPoint(x: 0.5 * cell.width, y: y)
         let end = NSPoint(x: 5.5 * cell.width, y: y)
-        try send(.leftMouseDown, at: start, in: terminal)
-        try send(.leftMouseDragged, at: end, in: terminal)
-        try send(.leftMouseUp, at: end, in: terminal)
+        try Self.send(.leftMouseDown, at: start, in: terminal)
+        try Self.send(.leftMouseDragged, at: end, in: terminal)
+        try Self.send(.leftMouseUp, at: end, in: terminal)
     }
 
-    private func send(
+    private static func send(
         _ kind: NSEvent.EventType, at point: NSPoint, in view: NSView,
         modifiers: NSEvent.ModifierFlags = []
     ) throws {
@@ -219,5 +221,22 @@ private struct PaneClickFixture {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         window.sendEvent(event)
+    }
+}
+
+extension TerminalHostedAccessibilityTests {
+    @Test
+    func hostedMarginRoutesTypingToTheHitPane() async throws {
+        let fixture = try HostedTerminal()
+        defer { fixture.close() }
+        let right = try await fixture.split()
+        try #require(try right.element.isFocused)
+        // Exercise the window override only on passive chrome. Native clicks and
+        // divider tracking remain part of the foreground journey.
+        try fixture.host.checkIsolation()
+        try PaneClickFixture.click(fixture.left.terminal, padding: true)
+        try fixture.host.checkIsolation()
+        try await fixture.submit("margin", to: fixture.left, expecting: ["margin"])
+        fixture.expectReplies([], in: right)
     }
 }

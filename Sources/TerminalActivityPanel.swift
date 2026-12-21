@@ -77,12 +77,19 @@ final class TerminalActivityPanel {
     }
 }
 
-private final class ActivitySheet: NSPanel, NSTextViewDelegate {
+final class ActivitySheet: NSPanel, NSTextViewDelegate {
+    private let finish: @MainActor (NSWindow, NSApplication.ModalResponse) -> Void
     private let report: TerminalActivityReport
     private let pasteboard: NSPasteboard
     private let feedback = NSTextField(labelWithString: "Snapshot of recent actions · Newest first")
 
-    init(report: TerminalActivityReport, paused: Bool, pasteboard: NSPasteboard) {
+    init(
+        report: TerminalActivityReport, paused: Bool, pasteboard: NSPasteboard,
+        finish: @escaping @MainActor (NSWindow, NSApplication.ModalResponse) -> Void = {
+            sheet, response in sheet.sheetParent?.endSheet(sheet, returnCode: response)
+        }
+    ) {
+        self.finish = finish
         self.report = report
         self.pasteboard = pasteboard
         super.init(
@@ -156,15 +163,15 @@ private final class ActivitySheet: NSPanel, NSTextViewDelegate {
     }
 
     @objc private func toggleRecording() {
-        sheetParent?.endSheet(self, returnCode: .alertSecondButtonReturn)
+        finish(self, .alertSecondButtonReturn)
     }
 
     @objc private func clearEvents() {
-        sheetParent?.endSheet(self, returnCode: .alertThirdButtonReturn)
+        finish(self, .alertThirdButtonReturn)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        sheetParent?.endSheet(self, returnCode: .cancel)
+        finish(self, .cancel)
     }
 
     @objc private func copyEvents() {

@@ -6,8 +6,7 @@ import XCTest
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
-    func testKeepSelectionAndToggleWrappingWithoutChangingTheClipboard() throws {
-        let (app, board) = try launchEngineFixture()
+    private func checkKeptSelection(in app: XCUIApplication, board: NSPasteboard) throws {
         let before = board.changeCount
         let field = openFind(in: app)
         app.typeText("314159")
@@ -29,6 +28,8 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertEqual(wrap.value as? Int, 1)
         XCTAssertEqual(text.value as? String, "314159")
         XCTAssertEqual(board.changeCount, before)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(reader.waitForNonExistence(timeout: 5))
     }
 
     @MainActor
@@ -56,8 +57,9 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func testKeptVisibleTextSearchCopyAndKeyboardFocus() throws {
+    func testKeptSelectionAndVisibleTextPreserveFocusAndClipboard() throws {
         let (app, board) = try launchEngineFixture()
+        try checkKeptSelection(in: app, board: board)
         let edit = app.menuBars.menuBarItems["Edit"]
         edit.click()
         edit.menuItems["Keep Visible Text"].click()

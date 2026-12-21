@@ -41,14 +41,19 @@ final class TerminalPanePicker: NSWindowController {
     required init?(coder: NSCoder) { nil }
 
     func present(_ choices: [TerminalPaneChoice], from source: NSWindow?) {
-        guard let window, !isOpen else { return }
+        guard let window, prepare(choices, from: source) else { return }
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        search.selectText(nil)
+    }
+
+    func prepare(_ choices: [TerminalPaneChoice], from source: NSWindow?) -> Bool {
+        guard !isOpen else { return false }
         origin = Origin(window: source, responder: source?.firstResponder)
         search.stringValue = ""
         self.choices = choices
         updateRows(selectingDefault: true)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        search.selectText(nil)
+        return true
     }
 
     func refresh(_ choices: [TerminalPaneChoice]) {
