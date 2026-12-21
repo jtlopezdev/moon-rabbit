@@ -7,6 +7,7 @@ typealias TerminalSessionFactory = @MainActor (NSRect) -> any TerminalSession
 
 @MainActor
 final class TerminalWindowController: NSWindowController, NSWindowDelegate {
+    var titleUpdateScheduled = false
     private var panes: [TerminalPane]
     private(set) var activePane: TerminalPane
     private let closeConfirmation: TerminalCloseConfirmation

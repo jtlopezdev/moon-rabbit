@@ -18,6 +18,7 @@ extension TerminalWindowTests {
         try #require(secondWindow.accessibilityFocusedUIElement as? NSView === second.terminal)
 
         first.simulateTerminalTitle("Background build")
+        await drainTerminalCallbacks()
         #expect(window.tab.attributedTitle?.string == "Background build")
         #expect(window.tab.title == "Background build")
         try await app.selectOtherNativeTab(window)

@@ -89,7 +89,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func inactiveDirectoryReportSamplesOnlyTheReportingPane() throws {
+    func inactiveDirectoryReportSamplesOnlyTheReportingPane() async throws {
         let left = CompositionSession(frame: .zero)
         let right = CompositionSession(frame: .zero)
         let controller = TerminalWindowController(session: left)
@@ -102,6 +102,7 @@ extension TerminalWindowTests {
         try #require(controller.activePane.session === right)
         right.directory = "/private/var"
         right.onEvent?(.titleChanged(""))
+        await drainTerminalCallbacks()
         try #require(window.tab.title == "var")
 
         let leftReads = left.directoryReads

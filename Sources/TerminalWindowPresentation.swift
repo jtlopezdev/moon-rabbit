@@ -17,7 +17,7 @@ extension TerminalWindowController {
             updateTabBadge()
             updateTitle(for: pane)
         case .titleChanged, .programStatusesChanged, .exited:
-            updateTitle(for: pane)
+            updateTitle(for: pane, after: event)
         case .directoryReported:
             receiveDirectoryReport(from: pane)
         case .backgroundChanged:
@@ -116,9 +116,26 @@ extension TerminalWindowController {
             && terminalWindow?.canRefreshDirectoryTitle(isUnoccluded: isUnoccluded) == true
     }
 
-    func updateTitle(for pane: TerminalPane) {
+    func updateTitle(for pane: TerminalPane, after event: TerminalSessionEvent? = nil) {
         guard pane === activePane else { return }
-        terminalWindow?.setTerminalTitle(pane.tabTitle(homeDirectory: homeDirectory))
+        if case .titleChanged = event {
+            scheduleTitleUpdate()
+        } else {
+            terminalWindow?.setTerminalTitle(pane.tabTitle(homeDirectory: homeDirectory))
+        }
+    }
+
+    // Pane state and attention change on every event. Only native chrome
+    // can wait. A focus change or exit may have superseded the original title.
+    private func scheduleTitleUpdate() {
+        guard !titleUpdateScheduled else { return }
+        titleUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            titleUpdateScheduled = false
+            guard !activePane.session.isClosed else { return }
+            updateTitle(for: activePane)
+        }
     }
 
     func updateBackground(for pane: TerminalPane) {

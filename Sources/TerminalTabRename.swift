@@ -64,6 +64,10 @@ extension TerminalApplicationDelegate {
     }
 
     private func presentRenameSheet(for window: TerminalWindow) {
+        // Capture the latest name even when a title burst is still pending.
+        if let owner = window.windowController as? TerminalWindowController {
+            owner.updateTitle(for: owner.activePane)
+        }
         let entry = NSTextField(string: window.title)
         entry.setFrameSize(NSSize(width: 260, height: entry.fittingSize.height))
         entry.setAccessibilityLabel("Tab name")

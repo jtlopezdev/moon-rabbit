@@ -6,12 +6,13 @@ import Testing
 
 extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases)
-    func tabTitleRetainsContrastWhenDimmedAcrossAppearances(_ theme: TerminalTheme) throws {
+    func tabTitleRetainsContrastWhenDimmedAcrossAppearances(_ theme: TerminalTheme) async throws {
         let app = AppFixture(shellFixture("IFS= read -r line"))
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         controller.simulateTerminalTitle("M")
+        await drainTerminalCallbacks()
         let title = try #require(window.tab.attributedTitle)
         try #require(title.string == "M")
         let attributes = title.attributes(at: 0, effectiveRange: nil)

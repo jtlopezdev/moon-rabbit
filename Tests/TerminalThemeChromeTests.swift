@@ -83,7 +83,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func sessionEventsUpdateOnlyTheirNativeWindowPresentation() throws {
+    func sessionEventsUpdateOnlyTheirNativeWindowPresentation() async throws {
         let sessions = CompositionSessions()
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
         let app = AppFixture(plan, makeSession: sessions.make)
@@ -101,13 +101,13 @@ extension TerminalWindowTests {
         window.setFocusedPane(left.view)
         window.backgroundColor = .blue
         let divider = try dividerColor(split, leading: true)
-        try expectRoutedSessionPresentation(in: window, from: right)
+        try await expectRoutedSessionPresentation(in: window, from: right)
         #expect(try dividerColor(split, leading: true) == divider)
         #expect(window.firstResponder === right.view)
     }
 
     @Test
-    func inactiveSplitPresentationAppearsWhenFocused() throws {
+    func inactiveSplitPresentationAppearsWhenFocused() async throws {
         let sessions = CompositionSessions()
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
         let app = AppFixture(plan, makeSession: sessions.make)
@@ -123,6 +123,7 @@ extension TerminalWindowTests {
         right.changeBackground(to: .blue)
         left.onEvent?(.titleChanged("Left logs"))
         left.changeBackground(to: .red)
+        await drainTerminalCallbacks()
         #expect(window.firstResponder === right.view)
         #expect(window.title == "Right logs")
         #expect(window.backgroundColor == .blue)
@@ -136,7 +137,7 @@ extension TerminalWindowTests {
 
     private func expectRoutedSessionPresentation(
         in window: TerminalWindow, from session: CompositionSession
-    ) throws {
+    ) async throws {
         window.title = "Existing window title"
         session.latestProgramStatuses = [
             ProgramStatus(id: "", state: .blocked, isAcknowledged: false)
@@ -149,6 +150,7 @@ extension TerminalWindowTests {
 
         window.backgroundColor = .blue
         session.onEvent?(.titleChanged("Build logs"))
+        await drainTerminalCallbacks()
         #expect(window.title == "Build logs")
         #expect(window.backgroundColor == .blue)
         #expect(window.tab.accessoryView === badge)
