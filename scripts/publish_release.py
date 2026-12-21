@@ -4,8 +4,7 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
-import re
+import os
 import subprocess
 import sys
 import time
@@ -13,54 +12,21 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from stage_release import (
-    APPCAST_NAME, Asset, Candidate, ReleaseError, find_release, gh, list_api, unmatched_assets, verify_tag,
+    APPCAST_NAME, ReleaseError, discard_draft, find_release, gh, list_api, stable_version,
+    unmatched_assets, verified_candidate, verify_tag,
 )
-
-
-def stable_version(tag):
-    number = r"(0|[1-9][0-9]*)"
-    matched = re.fullmatch(rf"v{number}[.]{number}[.]{number}", tag)
-    return tuple(map(int, matched.groups())) if matched else None
-
-
-def verified_candidate(release):
-    tag = release["tag_name"]
-    body = release["body"] or ""
-    pattern = re.compile(r"<!-- moon-rabbit-release: ([a-f0-9]{40}(?: [a-f0-9]{64}){4}) -->")
-    markers = [match[1] for line in body.splitlines() if (match := pattern.fullmatch(line))]
-    if len(markers) != 1:
-        raise ReleaseError(f"Release {tag} is missing its signed-build record.")
-    commit, app, source, symbols, appcast = markers[0].split()
-    if release["draft"] and release["target_commitish"] != commit:
-        raise ReleaseError(f"Draft {tag} targets a different commit.")
-
-    prefix = rf"moon-rabbit-{re.escape(tag[1:])}-build-[1-9][0-9]*-arm64-run-[0-9]+-[0-9]+"
-    dmgs = [asset["name"] for asset in release["assets"] if re.fullmatch(rf"{prefix}[.]dmg", asset["name"])]
-    if len(dmgs) != 1:
-        raise ReleaseError(f"Release {tag} must contain one notarized DMG.")
-    dmg = Path(dmgs[0])
-    candidate = Candidate(
-        tag[1:], commit, body,
-        Asset(dmg, app, ""),
-        Asset(Path(f"{dmg.stem}-source.zip"), source, ""),
-        Asset(Path(f"{dmg.stem}-symbols.zip"), symbols, ""),
-        Asset(Path(APPCAST_NAME), appcast, ""),
-    )
-    if unmatched_assets(release, candidate):
-        raise ReleaseError(f"Release {tag} is missing staged assets.")
-    return candidate
 
 
 def verify_build_artifacts(repo, candidate):
     # The release body and draft assets can both be edited. Check them against the
     # independent records from the workflow that produced the named DMG.
-    number = candidate.app.path.stem.rsplit("-run-", 1)[1].split("-")[0]
+    number, _ = candidate.signing_attempt
     runs = json.loads(gh(
         "run", "list", "--repo", repo, "--workflow", "signed-build.yml", "--branch", "main",
         "--commit", candidate.commit, "--limit", "100", "--json", "number,databaseId,conclusion,event,headSha",
     ))
     matches = [
-        run for run in runs if str(run["number"]) == number and run["headSha"] == candidate.commit
+        run for run in runs if run["number"] == number and run["headSha"] == candidate.commit
         and run["conclusion"] == "success" and run["event"] in ("workflow_dispatch", "workflow_run")
     ]
     if len(matches) != 1:
@@ -73,6 +39,7 @@ def verify_build_artifacts(repo, candidate):
     for asset in candidate.assets:
         if (asset.path.name, f"sha256:{asset.sha256}") not in available:
             raise ReleaseError(f"No matching unexpired artifact for {asset.path.name} in signing run {run_id}.")
+    return run_id
 
 
 def check_public_asset(url, digest):
@@ -92,9 +59,64 @@ def check_public_asset(url, digest):
     raise ReleaseError(f"{url} does not yet match the staged asset. Rerun publication to verify it.")
 
 
-def publish_release(repo, tag):
+def review_digest(release):
+    candidate = verified_candidate(release)
+    identity = [release["id"], release["name"], candidate.tag, candidate.app.path.name, candidate.notes,
+                candidate.marker]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def prepare_review(repo, tag, signing_run):
+    releases = list_api(f"repos/{repo}/releases?per_page=100")
+    if signing_run:
+        # A successful signing workflow can also be a deliberate no-op.
+        drafts = [item for item in releases if item["draft"] and not item["prerelease"]
+                  and stable_version(item["tag_name"]) and item["author"]["login"] == "github-actions[bot]"]
+        if not drafts:
+            return
+        if len(drafts) != 1:
+            raise ReleaseError("Multiple stable drafts require manual review.")
+        tag = drafts[0]["tag_name"]
+    if not stable_version(tag):
+        raise ReleaseError("Choose a stable tag to review.")
+    release = find_release(releases, tag)
+    if not release or release["prerelease"] or not release["draft"]:
+        raise ReleaseError("Choose an existing stable draft.")
+    candidate = verified_candidate(release)
+    if signing_run and candidate.signing_attempt[0] != int(os.environ["SIGNING_NUMBER"]):
+        return
+    run = verify_build_artifacts(repo, candidate)
+    if signing_run and str(run) != signing_run:
+        raise ReleaseError("The draft does not match the completed signing run.")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print(f"## [Review {tag}]({release['html_url']})\n", file=summary)
+        print(f"Commit `{candidate.commit}` · [Signing run](https://github.com/{repo}/actions/runs/{run})\n",
+              file=summary)
+        print(f"DMG SHA-256 `{candidate.app.sha256}`\n\n{candidate.notes}", file=summary)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print(f"tag={tag}\ndigest={review_digest(release)}\nurl={release['html_url']}", file=output)
+
+
+def verify_publication(repo, releases, candidate):
+    repository = f"repos/{repo}"
+    tag = candidate.tag
     version = stable_version(tag)
-    if version is None:
+    published = {
+        stable_version(item["tag_name"]): item["tag_name"] for item in releases
+        if not item["draft"] and not item["prerelease"] and stable_version(item["tag_name"]) is not None
+    }
+    if published:
+        baseline = max(published)
+        if version <= baseline:
+            raise ReleaseError(f"Release {tag} must be newer than {published[baseline]}.")
+        comparison = f"{repository}/compare/{published[baseline]}...{candidate.commit}"
+        if json.loads(gh("api", comparison))["status"] != "ahead":
+            raise ReleaseError(f"Release {tag} must follow the commit for {published[baseline]}.")
+    verify_build_artifacts(repo, candidate)
+
+
+def publish_release(repo, tag, *, digest, reject=False):
+    if stable_version(tag) is None:
         raise ReleaseError("Enter a stable release tag such as v0.3.0.")
     repository = f"repos/{repo}"
     releases = list_api(f"{repository}/releases?per_page=100")
@@ -102,23 +124,23 @@ def publish_release(repo, tag):
     if release is None or release["prerelease"]:
         raise ReleaseError(f"Release {tag} must be a stable Moon Rabbit draft or an already published stable release.")
     candidate = verified_candidate(release)
+    if review_digest(release) != digest:
+        raise ReleaseError("The reviewed draft changed. Open the latest review.")
     was_draft = release["draft"]
+    if reject:
+        if not was_draft or release["author"]["login"] != "github-actions[bot]":
+            raise ReleaseError("Only the reviewed workflow draft can be discarded.")
+        discard_draft(repository, release)
+        return "Discarded the rejected draft."
     verify_tag(repository, tag, candidate.commit, required=not was_draft)
     if was_draft:
-        published = {
-            stable_version(item["tag_name"]): item["tag_name"] for item in releases
-            if not item["draft"] and not item["prerelease"] and stable_version(item["tag_name"]) is not None
-        }
-        if published:
-            baseline = max(published)
-            if version <= baseline:
-                raise ReleaseError(f"Release {tag} must be newer than {published[baseline]}.")
-            comparison = f"{repository}/compare/{published[baseline]}...{candidate.commit}"
-            if json.loads(gh("api", comparison))["status"] != "ahead":
-                raise ReleaseError(f"Release {tag} must follow the commit for {published[baseline]}.")
-        verify_build_artifacts(repo, candidate)
+        verify_publication(repo, releases, candidate)
+        endpoint = f"{repository}/releases/{release['id']}"
+        current = json.loads(gh("api", endpoint))
+        if not current["draft"] or current["prerelease"] or review_digest(current) != digest:
+            raise ReleaseError("The draft changed during verification. Start a fresh review.")
         release = json.loads(gh(
-            "api", f"{repository}/releases/{release['id']}", "--method", "PATCH", "--input", "-",
+            "api", endpoint, "--method", "PATCH", "--input", "-",
             input_text=json.dumps({"draft": False, "make_latest": "true"}),
         ))
         verify_tag(repository, tag, candidate.commit, required=True)
@@ -140,10 +162,18 @@ def publish_release(repo, tag):
 def main():
     parser = argparse.ArgumentParser(description="Publish a staged Moon Rabbit release as Latest.")
     parser.add_argument("repo")
-    parser.add_argument("tag")
+    parser.add_argument("action", choices=("review", "publish", "reject"))
+    parser.add_argument("--tag", default="")
+    parser.add_argument("--signing-run", default="")
+    parser.add_argument("--digest", default="")
     args = parser.parse_args()
     try:
-        print(publish_release(args.repo, args.tag))
+        if args.action == "review":
+            prepare_review(args.repo, args.tag, args.signing_run)
+        elif args.digest:
+            print(publish_release(args.repo, args.tag, digest=args.digest, reject=args.action == "reject"))
+        else:
+            parser.error("A review digest is required.")
     except (OSError, KeyError, ValueError, ReleaseError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))
 

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +11,7 @@ from test_quality_workflow import WORKFLOW, run_step
 
 
 RELEASE = WORKFLOW.with_name("signed-build.yml")
+PRODUCTION = WORKFLOW.with_name("production.yml")
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
@@ -32,7 +34,7 @@ esac
             values = dict(
                 GITHUB_REPOSITORY="fixture/repo", GITHUB_REF="refs/heads/main",
                 GITHUB_EVENT_NAME="workflow_run", GITHUB_OUTPUT=str(output),
-                GITHUB_STEP_SUMMARY=str(root / "summary"), PATH=f"{root}:/usr/bin:/bin",
+                GITHUB_STEP_SUMMARY=str(root / "summary"), PATH=f"{root}:/usr/bin:/bin:/sbin",
                 HEAD_SHA="abc", GITHUB_SHA="abc", PAGES="[[]]", STATUS="ahead", TAGS="v0.10.0\nv0.9.0",
             )
             result = run_step(name, workflow=RELEASE, **{**values, **changes})
@@ -42,9 +44,18 @@ esac
         step = "Select a release candidate"
         self.assertEqual(self.step(step), (0, "proceed=true\n"))
         self.assertEqual(self.step(step, HEAD_SHA="newer"), (0, ""))
-        self.assertEqual(self.step(step, PAGES='[[],[{"draft":true,"prerelease":false}]]'), (0, ""))
-        self.assertEqual(self.step(step, PAGES='[[{"draft":true,"prerelease":true}]]'), (0, "proceed=true\n"))
         self.assertEqual(self.step(step, GITHUB_REF="refs/heads/feature"), (1, ""))
+
+    def test_only_new_release_notes_replace_the_pending_draft(self):
+        step = "Compare with the staged changes"
+        digest = hashlib.sha256(b"Fix #42\n\n").hexdigest()
+        draft = dict(draft=True, prerelease=False, author={"login": "github-actions[bot]"},
+                     tag_name="v0.6.0", body=f"Edited\n<!-- moon-rabbit-notes: {digest} -->")
+        values = dict(PAGES=json.dumps([[], [draft]]), VERSION="0.6.0", NOTES="Fix #42\n")
+        self.assertEqual(self.step(step, **values), (0, ""))
+        for change in (dict(NOTES="Fix #43\nFix #42"), dict(VERSION="0.7.0"), dict(PAGES="[[]]"),
+                       dict(GITHUB_EVENT_NAME="workflow_dispatch")):
+            self.assertEqual(self.step(step, **(values | change)), (0, "build=true\n"))
         status, output = self.step(step, PAGES="broken")
         self.assertNotEqual(status, 0)
         self.assertEqual(output, "")
@@ -74,8 +85,35 @@ esac
         self.assertIn("vars.AUTO_DRAFT_RELEASE == 'true'", workflow)
         self.assertIn("if: needs.quality.outputs.ready == 'true'", workflow)
         self.assertIn("needs: [quality, sign, installed, appcast]", workflow)
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.publish_tag != ''",
-                      workflow.split("\n  publish:\n")[1])
+        self.assertNotIn("publish_release.py", workflow)
+        production = PRODUCTION.read_text()
+        self.assertIn("workflows: [Moon Rabbit release]", production)
+        self.assertIn("needs: [review, approval]", production)
+        self.assertIn("name: production", production)
+        self.assertIn("DIGEST: ${{ needs.review.outputs.digest }}", production)
+        for file in (workflow, production):
+            self.assertIn("concurrency: moon-rabbit-release-writes", file)
+
+    def test_production_requires_a_matching_review_even_if_environment_rules_are_missing(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, body in (("gh", 'echo "$REVIEWS"'), ("python3", 'echo "$4"')):
+                tool = root / name
+                tool.write_text(f"#!/bin/bash\n{body}\n")
+                tool.chmod(0o755)
+            for result, states, expected in (
+                ("success", ["approved"], "publish"), ("failure", ["rejected"], "reject"),
+                ("failure", ["approved"], ""), ("success", [], ""), ("success", ["rejected"], ""),
+                ("success", ["rejected", "approved"], ""), ("success", ["bypassed"], ""),
+            ):
+                reviews = [dict(state=state, environments=[dict(name="production")]) for state in states]
+                reviews.append(dict(state="approved", environments=[dict(name="staging")]))
+                run = run_step("Require an explicit production review", workflow=PRODUCTION,
+                               PATH=f"{root}:/usr/bin:/bin:/sbin", REVIEWS=json.dumps(reviews), RESULT=result,
+                               GITHUB_STEP_SUMMARY=str(root / "summary"))
+                self.assertEqual(run.returncode == 0, bool(expected), run)
+                if expected:
+                    self.assertEqual(run.stdout.strip(), expected)
 
     def test_transition_feed_matches_the_immutable_v040_asset(self):
         feed = RELEASE.parents[2] / "updates/appcast.xml"

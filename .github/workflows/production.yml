@@ -1,0 +1,102 @@
+name: Review Moon Rabbit release
+run-name: Review ${{ inputs.tag || format('signing run {0}', github.event.workflow_run.run_number) }} for production
+
+on:
+  workflow_run:
+    workflows: [Moon Rabbit release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft to review (for example v0.6.0)
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  review:
+    name: Verify the candidate before review
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      # GitHub hides draft releases from read-only tokens.
+      contents: write
+    outputs:
+      tag: ${{ steps.review.outputs.tag }}
+      digest: ${{ steps.review.outputs.digest }}
+      url: ${{ steps.review.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identify the exact draft and signing artifacts
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SIGNING_RUN: ${{ github.event.workflow_run.id }}
+          SIGNING_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo '::error::Start a new review to bind a new candidate to a fresh approval.'
+            exit 1
+          fi
+          python3 -B scripts/publish_release.py "$GITHUB_REPOSITORY" review --tag "$TAG" --signing-run "$SIGNING_RUN"
+
+  approval:
+    name: Review ${{ needs.review.outputs.tag }} for production
+    needs: review
+    if: needs.review.outputs.digest != ''
+    environment:
+      name: production
+      url: ${{ needs.review.outputs.url }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - run: echo "Production review completed."
+
+  decision:
+    # Take the write lock only after review so a waiting deployment never blocks staging.
+    concurrency: moon-rabbit-release-writes
+    name: Apply the production decision and verify downloads
+    needs: [review, approval]
+    if: >-
+      !cancelled() && needs.review.result == 'success' && needs.review.outputs.digest != '' &&
+      (needs.approval.result == 'success' || needs.approval.result == 'failure')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require an explicit production review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.review.outputs.tag }}
+          DIGEST: ${{ needs.review.outputs.digest }}
+          RESULT: ${{ needs.approval.result }}
+        run: |
+          decision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -er '[.[] | select(any(.environments[]; .name == "production")) | .state] | unique | select(length == 1) | .[0]')
+          case "$RESULT/$decision" in
+            success/approved) action=publish ;;
+            failure/rejected) action=reject ;;
+            *) echo '::error::No unambiguous production decision.'; exit 1 ;;
+          esac
+          python3 -B scripts/publish_release.py "$GITHUB_REPOSITORY" "$action" \
+            --tag "$TAG" --digest "$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
