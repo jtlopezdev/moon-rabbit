@@ -6,17 +6,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
-    inputs:
-      publish_tag:
-        description: Publish this staged tag as Latest (leave blank to build a draft)
-        type: string
-        default: ''
 
 permissions: {}
 
 concurrency:
-  # Automatic completions must never displace a queued manual publication.
-  group: signed-macos-release-${{ github.event_name }}
+  group: signed-macos-release
   cancel-in-progress: false
 
 defaults:
@@ -25,18 +19,17 @@ defaults:
 
 jobs:
   candidate:
-    name: Check for a pending release
+    name: Check the selected main commit
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.publish_tag == '') ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' && vars.AUTO_DRAFT_RELEASE == 'true' &&
        github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-slim
     timeout-minutes: 2
-    # GitHub only lists drafts for callers with push access. No checkout or third-party actions here.
     permissions:
-      contents: write
+      contents: read
     outputs:
       proceed: ${{ steps.select.outputs.proceed }}
     steps:
@@ -55,12 +48,6 @@ jobs:
               echo 'A newer push superseded this candidate.' >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-            pending=$(jq -r 'any(.[][]; .draft and (.prerelease | not))' <<< "$releases")
-            if [[ "$pending" != false ]]; then
-              echo 'A stable draft is waiting for review.' >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
           fi
           echo 'proceed=true' >> "$GITHUB_OUTPUT"
 
@@ -76,6 +63,7 @@ jobs:
       pull-requests: read
     outputs:
       ready: ${{ steps.version.outputs.ready || steps.baseline.outputs.first }}
+      baseline: ${{ steps.baseline.outputs.version }}
       url: ${{ steps.quality.outputs.url }}
       version: ${{ steps.version.outputs.version }}
       notes: ${{ steps.draft.outputs.body }}
@@ -150,10 +138,43 @@ jobs:
           printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
           printf '## Draft notes for v%s\n\n%s\n' "$VERSION" "$RELEASE_NOTES" >> "$GITHUB_STEP_SUMMARY"
 
-  sign:
-    name: Build, sign, and notarize Moon Rabbit
+  changes:
+    name: Check for new release notes
     needs: quality
     if: needs.quality.outputs.ready == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    # Listing private drafts requires push access. Keep third-party actions out of this job.
+    permissions:
+      contents: write
+    outputs:
+      build: ${{ steps.select.outputs.build }}
+    steps:
+      - name: Compare with the staged changes
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.quality.outputs.version }}
+          NOTES: ${{ needs.quality.outputs.notes }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+            digest=$(sha256sum <<< "$NOTES" | cut -d ' ' -f 1)
+            same=$(jq -r --arg tag "v$VERSION" --arg digest "$digest" '
+              any(.[][]; .draft and (.prerelease | not) and .author.login == "github-actions[bot]"
+                and .tag_name == $tag and ((.body // "") | contains("<!-- moon-rabbit-notes: " + $digest + " -->")))
+            ' <<< "$releases")
+            if [[ "$same" == true ]]; then
+              echo 'No new user-facing changes since the staged draft.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+
+  sign:
+    name: Build, sign, and notarize Moon Rabbit
+    needs: [quality, changes]
+    if: needs.changes.outputs.build == 'true'
     environment: macos-signing
     runs-on: macos-26
     timeout-minutes: 85
@@ -275,6 +296,7 @@ jobs:
           RELEASE_DMG: ${{ steps.sign-dmg.outputs.dmg }}
           RELEASE_SYMBOLS: ${{ steps.checks.outputs.release_symbols }}
           QUALITY_URL: ${{ needs.quality.outputs.url }}
+          BASELINE: ${{ needs.quality.outputs.baseline }}
         run: |
           hdiutil verify -quiet "$RELEASE_DMG"
           codesign --verify --strict --verbose=2 "$RELEASE_DMG"
@@ -477,8 +499,9 @@ jobs:
           RELEASE_APPCAST_SHA256: ${{ needs.appcast.outputs.sha256 }}
           RELEASE_NOTES: ${{ needs.quality.outputs.notes }}
           QUALITY_URL: ${{ needs.quality.outputs.url }}
+          BASELINE: ${{ needs.quality.outputs.baseline }}
         run: |
-          draft_url=$(python3 -B scripts/stage_release.py \
+          draft_url=$(python3 -B scripts/stage_release.py --baseline "$BASELINE" \
             --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
             --version "$RELEASE_VERSION" --build "$RELEASE_BUILD" --minimum-macos "$RELEASE_MINIMUM_MACOS" \
             --app "$RELEASE_APP" --app-sha256 "$RELEASE_APP_SHA256" \
@@ -488,30 +511,3 @@ jobs:
             --quality-url "$QUALITY_URL" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             <<< "$RELEASE_NOTES")
           printf '[Review the verified Moon Rabbit v%s draft](%s)\n' "$RELEASE_VERSION" "$draft_url" >> "$GITHUB_STEP_SUMMARY"
-
-  publish:
-    concurrency: moon-rabbit-release-writes
-    name: Publish the verified release as Latest
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_tag != ''
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - name: Require main
-        run: |
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo '::error::Select main to publish a staged release.'
-            exit 1
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Publish the draft and verify the public appcast and DMG
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH_TAG: ${{ inputs.publish_tag }}
-        run: |
-          release_url=$(python3 -B scripts/publish_release.py "$GITHUB_REPOSITORY" "$PUBLISH_TAG")
-          printf '[Moon Rabbit %s](%s)\n' "$PUBLISH_TAG" "$release_url" >> "$GITHUB_STEP_SUMMARY"

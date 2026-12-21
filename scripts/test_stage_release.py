@@ -1,6 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from dataclasses import replace
 import hashlib
 from io import StringIO
 import json
@@ -34,7 +35,7 @@ def uploaded(asset, **changes):
 
 class StageReleaseTests(unittest.TestCase):
     def test_download_precedes_changes_and_links_to_this_version(self):
-        args = ["stage_release.py", "--repo", REPO, "--version", "0.1.1", "--commit", COMMIT,
+        args = ["stage_release.py", "--baseline", "0.1.0", "--repo", REPO, "--version", "0.1.1", "--commit", COMMIT,
                 "--build", "120", "--minimum-macos", "15.0", "--quality-url", "quality", "--run-url", "run"]
         for kind, asset in zip(("app", "source", "symbols", "appcast"), self.candidate.assets):
             args.extend([f"--{kind}", str(asset.path), f"--{kind}-sha256", asset.sha256])
@@ -42,6 +43,8 @@ class StageReleaseTests(unittest.TestCase):
                 patch("stage_release.stage_release") as stage:
             main()
         notes = stage.call_args.args[1].notes
+        notes_hash = hashlib.sha256(b"Changes").hexdigest()
+        self.assertIn(f"<!-- moon-rabbit-notes: {notes_hash} -->", notes)
         self.assertTrue(notes.startswith("**[Download Moon Rabbit 0.1.1"))
         self.assertIn(f"https://github.com/{REPO}/releases/download/v0.1.1/app.dmg", notes)
         self.assertLess(notes.index("macOS 15.0"), notes.index("Changes"))
@@ -140,7 +143,7 @@ class StageReleaseTests(unittest.TestCase):
     def test_rejects_conflicting_drafts_and_assets_without_writes(self):
         app = self.candidate.app
         for release, message in (
-            (self.draft(draft=False), "not a stable draft"),
+            (self.draft(draft=False), "baseline changed"),
             (self.draft(prerelease=True), "not a stable draft"),
             (self.draft(target_commitish=OTHER_COMMIT), "targets a different commit"),
             (self.draft(body="Only manually written notes"), "different build or outside this workflow"),
@@ -176,3 +179,78 @@ class StageReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "does not match"):
             stage_release(REPO, self.candidate)
         self.gh.assert_not_called()
+
+    def rolling_drafts(self):
+        published = self.draft(draft=False, tag_name="v0.1.0", id=10)
+        metadata = dict(updated_at="today", name="Moon Rabbit 0.1.1", author={"login": "github-actions[bot]"})
+        stem = "moon-rabbit-0.1.1-build-3-arm64-run-8-1"
+        assets = [uploaded(asset, name=name) for asset, name in zip(
+            self.candidate.assets, (f"{stem}.dmg", f"{stem}-source.zip", f"{stem}-symbols.zip", "appcast.xml"),
+        )]
+        old = self.draft(*assets, target_commitish=OTHER_COMMIT,
+                         body=self.candidate.marker.replace(COMMIT, OTHER_COMMIT), **metadata)
+        new = self.draft(*(uploaded(asset) for asset in self.candidate.assets),
+                         id=13, tag_name="staging-app", **metadata)
+        return published, old, new
+
+    def test_same_version_replacement_verifies_before_retiring_the_previous_draft(self):
+        published, old, new = self.rolling_drafts()
+        retired = old | dict(tag_name="superseded-12")
+        promoted = new | dict(tag_name=self.candidate.tag)
+        self.gh.side_effect = [
+            pages(), pages(published, old), '{"status":"ahead"}',
+            json.dumps(new | dict(assets=[])), "", "", "", "", json.dumps(new),
+            json.dumps(old), json.dumps(retired), json.dumps(new), json.dumps(promoted),
+            json.dumps(retired), "",
+        ]
+        self.assertEqual(stage_release(REPO, self.candidate, baseline="0.1.0"), DRAFT_URL)
+        changes = [call.args[-1] for call in self.gh.call_args_list if "PATCH" in call.args]
+        self.assertEqual(changes, ["tag_name=superseded-12", "tag_name=v0.1.1"])
+        self.gh.assert_called_with("api", f"repos/{REPO}/releases/12", "--method", "DELETE")
+
+    def test_failed_replacement_preserves_old_draft(self):
+        published, old, new = self.rolling_drafts()
+        self.gh.side_effect = [
+            pages(), pages(published, old), '{"status":"ahead"}',
+            json.dumps(new | dict(assets=[])), "", "", "", "", json.dumps(new | dict(assets=[])),
+        ]
+        with self.assertRaisesRegex(ReleaseError, "complete signed build"):
+            stage_release(REPO, self.candidate, baseline="0.1.0")
+        self.assertFalse(any("PATCH" in call.args or "DELETE" in call.args for call in self.gh.call_args_list))
+
+    def test_concurrent_publication_newer_commit_or_foreign_draft_stops_replacement(self):
+        published, old, _ = self.rolling_drafts()
+        for prior, error in (
+            (old | dict(draft=False), "baseline changed"),
+            (old | dict(author={"login": "maintainer"}), "conflicting"),
+            (old, "newer or unrelated"),
+        ):
+            self.gh.reset_mock()
+            self.gh.side_effect = [pages(), pages(published, prior), '{"status":"behind"}']
+            with self.assertRaisesRegex(ReleaseError, error):
+                stage_release(REPO, self.candidate, baseline="0.1.0")
+            self.assertFalse(any("--method" in call.args for call in self.gh.call_args_list))
+
+    def test_version_bump_promotes_new_draft_before_removing_the_previous_one(self):
+        published, old, new = self.rolling_drafts()
+        candidate = replace(self.candidate, version="0.2.0")
+        self.gh.side_effect = [
+            pages(), pages(published, old, new), '{"status":"ahead"}',
+            json.dumps(new), json.dumps(new | dict(tag_name=candidate.tag)), json.dumps(old), "",
+        ]
+        self.assertEqual(stage_release(REPO, candidate, baseline="0.1.0"), DRAFT_URL)
+        writes = [call.args for call in self.gh.call_args_list if "--method" in call.args]
+        self.assertEqual(writes, [
+            ("api", f"repos/{REPO}/releases/13", "--method", "PATCH", "-f", "tag_name=v0.2.0"),
+            ("api", f"repos/{REPO}/releases/12", "--method", "DELETE"),
+        ])
+
+    def test_old_signing_attempt_cannot_replace_a_newer_build_of_the_same_commit(self):
+        published, old, _ = self.rolling_drafts()
+        app = self.asset(self.candidate.app.path.with_name("moon-rabbit-0.1.1-build-3-arm64-run-7-2.dmg"),
+                         b"older disk image", "App DMG")
+        candidate = replace(self.candidate, commit=OTHER_COMMIT, app=app)
+        self.gh.side_effect = [pages(), pages(published, old)]
+        with self.assertRaisesRegex(ReleaseError, "newer build"):
+            stage_release(REPO, candidate, baseline="0.1.0")
+        self.assertEqual(self.gh.call_count, 2)
