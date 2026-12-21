@@ -13,12 +13,11 @@ extension TerminalWindowTests {
     func prismOutputKeepsReaderStackDepthBounded() async throws {
         let output = PrismOutput()
         let depths = CallbackStackDepths()
-        output.start(login: nil) {
+        let bytes = Array(UInt8(0)..<128)
+        let received = await deliverOneByteAtATime(bytes, through: output) {
             depths.record()
             return nil
         }
-        let bytes = Array(UInt8(0)..<128)
-        let received = await deliverOneByteAtATime(bytes, through: output)
         output.stop()
         try depths.expectBoundedVariation(4, count: bytes.count)
         #expect(received == bytes)
@@ -29,7 +28,7 @@ extension TerminalWindowTests {
         let output = PrismOutput()
         defer { output.stop() }
         let samples = Mutex<[Bool]>([])
-        output.start(login: nil) {
+        let received = await deliverOneByteAtATime([1, 2], through: output) {
             // A read holding the storage lock would block stop until this wait expires.
             let stopped = DispatchSemaphore(value: 0)
             DispatchQueue.main.async {
@@ -41,29 +40,31 @@ extension TerminalWindowTests {
             return nil
         }
         // Only the in-flight read has a snapshot. Later reads must skip sampling entirely.
-        let received = await deliverOneByteAtATime([1, 2], through: output)
         #expect(samples.withLock { $0 } == [true])
         #expect(received == [1])
     }
 
-    private func deliverOneByteAtATime(_ bytes: [UInt8], through output: PrismOutput) async
+    private func deliverOneByteAtATime(
+        _ bytes: [UInt8], through output: PrismOutput,
+        read: @escaping @Sendable () -> TerminalForegroundJob?
+    ) async
         -> [UInt8]
     {
         var received = [UInt8]()
-        let deliver: @MainActor @Sendable ([PrismEffect], PrismOutput.Origin) -> Void = {
-            items, _ in
-            for case .report(.kittyNotification(let part)) in items { received += part }
+        output.start(login: nil, read: read) { record in
+            if case .event(.kitty(let part)) = record { received += part }
         }
         await withCheckedContinuation { finished in
             DispatchQueue.global().async {
                 for byte in bytes {
-                    output.receive(
-                        [byte], consume: { [.packet(Array($0))] }, deliver: deliver)
+                    output.receive([byte]) { part, _ in [.event(.kitty(Array(part)))] }
                 }
                 finished.resume()
             }
         }
-        await drainTerminalCallbacks()
+        await withCheckedContinuation { finished in
+            output.afterDelivery { finished.resume() }
+        }
         return received
     }
 

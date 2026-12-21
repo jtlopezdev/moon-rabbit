@@ -14,8 +14,7 @@ import enum SwiftTerm.LocalProcessError
 @MainActor
 final class PrismSession: TerminalSession {
     let terminal: PrismTerminalView
-    // The view, Find, link hit tests and retained readings share the last
-    // presented value. Only the ordered session mutates the live continuation.
+    // Find, hit testing and reading use the last presented value.
     private(set) var machine: LiveSession
     private nonisolated let live: Mutex<PrismState>
     private(set) var outputDrainTimedOut = false
@@ -62,7 +61,9 @@ final class PrismSession: TerminalSession {
             return state.machine
         }
         if plan.arguments.isEmpty { login = TerminalLoginShell(executable: plan.executable) }
-        output.start(login: login, read: process.makeForegroundJobReader())
+        output.start(login: login, read: process.makeForegroundJobReader()) { [weak self] in
+            self?.deliver($0)
+        }
         terminal.onPaste = { [weak self] in self?.paste($0) }
         let environment = ShellEnvironment.entries(
             inheriting: parentEnvironment, overriding: plan.environment)
@@ -165,7 +166,6 @@ extension PrismSession {
         live.withLock { $0.machine.clearHistory() }
         render()
     }
-
 }
 
 // The process calls data and termination in order on its serial queue.
@@ -176,15 +176,15 @@ extension PrismSession: LocalProcessDelegate {
     }
 
     nonisolated func dataReceived(slice: ArraySlice<UInt8>) {
-        output.receive(slice, consume: consume) { [weak self] effects, origin in
-            self?.deliver(effects, origin: origin)
-        }
+        output.receive(slice, consume: consume)
         output.invalidate { [weak self] in self?.render() }
     }
 
-    private nonisolated func consume(_ bytes: ArraySlice<UInt8>) -> [PrismEffect] {
+    private nonisolated func consume(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin)
+        -> [PrismRecord]
+    {
         let (effects, writer) = live.withLock { state in
-            (state.receive(bytes), state.writer)
+            (state.receive(bytes, origin: origin), state.writer)
         }
         writer?.drain()
         return effects
@@ -192,13 +192,13 @@ extension PrismSession: LocalProcessDelegate {
 
     nonisolated func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
         let timedOut = source.outputDrainTimedOut
-        DispatchQueue.main.async { [weak self] in
+        output.afterDelivery { [weak self] in
             self?.finish(.exited(exitCode), timedOut: timedOut)
         }
     }
 
     nonisolated func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
-        DispatchQueue.main.async { [weak self] in self?.finish(.launchFailed) }
+        output.afterDelivery { [weak self] in self?.finish(.launchFailed) }
     }
 }
 
@@ -222,24 +222,24 @@ private struct PrismState {
         return true
     }
 
-    mutating func receive(_ bytes: ArraySlice<UInt8>) -> [PrismEffect] {
+    mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
         var rang = false
         return machine.receive(bytes).compactMap { effect in
             if case .bell = effect {
                 guard !rang else { return nil }
                 rang = true
             }
-            return hostEffect(effect)
+            return hostEffect(effect, origin: origin)
         }
     }
 
-    private func hostEffect(_ effect: LiveEffect) -> PrismEffect? {
+    private func hostEffect(_ effect: LiveEffect, origin: PrismOutput.Origin) -> PrismRecord? {
         switch effect {
         case .input: nil
-        case .reply(let bytes): writer?.admit(bytes) == true ? nil : .refused
-        case .bell: .bell
-        case .title(let title): .title(title)
-        case .report(let packet): .report(packet)
+        case .reply(let bytes): writer?.admit(bytes) == true ? nil : .event(.refused)
+        case .bell: .event(.bell)
+        case .title(let title): .title(title, origin.job)
+        case .report(let packet): PrismRecord(packet, origin: origin)
         }
     }
 }

@@ -67,37 +67,29 @@ extension PrismSession {
 }
 
 extension PrismSession {
-    func deliver(_ effects: [PrismEffect], origin: PrismOutput.Origin) {
-        for effect in effects {
+    func deliver(_ record: PrismRecord) {
+        switch record {
+        case .title(let title, let job):
+            onEvent?(.titleChanged(title))
             guard !isClosed else { return }
-            deliver(effect, origin: origin)
+            attention.receive(title: title, job: job)
+        case .status(let text, let job): attention.receive(status: text, job: job)
+        case .clipboard(let text, let origin):
+            clipboard.receive(text, origin: origin) { [weak self] bytes in self?.respond(bytes) }
+        case .event(let event): deliver(event)
         }
     }
 
-    private func deliver(_ effect: PrismEffect, origin: PrismOutput.Origin) {
-        switch effect {
+    private func deliver(_ event: PrismRecord.Event) {
+        switch event {
         case .bell:
             sound()
             onEvent?(.bell)
         case .refused: NSSound.beep()
-        case .title(let title): publish(title, origin: origin)
-        case .report(let packet): report(packet, origin: origin)
-        }
-    }
-
-    private func publish(_ title: String, origin: PrismOutput.Origin) {
-        onEvent?(.titleChanged(title))
-        if !isClosed { attention.receive(title: title, job: origin.job) }
-    }
-
-    private func report(_ packet: PrismReport, origin: PrismOutput.Origin) {
-        switch packet {
-        case .text(52, let text):
-            clipboard.receive(text, origin: origin) { [weak self] bytes in self?.respond(bytes) }
-        case .text(7501, let text): attention.receive(status: text, job: origin.job)
-        case .text(133, _): attention.clearActive()
-        case .text(let code, let text): notifications.receive(code: code, payload: Array(text.utf8))
-        case .kittyNotification(let bytes): notifications.receive(code: 99, payload: bytes)
+        case .prompt: attention.clearActive()
+        case .notification(let code, let text):
+            notifications.receive(code: code, payload: Array(text.utf8))
+        case .kitty(let bytes): notifications.receive(code: 99, payload: bytes)
         }
     }
 
