@@ -19,21 +19,19 @@ extension TerminalWindowTests {
                 }
             })
         let window = try #require(owner.terminalWindow)
-        defer {
-            owner.closeSession()
-            window.close()
-        }
+        defer { owner.close() }
         session.launch(directoryTitleFixture)
         let before = window.title
-        for name in ["First", "Second", "Last"] {
-            session.onEvent?(.titleChanged(name))
-        }
+        for name in ["First", "Second", "Last"] { session.onEvent?(.titleChanged(name)) }
         #expect(titles == ["First", "Second", "Last"])
         #expect(window.title == before)
         await drainTerminalCallbacks()
         #expect(window.title == "Last")
         #expect(window.tab.attributedTitle?.string == "Last")
         #expect(window.accessibilityTitle() == "Last")
+        session.onEvent?(.titleChanged("Next"))
+        await drainTerminalCallbacks()
+        #expect(window.title == "Next")
     }
 
     @Test

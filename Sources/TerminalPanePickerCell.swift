@@ -4,10 +4,11 @@
 import AppKit
 
 final class TerminalPanePickerCell: NSTableCellView {
+    private let headline: NSTextField
     private let labels: [NSTextField]
 
     init(_ pane: TerminalPaneChoice) {
-        let headline = NSTextField(labelWithString: pane.title)
+        headline = NSTextField(labelWithString: pane.title)
         headline.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
         headline.textColor = .textColor
         headline.lineBreakMode = .byTruncatingTail
@@ -31,6 +32,15 @@ final class TerminalPanePickerCell: NSTableCellView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    static func canRetitle(_ old: TerminalPaneChoice, _ new: TerminalPaneChoice) -> Bool {
+        old.id == new.id && old.position == new.position && old.folder == new.folder
+            && old.status == new.status && old.canReveal == new.canReveal
+    }
+
+    func updateTitle(_ title: String) {
+        headline.stringValue = title
+    }
 
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
