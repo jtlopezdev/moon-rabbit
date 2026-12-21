@@ -147,7 +147,7 @@ private final class ClipboardCallbackTrace: Sendable {
     func record(_ phase: String) { storage.withLock { $0.append(phase) } }
 }
 
-private final class CallbackStackDepths: Sendable {
+final class CallbackStackDepths: Sendable {
     private let samples = Mutex<[Int]>([])
 
     func record() {
