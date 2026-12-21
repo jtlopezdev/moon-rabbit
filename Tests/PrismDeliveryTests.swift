@@ -3,11 +3,66 @@
 
 import AppKit
 import SwiftTerm
+import Synchronization
 import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    @Test
+    func prismOutputKeepsReaderStackDepthBounded() async throws {
+        let output = PrismOutput()
+        let depths = CallbackStackDepths()
+        output.start(login: nil) {
+            depths.record()
+            return nil
+        }
+        let bytes = Array(UInt8(0)..<128)
+        let received = await deliverOneByteAtATime(bytes, through: output)
+        output.stop()
+        try depths.expectBoundedVariation(4, count: bytes.count)
+        #expect(received == bytes)
+    }
+
+    @Test
+    func prismOutputCanStopDuringForegroundSampling() async {
+        let output = PrismOutput()
+        defer { output.stop() }
+        let samples = Mutex<[Bool]>([])
+        output.start(login: nil) {
+            // A read holding the storage lock would block stop until this wait expires.
+            let stopped = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async {
+                output.stop()
+                stopped.signal()
+            }
+            let stoppedDuringRead = stopped.wait(timeout: .now() + 5) == .success
+            samples.withLock { $0.append(stoppedDuringRead) }
+            return nil
+        }
+        // Only the in-flight read has a snapshot. Later reads must skip sampling entirely.
+        let received = await deliverOneByteAtATime([1, 2], through: output)
+        #expect(samples.withLock { $0 } == [true])
+        #expect(received == [1])
+    }
+
+    private func deliverOneByteAtATime(_ bytes: [UInt8], through output: PrismOutput) async
+        -> [UInt8]
+    {
+        var received = [UInt8]()
+        let deliver: @MainActor @Sendable ([UInt8], PrismOutput.Origin) -> Void = { part, _ in
+            received.append(contentsOf: part)
+        }
+        await withCheckedContinuation { finished in
+            DispatchQueue.global().async {
+                for byte in bytes { output.receive([byte], deliver: deliver) }
+                finished.resume()
+            }
+        }
+        await drainTerminalCallbacks()
+        return received
+    }
+
     @Test
     func prismKeepsTheForegroundGroupAtOutputReceipt() async throws {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)

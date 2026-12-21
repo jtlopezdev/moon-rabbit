@@ -22,12 +22,18 @@ final class PrismOutput: Sendable {
         var isCurrent: Bool { watch?.isCurrent == true }
     }
 
+    // Passing a bare closure through Mutex.withLock's inout parameter can
+    // wrap it in another pair of calling convention thunks on every read.
+    private struct OriginReader: Sendable {
+        let read: @Sendable () -> Origin
+    }
+
     private struct Batch: Sendable {
         let origin: Origin
         var bytes: [UInt8]
     }
     private let batches = Mutex<[Batch]>([])
-    private let sample = Mutex<(@Sendable () -> Origin)?>(nil)
+    private let reader = Mutex<OriginReader?>(nil)
     private let room = DispatchSemaphore(value: 16)
     private let capacity = 65_536
 
@@ -35,23 +41,22 @@ final class PrismOutput: Sendable {
         login: TerminalLoginShell?, read: @escaping @Sendable () -> TerminalForegroundJob?
     ) {
         let previous = Mutex<Origin?>(nil)
-        sample.withLock { callback in
-            callback = { [weak login] in
-                let job = read()
-                login?.observeOutput { job }
-                // Reuse the same watch until the foreground job changes or execs.
-                return previous.withLock { last in
-                    if let last, last.job == job, job == nil || last.isCurrent { return last }
-                    let next = Origin(job)
-                    last = next
-                    return next
-                }
+        let nextReader = OriginReader { [weak login] in
+            let job = read()
+            login?.observeOutput { job }
+            // Reuse the same watch until the foreground job changes or execs.
+            return previous.withLock { last in
+                if let last, last.job == job, job == nil || last.isCurrent { return last }
+                let next = Origin(job)
+                last = next
+                return next
             }
         }
+        reader.withLock { $0 = nextReader }
     }
 
     func stop() {
-        sample.withLock { $0 = nil }
+        reader.withLock { $0 = nil }
     }
 
     func receive(
@@ -60,8 +65,8 @@ final class PrismOutput: Sendable {
     ) {
         // Snapshot the reader under its own lock. Query the process after
         // releasing it and before a later foreground group can take credit.
-        let read = sample.withLock { $0 }
-        guard let origin = read?() else { return }
+        let snapshot = reader.withLock { $0 }
+        guard let origin = snapshot?.read() else { return }
         var bytes = slice
         while !bytes.isEmpty {
             let part = bytes.prefix(capacity)
