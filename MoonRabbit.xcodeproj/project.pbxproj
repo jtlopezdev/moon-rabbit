@@ -376,7 +376,7 @@
 		100000000000000000000067 /* AppKit Testing Library package */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/jtlopezdev/appkit-testing-library.git";
-			requirement = {kind = upToNextMinorVersion; minimumVersion = 0.7.0; };
+			requirement = {kind = upToNextMinorVersion; minimumVersion = 0.8.0; };
 		};
 		100000000000000000000068 /* AppKitTesting product */ = {
 			isa = XCSwiftPackageProductDependency;

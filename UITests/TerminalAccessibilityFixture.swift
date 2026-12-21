@@ -98,7 +98,8 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
         let output = NSPredicate(format: "value CONTAINS %@", text)
-        XCTAssertTrue(app.textViews.matching(output).firstMatch.waitForExistence(timeout: 5))
+        let match = app.textViews.matching(output).firstMatch
+        XCTAssertTrue(match.exists || match.waitForExistence(timeout: 5))
     }
 
     @MainActor

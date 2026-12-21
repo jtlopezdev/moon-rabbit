@@ -48,7 +48,9 @@ final class TerminalCopyActivity {
 extension TerminalCopyActivity {
     var isPresenting: Bool { sheet?.sheetParent != nil }
 
-    func present(in window: NSWindow) {
+    func present(
+        in window: NSWindow, using presenter: TerminalAlertPresenter = presentTerminalAlert
+    ) {
         let alert = NSAlert()
         let paused = isPaused
         alert.messageText = paused ? "Counting is paused" : "Counting is on"
@@ -64,7 +66,7 @@ extension TerminalCopyActivity {
         alert.addButton(withTitle: paused ? "Resume Counting" : "Pause Counting")
         alert.addButton(withTitle: "Reset Counts").hasDestructiveAction = true
         sheet = alert.window
-        alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) {
+        presenter(alert, window, .alertFirstButtonReturn) {
             [weak self] response in
             switch response {
             case .alertSecondButtonReturn: self?.isPaused = !paused

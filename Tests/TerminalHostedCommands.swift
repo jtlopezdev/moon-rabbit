@@ -22,6 +22,13 @@ extension HostedTerminal {
         try prepared.verify(shortcut, item: item, target: application, effect: effect)
     }
 
+    func selectAll(in field: Element) throws {
+        let root = application.makeMenu(windowMenu: application.makeWindowMenu())
+        let item = try #require(
+            root.item(withTitle: "Edit")?.submenu?.item(withTitle: "Select All"))
+        try withExtendedLifetime(root) { try prepared.verifySelectAll(item, in: field) }
+    }
+
     func switchToLeft() throws {
         try #require(try !left.element.isFocused)
         try verify(

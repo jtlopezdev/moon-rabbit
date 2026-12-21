@@ -12,12 +12,15 @@ final class PrismClipboard {
     private weak var session: PrismSession?
     private weak var sheet: NSWindow?
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
+    private let present: TerminalAlertPresenter
 
     init(
         session: PrismSession,
+        present: @escaping TerminalAlertPresenter = presentTerminalAlert,
         isTargetWindow: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow }
     ) {
         self.session = session
+        self.present = present
         self.isTargetWindow = isTargetWindow
     }
 
@@ -115,7 +118,7 @@ final class PrismClipboard {
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
         let sheet = alert.window
         self.sheet = sheet
-        alert.beginSheet(for: window, escapeResponse: .alertSecondButtonReturn) {
+        present(alert, window, .alertSecondButtonReturn) {
             [weak self, weak sheet, weak window] response in
             guard let self, let sheet, self.sheet === sheet else { return }
             self.sheet = nil
