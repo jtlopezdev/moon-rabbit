@@ -3,6 +3,20 @@
 
 import AppKit
 
+typealias TerminalAlertPresenter =
+    @MainActor (
+        NSAlert, NSWindow, NSApplication.ModalResponse,
+        @escaping @MainActor (NSApplication.ModalResponse) -> Void
+    ) -> Void
+
+@MainActor
+func presentTerminalAlert(
+    _ alert: NSAlert, in owner: NSWindow, escapeResponse: NSApplication.ModalResponse,
+    completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+) {
+    alert.beginSheet(for: owner, escapeResponse: escapeResponse, completion: completion)
+}
+
 extension NSAlert {
     @MainActor
     func present(in owner: NSWindow?) {
