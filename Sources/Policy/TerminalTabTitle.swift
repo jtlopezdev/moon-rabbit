@@ -6,6 +6,7 @@ import Foundation
 enum TerminalTabTitle: Equatable {
     enum ShellEnd: Equatable {
         case exited(Int32?)
+        case drainTimedOut(Int32?)
         case launchFailed
 
         var label: String {
@@ -13,6 +14,8 @@ enum TerminalTabTitle: Equatable {
             case .exited(let status):
                 guard let status, status != 0 else { return "Shell exited" }
                 return "Shell exited (status \(status))"
+            case .drainTimedOut(let status):
+                return Self.exited(status).label + " — Final output may be incomplete"
             case .launchFailed:
                 return "Shell launch failed"
             }

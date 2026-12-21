@@ -4,10 +4,23 @@
 import AppKit
 import Carbon.HIToolbox
 
+/// Resolve cursor mode when the session admits the key. AppKit handles
+/// modifiers and composition before the session lock is taken.
+enum PrismInput: Sendable {
+    case bytes([UInt8])
+    case cursor(UInt8)
+
+    func encoded(application: Bool = false) -> [UInt8] {
+        switch self {
+        case .bytes(let bytes): bytes
+        case .cursor(let final): [27, application ? 79 : 91, final]
+        }
+    }
+}
+
 struct PrismViewKey {
     let event: NSEvent
     let meta: Bool
-    let application: Bool
 
     private var code: Int { Int(event.keyCode) }
     private var flags: NSEvent.ModifierFlags { event.modifierFlags }
@@ -49,15 +62,16 @@ struct PrismViewKey {
         return 1 + shift + option + (flags.contains(.control) ? 4 : 0)
     }
 
-    private var sequence: String? {
+    private var sequence: PrismInput? {
+        if let wordMotion { return .bytes(Array(wordMotion.utf8)) }
         if let letter = Self.cursor[code] ?? Self.function[code] {
-            if modifiers > 1 { return "\u{1b}[1;\(modifiers)\(letter)" }
-            let prefix = application || Self.function[code] != nil ? "O" : "["
-            return "\u{1b}" + prefix + letter
+            if modifiers > 1 { return .bytes(Array("\u{1b}[1;\(modifiers)\(letter)".utf8)) }
+            if let final = Self.cursor[code]?.utf8.first { return .cursor(final) }
+            return .bytes(Array("\u{1b}O\(letter)".utf8))
         }
         if let number = Self.numbered[code] {
             let suffix = modifiers > 1 ? ";\(modifiers)" : ""
-            return "\u{1b}[\(number)\(suffix)~"
+            return .bytes(Array("\u{1b}[\(number)\(suffix)~".utf8))
         }
         return nil
     }
@@ -71,15 +85,15 @@ struct PrismViewKey {
         }
     }
 
-    var bytes: [UInt8] {
-        if let sequence = wordMotion ?? sequence { return Array(sequence.utf8) }
+    var input: PrismInput? {
+        if let sequence { return sequence }
         let value = text
-        guard !value.isEmpty else { return [] }
+        guard !value.isEmpty else { return nil }
         let prefix: [UInt8] = usesMeta ? [27] : []
         if flags.contains(.control), let control = Self.control(value) {
-            return prefix + [control]
+            return .bytes(prefix + [control])
         }
-        return prefix + value.utf8
+        return .bytes(prefix + value.utf8)
     }
 
     private static func control(_ characters: String) -> UInt8? {

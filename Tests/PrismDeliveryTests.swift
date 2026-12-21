@@ -50,12 +50,16 @@ extension TerminalWindowTests {
         -> [UInt8]
     {
         var received = [UInt8]()
-        let deliver: @MainActor @Sendable ([UInt8], PrismOutput.Origin) -> Void = { part, _ in
-            received.append(contentsOf: part)
+        let deliver: @MainActor @Sendable ([PrismEffect], PrismOutput.Origin) -> Void = {
+            items, _ in
+            for case .report(.kittyNotification(let part)) in items { received += part }
         }
         await withCheckedContinuation { finished in
             DispatchQueue.global().async {
-                for byte in bytes { output.receive([byte], deliver: deliver) }
+                for byte in bytes {
+                    output.receive(
+                        [byte], consume: { [.packet(Array($0))] }, deliver: deliver)
+                }
                 finished.resume()
             }
         }

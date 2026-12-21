@@ -2,30 +2,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MoonRabbit
 
-@MainActor
-private final class ControlledWrite {
-    var writes = [[UInt8]]()
-    var completions = [@MainActor (Bool) -> Void]()
-    var failures = 0
+private final class ControlledWrite: Sendable {
+    private struct State {
+        var writes = [[UInt8]]()
+        var completions = [@Sendable (Bool) -> Void]()
+        var failures = 0
+    }
+    private let state = Mutex(State())
+    var writes: [[UInt8]] { state.withLock { $0.writes } }
+    var failures: Int { state.withLock { $0.failures } }
+    var completions: [@Sendable (Bool) -> Void] { state.withLock { $0.completions } }
 
     func writer(limit: Int) -> PrismWriter {
-        PrismWriter(limit: limit, failed: { self.failures += 1 }, submit: submit)
-    }
-
-    private func submit(_ bytes: [UInt8], _ finish: @escaping @MainActor (Bool) -> Void) {
-        writes.append(bytes)
-        completions.append(finish)
+        PrismWriter(
+            limit: limit, failed: { self.state.withLock { $0.failures += 1 } },
+            submit: { bytes, finish in
+                self.state.withLock {
+                    $0.writes.append(bytes)
+                    $0.completions.append(finish)
+                }
+            })
     }
 }
 
 @MainActor
 struct PrismWriterTests {
     @Test
-    func blockedWritesRespectTheWholeBudgetAndResumeInOrder() {
+    func blockedWritesRespectTheWholeBudgetAndResumeInOrder() throws {
         let transport = ControlledWrite()
         let writer = transport.writer(limit: 5)
         #expect(writer.enqueue([1, 2]))
@@ -35,13 +43,13 @@ struct PrismWriterTests {
         #expect(!writer.enqueue([5]))
         #expect(transport.writes == [[1, 2]])
         transport.completions[0](true)
-        #expect(transport.writes == [[1, 2], [3, 3, 4]])
+        try #require(transport.writes == [[1, 2], [3, 3, 4]])
         #expect(writer.enqueue([5, 6]))
         transport.completions[0](false)
         transport.completions[0](true)
         #expect(transport.failures == 0 && transport.writes.count == 2)
         transport.completions[1](true)
-        #expect(transport.writes == [[1, 2], [3, 3, 4], [5, 6]])
+        try #require(transport.writes == [[1, 2], [3, 3, 4], [5, 6]])
         transport.completions[2](true)
         #expect(writer.enqueue([7, 8, 9, 10, 11]))
         #expect(transport.writes.last == [7, 8, 9, 10, 11])
@@ -98,7 +106,8 @@ struct PrismWriterTests {
         let pump = InlineWrite()
         let writer = PrismWriter(
             limit: 2, failed: { Issue.record("Unexpected failure") }, submit: pump.submit)
-        pump.writer = writer
+        pump.writer.withLock { $0 = writer }
+        defer { pump.writer.withLock { $0 = nil } }
         #expect(writer.enqueue([42]))
         #expect(pump.writes == Array(repeating: [42], count: 256))
         let low = try #require(pump.depths.min())
@@ -107,16 +116,17 @@ struct PrismWriterTests {
     }
 }
 
-@MainActor
-private final class InlineWrite {
-    weak var writer: PrismWriter?
-    var depths = [Int]()
-    var writes = [[UInt8]]()
+private final class InlineWrite: Sendable {
+    let writer = Mutex<PrismWriter?>(nil)
+    private let sent = Mutex<[[UInt8]]>([])
+    private let stack = Mutex<[Int]>([])
+    var writes: [[UInt8]] { sent.withLock { $0 } }
+    var depths: [Int] { stack.withLock { $0 } }
 
-    func submit(_ bytes: [UInt8], _ finish: @escaping @MainActor (Bool) -> Void) {
-        writes.append(bytes)
-        depths.append(Thread.callStackReturnAddresses.count)
-        if writes.count < 256 { #expect(writer?.enqueue(bytes) == true) }
+    func submit(_ bytes: [UInt8], _ finish: @escaping @Sendable (Bool) -> Void) {
+        sent.withLock { $0.append(bytes) }
+        stack.withLock { $0.append(Thread.callStackReturnAddresses.count) }
+        if writes.count < 256 { #expect(writer.withLock { $0 }?.enqueue(bytes) == true) }
         finish(true)
         finish(false)
     }

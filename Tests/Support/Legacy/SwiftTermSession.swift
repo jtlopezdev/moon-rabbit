@@ -23,6 +23,7 @@ final class SwiftTermSession: TerminalSession {
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
 
+    var outputDrainTimedOut: Bool { terminal.process.outputDrainTimedOut }
     var view: NSView { terminal }
     var minimumViewportSize: CGSize {
         let grid = terminal.terminalDimensions

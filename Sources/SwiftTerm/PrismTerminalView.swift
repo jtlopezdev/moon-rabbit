@@ -8,14 +8,13 @@ import Carbon.HIToolbox
 /// current selection, and keyboard focus. It never appends or echoes input.
 @MainActor
 final class PrismTerminalView: NSTextView {
-    var onInput: (([UInt8]) -> Void)? {
+    var onInput: ((PrismInput) -> Void)? {
         didSet { if onInput == nil { composition.cancel() } }
     }
     var onPaste: (@MainActor (String) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onScroll: ((Int) -> Void)?
     var optionAsMetaKey = true
-    var applicationCursor = false
     var canCopy: () -> Bool = { true }
     private(set) var copyActivity: TerminalCopyActivity?
     let filePromises = TerminalFilePromises()
@@ -157,15 +156,13 @@ extension PrismTerminalView {
     override func keyDown(with event: NSEvent) {
         guard window == nil || window?.firstResponder === self else { return }
         guard !event.modifierFlags.contains(.command) else { return super.keyDown(with: event) }
-        let key = PrismViewKey(
-            event: event, meta: optionAsMetaKey, application: applicationCursor)
+        let key = PrismViewKey(event: event, meta: optionAsMetaKey)
         if composition.hasMarkedText() || key.isText, composition.consume(event) { return }
         if event.modifierFlags.contains(.shift), let delta = pageDelta(Int(event.keyCode)) {
             onScroll?(delta)
             return
         }
-        let bytes = key.bytes
-        if !bytes.isEmpty { onInput?(bytes) }
+        if let input = key.input { onInput?(input) }
     }
 
     private func pageDelta(_ code: Int) -> Int? {

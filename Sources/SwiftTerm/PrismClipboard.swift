@@ -31,22 +31,23 @@ final class PrismClipboard {
     @discardableResult
     func paste(_ text: String) -> Bool {
         guard let session, session.isRunning, session.isActivePane?() != false else { return false }
+        let bracketed = session.bracketedPaste
         guard text.utf8.count <= PrismWriter.byteLimit,
             let controls = session.process.terminalControlBytesForPaste(),
             let paste = TerminalPastePolicy.prepare(
-                text, bracketed: session.bracketedPaste, controls: controls)
+                text, bracketed: bracketed, controls: controls)
         else {
             NSSound.beep()
             return false
         }
-        guard paste.needsApproval else { return session.send(paste.bytes) }
+        guard paste.needsApproval else { return session.send(paste.bytes, bracketed: bracketed) }
         guard let target = session.targets.snapshot() else { return false }
         confirm("Paste this text?", button: "Paste", target: target) { session in
             guard !session.bracketedPaste,
                 let current = session.process.terminalControlBytesForPaste(),
                 current.isDisjoint(with: paste.bytes)
             else { return }
-            session.send(paste.bytes)
+            session.send(paste.bytes, bracketed: bracketed)
         }
         return false
     }
