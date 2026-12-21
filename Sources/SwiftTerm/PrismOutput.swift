@@ -4,9 +4,8 @@
 import Dispatch
 import Synchronization
 
-/// One serial PTY producer, one main-actor consumer. Accumulate short reads
-/// into at most sixteen 64 KiB batches. One main-queue turn per batch keeps
-/// the final status behind all its output, even if the window is busy.
+/// One serial PTY producer, one main-actor consumer. Queue each new batch
+/// before returning to LocalProcess so the final status follows its output.
 final class PrismOutput: Sendable {
     // Preserve the observed image across the main-queue delay. This watch is
     // independent of pending user input. Sampling output must never revoke a drop.
@@ -28,14 +27,9 @@ final class PrismOutput: Sendable {
         let read: @Sendable () -> Origin
     }
 
-    private struct Batch: Sendable {
-        let origin: Origin
-        var bytes: [UInt8]
-    }
-    private let batches = Mutex<[Batch]>([])
+    private let pending = Mutex(PrismOutputBuffer())
     private let reader = Mutex<OriginReader?>(nil)
-    private let room = DispatchSemaphore(value: 16)
-    private let capacity = 65_536
+    private let room = DispatchSemaphore(value: 0)
 
     func start(
         login: TerminalLoginShell?, read: @escaping @Sendable () -> TerminalForegroundJob?
@@ -69,30 +63,75 @@ final class PrismOutput: Sendable {
         guard let origin = snapshot?.read() else { return }
         var bytes = slice
         while !bytes.isEmpty {
-            let part = bytes.prefix(capacity)
-            bytes = bytes.dropFirst(part.count)
-            if append(part, origin: origin) { continue }
-            // The producer holds neither the batch lock nor LocalProcess
-            // locks while waiting. The main actor never waits for room.
-            room.wait()
-            batches.withLock { $0.append(Batch(origin: origin, bytes: Array(part))) }
-            DispatchQueue.main.async { [self] in
-                let batch = batches.withLock { $0.removeFirst() }
-                room.signal()
-                deliver(batch.bytes, batch.origin)
+            let part = bytes.prefix(PrismOutputBuffer.batchLimit)
+            switch pending.withLock({ $0.append(part, origin: origin) }) {
+            case .wait:
+                // Only the serial producer waits. No locks are held, and a wake
+                // may free fewer bytes than this part needs. Retry the same bytes.
+                room.wait()
+                continue
+            case .schedule:
+                DispatchQueue.main.async { [self] in
+                    let batch = takeNext()
+                    deliver(batch.bytes, batch.origin)
+                }
+            case .joined: break
             }
+            bytes = bytes.dropFirst(part.count)
         }
     }
 
-    private func append(_ bytes: ArraySlice<UInt8>, origin: Origin) -> Bool {
-        batches.withLock { queue in
-            guard let last = queue.indices.last, queue[last].origin === origin,
-                queue[last].bytes.count <= capacity - bytes.count
-            else {
-                return false
-            }
-            queue[last].bytes.append(contentsOf: bytes)
-            return true
+    private func takeNext() -> PrismOutputBuffer.Batch {
+        let (batch, wake) = pending.withLock { $0.take() }
+        if wake { room.signal() }
+        return batch
+    }
+}
+
+/// Pending bytes and retained process watches have independent limits.
+/// Even two observations of the same PID can straddle an exec.
+struct PrismOutputBuffer {
+    struct Batch {
+        let origin: PrismOutput.Origin
+        var bytes: [UInt8]
+    }
+
+    enum Admission { case joined, schedule, wait }
+
+    static let batchLimit = 65_536
+    private static let byteLimit = 1_048_576
+    private static let batchCountLimit = 64
+    private var batches = [Batch]()
+    private var byteCount = 0
+    private var waiting = false
+
+    mutating func append(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> Admission {
+        precondition(!bytes.isEmpty && bytes.count <= Self.batchLimit)
+        guard bytes.count <= Self.byteLimit - byteCount else { return pause() }
+        if let last = batches.indices.last, batches[last].origin === origin,
+            batches[last].bytes.count <= Self.batchLimit - bytes.count
+        {
+            batches[last].bytes.append(contentsOf: bytes)
+            byteCount += bytes.count
+            return .joined
         }
+        guard batches.count < Self.batchCountLimit else { return pause() }
+        batches.append(Batch(origin: origin, bytes: Array(bytes)))
+        byteCount += bytes.count
+        return .schedule
+    }
+
+    private mutating func pause() -> Admission {
+        waiting = true
+        return .wait
+    }
+
+    // Each scheduled turn owns one dequeue. Register and clear the single
+    // producer's wait under the same lock so a wake cannot be lost or banked.
+    mutating func take() -> (batch: Batch, wake: Bool) {
+        let batch = batches.removeFirst()
+        byteCount -= batch.bytes.count
+        defer { waiting = false }
+        return (batch, waiting)
     }
 }
