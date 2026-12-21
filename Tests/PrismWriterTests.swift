@@ -19,13 +19,14 @@ private final class ControlledWrite: Sendable {
     var completions: [@Sendable (Bool) -> Void] { state.withLock { $0.completions } }
 
     func writer(limit: Int) -> PrismWriter {
-        PrismWriter(limit: limit, failed: { self.state.withLock { $0.failures += 1 } }) {
-            bytes, finish in
-            self.state.withLock {
-                $0.writes.append(bytes)
-                $0.completions.append(finish)
-            }
-        }
+        PrismWriter(
+            limit: limit, failed: { self.state.withLock { $0.failures += 1 } },
+            submit: { bytes, finish in
+                self.state.withLock {
+                    $0.writes.append(bytes)
+                    $0.completions.append(finish)
+                }
+            })
     }
 }
 

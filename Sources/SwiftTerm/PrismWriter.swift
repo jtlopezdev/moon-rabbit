@@ -49,10 +49,12 @@ final class PrismWriter: Sendable {
 
     convenience init(process: LocalProcess, failed: @escaping @MainActor @Sendable () -> Void) {
         let send = process.makeSessionWriter()
-        self.init(failed: { DispatchQueue.main.async(execute: failed) }) { bytes, complete in
-            let count = bytes.count
-            send(bytes) { result in complete((try? result.get()) == count) }
-        }
+        self.init(
+            failed: { DispatchQueue.main.async(execute: failed) },
+            submit: { bytes, complete in
+                let count = bytes.count
+                send(bytes) { result in complete((try? result.get()) == count) }
+            })
     }
 
     init(

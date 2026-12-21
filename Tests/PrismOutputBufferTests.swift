@@ -205,7 +205,8 @@ extension PrismOutputBufferTests {
         #expect(!wake)
         #expect(retained == nil)
         var delivered = false
-        output.receive([65], consume: { _ in [.title("late")] }) { _, _ in delivered = true }
+        output.receive(
+            [65], consume: { _ in [.title("late")] }, deliver: { _, _ in delivered = true })
         output.close()
         await drainTerminalCallbacks()
         #expect(!delivered)
