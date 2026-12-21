@@ -4,8 +4,8 @@
 import Dispatch
 import Synchronization
 
-/// Sample the foreground on the serial PTY queue. Only host effects need
-/// their observation retained across a main-queue delay.
+/// Sample the foreground on the serial PTY queue. Queue each record with
+/// the evidence needed when the main actor applies it.
 final class PrismOutput: Sendable {
     // Preserve the observed image across the main-queue delay. This watch is
     // independent of pending user input. Sampling output must never revoke a drop.
@@ -23,19 +23,23 @@ final class PrismOutput: Sendable {
 
     // Passing a bare closure through Mutex.withLock's inout parameter can
     // wrap it in another pair of calling convention thunks on every read.
-    private struct OriginReader: Sendable {
+    private struct Receiver: Sendable {
+        let deliver: Delivery
         let read: @Sendable () -> Origin
     }
 
     private let pending = Mutex(PrismOutputBuffer())
-    private let reader = Mutex<OriginReader?>(nil)
+    private let reader = Mutex<Receiver?>(nil)
     private let room = DispatchSemaphore(value: 0)
 
+    typealias Delivery = @MainActor @Sendable (PrismRecord) -> Void
+
     func start(
-        login: TerminalLoginShell?, read: @escaping @Sendable () -> TerminalForegroundJob?
+        login: TerminalLoginShell?, read: @escaping @Sendable () -> TerminalForegroundJob?,
+        deliver: @escaping Delivery
     ) {
         let previous = Mutex<Origin?>(nil)
-        let nextReader = OriginReader { [weak login] in
+        let nextReader = Receiver(deliver: deliver) { [weak login] in
             let job = read()
             login?.observeOutput { job }
             // Reuse the same watch until the foreground job changes or execs.
@@ -46,45 +50,44 @@ final class PrismOutput: Sendable {
                 return next
             }
         }
-        reader.withLock { $0 = nextReader }
+        replaceReceiver(nextReader)
     }
 
-    func stop() {
-        reader.withLock { $0 = nil }
+    func stop() { replaceReceiver(nil) }
+
+    private func replaceReceiver(_ next: Receiver?) {
+        // A capture may call stop from deinit. Retire outside the lock.
+        var retired = next
+        reader.withLock { swap(&$0, &retired) }
     }
 
     func receive(
         _ slice: ArraySlice<UInt8>,
-        consume: (ArraySlice<UInt8>) -> [PrismEffect],
-        deliver: @escaping @MainActor @Sendable ([PrismEffect], Origin) -> Void
+        consume: (ArraySlice<UInt8>, Origin) -> [PrismRecord]
     ) {
         // Observing the process may call stop(). Never hold the reader lock here.
-        let snapshot = reader.withLock { $0 }
-        guard let origin = snapshot?.read() else { return }
+        guard let snapshot = reader.withLock({ $0 }) else { return }
+        let origin = snapshot.read()
         var bytes = slice
         while !bytes.isEmpty {
             let part = bytes.prefix(PrismOutputBuffer.batchLimit)
-            let effects = consume(part)
-            for effect in effects {
-                guard publish(effect, origin: origin, deliver: deliver) else { return }
+            for record in consume(part, origin) {
+                guard publish(record, deliver: snapshot.deliver) else { return }
             }
             bytes = bytes.dropFirst(part.count)
         }
     }
 
     private func publish(
-        _ effect: PrismEffect, origin: Origin,
-        deliver: @escaping @MainActor @Sendable ([PrismEffect], Origin) -> Void
+        _ record: PrismRecord, deliver: @escaping Delivery
     ) -> Bool {
         while true {
-            switch pending.withLock({ $0.append(effect, origin: origin) }) {
+            switch pending.withLock({ $0.append(record) }) {
             case .wait:
                 // Only the serial producer waits, with no session or writer lock.
                 room.wait()
             case .schedule:
-                DispatchQueue.main.async { [self] in
-                    deliverNext(deliver)
-                }
+                schedule(deliver)
                 return true
             case .joined: return true
             case .closed: return false
@@ -92,12 +95,37 @@ final class PrismOutput: Sendable {
         }
     }
 
+    private static let recordsPerTurn = 16
+
+    private func schedule(_ deliver: @escaping Delivery) {
+        DispatchQueue.main.async { [self] in drain(deliver) }
+    }
+
+    // A single chain of bounded turns lets pending drawing, input and
+    // notification work run between bursts. No locks across callbacks.
     @MainActor
-    private func deliverNext(_ deliver: ([PrismEffect], Origin) -> Void) {
-        // Closing the pane cancels scheduled turns and releases their watches.
-        guard let (batch, wake) = pending.withLock({ $0.closed ? nil : $0.take() }) else { return }
-        if wake { room.signal() }
-        deliver(batch.effects, batch.origin)
+    private func drain(_ deliver: @escaping Delivery) {
+        for _ in 0..<Self.recordsPerTurn {
+            guard let next = pending.withLock({ $0.take() }) else {
+                let finish = ending
+                ending = nil
+                finish?()
+                return
+            }
+            if next.wake { room.signal() }
+            deliver(next.record)
+        }
+        schedule(deliver)
+    }
+
+    @MainActor private var ending: (@MainActor () -> Void)?
+
+    // The serial transport submits one ending after its final read. An
+    // explicit close discards the remaining records but still owes the exit.
+    func afterDelivery(_ finish: @escaping @MainActor @Sendable () -> Void) {
+        DispatchQueue.main.async { [self] in
+            if pending.withLock({ $0.scheduled }) { ending = finish } else { finish() }
+        }
     }
 
     func close() {
@@ -107,96 +135,18 @@ final class PrismOutput: Sendable {
 
     // A pending draw reads the latest state. Reset before taking that snapshot
     // so a concurrent update cannot be stranded until the next PTY read.
-    private let scheduled = Mutex(false)
+    private let drawScheduled = Mutex(false)
 
     func invalidate(_ draw: @escaping @MainActor @Sendable () -> Void) {
-        let needsDraw = scheduled.withLock { value in
+        let needsDraw = drawScheduled.withLock { value in
             defer { value = true }
             return !value
         }
         if needsDraw {
             DispatchQueue.main.async { [self] in
-                scheduled.withLock { $0 = false }
+                drawScheduled.withLock { $0 = false }
                 draw()
             }
         }
-    }
-}
-
-enum PrismEffect: Sendable, Equatable {
-    case title(String)
-    case report(PrismReport)
-    case bell
-    case refused
-
-    // Charge at least one record even for a tiny or empty report. The parser
-    // bounds each individual string well below the 64 KiB batch limit.
-    var cost: Int {
-        switch self {
-        case .title(let text), .report(.text(_, let text)): max(64, text.utf8.count)
-        case .report(.kittyNotification(let bytes)): max(64, bytes.count)
-        case .bell, .refused: 64
-        }
-    }
-}
-
-/// Only ordered host effects consume space. Printed text already lives in
-/// Moon Prism. Never combine two process observations across an exec.
-struct PrismOutputBuffer {
-    struct Batch {
-        let origin: PrismOutput.Origin
-        var effects: [PrismEffect]
-        var cost: Int
-    }
-
-    enum Admission { case joined, schedule, wait, closed }
-
-    static let batchLimit = 65_536
-    private static let byteLimit = 1_048_576
-    private static let batchCountLimit = 64
-    private var batches = [Batch]()
-    private var byteCount = 0
-    private var waiting = false
-    private(set) var closed = false
-
-    mutating func append(_ effect: PrismEffect, origin: PrismOutput.Origin) -> Admission {
-        guard !closed else { return .closed }
-        let cost = effect.cost
-        precondition(cost <= Self.batchLimit)
-        guard cost <= Self.byteLimit - byteCount else { return pause() }
-        if let last = batches.indices.last, batches[last].origin === origin,
-            batches[last].cost <= Self.batchLimit - cost
-        {
-            batches[last].effects.append(effect)
-            batches[last].cost += cost
-            byteCount += cost
-            return .joined
-        }
-        guard batches.count < Self.batchCountLimit else { return pause() }
-        batches.append(Batch(origin: origin, effects: [effect], cost: cost))
-        byteCount += cost
-        return .schedule
-    }
-
-    private mutating func pause() -> Admission {
-        waiting = true
-        return .wait
-    }
-
-    mutating func close() -> Bool {
-        closed = true
-        batches.removeAll()
-        byteCount = 0
-        defer { waiting = false }
-        return waiting
-    }
-
-    // Each scheduled turn owns one dequeue. Register and clear the single
-    // producer's wait under the same lock so a wake cannot be lost or banked.
-    mutating func take() -> (batch: Batch, wake: Bool) {
-        let batch = batches.removeFirst()
-        byteCount -= batch.cost
-        defer { waiting = false }
-        return (batch, waiting)
     }
 }

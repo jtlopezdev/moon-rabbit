@@ -97,3 +97,50 @@ extension TerminalWindowTests {
         #expect(pane.tabTitle(homeDirectory: "/") == .shellEnded(.drainTimedOut(7)))
     }
 }
+
+extension TerminalWindowTests {
+    @Test
+    func prismDeliversEveryTitleBeforeExitAcrossMainTurns() async throws {
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        defer { session.close() }
+        var titles = [String]()
+        var endings = [Int32?]()
+        var atExit = [String]()
+        session.onEvent = { event in
+            switch event {
+            case .titleChanged(let title): titles.append(title)
+            case .exited(let code):
+                endings.append(code)
+                atExit = titles
+            default: break
+            }
+        }
+        session.launch(titlesThenQuestion)
+        try await waitFor("ready for the burst") { session.terminal.string.contains("ready") }
+        try #require(session.send([120]))
+        try whileHoldingMainActor("reply before drawing") { !session.process.running }
+        #expect(titles.isEmpty && endings.isEmpty)
+        try await waitFor("final title and status") { !endings.isEmpty }
+        #expect(endings == [7] && !session.outputDrainTimedOut)
+        #expect(atExit == (1...130).map { "T\($0)" })
+        #expect(titles == atExit)
+    }
+
+    private var titlesThenQuestion: ShellLaunchPlan {
+        shellFixture(
+            #"""
+            /bin/stty raw -echo || exit 1
+            printf ready
+            [ "$(/bin/dd bs=1 count=1 2>/dev/null)" = x ] || exit 2
+            /bin/stty min 0 time 10 || exit 3
+            i=1
+            while [ "$i" -le 130 ]; do
+                printf '\033]2;T%s\007\033]7501;state=working:app=codex\007' "$i"
+                i=$((i + 1))
+            done
+            printf '\033[6n'
+            [ "$(/bin/dd bs=1 count=6 2>/dev/null)" = "$(printf '\033[1;6R')" ] || exit 4
+            exit 7
+            """#)
+    }
+}
