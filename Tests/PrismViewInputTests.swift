@@ -16,7 +16,7 @@ extension TerminalWindowTests {
         let left = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELALTKEYMASK)).union(.option)
         let right = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERALTKEYMASK)).union(.option)
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: left))
         view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: right))
         view.keyDown(
@@ -44,7 +44,7 @@ extension TerminalWindowTests {
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         view.show([[PrismViewCell(text: "X")]], cursor: nil)
         view.selectAll(nil)
         let cut = NSMenuItem(
@@ -122,7 +122,7 @@ extension TerminalWindowTests {
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         view.show([[PrismViewCell(text: "$"), PrismViewCell(text: "")]], cursor: (0, 1))
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
@@ -152,7 +152,7 @@ extension TerminalWindowTests {
         defer { window.close() }
         var input = [[UInt8]]()
         var paste = [String]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         view.onPaste = { paste.append($0) }
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
@@ -173,7 +173,7 @@ extension TerminalWindowTests {
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
         #expect(client.validAttributesForMarkedText().isEmpty)
@@ -195,7 +195,7 @@ extension TerminalWindowTests {
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
         client.setMarkedText("pre", selectedRange: unset, replacementRange: unset)

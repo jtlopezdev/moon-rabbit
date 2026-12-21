@@ -19,6 +19,7 @@ protocol TerminalSession: AnyObject {
     var minimumViewportSize: CGSize { get }
     var backgroundColor: NSColor { get }
     var isRunning: Bool { get }
+    var outputDrainTimedOut: Bool { get }
     var canLaunch: Bool { get }
     var isClosed: Bool { get }
     var hasScrollableHistory: Bool { get }
@@ -125,7 +126,7 @@ final class TerminalPane {
     ) {
         switch event {
         case .exited(let code):
-            title = .shellEnded(.exited(code))
+            title = .shellEnded(session.outputDrainTimedOut ? .drainTimedOut(code) : .exited(code))
             publishAttention(presentAttention)
         case .launchFailed:
             title = .shellEnded(.launchFailed)

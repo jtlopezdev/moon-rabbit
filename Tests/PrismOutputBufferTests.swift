@@ -13,19 +13,21 @@ struct PrismOutputBufferTests {
     func byteBudgetResumesOnlyWhenTheNextPartFits() throws {
         var buffer = PrismOutputBuffer()
         let origin = PrismOutput.Origin(nil)
-        let full = Array(repeating: UInt8(7), count: 65_536)[...]
-        try #require(buffer.append([1], origin: origin) == .schedule)
+        let full = PrismEffect.packet(Array(repeating: 7, count: 65_536))
+        try #require(buffer.append(.packet([1]), origin: origin) == .schedule)
         for _ in 0..<15 {
             try #require(buffer.append(full, origin: origin) == .schedule)
         }
-        try #require(buffer.append(full.dropFirst(2), origin: origin) == .schedule)
-        try #require(buffer.append([7], origin: origin) == .joined)
-        #expect(buffer.append([2], origin: origin) == .wait)
+        try #require(
+            buffer.append(.packet(Array(repeating: 7, count: 65_408)), origin: origin)
+                == .schedule)
+        try #require(buffer.append(.packet([7]), origin: origin) == .joined)
+        #expect(buffer.append(.packet([2]), origin: origin) == .wait)
         let first = buffer.take()
-        #expect(first.batch.bytes == [1] && first.wake)
+        #expect(first.batch.effects == [.packet([1])] && first.wake)
         #expect(buffer.append(full, origin: origin) == .wait)
         let second = buffer.take()
-        #expect(second.batch.bytes[...] == full && second.wake)
+        #expect(second.batch.effects == [full] && second.wake)
         #expect(buffer.append(full, origin: origin) == .schedule)
         #expect(!buffer.take().wake)
     }
@@ -36,20 +38,22 @@ struct PrismOutputBufferTests {
         let job = TerminalForegroundJob(shellPID: getpid(), shellGroup: 1, group: 1)
         let origins = (0..<65).map { _ in PrismOutput.Origin(job) }
         for origin in origins.prefix(64) {
-            try #require(buffer.append([1], origin: origin) == .schedule)
+            try #require(buffer.append(.packet([1]), origin: origin) == .schedule)
         }
-        #expect(buffer.append([2], origin: origins[63]) == .joined)
-        #expect(buffer.append([3], origin: origins[64]) == .wait)
+        #expect(buffer.append(.packet([2]), origin: origins[63]) == .joined)
+        #expect(buffer.append(.packet([3]), origin: origins[64]) == .wait)
         let first = buffer.take()
         #expect(first.batch.origin === origins[0] && first.wake)
-        try #require(buffer.append([3], origin: origins[64]) == .schedule)
+        try #require(buffer.append(.packet([3]), origin: origins[64]) == .schedule)
         let rest = (1...64).map { _ in buffer.take() }
         for (next, origin) in zip(rest, origins.dropFirst()) {
             #expect(next.batch.origin === origin)
             #expect(!next.wake)
         }
-        let expected = Array(repeating: [UInt8(1)], count: 62) + [[1, 2], [3]]
-        #expect(rest.map { $0.batch.bytes } == expected)
+        let expected =
+            Array(repeating: [PrismEffect.packet([1])], count: 62)
+            + [[.packet([1]), .packet([2])], [.packet([3])]]
+        #expect(rest.map { $0.batch.effects } == expected)
     }
 
     @Test
@@ -61,7 +65,7 @@ struct PrismOutputBufferTests {
         var jobs = [TerminalForegroundJob?]()
         var finished = false
         try sendBurst(output, sampled: burst.sampled) { bytes, origin in
-            received += bytes
+            for case .report(.kittyNotification(let part)) in bytes { received += part }
             jobs.append(origin.job)
         } finished: {
             finished = true
@@ -76,12 +80,12 @@ struct PrismOutputBufferTests {
 
     private func sendBurst(
         _ output: PrismOutput, sampled: DispatchSemaphore,
-        deliver: @escaping @MainActor @Sendable ([UInt8], PrismOutput.Origin) -> Void,
+        deliver: @escaping @MainActor @Sendable ([PrismEffect], PrismOutput.Origin) -> Void,
         finished: @escaping @MainActor @Sendable () -> Void
     ) throws {
         DispatchQueue.global().async {
             for byte in UInt8(0)...65 {
-                output.receive([byte], deliver: deliver)
+                output.receive([byte], consume: { [.packet(Array($0))] }, deliver: deliver)
             }
             DispatchQueue.main.async(execute: finished)
         }
@@ -97,17 +101,13 @@ struct PrismOutputBufferTests {
         let bytes: [UInt8] = (0...16).flatMap { Array(repeating: UInt8($0), count: 65_536) } + [255]
         var received = [UInt8]()
         var sizes = [Int]()
-        let deliver: @MainActor @Sendable ([UInt8], PrismOutput.Origin) -> Void = { part, _ in
+        output.receive(bytes[...]) { part in
             received += part
             sizes.append(part.count)
+            return []
+        } deliver: { _, _ in
+            Issue.record("Plain text must not queue host effects")
         }
-        var finished = false
-        let finish: @MainActor @Sendable () -> Void = { finished = true }
-        DispatchQueue.global().async {
-            output.receive(bytes[...], deliver: deliver)
-            DispatchQueue.main.async(execute: finish)
-        }
-        try await waitFor("all output past 1 MiB") { finished }
         #expect(sizes == Array(repeating: 65_536, count: 17) + [1])
         #expect(received.elementsEqual(bytes))
     }
@@ -127,5 +127,87 @@ private final class ForegroundBurst: Sendable {
         }
         if index == 64 { sampled.signal() }
         return index.isMultiple(of: 2) ? job : nil
+    }
+}
+
+extension PrismEffect {
+    static func packet(_ bytes: [UInt8]) -> Self { .report(.kittyNotification(bytes)) }
+}
+
+extension PrismOutputBufferTests {
+    @Test
+    func plainTextCrossesSixtyNineObservationsWithoutAMainTurn() async throws {
+        let output = PrismOutput()
+        let burst = ForegroundBurst()
+        output.start(login: nil) { burst.read() }
+        defer { output.stop() }
+        let consumed = Mutex<[UInt8]>([])
+        let finished = DispatchSemaphore(value: 0)
+        var draws = 0
+        let draw: @MainActor @Sendable () -> Void = { draws += 1 }
+        DispatchQueue.global().async {
+            for byte in UInt8(0)..<69 {
+                output.receive([byte]) { bytes in
+                    consumed.withLock { $0 += bytes }
+                    return []
+                } deliver: { _, _ in
+                    Issue.record("Unexpected host effect")
+                }
+                output.invalidate(draw)
+            }
+            finished.signal()
+        }
+        try requireProducerBeforeDraw(finished)
+        #expect(consumed.withLock { $0 } == Array(UInt8(0)..<69))
+        #expect(burst.count == 69 && draws == 0)
+        await drainTerminalCallbacks()
+        #expect(draws == 1)
+    }
+
+    // The assertion would be vacuous if an await let the UI drain first.
+    private func requireProducerBeforeDraw(_ finished: DispatchSemaphore) throws {
+        try #require(finished.wait(timeout: .now() + 5) == .success)
+    }
+
+    @Test
+    func closeReleasesTheProducerWithoutAnotherMainTurn() throws {
+        let output = PrismOutput()
+        let burst = ForegroundBurst()
+        output.start(login: nil) { burst.read() }
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            for byte in UInt8(0)..<69 {
+                output.receive([byte], consume: { _ in [.bell] }, deliver: { _, _ in })
+            }
+            finished.signal()
+        }
+        try #require(burst.sampled.wait(timeout: .now() + 5) == .success)
+        output.close()
+        #expect(finished.wait(timeout: .now() + 5) == .success)
+        #expect(burst.count == 65)
+    }
+}
+
+extension PrismOutputBufferTests {
+    @Test
+    func closeDropsQueuedEffectsAndTheirWatches() async {
+        let output = PrismOutput()
+        output.start(login: nil) { nil }
+        var buffer = PrismOutputBuffer()
+        weak var retained: PrismOutput.Origin?
+        do {
+            let origin = PrismOutput.Origin(nil)
+            retained = origin
+            #expect(buffer.append(.bell, origin: origin) == .schedule)
+        }
+        #expect(retained != nil)
+        let wake = buffer.close()
+        #expect(!wake)
+        #expect(retained == nil)
+        var delivered = false
+        output.receive([65], consume: { _ in [.title("late")] }) { _, _ in delivered = true }
+        output.close()
+        await drainTerminalCallbacks()
+        #expect(!delivered)
     }
 }

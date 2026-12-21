@@ -4,8 +4,8 @@
 import Dispatch
 import Synchronization
 
-/// One serial PTY producer, one main-actor consumer. Queue each new batch
-/// before returning to LocalProcess so the final status follows its output.
+/// Sample the foreground on the serial PTY queue. Only host effects need
+/// their observation retained across a main-queue delay.
 final class PrismOutput: Sendable {
     // Preserve the observed image across the main-queue delay. This watch is
     // independent of pending user input. Sampling output must never revoke a drop.
@@ -55,48 +55,101 @@ final class PrismOutput: Sendable {
 
     func receive(
         _ slice: ArraySlice<UInt8>,
-        deliver: @escaping @MainActor @Sendable ([UInt8], Origin) -> Void
+        consume: (ArraySlice<UInt8>) -> [PrismEffect],
+        deliver: @escaping @MainActor @Sendable ([PrismEffect], Origin) -> Void
     ) {
-        // Snapshot the reader under its own lock. Query the process after
-        // releasing it and before a later foreground group can take credit.
+        // Observing the process may call stop(). Never hold the reader lock here.
         let snapshot = reader.withLock { $0 }
         guard let origin = snapshot?.read() else { return }
         var bytes = slice
         while !bytes.isEmpty {
             let part = bytes.prefix(PrismOutputBuffer.batchLimit)
-            switch pending.withLock({ $0.append(part, origin: origin) }) {
-            case .wait:
-                // Only the serial producer waits. No locks are held, and a wake
-                // may free fewer bytes than this part needs. Retry the same bytes.
-                room.wait()
-                continue
-            case .schedule:
-                DispatchQueue.main.async { [self] in
-                    let batch = takeNext()
-                    deliver(batch.bytes, batch.origin)
-                }
-            case .joined: break
+            let effects = consume(part)
+            for effect in effects {
+                guard publish(effect, origin: origin, deliver: deliver) else { return }
             }
             bytes = bytes.dropFirst(part.count)
         }
     }
 
-    private func takeNext() -> PrismOutputBuffer.Batch {
-        let (batch, wake) = pending.withLock { $0.take() }
+    private func publish(
+        _ effect: PrismEffect, origin: Origin,
+        deliver: @escaping @MainActor @Sendable ([PrismEffect], Origin) -> Void
+    ) -> Bool {
+        while true {
+            switch pending.withLock({ $0.append(effect, origin: origin) }) {
+            case .wait:
+                // Only the serial producer waits, with no session or writer lock.
+                room.wait()
+            case .schedule:
+                DispatchQueue.main.async { [self] in
+                    deliverNext(deliver)
+                }
+                return true
+            case .joined: return true
+            case .closed: return false
+            }
+        }
+    }
+
+    @MainActor
+    private func deliverNext(_ deliver: ([PrismEffect], Origin) -> Void) {
+        // Closing the pane cancels scheduled turns and releases their watches.
+        guard let (batch, wake) = pending.withLock({ $0.closed ? nil : $0.take() }) else { return }
         if wake { room.signal() }
-        return batch
+        deliver(batch.effects, batch.origin)
+    }
+
+    func close() {
+        stop()
+        if pending.withLock({ $0.close() }) { room.signal() }
+    }
+
+    // A pending draw reads the latest state. Reset before taking that snapshot
+    // so a concurrent update cannot be stranded until the next PTY read.
+    private let scheduled = Mutex(false)
+
+    func invalidate(_ draw: @escaping @MainActor @Sendable () -> Void) {
+        let needsDraw = scheduled.withLock { value in
+            defer { value = true }
+            return !value
+        }
+        if needsDraw {
+            DispatchQueue.main.async { [self] in
+                scheduled.withLock { $0 = false }
+                draw()
+            }
+        }
     }
 }
 
-/// Pending bytes and retained process watches have independent limits.
-/// Even two observations of the same PID can straddle an exec.
+enum PrismEffect: Sendable, Equatable {
+    case title(String)
+    case report(PrismReport)
+    case bell
+    case refused
+
+    // Charge at least one record even for a tiny or empty report. The parser
+    // bounds each individual string well below the 64 KiB batch limit.
+    var cost: Int {
+        switch self {
+        case .title(let text), .report(.text(_, let text)): max(64, text.utf8.count)
+        case .report(.kittyNotification(let bytes)): max(64, bytes.count)
+        case .bell, .refused: 64
+        }
+    }
+}
+
+/// Only ordered host effects consume space. Printed text already lives in
+/// Moon Prism. Never combine two process observations across an exec.
 struct PrismOutputBuffer {
     struct Batch {
         let origin: PrismOutput.Origin
-        var bytes: [UInt8]
+        var effects: [PrismEffect]
+        var cost: Int
     }
 
-    enum Admission { case joined, schedule, wait }
+    enum Admission { case joined, schedule, wait, closed }
 
     static let batchLimit = 65_536
     private static let byteLimit = 1_048_576
@@ -104,20 +157,24 @@ struct PrismOutputBuffer {
     private var batches = [Batch]()
     private var byteCount = 0
     private var waiting = false
+    private(set) var closed = false
 
-    mutating func append(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> Admission {
-        precondition(!bytes.isEmpty && bytes.count <= Self.batchLimit)
-        guard bytes.count <= Self.byteLimit - byteCount else { return pause() }
+    mutating func append(_ effect: PrismEffect, origin: PrismOutput.Origin) -> Admission {
+        guard !closed else { return .closed }
+        let cost = effect.cost
+        precondition(cost <= Self.batchLimit)
+        guard cost <= Self.byteLimit - byteCount else { return pause() }
         if let last = batches.indices.last, batches[last].origin === origin,
-            batches[last].bytes.count <= Self.batchLimit - bytes.count
+            batches[last].cost <= Self.batchLimit - cost
         {
-            batches[last].bytes.append(contentsOf: bytes)
-            byteCount += bytes.count
+            batches[last].effects.append(effect)
+            batches[last].cost += cost
+            byteCount += cost
             return .joined
         }
         guard batches.count < Self.batchCountLimit else { return pause() }
-        batches.append(Batch(origin: origin, bytes: Array(bytes)))
-        byteCount += bytes.count
+        batches.append(Batch(origin: origin, effects: [effect], cost: cost))
+        byteCount += cost
         return .schedule
     }
 
@@ -126,11 +183,19 @@ struct PrismOutputBuffer {
         return .wait
     }
 
+    mutating func close() -> Bool {
+        closed = true
+        batches.removeAll()
+        byteCount = 0
+        defer { waiting = false }
+        return waiting
+    }
+
     // Each scheduled turn owns one dequeue. Register and clear the single
     // producer's wait under the same lock so a wake cannot be lost or banked.
     mutating func take() -> (batch: Batch, wake: Bool) {
         let batch = batches.removeFirst()
-        byteCount -= batch.bytes.count
+        byteCount -= batch.cost
         defer { waiting = false }
         return (batch, waiting)
     }

@@ -21,7 +21,7 @@ extension TerminalWindowTests {
         #expect(view.accessibilityLabel() == "Terminal")
         #expect(view.isSelectable && !view.isEditable)
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         for (key, code) in [
             ("a", kVK_ANSI_A), ("a", kVK_ANSI_A), ("\r", kVK_Return), ("\u{7f}", kVK_Delete),
         ] {
@@ -58,9 +58,9 @@ extension TerminalWindowTests {
     func livePrismCursorKeysAndModifiedInputFollowTerminalMode() throws {
         let view = PrismTerminalView(frame: .zero)
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         view.keyDown(with: try prismKey("\u{f700}", code: kVK_UpArrow))
-        view.applicationCursor = true
+        view.onInput = { input.append($0.encoded(application: true)) }
         view.keyDown(with: try prismKey("\u{f700}", code: kVK_UpArrow))
         view.keyDown(
             with: try prismKey("\u{f700}", code: kVK_UpArrow, flags: [.control, .shift]))
@@ -84,7 +84,7 @@ extension TerminalWindowTests {
     func livePrismControlKeysPreserveTheControlByte() throws {
         let view = PrismTerminalView(frame: .zero)
         var input = [[UInt8]]()
-        view.onInput = { input.append($0) }
+        view.onInput = { input.append($0.encoded()) }
         for (key, code) in [
             ("c", kVK_ANSI_C), (" ", kVK_Space), ("?", kVK_ANSI_Slash), ("\u{3}", kVK_ANSI_C),
         ] {
@@ -99,7 +99,7 @@ extension TerminalWindowTests {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 140))
         var lines = [Int]()
         var bytes = [[UInt8]]()
-        view.onInput = { bytes.append($0) }
+        view.onInput = { bytes.append($0.encoded()) }
         view.onScroll = { lines.append($0) }
         let wheel = try #require(
             CGEvent(
@@ -151,6 +151,36 @@ extension TerminalWindowTests {
         #expect(!view.validateUserInterfaceItem(copy))
         view.copy(nil)
         #expect(board.string(forType: .string) == "example")
+    }
+
+    @Test
+    func prismEncodesCursorKeysAtAdmission() async throws {
+        let probe = ShellProbe(makeSession: startupSession)
+        let session = try #require(probe.session as? PrismSession)
+        defer { session.close() }
+        session.launch(
+            shellFixture(
+                #"""
+                /bin/stty raw -echo min 0 time 20 || exit 1
+                printf ready
+                actual=$(/bin/dd bs=1 count=6 2>/dev/null)
+                [ "$actual" = "$(printf '\033OA\033[A')" ] || exit 2
+                exit 7
+                """#))
+        let view = session.terminal
+        try await waitFor("cursor fixture") { view.string.contains("ready") }
+        let admit = try #require(view.onInput)
+        let arrow = try prismKey("\u{f700}", code: kVK_UpArrow)
+        for mode in ["h", "l"] {
+            // The PTY changes DECCKM after AppKit identifies the key but before admission.
+            view.onInput = { [weak session] key in
+                session?.dataReceived(slice: Array("\u{1b}[?1\(mode)".utf8)[...])
+                admit(key)
+            }
+            view.keyDown(with: arrow)
+        }
+        try await probe.waitForEnd()
+        #expect(probe.endings == [.exited(7)])
     }
 
     private func prismKey(

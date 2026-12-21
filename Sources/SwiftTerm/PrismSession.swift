@@ -3,6 +3,7 @@
 
 import AppKit
 import MoonPrism
+import Synchronization
 
 import class SwiftTerm.LocalProcess
 import protocol SwiftTerm.LocalProcessDelegate
@@ -13,19 +14,24 @@ import enum SwiftTerm.LocalProcessError
 @MainActor
 final class PrismSession: TerminalSession {
     let terminal: PrismTerminalView
+    // The view, Find, link hit tests and retained readings share the last
+    // presented value. Only the ordered session mutates the live continuation.
     private(set) var machine: LiveSession
+    private nonisolated let live: Mutex<PrismState>
+    private(set) var outputDrainTimedOut = false
     private let parentEnvironment: [String: String]
     private var awaitingExit = false
-    var alternate: Bool { machine.alternate }
     var sound: () -> Void = { NSSound.beep() }
     lazy var clipboard = PrismClipboard(session: self)
     lazy var links = PrismLinks(session: self)
     private var login: TerminalLoginShell?
     private(set) lazy var process = LocalProcess(delegate: self)
     private nonisolated let output = PrismOutput()
-    private lazy var writer = PrismWriter(process: process, failed: { NSSound.beep() })
+    lazy var writer = PrismWriter(process: process) { [weak self] in
+        if self?.isRunning == true { NSSound.beep() }
+    }
     lazy var targets = TerminalInputTargets(foregroundJob: process.makeForegroundJobReader())
-    private lazy var notifications = TerminalNotificationReports { [weak self] message in
+    lazy var notifications = TerminalNotificationReports { [weak self] message in
         guard let self, !isClosed else { return }
         onNotification?(message)
     }
@@ -33,14 +39,8 @@ final class PrismSession: TerminalSession {
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
     var isActivePane: (@MainActor () -> Bool)?
-    var canLaunch: Bool { machine.phase == .ready }
-    var isClosed: Bool { machine.phase == .closed }
-    var isRunning: Bool { machine.phase == .running && process.running }
-    var hasScrollableHistory: Bool { machine.historyCount > 0 }
-    var isScrolledBack: Bool { machine.scrolledBack > 0 }
-    var bracketedPaste: Bool { machine.bracketedPaste }
+    var bracketedPaste: Bool { live.withLock { $0.machine.bracketedPaste } }
     let attention = PrismAttention()
-    var attentionEpisodes: [TerminalTabIndicator: UInt64] { attention.episodes.current }
 
     init(frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment) {
         self.parentEnvironment = parentEnvironment
@@ -49,22 +49,18 @@ final class PrismSession: TerminalSession {
             preconditionFailure("The view must constrain its terminal geometry")
         }
         machine = LiveSession(size: size, historyLimit: 20_000)
-        terminal.fileSession = self
-        terminal.findDocument = { [weak self] in
-            guard let self, !isClosed else { return nil }
-            return PrismFindDocument(
-                rows: machine.textRows(), first: machine.historyCount - machine.scrolledBack,
-                height: machine.rows)
-        }
-        terminal.canCopy = { [weak self] in self?.isClosed == false }
-        terminal.onResize = { [weak self] in self?.resize(columns: $0, rows: $1) }
-        terminal.onScroll = { [weak self] in self?.scroll(by: $0) }
-        terminal.onInput = { [weak self] in self?.send($0) }
-        attention.changed = { [weak self] in self?.onEvent?(.programStatusesChanged) }
+        live = Mutex(PrismState(machine: machine))
+        connectView()
     }
 
     func launch(_ plan: ShellLaunchPlan) {
-        guard machine.start() else { return }
+        guard canLaunch else { return }
+        let writer = self.writer
+        machine = live.withLock { state in
+            state.writer = writer
+            _ = state.machine.start()
+            return state.machine
+        }
         if plan.arguments.isEmpty { login = TerminalLoginShell(executable: plan.executable) }
         output.start(login: login, read: process.makeForegroundJobReader())
         terminal.onPaste = { [weak self] in self?.paste($0) }
@@ -82,7 +78,11 @@ final class PrismSession: TerminalSession {
     @discardableResult
     func close() -> TerminalChildReaped? {
         let started = machine.phase == .running
-        guard machine.close() else { return nil }
+        guard !isClosed else { return nil }
+        machine = live.withLock { state in
+            _ = state.machine.close()
+            return state.machine
+        }
         awaitingExit = started
         stopDelivery()
         terminal.onScroll = nil
@@ -93,25 +93,21 @@ final class PrismSession: TerminalSession {
     }
 
     private func stopDelivery() {
-        output.stop()
+        output.close()
         writer.close()
-        clipboard.deactivate()
-        links.deactivate()
-        terminal.filePromises.removeAll()
         login = nil
-        targets.invalidate()
-        terminal.onInput = nil
-        terminal.onPaste = nil
-        attention.stop()
+        disconnectView()
     }
 
-    private func finish(_ reason: LiveEnd) {
+    private func finish(_ reason: LiveEnd, timedOut: Bool = false) {
         if awaitingExit {
             awaitingExit = false
             if case .exited(let code) = reason { onEvent?(.exited(code)) }
             return
         }
-        guard machine.end(reason) else { return }
+        guard live.withLock({ $0.machine.end(reason) }) else { return }
+        outputDrainTimedOut = timedOut
+        machine = live.withLock { $0.machine }
         stopDelivery()
         render()
         switch reason {
@@ -123,116 +119,82 @@ final class PrismSession: TerminalSession {
 
 extension PrismSession {
     @discardableResult
-    func send(_ bytes: [UInt8]) -> Bool {
-        guard isRunning else { return false }
-        var next = machine
-        guard case .input(let input) = next.input(bytes), enqueue(input) else { return false }
-        let wasScrolled = isScrolledBack
-        machine = next
-        targets.invalidate()
-        attention.acknowledge()
-        if wasScrolled && !isClosed { render() }
-        return true
-    }
-
-    @discardableResult
-    private func enqueue(_ bytes: [UInt8]) -> Bool {
-        guard writer.enqueue(bytes) else {
+    func send(_ input: PrismInput, bracketed: Bool? = nil) -> Bool {
+        guard isRunning, process.shellPid > 0 else { return false }
+        let accepted = live.withLock { state in
+            state.input(input, bracketed: bracketed)
+        }
+        guard accepted else {
             NSSound.beep()
             return false
         }
+        writer.drain()
+        targets.invalidate()
+        attention.acknowledge()
+        if isScrolledBack && !isClosed { render() }
         return true
     }
 
-    private func accept(_ slice: ArraySlice<UInt8>, origin: PrismOutput.Origin) {
-        guard machine.phase == .running else { return }
-        let effects = machine.receive(slice)
-        var rang = false
-        for effect in effects where !isClosed {
-            if case .bell = effect {
-                if rang { continue }
-                rang = true
-            }
-            deliver(effect, origin: origin)
-        }
-        if !isClosed { render() }
-    }
-
-    private func deliver(_ effect: LiveEffect, origin: PrismOutput.Origin) {
-        switch effect {
-        case .input: break  // Only proposed by input(), never by receive().
-        case .reply(let bytes): enqueue(bytes)
-        case .bell:
-            sound()
-            onEvent?(.bell)
-        case .title(let title): publish(title: title, job: origin.job)
-        case .report(let packet): report(packet, origin: origin)
-        }
-    }
-
-    private func publish(title: String, job: TerminalForegroundJob?) {
-        onEvent?(.titleChanged(title))
-        if !isClosed { attention.receive(title: title, job: job) }
-    }
-
-    private func report(_ packet: LiveReport, origin: PrismOutput.Origin) {
-        switch packet {
-        case .text(52, let text):
-            clipboard.receive(text, origin: origin) { [weak self] bytes in self?.enqueue(bytes) }
-        case .text(7501, let text): attention.receive(status: text, job: origin.job)
-        case .text(133, _): attention.clearActive()
-        case .text(let code, let text): notifications.receive(code: code, payload: Array(text.utf8))
-        case .kittyNotification(let bytes): notifications.receive(code: 99, payload: bytes)
-        }
-    }
-
-    private func resize(columns: Int, rows: Int) {
+    func resize(columns: Int, rows: Int) {
         guard let size = LiveSize(columns: columns, rows: rows), size != machine.size else {
             return
         }
-        if isRunning {
+        let child = isRunning ? process : nil
+        let changed = live.withLock { state in
             var request = size.window
-            guard process.updateWindowSize(&request) else { return }
+            guard child?.updateWindowSize(&request) != false else { return false }
+            return state.machine.resize(size)
         }
-        if machine.resize(size) { render() }
+        if changed { render() }
     }
 
     private func render() {
-        terminal.applicationCursor = machine.applicationCursor
+        guard !isClosed else { return }
+        machine = live.withLock { $0.machine }
         terminal.show(
             machine.viewport().map { $0.map(PrismViewCell.init) }, cursor: machine.cursor,
             joins: machine.viewportJoins)
     }
 
     func scroll(by lines: Int) {
-        machine.scroll(by: lines)
+        live.withLock { $0.machine.scroll(by: lines) }
         render()
     }
 
     func clearScrollback() {
-        machine.clearHistory()
+        live.withLock { $0.machine.clearHistory() }
         render()
     }
 
-    func scrollbackExportData() -> Data { Data(machine.export().utf8) }
 }
 
-// Only the launch-time size request is synchronous on the main actor.
-// LocalProcess calls the rest in order on its private serial queue with
-// its locks released. Bound outstanding batches there so a busy UI can
-// absorb a final burst without tying every read to a redraw. The PTY's
-// drain deadline still applies under sustained backpressure.
+// The process calls data and termination in order on its serial queue.
+// Rendering can lag. Queue the ending behind every admitted host effect.
 extension PrismSession: LocalProcessDelegate {
     nonisolated func getWindowSize() -> winsize {
         MainActor.assumeIsolated { machine.size.window }
     }
 
     nonisolated func dataReceived(slice: ArraySlice<UInt8>) {
-        output.receive(slice) { [weak self] in self?.accept($0[...], origin: $1) }
+        output.receive(slice, consume: consume) { [weak self] effects, origin in
+            self?.deliver(effects, origin: origin)
+        }
+        output.invalidate { [weak self] in self?.render() }
+    }
+
+    private nonisolated func consume(_ bytes: ArraySlice<UInt8>) -> [PrismEffect] {
+        let (effects, writer) = live.withLock { state in
+            (state.receive(bytes), state.writer)
+        }
+        writer?.drain()
+        return effects
     }
 
     nonisolated func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
-        DispatchQueue.main.async { [weak self] in self?.finish(.exited(exitCode)) }
+        let timedOut = source.outputDrainTimedOut
+        DispatchQueue.main.async { [weak self] in
+            self?.finish(.exited(exitCode), timedOut: timedOut)
+        }
     }
 
     nonisolated func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
@@ -245,3 +207,41 @@ extension LiveSize {
         winsize(ws_row: UInt16(rows), ws_col: UInt16(columns), ws_xpixel: 0, ws_ypixel: 0)
     }
 }
+
+/// Every input, resize and output step has one linearization point. No call
+/// to AppKit, waiting for space or submission to the PTY inside this lock.
+private struct PrismState {
+    var machine: LiveSession
+    var writer: PrismWriter?
+
+    mutating func input(_ input: PrismInput, bracketed: Bool?) -> Bool {
+        let bytes = input.encoded(application: machine.applicationCursor)
+        if let bracketed, bracketed != machine.bracketedPaste { return false }
+        guard machine.phase == .running, writer?.admit(bytes) == true else { return false }
+        _ = machine.input(bytes)
+        return true
+    }
+
+    mutating func receive(_ bytes: ArraySlice<UInt8>) -> [PrismEffect] {
+        var rang = false
+        return machine.receive(bytes).compactMap { effect in
+            if case .bell = effect {
+                guard !rang else { return nil }
+                rang = true
+            }
+            return hostEffect(effect)
+        }
+    }
+
+    private func hostEffect(_ effect: LiveEffect) -> PrismEffect? {
+        switch effect {
+        case .input: nil
+        case .reply(let bytes): writer?.admit(bytes) == true ? nil : .refused
+        case .bell: .bell
+        case .title(let title): .title(title)
+        case .report(let packet): .report(packet)
+        }
+    }
+}
+
+typealias PrismReport = LiveReport

@@ -58,7 +58,7 @@ final class PrismViewComposition: NSView, @MainActor NSTextInputClient {
         if text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
             focused.onPaste?(text)
         } else {
-            focused.onInput?(Array(text.utf8))
+            focused.onInput?(.bytes(Array(text.utf8)))
         }
     }
 

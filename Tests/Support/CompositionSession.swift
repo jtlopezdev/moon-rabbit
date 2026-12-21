@@ -42,6 +42,7 @@ final class CompositionSession: TerminalReadingSource {
     private(set) var launchCalls = 0
     private var didExit = false
     private var output = Data()
+    var outputDrainTimedOut = false
     private(set) var isClosed = false
     private(set) var closeCalls = 0
     var optionAsMetaKey = true

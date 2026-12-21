@@ -19,6 +19,14 @@ struct TerminalTabTitleTests {
     }
 
     @Test
+    func drainUncertaintyPreservesExitStatusInTheTitleAndTooltip() {
+        let title = TerminalTabTitle.shellEnded(.drainTimedOut(7))
+        let label = "Shell exited (status 7) — Final output may be incomplete"
+        #expect(title.toolTip == "Moon Rabbit — " + label)
+        #expect(title.titlebarSubtitle(hasCustomTitle: true, attention: "") == label)
+    }
+
+    @Test
     func keepsAttentionAndShellStatusInTheNamedTitlebar() {
         let title = TerminalTabTitle.shellEnded(.exited(7))
         #expect(

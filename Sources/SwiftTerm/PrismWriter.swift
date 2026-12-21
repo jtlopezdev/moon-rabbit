@@ -2,40 +2,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Dispatch
+import Synchronization
 
 import class SwiftTerm.LocalProcess
 
-/// One serial admission point for both keystrokes and terminal replies.
-@MainActor
-final class PrismWriter {
+/// One admission point for keyboard input, clipboard responses and protocol replies.
+/// A synchronous transport completion may enqueue again. Neither the session nor
+/// the writer holds a lock during submission, completion notification or a beep.
+final class PrismWriter: Sendable {
     static let byteLimit = 1_048_576
-    typealias Submit = @MainActor ([UInt8], @escaping @MainActor (Bool) -> Void) -> Void
+    typealias Submit = @Sendable ([UInt8], @escaping @Sendable (Bool) -> Void) -> Void
 
-    private final class Submission {
+    private final class Submission: Sendable {
         let count: Int
         init(count: Int) { self.count = count }
     }
 
-    private let limit: Int
-    private let failed: @MainActor () -> Void
-    private let submit: Submit
-    private var pending = [UInt8]()
-    private var active: Submission?
-    private var draining = false
-    private var closed = false
+    private struct State {
+        var pending = [UInt8]()
+        var active: Submission?
+        var draining = false
+        var closed = false
 
-    convenience init(process: LocalProcess, failed: @escaping @MainActor () -> Void) {
-        self.init(failed: failed) { bytes, complete in
-            let count = bytes.count
-            process.send(data: bytes[...]) { result in
-                let sent = (try? result.get()) == count
-                DispatchQueue.main.async { complete(sent) }
+        mutating func take() -> (Submission, [UInt8])? {
+            guard active == nil, !pending.isEmpty else {
+                draining = false
+                return nil
             }
+            let write = Submission(count: pending.count)
+            active = write
+            defer { pending = [] }
+            return (write, pending)
+        }
+
+        mutating func close() {
+            closed = true
+            active = nil
+            pending = []
+        }
+    }
+
+    private let limit: Int
+    private let failed: @Sendable () -> Void
+    private let submit: Submit
+    private let state = Mutex(State())
+
+    convenience init(process: LocalProcess, failed: @escaping @MainActor @Sendable () -> Void) {
+        let send = process.makeSessionWriter()
+        self.init(failed: { DispatchQueue.main.async(execute: failed) }) { bytes, complete in
+            let count = bytes.count
+            send(bytes) { result in complete((try? result.get()) == count) }
         }
     }
 
     init(
-        limit: Int = PrismWriter.byteLimit, failed: @escaping @MainActor () -> Void,
+        limit: Int = PrismWriter.byteLimit, failed: @escaping @Sendable () -> Void,
         submit: @escaping Submit
     ) {
         self.limit = max(0, limit)
@@ -43,46 +64,47 @@ final class PrismWriter {
         self.submit = submit
     }
 
-    /// True means the entire input was admitted. Only a transport
-    /// completion can confirm a write, and the child may never read it.
+    /// Reserve in the same turn as the decoder transition. Call drain after unlocking.
+    func admit(_ bytes: [UInt8]) -> Bool {
+        state.withLock { value in
+            let available = limit - (value.active?.count ?? 0) - value.pending.count
+            guard !value.closed, !bytes.isEmpty, bytes.count <= available else { return false }
+            value.pending.append(contentsOf: bytes)
+            return true
+        }
+    }
+
     func enqueue(_ bytes: [UInt8]) -> Bool {
-        let available = limit - (active?.count ?? 0) - pending.count
-        guard !closed, !bytes.isEmpty, bytes.count <= available else { return false }
-        pending.append(contentsOf: bytes)
+        guard admit(bytes) else { return false }
         drain()
         return true
     }
 
-    func close() {
-        closed = true
-        active = nil
-        pending = []
-    }
+    func close() { state.withLock { $0.close() } }
 
-    // Inline callbacks may enqueue or complete work. Leave the next
-    // submission to this loop so synchronous completions never recurse.
-    private func drain() {
-        guard !draining else { return }
-        draining = true
-        defer { draining = false }
-        while active == nil && !pending.isEmpty {
-            let bytes = pending
-            pending = []
-            let write = Submission(count: bytes.count)
-            active = write
+    // Only one caller pumps writes. An inline completion leaves this loop
+    // responsible for the next write. An asynchronous one can take over.
+    func drain() {
+        let start = state.withLock { value in
+            guard !value.draining, value.active == nil, !value.pending.isEmpty else { return false }
+            value.draining = true
+            return true
+        }
+        guard start else { return }
+        while let (write, bytes) = state.withLock({ $0.take() }) {
             submit(bytes) { [weak self] success in self?.finish(write, success: success) }
         }
     }
 
     private func finish(_ write: Submission, success: Bool) {
-        guard active === write else { return }
-        active = nil
-        if success {
-            drain()
-        } else {
-            // Failure can follow partial progress. Retrying would duplicate input.
-            close()
-            failed()
+        let accepted = state.withLock { value in
+            guard value.active === write else { return false }
+            value.active = nil
+            // Failure can follow partial progress. Never retry a possible prefix.
+            if !success { value.close() }
+            return true
         }
+        guard accepted else { return }
+        if success { drain() } else { failed() }
     }
 }
