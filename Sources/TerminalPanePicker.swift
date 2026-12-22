@@ -82,13 +82,30 @@ final class TerminalPanePicker: NSWindowController {
 
     private func updateRows(selectingDefault: Bool) {
         let id = selected?.id
+        let previous = rows
         rows = TerminalPaneChoice.filter(choices, query: search.stringValue)
-        table.reloadData()
-        let index =
-            selectingDefault
-            ? TerminalPaneChoice.selection(in: rows, keeping: id) : rows.firstIndex { $0.id == id }
-        if let index { select(index) } else { table.deselectAll(nil) }
+        // A title can remove a search match, even if the next title restores it.
+        // Reuse cells only after reconciling membership and order for this change.
+        if !selectingDefault && previous.elementsEqual(rows, by: TerminalPanePickerCell.canRetitle)
+        {
+            updateTitles(from: previous)
+        } else {
+            table.reloadData()
+            let index =
+                selectingDefault
+                ? TerminalPaneChoice.selection(in: rows, keeping: id)
+                : rows.firstIndex { $0.id == id }
+            if let index { select(index) } else { table.deselectAll(nil) }
+        }
         setFeedback(rows.isEmpty ? "No matching panes" : "")
+    }
+
+    private func updateTitles(from previous: [TerminalPaneChoice]) {
+        for index in rows.indices where previous[index].title != rows[index].title {
+            // Offscreen cells will read the new title from rows when created.
+            let view = table.view(atColumn: 0, row: index, makeIfNecessary: false)
+            (view as? TerminalPanePickerCell)?.updateTitle(rows[index].title)
+        }
     }
 
     private func moveSelection(by step: Int) {
@@ -117,7 +134,9 @@ final class TerminalPanePicker: NSWindowController {
         guard !message.isEmpty, let window else { return }
         announce(window, message)
     }
+}
 
+extension TerminalPanePicker {
     private func makeContent() -> NSView {
         search.placeholderString = "Search panes"
         search.cell?.setAccessibilityLabel("Search panes")

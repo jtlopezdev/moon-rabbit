@@ -28,7 +28,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func appOpensNativeTabsWithIndependentInjectedSessions() throws {
+    func appOpensNativeTabsWithIndependentInjectedSessions() async throws {
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
         let sessions = CompositionSessions()
         let app = AppFixture(plan, makeSession: sessions.make)
@@ -51,6 +51,7 @@ extension TerminalWindowTests {
         #expect(firstWindow.tabGroup?.selectedWindow === tabWindow)
 
         tab.onEvent?(.titleChanged("Injected title"))
+        await drainTerminalCallbacks()
         #expect(tabWindow.title == "Injected title")
         tabWindow.close()
         #expect(tab.isClosed)

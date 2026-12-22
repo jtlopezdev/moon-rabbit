@@ -52,6 +52,7 @@ extension TerminalWindowTests {
         #expect(window.tab.attributedTitle?.string == "Compiler")
         #expect(window.accessibilityTitle() == "Compiler")
         controller.simulateTerminalTitle("Linker")
+        await drainTerminalCallbacks()
         #expect(window.tab.title == "Linker")
         #expect(window.tab.attributedTitle?.string == "Linker")
         #expect(window.accessibilityTitle() == "Linker")
@@ -122,9 +123,11 @@ extension TerminalWindowTests {
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.window)
         controller.simulateTerminalTitle("Compiling")
-        #expect(window.accessibilityTitle() == "Compiling")
-        try await editTabTitle("Review", choosing: "Cancel", in: app, window: window) {
+        try await editTabTitle("Review", choosing: "Cancel", in: app, window: window) { initial in
+            #expect(initial == "Compiling")
+            #expect(window.accessibilityTitle() == "Compiling")
             controller.simulateTerminalTitle("Finished")
+            await drainTerminalCallbacks()
             #expect(window.accessibilityTitle() == "Finished")
         }
         #expect(window.accessibilityTitle() == "Finished")
@@ -133,7 +136,7 @@ extension TerminalWindowTests {
 
     func editTabTitle(
         _ title: String, choosing button: String = "Rename", in app: AppFixture, window: NSWindow,
-        whileEditing: () -> Void = {}
+        whileEditing: (String) async -> Void = { _ in }
     ) async throws {
         let menu = try #require(app.application.windowsMenu)
         let item = try #require(menu.item(withTitle: "Rename Tab…"))
@@ -141,8 +144,8 @@ extension TerminalWindowTests {
         try #require(item.isEnabled)
         try #require(app.delegate.activeController?.window === window)
         let action = try #require(item.action)
-        let initialTitle = window.title
         try #require(app.application.sendAction(action, to: item.target, from: item))
+        let initialTitle = window.title
         try await waitFor("the tab naming sheet to attach") { window.attachedSheet != nil }
         let sheet = try #require(window.attachedSheet)
         menu.update()
@@ -150,7 +153,7 @@ extension TerminalWindowTests {
         try await waitFor("the focused tab name editor") { sheet.firstResponder is NSTextView }
         let editor = try #require(sheet.firstResponder as? NSTextView)
         let content = try #require(sheet.contentView)
-        whileEditing()
+        await whileEditing(editor.string)
         try expectRenameInstructions(in: sheet, initialTitle: initialTitle, editor: editor)
         editor.insertText(
             title, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
