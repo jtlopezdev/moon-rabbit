@@ -25,6 +25,8 @@ public enum LiveColor: Sendable, Equatable {
 
 /// Graphic rendition applies to subsequent writes. A nil color uses the default.
 public struct LiveStyle: Sendable, Equatable {
+    /// OSC 8 destination at print time. This is untrusted metadata, never display text.
+    public internal(set) var hyperlink: String?
     public internal(set) var foreground: LiveColor?
     public internal(set) var background: LiveColor?
     public internal(set) var bold = false

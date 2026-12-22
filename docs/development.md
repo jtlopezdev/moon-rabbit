@@ -131,7 +131,9 @@ Natural exit waits for admitted records and publishes the final page before the 
 
 Try typing in each side of a split, resizing a wrapped line, scrolling into earlier output and returning to live text. The [native tests](../Tests/PrismSessionTests.swift) use the startup factory and controlled children. [Interactive zsh](../Tests/PrismInputTests.swift), [Vim](../Tests/PrismChildTests.swift), [split routing](../Tests/PrismPaneTests.swift) and [output during a busy window](../Tests/PrismDeliveryTests.swift) cover different failure modes.
 
-Moon Prism supports a [subset of terminal instructions](../Packages/MoonPrism/README.md#live-sessions). Find searches the active page and its history. Selection belongs to the displayed viewport and can clear on redraw. Copy and Find mask concealed glyphs. The host checks the recipient before delayed input, prompts before ordinary multiline paste and asks before sharing clipboard text with a program. Semantic prompt navigation, terminal mouse and focus reports, graphics and OSC 8 hyperlinks remain unsupported.
+Moon Prism supports a [subset of terminal instructions](../Packages/MoonPrism/README.md#live-sessions). Find searches the active page and its history. Selection belongs to the displayed viewport and can clear on redraw. Copy and Find mask concealed glyphs. The host checks the recipient before delayed input, prompts before ordinary multiline paste and asks before sharing clipboard text with a program. A wheel gesture sends SGR button 64 or 65 presses when the program enables mouse tracking and SGR coordinates. Shift bypasses reporting. Other mouse events, focus reports, semantic prompt navigation and graphics remain unsupported.
+
+Command-click checks the displayed glyph and the complete visible token across soft wraps. OSC 8 targets stay attached to printed cells. Only HTTP and HTTPS destinations are eligible. If the target differs from the visible address, the user must confirm the destination and the session rechecks it before opening. Hidden metadata cannot request a local file.
 
 ### Xcode Cloud compatibility builds
 
@@ -292,7 +294,7 @@ New commits cancel the previous run for the same pull request. The Debug job sum
 Run `make test-codex` with Python 3 and the native Codex CLI. Set `MOON_RABBIT_CODEX_BIN` to select an executable outside your path. The command requires both tests to pass and prints their log directory under `.build/`. Each test uses a temporary Codex configuration and a loopback model.
 
 - The stock zsh test covers startup badges, screenshot attachments, turn completion and acknowledgment, **⌘⇧U** across tabs, answering and canceling questions, and returning to the shell.
-- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration and runs `codex` by name. It pastes a multiline prompt and splits while the model holds the response open. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After answering **Stop** and exiting Codex, the original scrollback and shell must work.
+- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration and runs `codex` by name. It pastes a multiline prompt and splits while the model holds the response open. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After **Stop**, the test checks a web address and scrolls to an earlier paragraph of a long response and back. After exiting Codex, the original scrollback and shell must work.
 
 For a failed login test, check `project-events.log`. A successful run records `prompt`, `paused`, `released`, then `stop`. The model handles auxiliary title generation separately. The pause makes the split reproducible during a response. Continuous token streaming and first-install discovery need separate checks.
 

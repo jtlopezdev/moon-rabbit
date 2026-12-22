@@ -33,6 +33,7 @@ final class PrismTerminalView: NSTextView {
     private var theme = TerminalTheme.moonRabbit
     private var lines = [[PrismViewCell]]()
     private var cursor: (row: Int, column: Int)?
+    var linkPress: (link: PrismLink, dragged: Bool)?
     private var wheelRemainder: CGFloat = 0
     private var paint = PrismViewPaint(
         font: TerminalFontPreference.systemFont, theme: .moonRabbit, dark: false)
@@ -146,10 +147,10 @@ final class PrismTerminalView: NSTextView {
     }
 
     override func resignFirstResponder() -> Bool {
+        linkPress = nil
         composition.cancel()
         return super.resignFirstResponder()
     }
-
 }
 
 extension PrismTerminalView {
@@ -178,7 +179,16 @@ extension PrismTerminalView {
         wheelRemainder += event.scrollingDeltaY / step
         let lines = Int(wheelRemainder)
         wheelRemainder -= CGFloat(lines)
-        if lines != 0 { onScroll?(lines) }
+        guard lines != 0 else { return }
+        guard let session = fileSession, !event.modifierFlags.contains(.shift) else {
+            onScroll?(lines)
+            return
+        }
+        let location = event.locationInWindow
+        let local = event.window == nil ? window?.convertPoint(fromScreen: location) : location
+        let point = local.map { convert($0, from: nil) } ?? .zero
+        session.scroll(
+            by: lines, wheel: (Int(point.x / paint.cell.width), Int(point.y / paint.cell.height)))
     }
 }
 

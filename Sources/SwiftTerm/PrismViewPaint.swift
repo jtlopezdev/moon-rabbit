@@ -39,6 +39,7 @@ struct PrismViewCell: Equatable {
     var italic = false
     var underline = false
     var inverse = false
+    var hyperlink: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.width == rhs.width && lhs.sharesStyle(with: rhs)
@@ -58,6 +59,7 @@ struct PrismViewCell: Equatable {
         foreground == other.foreground && background == other.background
             && bold == other.bold && italic == other.italic
             && underline == other.underline && inverse == other.inverse
+            && (hyperlink ?? "").utf8.elementsEqual((other.hyperlink ?? "").utf8)
     }
 
     var hasInk: Bool {
@@ -177,10 +179,13 @@ struct PrismViewPaint {
         if glyph.italic {
             face = NSFontManager.shared.convert(face, toHaveTrait: .italicFontMask)
         }
-        return [
+        var attributes: [NSAttributedString.Key: Any] = [
             .font: face, .paragraphStyle: paragraph, .ligature: 0,
             .foregroundColor: colors.text, .backgroundColor: colors.backing,
             .underlineStyle: glyph.underline ? NSUnderlineStyle.single.rawValue : 0,
         ]
+        // A private attribute keeps AppKit from handling URLs outside our checks.
+        attributes[.terminalHyperlink] = glyph.hyperlink
+        return attributes
     }
 }

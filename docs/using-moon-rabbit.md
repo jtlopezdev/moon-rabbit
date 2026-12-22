@@ -31,7 +31,8 @@ To find a pane across windows, press **⌘⇧P**. You can combine search terms. 
 | Find text in this pane | ⌘F |
 | Use selected text as the search query | ⌘E |
 | Find the next or previous match | ⌘G or ⌘⇧G |
-| Scroll through earlier output | ⇧Page Up or ⇧Page Down |
+| Scroll through earlier output | Trackpad, mouse wheel, ⇧Page Up or ⇧Page Down |
+| Open a web link | ⌘-click |
 | Clear scrollback and keep the live screen | ⌘K |
 | Save scrollback and the live screen as text | ⌘⇧S |
 
@@ -44,6 +45,10 @@ Moon Rabbit opens your account’s login shell and falls back to `/bin/zsh` if t
 Moon Prism uses prompt markers to clear active task status. Previous Prompt, Next Prompt, Jump to Last Failed Command and Select Last Command Output are currently unavailable. Use Find to locate earlier output.
 
 ## Find and save output
+
+Use the trackpad or mouse wheel to scroll through the transcript in Codex. Programs that request SGR mouse tracking handle scrolling themselves. Hold Shift to scroll Moon Rabbit’s own history when available. Full-screen programs have no local history on the alternate screen.
+
+Command-click an HTTP or HTTPS address to open it in your browser. If the terminal shows a label instead of the destination, check the address in the confirmation sheet and choose **Open Link**. Return and Escape cancel.
 
 Each pane keeps up to 20,000 lines of scrollback, even after its shell exits. Press **⌘F** to search. The search field’s menu has options for case, whole words, and regular expressions. Press Escape to close Find and keep the match selected.
 

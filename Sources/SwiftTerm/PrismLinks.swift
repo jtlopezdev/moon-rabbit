@@ -7,78 +7,33 @@ import UniformTypeIdentifiers
 @MainActor
 final class PrismLinks: NSObject {
     typealias RowClip = (start: Bool, end: Bool)
-    private weak var session: PrismSession?
+    private(set) weak var session: PrismSession?
     private weak var sheet: NSWindow?
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     init(session: PrismSession) { self.session = session }
-
-    // Only consider a visible, explicit path token. Never infer a path from
-    // hidden hyperlink metadata or from the app's own current directory.
-    static func token(
-        in display: String, at index: Int, joins: [Bool] = [], clips: [RowClip] = []
-    ) -> String? {
-        guard index >= 0, index < display.utf16.count else { return nil }
-        let sample = PrismViewReading(display, joins: joins)
-        let position = sample.logical(NSRange(location: index, length: 0)).location
-        let text = sample.text as String
-        guard position < text.utf16.count else { return nil }
-        let cursor = String.Index(utf16Offset: position, in: text)
-        guard !text[cursor].isWhitespace else { return nil }
-        let start = text[..<cursor].lastIndex(where: \.isWhitespace).map { text.index(after: $0) }
-        // A leading slash can be the tail of a web URL whose first row is offscreen.
-        if start == nil && joins.first == true { return nil }
-        let suffix = text[cursor...].prefix { !$0.isWhitespace }
-        let range = (start ?? text.startIndex)..<suffix.endIndex
-        guard let visible = sample.physical(NSRange(range, in: text)),
-            !clipped(visible, in: display, clips: clips)
-        else { return nil }
-        let value = String(text[range])
-        return value.hasPrefix("./") || value.hasPrefix("../") || value.hasPrefix("/") ? value : nil
-    }
-
-    // Check both ends and every intermediate wrap. A narrowed alternate
-    // page can hide columns between two otherwise visible fragments.
-    private static func clipped(
-        _ range: NSRange, in display: String, clips: [RowClip]
-    ) -> Bool {
-        let span = range.location...NSMaxRange(range)
-        let rows = display.split(separator: "\n", omittingEmptySubsequences: false)
-        var position = 0
-        for (row, clip) in zip(rows, clips) {
-            if clip.start && span.contains(position) { return true }
-            position += row.utf16.count
-            if clip.end && span.contains(position) { return true }
-            position += 1
-        }
-        return false
-    }
-
-    func token(at index: Int) -> String? {
-        guard let session else { return nil }
-        let view = session.terminal
-        return Self.token(
-            in: view.string, at: index, joins: view.joins, clips: session.machine.viewportClips)
-    }
 
     private func focused(in window: NSWindow) -> Bool {
         guard let session, session.isRunning, session.isActivePane?() != false else { return false }
         return session.terminal.window === window && window.firstResponder === session.terminal
     }
 
-    func present(_ path: String, at index: Int) {
+    func present(_ link: PrismLink, at index: Int) {
         guard let window = session?.terminal.window, focused(in: window),
             window.attachedSheet == nil, let target = session?.targets.snapshot()
         else { return }
-        let url = destination(path)
+        if case .visible(let url) = link {
+            open(url)
+            return
+        }
+        let url = destination(link)
         let alert = confirmation(for: url)
         sheet = alert.window
         alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) {
             [weak self, weak window] response in
             guard let self, let window, let url, response == .alertSecondButtonReturn,
                 focused(in: window), session?.targets.snapshot() === target,
-                token(at: index)?.utf8.elementsEqual(path.utf8) == true,
-                destination(path) == url
+                self.link(at: index) == link, destination(link) == url
             else { return }
             open(url)
         }
@@ -87,11 +42,15 @@ final class PrismLinks: NSObject {
     func confirmation(for url: URL?) -> NSAlert {
         let alert = NSAlert()
         if let url {
-            alert.messageText = "Open this local file?"
-            alert.informativeText = "Resolved using the shell’s current folder."
-            alert.accessoryView = destinationView(url.path)
+            let file = url.isFileURL
+            alert.messageText = file ? "Open this local file?" : "Open this web link?"
+            alert.informativeText =
+                file
+                ? "Resolved using the shell’s current folder."
+                : "Check the destination before opening."
+            alert.accessoryView = destinationView(file ? url.path : url.absoluteString, file: file)
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
-            alert.addButton(withTitle: "Open File").keyEquivalent = ""
+            alert.addButton(withTitle: file ? "Open File" : "Open Link").keyEquivalent = ""
         } else {
             alert.messageText = "Relative file unavailable"
             alert.informativeText =
@@ -99,6 +58,13 @@ final class PrismLinks: NSObject {
             alert.addButton(withTitle: "OK")
         }
         return alert
+    }
+
+    private func destination(_ link: PrismLink) -> URL? {
+        switch link {
+        case .path(let path): destination(path)
+        case .visible(let url), .labeled(let url): url
+        }
     }
 
     private func destination(_ path: String) -> URL? {
@@ -140,7 +106,7 @@ final class PrismLinks: NSObject {
         if let sheet { sheet.sheetParent?.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
     }
 
-    private func destinationView(_ path: String) -> NSView {
+    private func destinationView(_ path: String, file: Bool) -> NSView {
         let limit = NSSize(width: 280, height: 192)
         let label = TerminalTextLabel.wrapping(path)
         label.lineBreakMode = .byCharWrapping
@@ -155,7 +121,7 @@ final class PrismLinks: NSObject {
         text.isEditable = false
         text.isRichText = false
         text.font = label.font
-        text.setAccessibilityLabel("File path")
+        text.setAccessibilityLabel(file ? "File path" : "Link destination")
         text.delegate = self
         text.string = path
         return scroll

@@ -25,6 +25,7 @@ extension TerminalWindowTests {
         let draft = try await workflow.splitAndTypeDraft()
         try await workflow.receiveQuestion(whileEditing: draft)
         try await workflow.chooseStop(whileEditing: draft)
+        try await workflow.left.verifyCodexScroll(in: workflow.controller)
         try await workflow.resumeLoginShell()
         try await workflow.finishDraft(draft)
     }
