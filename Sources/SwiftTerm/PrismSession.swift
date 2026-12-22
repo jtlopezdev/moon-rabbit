@@ -119,21 +119,8 @@ final class PrismSession: TerminalSession {
 }
 
 extension PrismSession {
-    @discardableResult
-    func send(_ input: PrismInput, bracketed: Bool? = nil) -> Bool {
-        guard isRunning, process.shellPid > 0 else { return false }
-        let accepted = live.withLock { state in
-            state.input(input, bracketed: bracketed)
-        }
-        guard accepted else {
-            NSSound.beep()
-            return false
-        }
-        writer.drain()
-        targets.invalidate()
-        attention.acknowledge()
-        if isScrolledBack && !isClosed { render() }
-        return true
+    func admit(_ input: PrismInput, bracketed: Bool?) -> Bool {
+        live.withLock { $0.input(input, bracketed: bracketed) }
     }
 
     func resize(columns: Int, rows: Int) {
@@ -149,7 +136,7 @@ extension PrismSession {
         if changed { render() }
     }
 
-    private func render() {
+    func render() {
         guard !isClosed else { return }
         machine = live.withLock { $0.machine }
         terminal.show(
@@ -157,9 +144,23 @@ extension PrismSession {
             joins: machine.viewportJoins)
     }
 
-    func scroll(by lines: Int) {
-        live.withLock { $0.machine.scroll(by: lines) }
-        render()
+    func scroll(by lines: Int, wheel: (column: Int, row: Int)? = nil) {
+        // Decide routing and admit input together, even if drawing trails the child.
+        let reported = live.withLock { state -> Bool? in
+            if let wheel,
+                let bytes = state.machine.wheelReport(
+                    lines: lines, column: wheel.column, row: wheel.row)
+            {
+                return state.input(.bytes(bytes), bracketed: nil)
+            }
+            state.machine.scroll(by: lines)
+            return nil
+        }
+        switch reported {
+        case nil: render()
+        case true: writer.drain()
+        case false: NSSound.beep()
+        }
     }
 
     func clearScrollback() {

@@ -72,6 +72,10 @@ extension PrismViewCell {
             background: style.background.map(PrismViewColor.init),
             bold: style.bold, italic: style.italic, underline: style.underline,
             inverse: style.inverse)
+        if !style.concealed, let destination = style.hyperlink {
+            hyperlink = destination
+            underline = true
+        }
     }
 }
 

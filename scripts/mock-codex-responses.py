@@ -72,11 +72,16 @@ def accept_answer(item, choice="Continue"):
     expected = {"answers": {QUESTION["id"]: {"answers": [choice]}}}
     if item["call_id"] != QUESTION["id"] or json.loads(item["output"]) != expected:
         raise ValueError(f"Expected the {choice} option")
+    message = f"Fixture accepted {choice}."
+    if choice == "Stop":
+        # Give the alternate-screen CLI more transcript than fits in its pane.
+        paragraphs = [f"Paragraph {i}." for i in range(60)]
+        message = "\n\n".join([*paragraphs, "https://example.org/page", message])
     return "response-answer", {
         "type": "message",
         "role": "assistant",
         "id": "fixture-accepted-answer",
-        "content": [{"type": "output_text", "text": f"Fixture accepted {choice}."}],
+        "content": [{"type": "output_text", "text": message}],
     }
 
 
