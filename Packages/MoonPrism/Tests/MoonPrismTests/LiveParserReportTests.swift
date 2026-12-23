@@ -136,7 +136,7 @@ struct LiveParserReportTests {
         #expect(child.read(marker("N") + marker("A")).isEmpty)
         #expect(child.read(marker("P;k=r") + marker("A;k=s")).isEmpty)
         #expect(child.read(marker("C") + marker("P;k=i") + marker("B") + marker("A")).isEmpty)
-        #expect(child.read("\u{1b}c" + marker("A;k=c") + marker("A")) == [boundary("A")])
+        #expect(child.read("\u{1b}c" + marker("A;k=c") + marker("A")) == [.reset, boundary("A")])
         #expect(child.read("X" + marker("N;k=c")).isEmpty)
         #expect(child.cursor?.column == 0)
     }

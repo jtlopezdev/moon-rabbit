@@ -135,6 +135,16 @@ Moon Prism supports a [subset of terminal instructions](../Packages/MoonPrism/RE
 
 Command-click checks the displayed glyph and the complete visible token across soft wraps. OSC 8 targets stay attached to printed cells. Only HTTP and HTTPS destinations are eligible. If the target differs from the visible address, the user must confirm the destination and the session rechecks it before opening. Hidden metadata cannot request a local file.
 
+#### Advance a child without acknowledging a result
+
+In the [full reset test](../Tests/PrismReportTests.swift), a shell reports a completed task and a blocked child. The tab shows **Needs Input**, which takes priority over **Result Ready**. Pressing Return to advance the shell would [acknowledge the result](../Sources/SwiftTerm/PrismActions.swift) before the reset. The visible badge could stay the same while the test loses one of the conditions it needs to check.
+
+1. Disable echo in the fixture with `/bin/stty -echo`. Pause with `IFS= read -r line` after the initial reports and again after the operation under test.
+2. On the main actor, save the result episode. Use `try #require(session.writer.enqueue([13]) == true)` to send a carriage return directly through the PTY writer. Check that the same episode is still present before yielding the main actor.
+3. A successful enqueue means the writer accepted the byte. Have the child print a distinct marker after the operation so the test can verify that it ran. While the child is still paused, check the attention records and the tab badge before allowing another report or exit.
+
+Use this technique only for fixture synchronization. To test keyboard routing or acknowledgement itself, send the key through the native view. To check the fixture, substitute `session.send([13])` for the first direct write. The episode check should fail immediately.
+
 ### Xcode Cloud compatibility builds
 
 Use Xcode Cloud to catch SDK and compiler changes ahead of the pinned GitHub build. Its results are advisory. Keep the GitHub Quality run for the exact commit on `main` that the signed build verifies.

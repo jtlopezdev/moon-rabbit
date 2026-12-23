@@ -41,6 +41,12 @@ The [width rules](Sources/MoonPrism/LiveGlyph.swift) use one or two columns per 
 
 The separate `Screen` experiments below keep strict rejection and original-write evidence. The live parser must recover from unsupported input and projects styled, variable-width cells. It shares height placement and reading logic with the experiments. Live readings preserve text without promising that the original writes survived. See [transport and lifecycle tests](Tests/MoonPrismTests/LiveSessionTests.swift) and [command tests](Tests/MoonPrismTests/LiveCommandTests.swift).
 
+### Full reset and source compatibility
+
+A full terminal reset (RIS, `ESC c`) emits one `LiveEffect.reset` when the `c` arrives. Deliver each reset in order with status reports, even when multiple resets arrive in one read. Moon Rabbit clears all program attention records at that point. A fresh prompt clears only working and blocked reports. An explicit OSC 7501 clear remains a status report. Erasing history and switching pages emit no reset.
+
+Adding `.reset` to the public `LiveEffect` enum requires clients with exhaustive switches to handle the new case.
+
 ### Predict an exchange and test it
 
 Use [`LiveSession.replay`](Sources/MoonPrism/LiveReplay.swift) to run a script against a copy. It calls the same decoder and page operations as the live host. Give it observed or hypothetical child bytes, input requests with a host admission decision, resizes, scrolling or history clears. Each observation gets one group of proposed effects, even when that group is empty. Compare predictions at the step where the answer is due. The returned state can start another branch.

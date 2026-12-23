@@ -10,6 +10,46 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func prismDeliversResetBetweenQueuedReportsOnTheMainActor() async {
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        defer { session.close() }
+        var changes = [[ProgramStatus.State]]()
+        session.onEvent = { [weak session] event in
+            if case .programStatusesChanged = event, let session {
+                changes.append(session.attention.statuses.map(\.state))
+            }
+        }
+        session.launch(shellFixture("IFS= read -r line"))
+        let bytes = "\u{1b}]7501;state=blocked\u{7}\u{1b}c\u{1b}]7501;state=done\u{7}"
+        // Keep the main actor until all three records have been queued.
+        session.dataReceived(slice: Array(bytes.utf8)[...])
+        #expect(changes.isEmpty)
+        #expect(session.attention.statuses.isEmpty)
+        await drainTerminalCallbacks()
+        #expect(changes == [[.blocked], [], [.done]])
+        #expect(session.attentionEpisodes[.resultReady] != nil)
+    }
+
+    @Test
+    func prismCloseDiscardsQueuedResetAndLaterReports() async {
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        session.launch(shellFixture("IFS= read -r line"))
+        session.attention.receive(status: "state=blocked", job: nil)
+        var changes = 0
+        session.onEvent = { event in
+            if case .programStatusesChanged = event { changes += 1 }
+        }
+        let bytes = "\u{1b}c\u{1b}]7501;state=done\u{7}"
+        session.dataReceived(slice: Array(bytes.utf8)[...])
+        #expect(session.attention.statuses.map(\.state) == [.blocked])
+        session.close()
+        await drainTerminalCallbacks()
+        #expect(changes == 0)
+        #expect(session.attention.statuses.isEmpty)
+        #expect(session.attentionEpisodes.isEmpty)
+    }
+
+    @Test
     func prismOutputKeepsReaderStackDepthBounded() async throws {
         let output = PrismOutput()
         let depths = CallbackStackDepths()

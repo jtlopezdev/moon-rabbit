@@ -226,23 +226,17 @@ private struct PrismState {
     mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
         var rang = false
         return machine.receive(bytes).compactMap { effect in
+            if case .reply(let bytes) = effect {
+                return writer?.admit(bytes) == true ? nil : .event(.refused)
+            }
             if case .bell = effect {
                 guard !rang else { return nil }
                 rang = true
             }
-            return hostEffect(effect, origin: origin)
-        }
-    }
-
-    private func hostEffect(_ effect: LiveEffect, origin: PrismOutput.Origin) -> PrismRecord? {
-        switch effect {
-        case .input: nil
-        case .reply(let bytes): writer?.admit(bytes) == true ? nil : .event(.refused)
-        case .bell: .event(.bell)
-        case .title(let title): .title(title, origin.job)
-        case .report(let packet): PrismRecord(packet, origin: origin)
+            return PrismRecord(effect, origin: origin)
         }
     }
 }
 
+typealias PrismEffect = LiveEffect
 typealias PrismReport = LiveReport
