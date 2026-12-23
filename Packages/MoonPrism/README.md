@@ -68,6 +68,16 @@ Run `swift test --filter LiveReplayTests` here. The [examples](Tests/MoonPrismTe
 
 Swift string equality treats canonically equivalent spellings as equal. Compare UTF-8 bytes when the exact spelling matters. A prediction can check proposed replies. A separate controlled child must establish receipt.
 
+### Test which read produces a report
+
+Two identical reports can hide a timing error. The [prompt tests](Tests/MoonPrismTests/LiveParserReportTests.swift) move to column 1 of the bottom row and send `P X P P` without spaces. Each `P` is `OSC 133;A` terminated by BEL or ST. The first marker opens a prompt. After the printable `X`, the second marker scrolls the page and opens a new prompt even with zero scrollback. The third repaints that prompt and stays silent.
+
+1. Mark the byte offsets just after the first and second terminators in the input. Include any leading CRLF pairs in those offsets.
+2. Start a fresh session for each cut from zero through the full byte count. Expect one report in the first read for each marked offset at or before the cut. Expect the remaining reports in the second read. Compare each array separately, including repeats and empty arrays.
+3. Send `CSI 6n` after both reads. Expect the bottom row, column 1. This checks the cursor independently of the reports.
+
+For example, on a one-row page with BEL, put the first 17 bytes in the first read and the last 8 in the second. Expect two reports followed by none. To challenge the test in a disposable copy, compute the row in [`promptBoundary`](Sources/MoonPrism/LiveTerminal.swift) before the line feed. Each read now produces one report. The total still matches, but both assertions should fail. Restore the code and rerun `swift test --filter LiveParserReportTests`.
+
 ## Keep and follow
 
 The same two deletions move the watched text and then destroy its first letter. The reader keeps both letters. You can copy this example under [MIT-0](LICENSES/MIT-0.txt).
