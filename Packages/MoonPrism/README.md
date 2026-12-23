@@ -78,6 +78,14 @@ Two identical reports can hide a timing error. The [prompt tests](Tests/MoonPris
 
 For example, on a one-row page with BEL, put the first 17 bytes in the first read and the last 8 in the second. Expect two reports followed by none. To challenge the test in a disposable copy, compute the row in [`promptBoundary`](Sources/MoonPrism/LiveTerminal.swift) before the line feed. Each read now produces one report. The total still matches, but both assertions should fail. Restore the code and rerun `swift test --filter LiveParserReportTests`.
 
+### Test a single reflow pass
+
+Run `swift test --filter LiveReflowTests` from this package. The [session tests](Tests/MoonPrismTests/LiveReflowTests.swift) narrow 1,000 columns to 37. Predict the visible cells and the next `CSI 6n` reply independently for 1,000 ASCII letters and for 250 copies of `a界e` with U+0301 on the e. The wide glyph occupies two slots and the accent adds none. Keep the original session to check that resizing a copy leaves it unchanged.
+
+The [pass check](Tests/MoonPrismTests/LiveReflowPass.swift) records each index as the emitter reads a lazy sequence. Expect exactly `0..<1000` in order, including the continuation slots. For every emitted piece, try projecting each insertion position, including pending wrap at the end. Record every successful projection before the next piece can overwrite it. Expect exactly `0...1000` in order. A cut belongs to the following piece, even when a wide glyph leaves a gap.
+
+Challenge each assertion separately in a disposable copy of [the layout](Sources/MoonPrism/LivePageResize.swift). Read the first element once before the loop to duplicate a visit. Restore it, then change `target < source.upperBound` to `<=` to project a cut twice. The final cursor can still look right. Restore the control and rerun the tests. To check for scans in the caller too, wrap the row's cells in a collection that records each subscript before passing them to the emitter. Check the same index trace after the call.
+
 ## Keep and follow
 
 The same two deletions move the watched text and then destroy its first letter. The reader keeps both letters. You can copy this example under [MIT-0](LICENSES/MIT-0.txt).
