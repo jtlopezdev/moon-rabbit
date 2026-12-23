@@ -141,3 +141,107 @@ struct LiveParserReportTests {
         #expect(child.cursor?.column == 0)
     }
 }
+
+extension LiveParserReportTests {
+    private func promptSession(rows: Int, limit: Int) throws -> LiveSession {
+        let size = try #require(LiveSize(columns: 8, rows: rows))
+        var session = LiveSession(size: size, historyLimit: limit)
+        try #require(session.start() == true)
+        return session
+    }
+
+    @Test(arguments: [0, 1, 20_000], [1, 2, 3])
+    func bottomRowPromptsFollowTheirTerminatorsAcrossEverySplit(limit: Int, rows: Int) throws {
+        let lead = String(repeating: "\r\n", count: rows - 1)
+        let reports = [boundary("A"), boundary("A")]
+        let reply = LiveEffect.reply(Array("\u{1b}[\(rows);1R".utf8))
+        for end in [bel, st] {
+            let prompt = osc + "133;A" + end
+            let first = lead + prompt
+            let second = first + "X" + prompt
+            let completions = [first.utf8.count, second.utf8.count]
+            let bytes = Array((second + prompt).utf8)
+            for cut in 0...bytes.count {
+                var child = try promptSession(rows: rows, limit: limit)
+                let count = completions.filter { $0 <= cut }.count
+                let context: Comment = "cut \(cut) of \(bytes.count)"
+                let prefix = child.receive(bytes[..<cut])
+                #expect(prefix == Array(reports.prefix(count)), context)
+                #expect(child.historyCount == (count == 2 ? min(1, limit) : 0))
+                #expect(child.scrolledBack == 0)
+                let suffix = child.receive(bytes[cut...])
+                #expect(suffix == Array(reports.dropFirst(count)), context)
+                #expect(child.historyCount == min(1, limit) && child.scrolledBack == 0)
+                #expect(child.read("\u{1b}[6n") == [reply])
+                child.scroll(by: 1)
+                #expect(child.scrolledBack == min(1, limit))
+            }
+        }
+    }
+
+    @Test(arguments: [0, 1, 20_000])
+    func repaintFollowsThePromptAcrossATwoRowScroll(limit: Int) throws {
+        var child = try promptSession(rows: 3, limit: limit)
+        #expect(child.read("\r\n\r\n" + marker("A") + "X") == [boundary("A")])
+        #expect(child.read("\u{1b}[2S\u{1b}[H").isEmpty)
+        #expect(child.viewport()[0][0].text == "X")
+        #expect(child.historyCount == min(2, limit))
+        #expect(child.read(marker("A")).isEmpty)
+        #expect(child.read("\u{1b}[6n") == [.reply(Array("\u{1b}[1;1R".utf8))])
+    }
+
+    @Test(arguments: [0, 1, 20_000])
+    func sameRowPromptNeedsAnInterveningSubmission(limit: Int) throws {
+        let prompt = marker("A")
+        var repaint = try promptSession(rows: 1, limit: limit)
+        #expect(repaint.read(prompt) == [boundary("A")])
+        #expect(repaint.read(prompt).isEmpty)
+        var submitted = try promptSession(rows: 1, limit: limit)
+        #expect(submitted.read(prompt) == [boundary("A")])
+        #expect(submitted.read(marker("C")).isEmpty)
+        #expect(submitted.read(prompt) == [boundary("A")])
+    }
+
+    @Test
+    func alternatePageIgnoresPromptsEvenAtTheBottom() throws {
+        var child = try promptSession(rows: 1, limit: 1)
+        #expect(child.read("\u{1b}[?1049h").isEmpty)
+        #expect(child.alternate)
+        #expect(child.read(marker("A") + "X" + marker("A") + marker("A")).isEmpty)
+        #expect(child.read("\u{1b}[6n") == [.reply(Array("\u{1b}[1;2R".utf8))])
+        #expect(child.historyCount == 0)
+    }
+
+    @Test(arguments: [1...2, 2...3])
+    func partialScrollRegionsDoNotAdvanceThePromptRow(region: ClosedRange<Int>) throws {
+        var child = try promptSession(rows: 3, limit: 1)
+        let bottom = region.upperBound
+        let margins = "\u{1b}[\(region.lowerBound);\(bottom)r"
+        #expect(child.read(margins + "\u{1b}[\(bottom);1H").isEmpty)
+        #expect(child.read(marker("A")) == [boundary("A")])
+        #expect(child.read("X" + marker("A")).isEmpty)
+        #expect(child.viewport()[bottom - 2][0].text == "X")
+        #expect(child.historyCount == 0)
+        #expect(child.read("\u{1b}[6n") == [.reply(Array("\u{1b}[\(bottom);1R".utf8))])
+    }
+
+    @Test
+    func promptScrollKeepsTheSavedViewportUntilItsOldestRowIsEvicted() throws {
+        var parent = try promptSession(rows: 2, limit: 2)
+        #expect(parent.read("A\r\nB\r\nC").isEmpty)
+        parent.scroll(by: 1)
+        let saved = parent.viewport()
+        #expect(saved.map { $0[0].text } == ["A", "B"])
+        var branch = parent
+        #expect(branch.read(marker("A")) == [boundary("A")])
+        #expect(branch.scrolledBack == 2 && branch.historyCount == 2)
+        #expect(branch.viewport() == saved)
+        #expect(branch.read("D" + marker("A")) == [boundary("A")])
+        #expect(branch.scrolledBack == 2 && branch.historyCount == 2)
+        #expect(branch.viewport().map { $0[0].text } == ["B", "C"])
+        #expect(branch.read("\u{1b}[6n") == [.reply(Array("\u{1b}[2;1R".utf8))])
+        #expect(parent.viewport() == saved)
+        #expect(parent.scrolledBack == 1 && parent.historyCount == 1)
+        #expect(parent.read("\u{1b}[6n") == [.reply(Array("\u{1b}[2;2R".utf8))])
+    }
+}
