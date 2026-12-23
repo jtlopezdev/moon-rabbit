@@ -100,7 +100,7 @@ extension PrismSession {
             sound()
             onEvent?(.bell)
         case .refused: NSSound.beep()
-        case .prompt: attention.clearActive()
+        case .attention(let boundary): attention.receive(boundary)
         case .notification(let code, let text):
             notifications.receive(code: code, payload: Array(text.utf8))
         case .kitty(let bytes): notifications.receive(code: 99, payload: bytes)

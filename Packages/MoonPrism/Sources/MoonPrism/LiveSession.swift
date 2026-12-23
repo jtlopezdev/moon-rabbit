@@ -19,6 +19,8 @@ public enum LiveEffect: Sendable, Equatable {
     case reply([UInt8])
     case title(String)
     case bell
+    /// A full terminal reset (RIS), in order with surrounding reports.
+    case reset
     case report(LiveReport)
 
     public static func report(code: Int, text: String) -> Self {

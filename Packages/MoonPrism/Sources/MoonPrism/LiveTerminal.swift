@@ -44,7 +44,7 @@ struct LiveTerminal: Sendable {
             printed.hyperlink = hyperlink
             page.print(scalar, style: printed, wrap: wrap, insert: insert)
         case .control(let code): return control(code)
-        case .escape(let code): escape(code)
+        case .escape(let code): return escape(code)
         case .csi(let prefix, let parameters, let final):
             return command(LiveCommand(prefix: prefix, parameters: parameters, final: final))
         case .osc(let packet, let bell): return report(packet, bell: bell)
@@ -96,7 +96,7 @@ struct LiveTerminal: Sendable {
         return nil
     }
 
-    private mutating func escape(_ code: UInt8) {
+    private mutating func escape(_ code: UInt8) -> LiveEffect? {
         switch Unicode.Scalar(code) {
         case "7", "8": remember(saving: code == 55)
         case "D", "E":
@@ -104,17 +104,18 @@ struct LiveTerminal: Sendable {
             page.lineFeed()
             page.move(row: page.row, column: column)
         case "M": page.reverseIndex()
-        case "c": reset()
+        case "c": return reset()
         default: break
         }
+        return nil
     }
 
-    private mutating func reset() {
+    private mutating func reset() -> LiveEffect? {
+        guard let size = LiveSize(columns: page.columns, rows: page.rows) else { return nil }
         let generation = viewportResets
-        if let size = LiveSize(columns: page.columns, rows: page.rows) {
-            self = Self(size: size, historyLimit: historyLimit)
-            viewportResets = generation &+ 1
-        }
+        self = Self(size: size, historyLimit: historyLimit)
+        viewportResets = generation &+ 1
+        return .reset
     }
 
     mutating func eraseDisplay(_ mode: Int) {
