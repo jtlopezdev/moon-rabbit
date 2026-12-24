@@ -201,3 +201,44 @@ extension LiveCommandTests {
         #expect(shell.resize(same) == false)
     }
 }
+
+extension LiveCommandTests {
+    @Test
+    func liveWidthChangeUsesTheTrailingBlankRow() throws {
+        let size = try #require(LiveSize(columns: 3, rows: 2))
+        var parent = LiveSession(size: size, historyLimit: 0)
+        try #require(parent.start() == true)
+        #expect(parent.read("abc\(csi)6n") == [.reply(Array("\(csi)1;3R".utf8))])
+        var branch = parent
+        let narrow = try #require(LiveSize(columns: 2, rows: 2))
+        #expect(branch.resize(narrow) == true)
+        #expect(branch.export() == "abc\n" && branch.historyCount == 0)
+        #expect(branch.read("X\(csi)6n") == [.reply(Array("\(csi)2;2R".utf8))])
+        #expect(Array(branch.export().utf8) == Array("abcX\n".utf8))
+        #expect(parent.export() == "abc\n\n" && parent.historyCount == 0)
+        #expect(parent.read("\(csi)6n") == [.reply(Array("\(csi)1;3R".utf8))])
+    }
+
+    @Test(arguments: [1, 2, 3, 4], [false, true])
+    func savedAndCurrentColumnsStraddleTheWideGlyphCut(column: Int, hidden: Bool) throws {
+        var parent = try child(4, 2)
+        let positions = ["1;1R", "2;1R", "2;2R", "2;2R"]
+        #expect(parent.read("a\(csi)31m界\(csi)\(column)G\(escape)7").isEmpty)
+        #expect(parent.read("\(csi)\(5 - column)G").isEmpty)
+        var branch = parent
+        if hidden { #expect(branch.read("\(csi)?1049hALT").isEmpty) }
+        let narrow = try #require(LiveSize(columns: 2, rows: 2))
+        #expect(branch.resize(narrow) == true)
+        if hidden { #expect(branch.read("\(csi)?1049l").isEmpty) }
+        let current = Array((csi + positions[4 - column]).utf8)
+        let saved = Array((csi + positions[column - 1]).utf8)
+        #expect(branch.read("\(csi)6n") == [.reply(current)])
+        #expect(branch.read("\(escape)8\(csi)6n") == [.reply(saved)])
+        #expect(branch.export() == "a界\n")
+        #expect(branch.read("X").isEmpty)
+        let replacements = ["X界\n", "aX\n", "a X\n", "a界X\n"]
+        #expect(branch.export() == replacements[column - 1])
+        #expect(parent.read("\(escape)8\(csi)6n") == [.reply(Array("\(csi)1;\(column)R".utf8))])
+        #expect(parent.export() == "a界\n\n")
+    }
+}

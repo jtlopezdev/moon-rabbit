@@ -51,11 +51,12 @@ extension LivePage {
         var previous = saved
         var printed: Cursor?
         for (index, line) in lines.dropLast(unused).enumerated() {
-            layout.append(line)
-            if index == row { current = layout.project(cursor, in: line) }
-            if index == saved.row { previous = layout.project(saved, in: line) }
-            if let lastPrint, index == lastPrint.row {
-                printed = layout.project(lastPrint, in: line)
+            layout.append(line.cells, origin: line.origin) { piece in
+                current = piece.project(cursor, on: index) ?? current
+                previous = piece.project(saved, on: index) ?? previous
+                if let lastPrint {
+                    printed = piece.project(lastPrint, on: index) ?? printed
+                }
             }
         }
         let used = self.rows - unused
@@ -73,29 +74,38 @@ extension LivePage {
 
 // Stream rows into a bounded destination. Narrowing very wide lines
 // must not allocate a row for each evicted character.
-private struct LivePageLayout {
+struct LivePageLayout {
     let columns: Int
     var output: LivePageHistory
     private(set) var total = 0
     private var line = LiveRowGrid()
-    private var start = (row: 0, column: 0)
 
     init(columns: Int, rows: Int, history: LivePageHistory) {
         self.columns = columns
         let limit = min(history.limit, Int.max - rows) + rows
         output = LivePageHistory(limit: limit)
-        for line in history { append(line) }
+        for line in history { append(line.cells, origin: line.origin) { _ in } }
     }
 
-    mutating func append(_ source: LiveRowGrid) {
+    mutating func append(
+        _ cells: some Sequence<LiveCell>, origin: LiveRowGrid.Origin, emit: (Piece) -> Void
+    ) {
         // The first retained row may continue a line whose beginning was evicted.
         // Starting a new layout must not turn that suffix into an independent line.
-        if total == 0 || !source.joined { begin(source.origin) }
-        start = (total - 1, line.cells.count)
-        for cell in source.cells where cell.width != 0 {
-            if line.cells.count + cell.width > columns { begin(.wrapped) }
-            line.put(cell, at: line.cells.count)
+        if total == 0 || origin != .wrapped { begin(origin) }
+        var start = 0
+        var end = 0
+        for cell in cells {
+            // The head decides fit for the whole glyph. Its styled tail follows unchanged.
+            if cell.width > 0 && line.cells.count + cell.width > columns {
+                emit(piece(start..<end, final: false))
+                begin(.wrapped)
+                start = end
+            }
+            line.cells.append(cell)
+            end += 1
         }
+        emit(piece(start..<end, final: true))
     }
 
     private mutating func begin(_ origin: LiveRowGrid.Origin) {
@@ -106,23 +116,32 @@ private struct LivePageLayout {
 
     mutating func finish() { output.append(line) }
 
-    // Project the insertion cursor, saved cursor and preceding glyph only
-    // after determining the layout of the text.
-    func project(_ cursor: Cursor, in source: LiveRowGrid) -> Cursor {
-        var point = start
-        let target = cursor.column + (cursor.pending ? 1 : 0)
-        for (index, cell) in source.cells.enumerated() where cell.width != 0 {
-            if point.column + cell.width > columns { point = (point.row + 1, 0) }
-            if target < index + cell.width {
-                let offset = target - index
-                return Cursor(row: point.row, column: point.column + offset, pending: false)
+    // Only stored slots contribute to the span. A gap before a wide glyph has no source.
+    private func piece(_ source: Range<Int>, final: Bool) -> Piece {
+        Piece(
+            source: source, row: total - 1, column: line.cells.count - source.count,
+            columns: columns, final: final)
+    }
+
+    struct Piece {
+        let source: Range<Int>
+        let row: Int
+        let column: Int
+        let columns: Int
+        let final: Bool
+
+        func project(_ cursor: Cursor, on index: Int) -> Cursor? {
+            guard cursor.row == index else { return nil }
+            let target = cursor.column + (cursor.pending ? 1 : 0)
+            // An internal cut belongs to the next piece. The last piece also owns padding.
+            guard target >= source.lowerBound, final || target < source.upperBound else {
+                return nil
             }
-            point.column += cell.width
+            let destination = column + target - source.lowerBound
+            return Cursor(
+                row: row, column: min(columns - 1, destination),
+                pending: target == source.upperBound && destination == columns)
         }
-        let gap = target - source.cells.count
-        let pending = gap == 0 && point.column == columns
-        return Cursor(
-            row: point.row, column: min(columns - 1, point.column + gap), pending: pending)
     }
 
     func place(_ point: Cursor, used: Int, rows: Int, source: Cursor) -> Cursor {
