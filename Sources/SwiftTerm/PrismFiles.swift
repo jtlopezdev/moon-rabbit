@@ -69,7 +69,7 @@ extension PrismTerminalView {
                 return
             }
         }
-        super.mouseDown(with: event)
+        trackSelection(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {

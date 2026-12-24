@@ -128,6 +128,7 @@ extension PrismSession {
     }
 
     func disconnectView() {
+        terminal.cancelSelectionDrag()
         clipboard.deactivate()
         links.deactivate()
         terminal.filePromises.removeAll()
