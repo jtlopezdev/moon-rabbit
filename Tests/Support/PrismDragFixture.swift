@@ -6,24 +6,52 @@ import Testing
 
 @testable import MoonRabbit
 
-// NSTextView consumes drag and release inside mouseDown. Interpose only
-// between events, leaving hit testing and selection to the native tracker.
+// NSTextView tracks inside mouseDown and can also sample the pointer between
+// events. Keep both sources local to this press. AppKit still hit-tests and
+// selects the text, including any selection it restores on release.
 final class PrismTrackingWindow: NSWindow {
+    private var pending = [NSEvent]()
+    private var pointer: NSPoint?
     private var checkpoint: ((NSEvent.EventType) -> Void)?
     private var drags = 0
+
+    override var mouseLocationOutsideOfEventStream: NSPoint {
+        pointer ?? super.mouseLocationOutsideOfEventStream
+    }
 
     override func nextEvent(
         matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,
         dequeue flag: Bool
     ) -> NSEvent? {
-        let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
-        if flag, let event {
-            if event.type == .leftMouseDragged { drags += 1 }
-            if event.type == .leftMouseUp || (event.type == .leftMouseDragged && drags == 2) {
-                checkpoint?(event.type)
-            }
+        guard let event = pending.first, mask.contains(NSEvent.EventTypeMask(type: event.type))
+        else {
+            return super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
+        }
+        guard flag else { return event }
+        pending.removeFirst()
+        pointer = event.locationInWindow
+        if event.type == .leftMouseDragged { drags += 1 }
+        if event.type == .leftMouseUp || drags == 2 {
+            checkpoint?(event.type)
         }
         return event
+    }
+
+    private func track(
+        _ view: PrismTerminalView, down: NSEvent, events: [NSEvent],
+        during: ((NSEvent.EventType) -> Void)? = nil
+    ) {
+        pending = events
+        pointer = down.locationInWindow
+        drags = 0
+        checkpoint = during
+        defer {
+            pending.removeAll()
+            pointer = nil
+            checkpoint = nil
+        }
+        view.mouseDown(with: down)
+        #expect(pending.isEmpty)
     }
 
     func drag(
@@ -38,24 +66,21 @@ final class PrismTrackingWindow: NSWindow {
         let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         let box = layout.boundingRect(forGlyphRange: glyphs, in: container)
         let down = try mouse(.leftMouseDown, box.minX + 1, box.midY, view)
-        let drag = try mouse(.leftMouseDragged, box.maxX - 1, box.midY, view)
-        let up = try mouse(.leftMouseUp, box.maxX - 1, box.midY, view)
-        drags = 0
-        checkpoint = during
-        defer { checkpoint = nil }
-        NSApp.postEvent(up, atStart: true)
-        NSApp.postEvent(drag, atStart: true)
+        var events = [NSEvent]()
         if again {
-            NSApp.postEvent(try mouse(.leftMouseDragged, box.midX, box.midY, view), atStart: true)
+            events.append(try mouse(.leftMouseDragged, box.midX, box.midY, view))
         }
-        view.mouseDown(with: down)
+        events.append(try mouse(.leftMouseDragged, box.maxX - 1, box.midY, view))
+        events.append(try mouse(.leftMouseUp, box.maxX - 1, box.midY, view))
+        track(view, down: down, events: events, during: during)
         #expect(drags == (again ? 2 : 1))
     }
 
     func click(_ view: PrismTerminalView) throws {
         let down = try mouse(.leftMouseDown, 4, 4, view)
-        NSApp.postEvent(try mouse(.leftMouseUp, 4, 4, view), atStart: true)
-        view.mouseDown(with: down)
+        let up = try mouse(.leftMouseUp, 4, 4, view)
+        track(view, down: down, events: [up])
+        #expect(drags == 0)
     }
 
     func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ view: NSTextView)
