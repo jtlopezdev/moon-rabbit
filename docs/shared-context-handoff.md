@@ -1,10 +1,18 @@
 # Start here for shared context
 
-**25 December 2026 · Experimental Moon Rabbit · Base `ce3458193d`**
+**Experimental Moon Rabbit · Implementation branch `codex/shared-context-implementation` · Started at `e97befe`**
 
 Read [AGENTS.md](../AGENTS.md) and the [design decisions and native screenshots](shared-context.md). This handoff is self-contained. The private chat, local build products and the original mock are unnecessary.
 
-## Choose a starting point
+## Current evidence
+
+Use the implementation branch for continuation. The prototype and design refs below are historical comparisons. All new measurements use synthetic data on Apple silicon, macOS 27.3.1 (26C91), Xcode 27.3 (27C47), unless noted. CI pins 26.6 (17F113). The desktop was locked during the initial runs. A test-supplied key window exercises AppKit dispatch without proving foreground activation.
+
+| Revision and configuration | Question and observation | Limit and resulting decision |
+| --- | --- | --- |
+| `e97befe` → `f7d36eb`, Debug | Does the original menu preserve both running jobs? Three baseline tests passed. The new interactive zsh and raw reader test passed in both split directions. The shell recorded `echo private-xx` plus Return across Ask. The second child recorded exactly the preview in one bracketed paste, with no Return. Six independent stale menu cases rejected replacement by exec, changed focus, draft close, history, unbracketed mode and a busy writer. The two tests took 4.295 s together. | The first busy test counted the earlier input byte after a decoder event drained it. Verifying that byte before recovery and checking the final sentinel independently ruled out a retry. Keep the original menu as the comparison. Next exercise simultaneous real clients. |
+
+## Original starting points
 
 Two local Git branches contain the same design record. Neither changes `main`.
 

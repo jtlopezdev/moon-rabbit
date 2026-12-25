@@ -17,11 +17,8 @@ extension TerminalWindowTests {
         try #require(board.setString("\nAsk the fixture question.\nCafé 🐇", forType: .string))
         let changes = board.changeCount
         let app = project.open(using: board)
-        defer {
-            for reader in app.delegate.readers.windows { reader.close() }
-            app.close()
-        }
-        let workflow = try CodexWindow(app: app, project: project)
+        defer { app.close() }
+        let workflow = try await CodexWindow(app: app, project: project)
         let shared = try await workflow.startPlan()
         try await shared.insert(in: workflow.controller)
         try #require(board.changeCount == changes)
@@ -29,6 +26,9 @@ extension TerminalWindowTests {
         try pasteThroughMenu(in: workflow.window, app: app)
         try await workflow.submitPrompt()
 
+        // Remove the original source while the response is pending. The agent
+        // is now the left pane of the next split. Its citation must still work.
+        try shared.closeSource()
         let draft = try await workflow.splitAndTypeDraft()
         try await workflow.receiveQuestion(whileEditing: draft)
         try await workflow.chooseStop(whileEditing: draft)
@@ -60,21 +60,21 @@ private struct CodexWindow {
     let window: NSWindow
     let left: PrismTerminalView
 
-    init(app: AppFixture, project: CodexProject) throws {
+    init(app: AppFixture, project: CodexProject) async throws {
         self.app = app
         self.project = project
         try #require(app.delegate.controllers.count == 1)
         controller = try #require(app.delegate.controllers.first)
         window = try #require(controller.window)
+        try await project.verifyLogin(controller.prism)
+        try AgentSharedSelection.split(controller, app: app)
         left = controller.prism
-        window.makeKeyAndOrderFront(nil)
     }
 
     func startPlan() async throws -> AgentSharedSelection {
         try await project.verifyLogin(left)
         try #require(!left.shows("project-scrollback"))
         try #require(left.hasScrollbackMarker)
-        let shared = try AgentSharedSelection(app: app, pane: left, question: "Why did this fail?")
         try type("codex\r", in: left)
         try await waitForAgentSmoke("Codex in the alternate buffer", in: controller) {
             left.smokeSession.alternate == true
@@ -82,7 +82,8 @@ private struct CodexWindow {
         }
         try type("/plan ", in: left)
         try await waitFor("plan input") { left.shows("/plan") }
-        return shared
+        return try await AgentSharedSelection(
+            app: app, agent: controller, question: "Why did this fail?")
     }
 
     func submitPrompt() async throws {

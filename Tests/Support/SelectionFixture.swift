@@ -61,7 +61,6 @@ struct SelectionFixture {
     }
 
     func close() {
-        for reader in app.delegate.readers.windows { reader.close() }
         app.close()
         board.releaseGlobally()
         defaults.removePersistentDomain(forName: suite)

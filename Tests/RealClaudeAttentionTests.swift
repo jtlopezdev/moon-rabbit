@@ -16,7 +16,6 @@ extension TerminalWindowTests {
         let changes = board.changeCount
         let app = makeAgentSmokeApp(in: directory, pasteboard: board)
         defer {
-            for reader in app.delegate.readers.windows { reader.close() }
             app.close()
             board.releaseGlobally()
         }
@@ -30,7 +29,8 @@ extension TerminalWindowTests {
         try #require(board.changeCount == changes)
         try await requestClaudeQuestion(
             in: claude, switchingTo: other, directory: directory, app: app)
-        let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: other)
+        let badge = try await awaitVisibleBadge(
+            "Needs Input · Right pane", on: window, shownIn: other)
         try await answerClaudeQuestion(in: claude, from: other, app: app)
         try await shared.reveal()
         #expect(board.changeCount == changes)
@@ -47,8 +47,7 @@ extension TerminalWindowTests {
             claude.prism.string.contains(
                 "private-sentinel\ncache miss\nretry later\nprivate-sentinel")
         }
-        let shared = try AgentSharedSelection(
-            app: app, pane: claude.prism, question: "Please ask the fixture color question.")
+        try AgentSharedSelection.split(claude, app: app)
         let command = #"printf '\033[2J\033[H'; "# + agentSmokeShellCommand(launcher)
         claude.prism.sendText(command + "\r")
         try await waitForAgentSmoke("Claude to negotiate program status", in: claude) {
@@ -58,7 +57,8 @@ extension TerminalWindowTests {
                 && agentSmokeTranscript(claude).contains("Claude Code")
         }
         #expect(claude.window?.tab.accessoryView == nil)
-        return shared
+        return try await AgentSharedSelection(
+            app: app, agent: claude, question: "Please ask the fixture color question.")
     }
 
     private func requestClaudeQuestion(
