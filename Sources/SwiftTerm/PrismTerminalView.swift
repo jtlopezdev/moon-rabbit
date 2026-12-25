@@ -33,6 +33,7 @@ final class PrismTerminalView: NSTextView {
     private var theme = TerminalTheme.moonRabbit
     private var lines = [[PrismViewCell]]()
     private var cursor: (row: Int, column: Int)?
+    var selectionDrag = TerminalSelectionDrag.idle
     var linkPress: (link: PrismLink, dragged: Bool)?
     private var wheelRemainder: CGFloat = 0
     private var paint = PrismViewPaint(
@@ -102,6 +103,7 @@ final class PrismTerminalView: NSTextView {
         self.cursor = cursor
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
         if self.joins != joins {
+            cancelSelectionDrag()
             self.joins = joins
             setSelectedRange(NSRange(location: 0, length: 0))
         }
@@ -116,6 +118,7 @@ final class PrismTerminalView: NSTextView {
         let next = paint.text(lines)
         let selected = selectedRanges
         let sameText = string.utf8.elementsEqual(next.string.utf8)
+        selectionDrag = selectionDrag.invalidated(if: !sameText)
         textStorage?.setAttributedString(next)
         if sameText {
             selectedRanges = selected
@@ -147,6 +150,7 @@ final class PrismTerminalView: NSTextView {
     }
 
     override func resignFirstResponder() -> Bool {
+        cancelSelectionDrag()
         linkPress = nil
         composition.cancel()
         return super.resignFirstResponder()
@@ -203,20 +207,6 @@ extension PrismTerminalView {
         liveFind.perform(item, in: self)
     }
 
-    override func copy(_ sender: Any?) {
-        if let copyActivity {
-            copyActivity.copySelection(
-                from: self, isOpen: canCopy, selection: { selectedPlainText }, write: write)
-        } else if canCopy(), let value = selectedPlainText, !value.isEmpty {
-            _ = write(value)
-        }
-    }
-
-    private func write(_ value: String) -> Bool {
-        clipboard.clearContents()
-        return clipboard.setString(value, forType: .string)
-    }
-
     private var acceptsTerminalPaste: Bool {
         guard onPaste != nil else { return false }
         guard let window else { return true }
@@ -244,7 +234,9 @@ extension PrismTerminalView {
         if item.action == #selector(paste(_:)) {
             return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
         }
-        if item.action == #selector(copy(_:)), !canCopy() { return false }
+        if item.action == #selector(copy(_:)), selectionDrag == .cancelled || !canCopy() {
+            return false
+        }
         return super.validateUserInterfaceItem(item)
     }
 }
