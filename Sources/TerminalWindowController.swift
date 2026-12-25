@@ -15,10 +15,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((TerminalWindowController) -> Void)?
     var onChildTermination: ((@escaping TerminalChildReaped) -> Void)?
     var onKeyboardFocusChanged: ((TerminalWindow?) -> Void)?
+    var onRevealCitation: ((NSView, String) -> Bool)?
+    var selectionMenuItems: ((NSTextView) -> [NSMenuItem])?
     var terminalAttention = TerminalAttentionEnvironment()
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     let isUnoccluded: @MainActor (NSWindow) -> Bool
-
     var terminalView: NSView { activePane.view }
     var paneViews: [NSView] { panes.map(\.view) }
     var terminalPanes: [TerminalPane] { panes }

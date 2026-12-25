@@ -15,6 +15,16 @@ Run this pass when a change affects terminal text, focus, tab or pane controls, 
 | Return from Find to a waiting terminal | Enter `blocked`, press **⌘F**, and search for `314159`. Press **⌘⇧U**, type `reply`, and press **Return**. | VoiceOver focus follows keyboard focus back to the terminal. The Find query stays at `314159` and the fixture prints `fixture received reply` once. |
 | Find a pane | Enter `blocked`, split with **⌘D**, then press **⌘⇧P**. Use VoiceOver to inspect results. Search for `no fixture match`, then replace it with `Left pane`. Press **Return** and enter `idle`. Reopen the picker and press **Escape**. | The search field is named **Search panes**. The left pane exposes its title, folder, split position, and **Needs Input**. VoiceOver speaks **No matching panes** once. Return takes focus to the left terminal. Escape returns focus to the invoking control. |
 
+### Shared selections in Experimental Moon Rabbit
+
+Use the **MoonRabbitExperimental** scheme for this pass. Run `printf 'before\ncache miss\nretry later\nafter\n'`. Find `retry later` with **⌘F** and dismiss Find with **Escape**. Locate **Ask About Selection** in the title bar. Activate it and verify focus moves to **Question for agent** in the same window. Type a question, press **Escape** and verify focus returns to the live terminal. Press **⌥⌘A** to return to the saved question. Inspect **Shared selection** and verify it contains only `retry later`.
+
+Activate **Agent interface**. Verify the expanded state and read **Exact prompt for agent**. It should contain your question, the citation instructions and the single numbered line. Collapse it and verify the prompt leaves the navigation order. Use **⌘F** to find the text or a reference and **Escape** to return to the excerpt.
+
+With room for the window to expand, activate **Show in Terminal**. Check that VoiceOver returns to the original selection. Run `printf 'new output\n'`, return to the sidebar with **⌥⌘A** and activate the same button. Check that the status explains why the original location is unavailable and that the saved selection is unchanged. Press **⌘W** with the sidebar focused. Verify the sidebar closes and the terminal can still take input. Repeat with **⇧⌘A** and **Close Shared Selection**.
+
+### Record results
+
 For a failed or blocked task, record the last successful action, the actual VoiceOver speech or caption, and where focus ended up. Include the input method and VoiceOver settings when they affect the result. A screenshot of the caption panel can help reproduce an announcement issue. For changes to Braille output, repeat the affected tasks with the Braille panel or a refreshable display and record the device used. [Selecting text with VoiceOver](https://support.apple.com/guide/voiceover/select-text-mchlp2741/mac)
 
 | Build revision | macOS | VoiceOver settings | Task | Pass, fail, or blocked | Observed speech and focus |

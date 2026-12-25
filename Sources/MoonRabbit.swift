@@ -218,6 +218,7 @@ extension TerminalApplicationDelegate {
             isUnoccluded: directoryTitlePolling.isUnoccluded,
             notify: { [weak self] pane, event in self?.receivePaneNotification(event, from: pane) })
         controller.terminalAttention = terminalAttention
+        if copyActivity != nil { connectEvidence(to: controller) }
         controller.onKeyboardFocusChanged = { [weak self] excluded in
             self?.secureKeyboard?.refresh(excluding: excluded)
             self?.refreshPanePicker()
@@ -242,6 +243,7 @@ extension TerminalApplicationDelegate {
     }
 
     private func removeController(_ controller: TerminalWindowController) {
+        if isRunning { controller.terminalWindow?.sharingSidebar?.detachAll() }
         controllers.removeAll { $0 === controller }
         if controllers.isEmpty { directoryTitlePolling.stop() }
     }

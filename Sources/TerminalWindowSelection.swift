@@ -38,3 +38,23 @@ struct TerminalWindowSelection {
         return nil
     }
 }
+
+extension NSWindow {
+    var canRevealTerminalTab: Bool {
+        attachedSheet == nil && tabGroup?.selectedWindow?.attachedSheet == nil
+    }
+
+    func revealTerminalTab() {
+        tabGroup?.selectedWindow = self
+        makeKeyAndOrderFront(nil)
+    }
+}
+
+@MainActor
+func announceTerminalStatus(in window: NSWindow, message: String) {
+    NSAccessibility.post(
+        element: window, notification: .announcementRequested,
+        userInfo: [
+            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
+}

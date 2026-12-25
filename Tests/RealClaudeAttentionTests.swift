@@ -12,24 +12,44 @@ extension TerminalWindowTests {
         let environment = ProcessInfo.processInfo.environment
         let launcher = try #require(environment["MOON_RABBIT_CLAUDE_SMOKE_LAUNCHER"])
         let directory = try #require(environment["MOON_RABBIT_CLAUDE_SMOKE_DIRECTORY"])
-        let app = makeAgentSmokeApp(in: directory)
-        defer { app.close() }
+        let board = NSPasteboard.withUniqueName()
+        let changes = board.changeCount
+        let app = makeAgentSmokeApp(in: directory, pasteboard: board)
+        defer {
+            for reader in app.delegate.readers.windows { reader.close() }
+            app.close()
+            board.releaseGlobally()
+        }
         let other = try #require(app.delegate.controllers.first?.window)
         let claude = try await openProgramBadgeTestTab(from: other, in: app)
         let window = try #require(claude.window)
 
-        try await launchClaude(launcher, in: claude)
+        let shared = try await launchClaude(launcher, in: claude, app: app)
+        // Claude collapses a seven-line paste. The fixture validates its expanded contents.
+        try await shared.insert(in: claude, collapsedPreview: "[Pasted text #1 +6 lines]")
+        try #require(board.changeCount == changes)
         try await requestClaudeQuestion(
             in: claude, switchingTo: other, directory: directory, app: app)
         let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: other)
         try await answerClaudeQuestion(in: claude, from: other, app: app)
+        try await shared.reveal()
+        #expect(board.changeCount == changes)
         try await exitClaude(in: claude, app: app)
         #expect(badge.window == nil)
     }
 
-    private func launchClaude(_ launcher: String, in claude: TerminalWindowController) async throws
-    {
-        let command = agentSmokeShellCommand(launcher)
+    private func launchClaude(
+        _ launcher: String, in claude: TerminalWindowController, app: AppFixture
+    ) async throws -> AgentSharedSelection {
+        let source = #"printf 'private-sentinel\ncache miss\nretry later\nprivate-sentinel\n'"#
+        claude.prism.sendText(source + "\r")
+        try await waitForAgentSmoke("the shell output to share", in: claude) {
+            claude.prism.string.contains(
+                "private-sentinel\ncache miss\nretry later\nprivate-sentinel")
+        }
+        let shared = try AgentSharedSelection(
+            app: app, pane: claude.prism, question: "Please ask the fixture color question.")
+        let command = #"printf '\033[2J\033[H'; "# + agentSmokeShellCommand(launcher)
         claude.prism.sendText(command + "\r")
         try await waitForAgentSmoke("Claude to negotiate program status", in: claude) {
             claude.prism.sessionStatuses.contains {
@@ -38,17 +58,28 @@ extension TerminalWindowTests {
                 && agentSmokeTranscript(claude).contains("Claude Code")
         }
         #expect(claude.window?.tab.accessoryView == nil)
+        return shared
     }
 
     private func requestClaudeQuestion(
         in claude: TerminalWindowController, switchingTo other: NSWindow, directory: String,
         app: AppFixture
     ) async throws {
-        try await submitClaudeLine("Please ask the fixture color question.", in: claude, app: app)
+        let workspace = URL(fileURLWithPath: directory)
+        let received = workspace.appending(path: "received-question")
+        try #require(!FileManager.default.fileExists(atPath: received.path))
+        try #require(
+            claude.prism.sessionStatuses.contains {
+                $0.app == "claude-code" && $0.state == .idle
+            })
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.prism)
         try await app.selectOtherNativeTab(other)
+        try await waitForAgentSmoke("the submitted Claude prompt", in: claude) {
+            FileManager.default.fileExists(atPath: received.path)
+        }
         try #require(!claude.needsInput)
         // Release the response only after the other native tab has become selected.
-        let gate = URL(fileURLWithPath: directory).appending(path: "release-question")
+        let gate = workspace.appending(path: "release-question")
         try Data().write(to: gate, options: .atomic)
         try await waitForAgentSmoke(
             "Claude to display its question in the background tab", in: claude

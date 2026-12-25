@@ -23,6 +23,7 @@ final class PrismWriter: Sendable {
         var active: Submission?
         var draining = false
         var closed = false
+        var isIdle: Bool { active == nil && pending.isEmpty && !draining }
 
         mutating func take() -> (Submission, [UInt8])? {
             guard active == nil, !pending.isEmpty else {
@@ -67,8 +68,10 @@ final class PrismWriter: Sendable {
     }
 
     /// Reserve in the same turn as the decoder transition. Call drain after unlocking.
-    func admit(_ bytes: [UInt8]) -> Bool {
+    func admit(_ bytes: [UInt8], idleOnly: Bool = false) -> Bool {
         state.withLock { value in
+            // A share's foreground job could change while an earlier write stalls.
+            guard !idleOnly || value.isIdle else { return false }
             let available = limit - (value.active?.count ?? 0) - value.pending.count
             guard !value.closed, !bytes.isEmpty, bytes.count <= available else { return false }
             value.pending.append(contentsOf: bytes)

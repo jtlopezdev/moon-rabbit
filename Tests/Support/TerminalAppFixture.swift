@@ -24,12 +24,16 @@ func alertButton(_ title: String, in view: NSView) -> NSButton? {
 }
 
 @MainActor
-func makeAgentSmokeApp(in directory: String) -> AppFixture {
+func makeAgentSmokeApp(in directory: String, pasteboard: NSPasteboard? = nil) -> AppFixture {
+    let defaults = AppFixture.isolatedDefaults()
+    let activity = pasteboard.map { TerminalCopyActivity(defaults: defaults, pasteboard: $0) }
     let delegate = TerminalApplicationDelegate(
         launchPlan: ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
             directory: directory),
-        defaults: AppFixture.isolatedDefaults(), makeSession: startupSession)
+        defaults: defaults
+    ) { startupSession($0, copyActivity: activity) }
+    delegate.copyActivity = activity
     // Native tab selection models the user's view in the isolated test host.
     delegate.terminalAttention = TerminalAttentionEnvironment(
         isApplicationActive: { true },

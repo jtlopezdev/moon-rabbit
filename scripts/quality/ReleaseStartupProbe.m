@@ -135,6 +135,14 @@ static void checkVariant(NSMenu *menu, StartupDefaults *defaults) {
     NSMenu *edit = [NSApp.mainMenu itemWithTitle:@"Edit"].submenu;
     BOOL reader = [edit itemWithTitle:@"Keep Visible Text"] != nil;
     BOOL experimental = [identity isEqualToString:experimentalID];
+    for (NSString *title in @[@"Share Selection…", @"Ask About Selection…",
+                              @"Insert Shared Selection", @"Reveal Evidence",
+                              @"Switch Between Terminal and Agent"]) {
+        if (([edit itemWithTitle:title] != nil) != experimental) {
+            fprintf(stderr, "Unexpected availability of %s.\n", title.UTF8String);
+            exit(1);
+        }
+    }
     if (edit == nil || engine != experimental || reader != experimental) {
         fprintf(stderr, "Experimental commands do not match the app identity.\n");
         exit(1);

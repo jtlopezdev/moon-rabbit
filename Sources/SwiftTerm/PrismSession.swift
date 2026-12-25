@@ -39,6 +39,7 @@ final class PrismSession: TerminalSession {
     var onNotification: ((TerminalNotificationMessage) -> Void)?
     var isActivePane: (@MainActor () -> Bool)?
     var bracketedPaste: Bool { live.withLock { $0.machine.bracketedPaste } }
+    var liveRevision: UInt64 { live.withLock { $0.revision } }
     let attention = PrismAttention()
 
     init(frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -120,12 +121,9 @@ final class PrismSession: TerminalSession {
 
 extension PrismSession {
     @discardableResult
-    func send(_ input: PrismInput, bracketed: Bool? = nil) -> Bool {
+    func send(_ input: PrismInput, bracketed: Bool? = nil, idleOnly: Bool = false) -> Bool {
         guard isRunning, process.shellPid > 0 else { return false }
-        let accepted = live.withLock { state in
-            state.input(input, bracketed: bracketed)
-        }
-        guard accepted else {
+        guard live.withLock({ $0.input(input, bracketed: bracketed, idleOnly: idleOnly) }) else {
             NSSound.beep()
             return false
         }
@@ -151,10 +149,14 @@ extension PrismSession {
 
     private func render() {
         guard !isClosed else { return }
-        machine = live.withLock { $0.machine }
+        let revision: UInt64
+        (machine, revision) = live.withLock { state in
+            state.revision &+= 1
+            return (state.machine, state.revision)
+        }
         terminal.show(
             machine.viewport().map { $0.map(PrismViewCell.init) }, cursor: machine.cursor,
-            joins: machine.viewportJoins)
+            joins: machine.viewportJoins, revision: revision)
     }
 
     func scroll(by lines: Int) {
@@ -183,9 +185,7 @@ extension PrismSession: LocalProcessDelegate {
     private nonisolated func consume(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin)
         -> [PrismRecord]
     {
-        let (effects, writer) = live.withLock { state in
-            (state.receive(bytes, origin: origin), state.writer)
-        }
+        let (effects, writer) = live.withLock { ($0.receive(bytes, origin: origin), $0.writer) }
         writer?.drain()
         return effects
     }
@@ -213,16 +213,19 @@ extension LiveSize {
 private struct PrismState {
     var machine: LiveSession
     var writer: PrismWriter?
+    var revision: UInt64 = 0
 
-    mutating func input(_ input: PrismInput, bracketed: Bool?) -> Bool {
+    mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
         let bytes = input.encoded(application: machine.applicationCursor)
         if let bracketed, bracketed != machine.bracketedPaste { return false }
-        guard machine.phase == .running, writer?.admit(bytes) == true else { return false }
+        guard machine.phase == .running, let writer else { return false }
+        guard writer.admit(bytes, idleOnly: idleOnly) else { return false }
         _ = machine.input(bytes)
         return true
     }
 
     mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
+        revision &+= 1
         var rang = false
         return machine.receive(bytes).compactMap { effect in
             if case .bell = effect {

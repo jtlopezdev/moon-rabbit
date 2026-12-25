@@ -33,6 +33,28 @@ private final class ControlledWrite: Sendable {
 @MainActor
 struct PrismWriterTests {
     @Test
+    func idleOnlyAdmissionRejectsPendingAndActiveWritesWithoutDeferringInput() throws {
+        let transport = ControlledWrite()
+        let writer = transport.writer(limit: 8)
+        try #require(writer.admit([1]))
+        #expect(!writer.admit([2], idleOnly: true))
+        #expect(transport.writes.isEmpty)
+        writer.drain()
+        try #require(transport.writes == [[1]])
+        #expect(!writer.admit([3], idleOnly: true))
+        #expect(writer.enqueue([4]))
+        #expect(transport.writes == [[1]])
+        transport.completions[0](true)
+        try #require(transport.writes == [[1], [4]])
+        transport.completions[1](true)
+        #expect(transport.writes == [[1], [4]])
+        try #require(writer.admit([5], idleOnly: true))
+        writer.drain()
+        #expect(transport.writes == [[1], [4], [5]])
+        #expect(transport.failures == 0)
+    }
+
+    @Test
     func blockedWritesRespectTheWholeBudgetAndResumeInOrder() throws {
         let transport = ControlledWrite()
         let writer = transport.writer(limit: 5)

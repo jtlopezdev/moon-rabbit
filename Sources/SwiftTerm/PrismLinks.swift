@@ -12,11 +12,26 @@ final class PrismLinks: NSObject {
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     init(session: PrismSession) { self.session = session }
+}
 
+extension PrismLinks {
     // Only consider a visible, explicit path token. Never infer a path from
     // hidden hyperlink metadata or from the app's own current directory.
     static func token(
         in display: String, at index: Int, joins: [Bool] = [], clips: [RowClip] = []
+    ) -> String? {
+        guard let word = visibleWord(in: display, at: index, joins: joins, clips: clips) else {
+            return nil
+        }
+        return isPath(word) ? word : nil
+    }
+
+    private static func isPath(_ word: String) -> Bool {
+        word.hasPrefix("./") || word.hasPrefix("../") || word.hasPrefix("/")
+    }
+
+    private static func visibleWord(
+        in display: String, at index: Int, joins: [Bool], clips: [RowClip]
     ) -> String? {
         guard index >= 0, index < display.utf16.count else { return nil }
         let sample = PrismViewReading(display, joins: joins)
@@ -33,8 +48,7 @@ final class PrismLinks: NSObject {
         guard let visible = sample.physical(NSRange(range, in: text)),
             !clipped(visible, in: display, clips: clips)
         else { return nil }
-        let value = String(text[range])
-        return value.hasPrefix("./") || value.hasPrefix("../") || value.hasPrefix("/") ? value : nil
+        return String(text[range])
     }
 
     // Check both ends and every intermediate wrap. A narrowed alternate
@@ -61,6 +75,30 @@ final class PrismLinks: NSObject {
             in: view.string, at: index, joins: view.joins, clips: session.machine.viewportClips)
     }
 
+    func follow(at index: Int) -> Bool {
+        guard let session, let window = session.terminal.window else { return false }
+        let view = session.terminal
+        guard
+            let word = Self.visibleWord(
+                in: view.string, at: index, joins: view.joins, clips: session.machine.viewportClips)
+        else { return false }
+        if Self.isPath(word) {
+            guard window.makeFirstResponder(view) else { return false }
+            present(word, at: index)
+            return true
+        }
+        guard word.utf8.count <= 128,
+            let controller = window.windowController as? TerminalWindowController,
+            let reveal = controller.onRevealCitation
+        else { return false }
+        // A reference in prose is often followed by punctuation.
+        let citation = word.trimmingCharacters(in: CharacterSet(charactersIn: "`.,()[]"))
+        return citation.hasPrefix("MR") && reveal(view, citation)
+    }
+
+}
+
+extension PrismLinks {
     private func focused(in window: NSWindow) -> Bool {
         guard let session, session.isRunning, session.isActivePane?() != false else { return false }
         return session.terminal.window === window && window.firstResponder === session.terminal

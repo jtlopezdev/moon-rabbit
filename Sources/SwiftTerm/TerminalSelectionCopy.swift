@@ -96,3 +96,25 @@ extension PrismSession: TerminalReadingSource {
         return sample.terminalCapture
     }
 }
+
+extension PrismSession: TerminalEvidenceSource {
+    func selectionEvidence() -> TerminalSelectionEvidence? {
+        guard selectionIsActive, let revision = terminal.displayedRevision,
+            isCurrent(revision)
+        else { return nil }
+        let ranges = terminal.selectedRanges
+        return TerminalSelectionEvidence(
+            current: { [weak self] in self?.isCurrent(revision) == true },
+            restore: { [weak terminal] in
+                terminal?.selectedRanges = ranges
+                return terminal?.selectedRanges == ranges
+            })
+    }
+
+    // Every presentation (including scroll and resize) and each incoming
+    // byte slice advance the same counter. A repaint can reproduce identical
+    // text and a newer live document can be waiting for the next draw.
+    private func isCurrent(_ revision: UInt64) -> Bool {
+        !isClosed && terminal.displayedRevision == revision && liveRevision == revision
+    }
+}

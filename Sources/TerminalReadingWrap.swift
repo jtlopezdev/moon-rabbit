@@ -5,13 +5,17 @@ import AppKit
 
 extension TerminalReadingWindow {
     func makeReadingOptions() -> NSStackView {
-        let wrap = NSButton(
+        NSStackView(views: [status, NSView(), makeWrapButton()])
+    }
+
+    func makeWrapButton() -> NSButton {
+        let wrap = SharingButton(
             checkboxWithTitle: "Wrap lines", target: self, action: #selector(wrapLines))
         wrap.keyEquivalent = "l"
         wrap.keyEquivalentModifierMask = [.command, .option]
         wrap.toolTip = "Wrap lines (⌥⌘L)"
         wrap.state = .on
-        return NSStackView(views: [status, NSView(), wrap])
+        return wrap
     }
 
     @objc private func wrapLines(_ sender: NSButton) {
@@ -39,7 +43,7 @@ extension TerminalReadingWindow {
         if hasTextSelection {
             let range = textView.selectedRange()
             let bounds = textView.firstRect(forCharacterRange: range, actualRange: nil)
-            let match = textView.convert(convertFromScreen(bounds), from: nil)
+            let match = textView.convert(hostWindow.convertFromScreen(bounds), from: nil)
             if match.intersects(textView.visibleRect) { return range }
         }
         // A point inside the top inset can resolve to the end of the document.
@@ -58,7 +62,7 @@ extension TerminalReadingWindow {
         guard anchor.length == 0, anchor.location > 0 else { return }
         let caret = textView.firstRect(forCharacterRange: anchor, actualRange: nil)
         guard caret.height > 0 else { return }
-        let line = textView.convert(convertFromScreen(caret), from: nil)
+        let line = textView.convert(hostWindow.convertFromScreen(caret), from: nil)
         textView.scroll(NSPoint(x: textView.visibleRect.minX, y: line.minY))
     }
 }

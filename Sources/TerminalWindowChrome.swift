@@ -35,6 +35,13 @@ final class TerminalTitlebarBackground: NSView {
 
 final class TerminalTitlebar: NSView {
     private let label = NSTextField(labelWithString: "")
+    private(set) var ask: TerminalAskButton?
+
+    func enableSharing(_ perform: @escaping (NSTextView) -> Void) {
+        let button = TerminalAskButton(ask: perform)
+        ask = button
+        addSubview(button)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -62,14 +69,22 @@ final class TerminalTitlebar: NSView {
         // AppKit places the accessory beside the traffic lights. Use equal space on
         // either side of the window midpoint within that accessory.
         let midpoint = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil).x
-        let halfWidth = max(0, min(midpoint - bounds.minX, bounds.maxX - midpoint))
+        var right = bounds.maxX
+        if let ask, !ask.isHidden {
+            ask.frame = NSRect(x: right - 73, y: bounds.midY - 12, width: 66, height: 24)
+            right -= 78
+        }
+        let halfWidth = max(0, min(midpoint - bounds.minX, right - midpoint))
         let height = label.intrinsicContentSize.height
         label.frame = NSRect(
             x: midpoint - halfWidth, y: bounds.midY - height / 2,
             width: halfWidth * 2, height: height)
     }
 
-    override func hitTest(_: NSPoint) -> NSView? { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let ask, super.hitTest(point) === ask else { return nil }
+        return ask
+    }
 }
 
 final class TerminalPaneChrome: NSView {

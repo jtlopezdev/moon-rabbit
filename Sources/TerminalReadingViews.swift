@@ -1,0 +1,43 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+@MainActor
+final class KeptTextView: NSTextView {
+    weak var reader: TerminalReadingWindow?
+
+    override func drawBackground(in rect: NSRect) {
+        guard reader?.sharing != nil, let textLayoutManager else {
+            return super.drawBackground(in: rect)
+        }
+        // Highlight the printed lines even when a short excerpt leaves space below.
+        let height =
+            textLayoutManager.usageBoundsForTextContainer.height + 2 * textContainerInset.height
+        let block = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+        SharedSelectionStyle.highlight.setFill()
+        NSBezierPath(roundedRect: block, xRadius: 6, yRadius: 6).fill()
+    }
+
+    override func copy(_ sender: Any?) {
+        reader?.copySelection()
+    }
+
+    override func performFindPanelAction(_ sender: Any?) {
+        guard let item = sender as? NSMenuItem else { return }
+        reader?.find(item)
+    }
+}
+
+// Retain a literal query in this window, independent of the system Find panel.
+final class KeptSearchCell: NSSearchFieldCell {
+    private lazy var editor: NSTextView = {
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        editor.enabledTextCheckingTypes = 0
+        editor.usesFindPanel = false
+        return editor
+    }()
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
+}

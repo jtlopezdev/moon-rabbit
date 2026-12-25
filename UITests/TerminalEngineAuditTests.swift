@@ -81,7 +81,7 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func launchEngineFixture() throws -> (XCUIApplication, NSPasteboard) {
+    func launchEngineFixture() throws -> (XCUIApplication, NSPasteboard) {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         XCTAssertTrue(board.setString("sentinel", forType: .string))

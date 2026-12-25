@@ -53,7 +53,7 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 [Moon Prism](Packages/MoonPrism/) is the terminal engine in every build. It interprets the session, maintains the screen and scrollback, and reflows text on resize. AppKit displays the cells and handles input. The pinned [SwiftTerm fork](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) still starts the local shell and supplies the PTY.
 
-The engine builds and tests independently on macOS and Linux. See [live sessions and compatibility](docs/development.md#live-moon-prism-sessions) for the supported behavior. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) adds searchable retained readings and optional activity tracking. The regular app has no recorder.
+The engine builds and tests independently on macOS and Linux. See [live sessions and compatibility](docs/development.md#live-moon-prism-sessions) for the supported behavior. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) adds searchable retained readings, [shared selections for agents](docs/development.md#share-a-selection-with-an-agent) and optional activity tracking. The regular app has no recorder.
 
 Install Git and the full version of Xcode, then run the following commands.
 
@@ -67,6 +67,10 @@ open MoonRabbit.xcodeproj
 Select the **MoonRabbit** scheme and press **⌘R**.
 
 To try the separate developer build, run `make experimental` and open the **Experimental Moon Rabbit.app** it prints. [Using the two apps together](docs/development.md#experimental-moon-rabbit)
+
+In Experimental, select terminal output and click **Ask** in the title bar or press **⇧⌘A**. The **Agent** sidebar keeps a copy of those lines while you keep working in the same terminal. **⌥⌘A** moves between your shell and your question. New output and later selections stay out of the draft.
+
+Expand **Agent interface** to inspect the exact prompt. Focus a Claude Code or Codex pane and choose **Edit > Insert Shared Selection**, then review and submit it yourself. **Copy for Agent** works with other apps. **⌘-click** a reference in a reply to see the cited lines while the draft is open. [Walkthrough](docs/development.md#share-a-selection-with-an-agent) · [Design decisions](docs/shared-context.md)
 
 ## Development checks
 

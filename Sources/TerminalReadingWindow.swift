@@ -6,7 +6,12 @@ import AppKit
 /// Owns only a bounded, plain-text observation. A reader never follows a live pane.
 @MainActor
 final class TerminalReadingWindow: NSWindow {
-    let textView: NSTextView = KeptTextView(usingTextLayoutManager: true)
+    var sharing: TerminalSelectionSharing?
+    weak var sidebar: TerminalSharingSidebar?
+    var dockedView: NSView?
+    var hostWindow: NSWindow { sidebar?.window ?? self }
+    var readingView: NSView? { dockedView ?? contentView }
+    let textView = KeptTextView(usingTextLayoutManager: true)
     let searchField = NSSearchField()
     let status = NSTextField(labelWithString: "")
     let previousButton = NSButton(title: "Previous", target: nil, action: nil)
@@ -34,13 +39,14 @@ final class TerminalReadingWindow: NSWindow {
         isRestorable = false
         tabbingMode = .disallowed
         contentMinSize = NSSize(width: 340, height: 200)
+        textView.reader = self
         contentView = makeContent(text)
         initialFirstResponder = textView
-        makeFirstResponder(textView)
+        hostWindow.makeFirstResponder(textView)
         center()
     }
 
-    fileprivate func copySelection() {
+    func copySelection() {
         log.measure(.readerCopy) {
             guard hasTextSelection else { return ((), .noSelection) }
             let text = textView.string as NSString
@@ -50,7 +56,7 @@ final class TerminalReadingWindow: NSWindow {
             board.clearContents()
             guard board.setString(selection, forType: .string) else {
                 showStatus("Copy failed")
-                announce(self, "Copy failed. The clipboard may be empty.")
+                announce(hostWindow, "Copy failed. The clipboard may be empty.")
                 return ((), .writeFailed)
             }
             showStatus("")
@@ -67,8 +73,11 @@ final class TerminalReadingWindow: NSWindow {
             searchField.stringValue = (textView.string as NSString).substring(
                 with: textView.selectedRange())
             showStatus("")
+            sharing?.search.isHidden = false
             searchField.selectText(nil)
-        default: searchField.selectText(nil)
+        default:
+            sharing?.search.isHidden = false
+            searchField.selectText(nil)
         }
     }
 
@@ -82,17 +91,22 @@ final class TerminalReadingWindow: NSWindow {
     private func selectMatch(backwards: Bool) -> TerminalRuntimeLog.Outcome {
         showStatus("")
         guard !searchField.stringValue.isEmpty else {
+            sharing?.search.isHidden = false
             searchField.selectText(nil)
             return .unavailable
+        }
+        if let range = sharing?.excerpt.range(for: searchField.stringValue) {
+            revealCitation(searchField.stringValue, range: range)
+            return .found
         }
         let match = wrappedMatch(backwards: backwards)
         guard match.location != NSNotFound else {
             textView.setSelectedRange(NSRange(location: 0, length: 0))
             showStatus("No matches")
-            announce(self, status.stringValue)
+            announce(hostWindow, status.stringValue)
             return .noMatch
         }
-        makeFirstResponder(textView)
+        hostWindow.makeFirstResponder(textView)
         textView.setSelectedRange(match)
         textView.scrollRangeToVisible(match)
         return .found
@@ -118,13 +132,22 @@ extension TerminalReadingWindow: NSSearchFieldDelegate {
     private func showStatus(_ message: String) {
         status.stringValue = message
         status.isHidden = message.isEmpty
+        sharing?.privacy.isHidden = !message.isEmpty
+    }
+
+    func reportSharingStatus(_ message: String) {
+        guard message != status.stringValue else { return }
+        showStatus(message)
+        if !message.isEmpty { announce(hostWindow, message) }
     }
 
     func control(
         _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
     ) -> Bool {
         switch commandSelector {
-        case #selector(NSResponder.cancelOperation(_:)): makeFirstResponder(self.textView)
+        case #selector(NSResponder.cancelOperation(_:)):
+            hostWindow.makeFirstResponder(self.textView)
+            sharing?.search.isHidden = true
         case #selector(NSResponder.insertNewline(_:)):
             search(backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
         default: return false
@@ -202,29 +225,4 @@ extension TerminalReadingWindow: NSSearchFieldDelegate {
         scroll.documentView = textView
         return scroll
     }
-}
-
-@MainActor
-private final class KeptTextView: NSTextView {
-    override func copy(_ sender: Any?) {
-        (window as? TerminalReadingWindow)?.copySelection()
-    }
-
-    override func performFindPanelAction(_ sender: Any?) {
-        guard let item = sender as? NSMenuItem else { return }
-        (window as? TerminalReadingWindow)?.find(item)
-    }
-}
-
-// Retain a literal query in this window, independent of the system Find panel.
-private final class KeptSearchCell: NSSearchFieldCell {
-    private lazy var editor: NSTextView = {
-        let editor = NSTextView()
-        editor.isFieldEditor = true
-        editor.enabledTextCheckingTypes = 0
-        editor.usesFindPanel = false
-        return editor
-    }()
-
-    override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
 }

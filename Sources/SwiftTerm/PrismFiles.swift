@@ -50,12 +50,7 @@ extension PrismTerminalView {
         if event.modifierFlags.contains(.command), let session = fileSession {
             let point = convert(event.locationInWindow, from: nil)
             let index = characterIndexForInsertion(at: point)
-            if let token = session.links.token(at: index),
-                window?.makeFirstResponder(self) == true
-            {
-                session.links.present(token, at: index)
-                return
-            }
+            if session.links.follow(at: index) { return }
         }
         super.mouseDown(with: event)
     }

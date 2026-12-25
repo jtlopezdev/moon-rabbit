@@ -23,6 +23,7 @@ final class PrismTerminalView: NSTextView {
     private lazy var liveFind = PrismFind(view: self)
     var findDocument: () -> PrismFindDocument? = { nil }
     private(set) var joins = [Bool]()
+    private(set) var displayedRevision: UInt64?
     var clipboard = NSPasteboard.general
 
     private let composition = PrismViewComposition(frame: .zero)
@@ -69,9 +70,15 @@ final class PrismTerminalView: NSTextView {
             font: font, theme: theme, dark: effectiveAppearance.usesDarkPalette)
         self.font = font
         backgroundColor = theme.backgroundColor
-        selectedTextAttributes = [
-            .foregroundColor: theme.backgroundColor, .backgroundColor: theme.foregroundColor,
-        ]
+        // AppKit replaces the fill when focus moves to the inspector.
+        // Use a matching native ink in Experimental, including inactive selections.
+        selectedTextAttributes =
+            copyActivity == nil
+            ? [.foregroundColor: theme.backgroundColor, .backgroundColor: theme.foregroundColor]
+            : [
+                .foregroundColor: NSColor.selectedTextColor,
+                .backgroundColor: NSColor.selectedTextBackgroundColor,
+            ]
         updateGrid()
         refresh()
     }
@@ -96,8 +103,10 @@ final class PrismTerminalView: NSTextView {
     }
 
     func show(
-        _ lines: [[PrismViewCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = []
+        _ lines: [[PrismViewCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = [],
+        revision: UInt64? = nil
     ) {
+        displayedRevision = nil
         self.cursor = cursor
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
         if self.joins != joins {
@@ -108,6 +117,7 @@ final class PrismTerminalView: NSTextView {
             self.lines = lines
             refresh()
         }
+        displayedRevision = revision
         needsDisplay = true
     }
 

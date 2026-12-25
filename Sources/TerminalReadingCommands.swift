@@ -36,27 +36,28 @@ enum TerminalReadingCapture: Equatable {
 final class TerminalReadingWindows: NSObject, NSWindowDelegate {
     private(set) var windows: [TerminalReadingWindow] = []
 
-    func present(_ reader: TerminalReadingWindow) {
+    func present(_ reader: TerminalReadingWindow, beside terminal: TerminalWindow? = nil) {
         windows.append(reader)
         reader.delegate = self
+        if let terminal { return terminal.dock(reader) }
         reader.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let reader = notification.object as? TerminalReadingWindow else { return }
+        reader.sidebar?.remove(reader)
         windows.removeAll { $0 === reader }
     }
 }
 
 extension TerminalApplicationDelegate {
     var focusedReader: TerminalReadingWindow? {
-        guard let reader = windowSelection().key as? TerminalReadingWindow,
-            reader.attachedSheet == nil
-        else { return nil }
-        return reader
+        guard let key = windowSelection().key, key.attachedSheet == nil else { return nil }
+        if let terminal = key as? TerminalWindow { return terminal.sharingSidebar?.focused }
+        return key as? TerminalReadingWindow
     }
 
-    private var readingSource: (window: NSWindow, session: any TerminalReadingSource)? {
+    var readingSource: (window: NSWindow, session: any TerminalReadingSource)? {
         let selection = windowSelection()
         guard isRunning, pendingClosePrompt == nil, copyActivity != nil,
             let key = selection.key, key.canPresentSheet,
@@ -72,7 +73,7 @@ extension TerminalApplicationDelegate {
         case #selector(keepSelection(_:)): return readingSource?.session.selectionIsActive == true
         case #selector(findInTerminal(_:)):
             return focusedReader != nil || activeController?.canPerformPaneCommands == true
-        default: return nil
+        default: return validateSharingCommand(item)
         }
     }
 
@@ -108,26 +109,32 @@ extension TerminalApplicationDelegate {
                 TerminalReadingWindow(
                     text: text, log: activity.runtime, pasteboard: activity.pasteboard,
                     title: scope.title))
-        case .empty, .unavailable:
-            let reason =
-                scope == .selection
-                ? "There’s no selected text to keep." : "There’s no visible text to keep."
-            explainReadingFailure(scope, reason: reason, in: window)
-        case .exceedsLimit:
-            let reason =
-                scope == .selection
-                ? "The selection exceeds 1 MiB. Select less text."
-                : "The visible text exceeds 1 MiB. Try a smaller window."
-            explainReadingFailure(scope, reason: reason, in: window)
+        case .empty, .unavailable, .exceedsLimit:
+            explainReadingFailure(capture, scope: scope, in: window)
         }
     }
 
-    private func explainReadingFailure(
-        _ scope: TerminalReadingScope, reason: String, in window: NSWindow
+    func explainReadingFailure(
+        _ capture: TerminalReadingCapture, scope: TerminalReadingScope, in window: NSWindow,
+        sharing: Bool = false
     ) {
+        let reason: String
+        if capture == .exceedsLimit {
+            reason =
+                scope == .selection
+                ? "The selection exceeds 1 MiB. Select less text."
+                : "The visible text exceeds 1 MiB. Try a smaller window."
+        } else {
+            reason =
+                scope == .selection
+                ? "There’s no selected text. Select some text and try again."
+                : "There’s no visible text to keep."
+        }
         let alert = NSAlert()
         alert.messageText =
-            scope == .selection ? "Couldn’t Keep Selection" : "Couldn’t Keep Visible Text"
+            sharing
+            ? "Couldn’t Share Selection"
+            : scope == .selection ? "Couldn’t Keep Selection" : "Couldn’t Keep Visible Text"
         alert.informativeText = reason
         alert.addButton(withTitle: "OK")
         alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) { _ in }

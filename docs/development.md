@@ -45,6 +45,25 @@ Moon Prism accepts at most 1 MiB of UTF-8 per reading and rejects larger samples
 
 Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C for case-sensitive literal search and Copy within a reader. For wide tables, turn off **Wrap lines** (⌥⌘L) to scroll horizontally in that window. This changes only how the reader lays out the text. Line breaks already present in the sample remain. Close the reader with ⌘W.
 
+#### Share a selection with an agent
+
+1. Select output in the live terminal. Click **Ask** in the title bar or press **⇧⌘A**. The **Agent** sidebar opens beside the terminal with the question field focused. Right-clicking the selection or opening **Edit** offers **Ask About Selection…** and **Share Selection…**. Share starts with focus on the saved text. Both actions keep the draft local. They leave the clipboard alone and send no input to a process.
+2. Check the saved lines for secrets and add an optional question. Expand **Agent interface** to see the exact prompt, including the instructions and numbered lines. This helps when a program such as Claude Code collapses a paste into a label. Press **Escape** in the question to return to the live terminal. **⌥⌘A** moves between the terminal and the question. Running commands or selecting different text leaves the draft alone.
+3. Focus the prompt in your agent pane and choose **Edit > Insert Shared Selection**. Choose the matching reference. Review the draft in the agent before submitting it. To use another app, **Copy for Agent** (⌘Return) places the prompt on the system clipboard. Ordinary **Copy** (⌘C) still copies plain selected text.
+4. **⌘-click** a reference such as `MR7A31BFC0:2-4` in the focused terminal, or select it and choose **Edit > Reveal Evidence** (⇧⌘R). The saved excerpt highlights lines 2 through 4. A reference without a line number selects the whole excerpt. For a reply in another app, paste the reference into **Find** (⌘F) in the matching draft and press Return.
+
+For a follow-up, select lines in the saved excerpt and click **Copy Reference** above it. Its tooltip shows the reference. **Copy for Agent** always includes the full original excerpt. Asking again creates a new draft with its own reference. Use the menu at the top of the sidebar to switch drafts.
+
+**Show in Terminal** restores the original selection while its screen is current. Output, scrolling, resizing or closing a pane can invalidate that location. The saved text stays available. If the screen is too small for the sidebar or you close the terminal window, the draft can open in a separate window.
+
+Click **Close Shared Selection** (×) or press **⌘W** with focus inside the sidebar to retire that reference. In the terminal, **⌘W** retains its usual behavior. Closing a draft cannot retract a copy or paste.
+
+The 1 MiB selection limit and plain-text rules above apply. The prompt includes the question, a request to treat the output as untrusted data and cite specific lines, and the numbered excerpt. Numbering starts at 1 and follows line feeds in the reading. Moon Rabbit adds no paths, titles, surrounding output or access to the session. The draft lives in memory and stays out of restoration and activity records. The agent and clipboard can retain what you give them.
+
+Direct insertion requires a focused pane at the live viewport, a foreground process group separate from the launching shell and bracketed paste. Moon Rabbit checks the recipient again at insertion, applies the normal paste safety checks and sends no extra Return. It declines while an earlier write is queued or in progress. The complete paste must fit the 1 MiB input queue, including numbering and delimiters. A job can change after the write, and a running program controls how it interprets input. Verify the destination, especially inside a multiplexer or remote session. A declined insertion never falls back to the clipboard or an ordinary paste.
+
+See the [design decisions](shared-context.md) and [implementation handoff](shared-context-handoff.md) for ownership, test evidence and next steps.
+
 #### Inspect the experiment
 
 **Experimental Moon Rabbit > Engine Activity…** shows a snapshot at opening. Recording starts enabled for a new experimental profile and honors the existing pause setting. This Mac keeps the latest 256 completed events in experimental preferences across launches. New events replace the oldest. Each event has exactly four fields, in completion order, with elapsed time measured on a monotonic clock and truncated to whole microseconds. The panel shows the count, median and 95th percentile per action in that window of events. Both percentiles use nearest rank. **Copy Events** replaces the system clipboard with the snapshot as tab-separated values, oldest first.
@@ -292,7 +311,7 @@ New commits cancel the previous run for the same pull request. The Debug job sum
 Run `make test-codex` with Python 3 and the native Codex CLI. Set `MOON_RABBIT_CODEX_BIN` to select an executable outside your path. The command requires both tests to pass and prints their log directory under `.build/`. Each test uses a temporary Codex configuration and a loopback model.
 
 - The stock zsh test covers startup badges, screenshot attachments, turn completion and acknowledgment, **⌘⇧U** across tabs, answering and canceling questions, and returning to the shell.
-- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration and runs `codex` by name. It pastes a multiline prompt and splits while the model holds the response open. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After answering **Stop** and exiting Codex, the original scrollback and shell must work.
+- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration. It shares two selected lines surrounded by private markers and runs `codex` by name. The test inserts the shared draft without touching the clipboard, pastes more text and verifies the exact submitted prompt on loopback. It splits while the model holds the response open. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After answering **Stop**, the reply must cite the second line and **Reveal Evidence** must select it. After exiting Codex, the original scrollback and shell must work.
 
 For a failed login test, check `project-events.log`. A successful run records `prompt`, `paused`, `released`, then `stop`. The model handles auxiliary title generation separately. The pause makes the split reproducible during a response. Continuous token streaming and first-install discovery need separate checks.
 
@@ -300,7 +319,9 @@ For a failed login test, check `project-events.log`. A successful run records `p
 
 Run `make test-claude` with Python 3 and the native Claude Code 2.1.337 binary. Set `MOON_RABBIT_CLAUDE_BIN` if the pinned executable is outside your path. [Claude Code versioned installation](https://code.claude.com/docs/en/setup#install-a-specific-version)
 
-The test runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
+The test runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It shares two lines surrounded by private markers, inserts the draft, checks that Claude shows a collapsed paste and confirms the clipboard stays unchanged. After Return, the fixture checks the question and numbered lines inside Claude’s paste wrapper and rejects either private marker. **Reveal Evidence** must select the second line cited in the reply.
+
+The same test exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
 
 ### OpenCode
 

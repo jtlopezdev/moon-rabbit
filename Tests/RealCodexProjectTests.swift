@@ -14,56 +14,28 @@ extension TerminalWindowTests {
         let project = CodexProject(directory: URL(filePath: path, directoryHint: .isDirectory))
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
+        try #require(board.setString("\nAsk the fixture question.\nCafé 🐇", forType: .string))
+        let changes = board.changeCount
         let app = project.open(using: board)
-        defer { app.close() }
+        defer {
+            for reader in app.delegate.readers.windows { reader.close() }
+            app.close()
+        }
         let workflow = try CodexWindow(app: app, project: project)
-        try await workflow.startPlan()
-        try #require(board.setString("Ask the fixture question.\nCafé 🐇", forType: .string))
+        let shared = try await workflow.startPlan()
+        try await shared.insert(in: workflow.controller)
+        try #require(board.changeCount == changes)
+        try #require(try project.events.isEmpty)
         try pasteThroughMenu(in: workflow.window, app: app)
         try await workflow.submitPrompt()
 
         let draft = try await workflow.splitAndTypeDraft()
         try await workflow.receiveQuestion(whileEditing: draft)
         try await workflow.chooseStop(whileEditing: draft)
+        try await shared.reveal()
+        #expect(board.changeCount == changes)
         try await workflow.resumeLoginShell()
         try await workflow.finishDraft(draft)
-    }
-}
-
-@MainActor
-private struct CodexProject {
-    let directory: URL
-    var root: URL { directory.deletingLastPathComponent() }
-    var home: URL { root.appending(path: "home") }
-    var events: [String] {
-        get throws {
-            let text = try String(contentsOf: root.appending(path: "events"), encoding: .utf8)
-            return text.components(separatedBy: "\n").filter { !$0.isEmpty }
-        }
-    }
-
-    func open(using board: NSPasteboard) -> AppFixture {
-        let plan = ShellLaunchPlan.login(shell: "/bin/zsh", homeDirectory: home.path)
-            .enablingHistory(.bundled(), zshDirectory: nil)
-        let delegate = TerminalApplicationDelegate(
-            launchPlan: plan, defaults: AppFixture.isolatedDefaults()
-        ) { frame in
-            let session = PrismSession(frame: frame, parentEnvironment: ["HOME": home.path])
-            session.terminal.clipboard = board
-            return session
-        }
-        let app = AppFixture(unlaunched: delegate)
-        delegate.application(app.application, open: [directory])
-        app.finishLaunching()
-        return app
-    }
-
-    func verifyLogin(_ pane: PrismTerminalView) async throws {
-        try await waitFor("login shell in the Unicode project") { pane.shellPrompt == "shell[0]>" }
-        let record = home.appending(path: "login-\(pane.smokeSession.process.shellPid)")
-        let login = try String(contentsOf: record, encoding: .utf8)
-        try #require(login == "\(directory.path)\n\(home.path)/bin/codex\nlogin-hook\n")
-        try #require(pane.smokeSession.process.directorySample().current == directory.path)
     }
 }
 
@@ -98,10 +70,11 @@ private struct CodexWindow {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func startPlan() async throws {
+    func startPlan() async throws -> AgentSharedSelection {
         try await project.verifyLogin(left)
         try #require(!left.shows("project-scrollback"))
         try #require(left.hasScrollbackMarker)
+        let shared = try AgentSharedSelection(app: app, pane: left, question: "Why did this fail?")
         try type("codex\r", in: left)
         try await waitForAgentSmoke("Codex in the alternate buffer", in: controller) {
             left.smokeSession.alternate == true
@@ -109,6 +82,7 @@ private struct CodexWindow {
         }
         try type("/plan ", in: left)
         try await waitFor("plan input") { left.shows("/plan") }
+        return shared
     }
 
     func submitPrompt() async throws {
@@ -229,7 +203,7 @@ private struct CodexWindow {
 extension PrismTerminalView {
     fileprivate var projectRows: [String] { string.components(separatedBy: "\n") }
 
-    fileprivate var shellPrompt: String? {
+    var shellPrompt: String? {
         let row = projectRows.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         guard let prompt = row?.trimmingCharacters(in: .whitespaces),
             prompt.hasPrefix("shell["), prompt.hasSuffix("]>")

@@ -23,6 +23,12 @@ extension TerminalWindowTests {
             #expect((application.item(withTitle: "Engine Activity…") != nil) == enabled)
             #expect((edit.item(withTitle: "Keep Visible Text") != nil) == enabled)
             #expect((edit.item(withTitle: "Keep Selection") != nil) == enabled)
+            for name in [
+                "Share Selection…", "Ask About Selection…", "Insert Shared Selection",
+                "Reveal Evidence", "Switch Between Terminal and Agent",
+            ] {
+                #expect((edit.item(withTitle: name) != nil) == enabled)
+            }
         }
     }
 }
