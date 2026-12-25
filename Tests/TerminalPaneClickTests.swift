@@ -131,7 +131,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct PaneClickFixture {
+struct PaneClickFixture {
     let app: AppFixture
     private let board = NSPasteboard.withUniqueName()
     private let input = FindInput(prompt: "ready")
