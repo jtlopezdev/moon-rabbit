@@ -31,7 +31,7 @@ extension TerminalWindowTests {
             in: claude, switchingTo: other, directory: directory, app: app)
         try runs.verifyReadings()
         try await answerClaudeQuestion(in: claude, from: other, app: app)
-        try await shared.checkReply(runs, withSource: true)
+        try await shared.checkReply(runs, finishSourceCommand: true)
         #expect(board.changeCount == changes)
         try await exitClaude(in: claude, app: app)
         #expect(badge.window == nil)

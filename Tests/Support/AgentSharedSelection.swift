@@ -12,7 +12,7 @@ struct AgentSharedSelection {
     private let app: AppFixture
     private let pane: PrismTerminalView
     private let window: TerminalWindow
-    private let human: PrismTerminalView
+    let human: PrismTerminalView
     private let reader: TerminalReading
     private let writes: AgentSmokeWrites
     private let id: String
@@ -107,22 +107,6 @@ struct AgentSharedSelection {
         return result
     }
 
-    func checkReply(_ runs: SharingRerun, withSource: Bool) async throws {
-        try await waitFor("the scripted observations and the single follow-up") {
-            pane.string.contains("Cache miss (\(id):1)")
-                && pane.string.contains("Retry later (\(id):2)")
-                && pane.string.contains("The cause is unclear.")
-                && pane.string.contains("Can you share the timeout line?")
-        }
-        let other = try #require(runs.later.sharing?.excerpt.id)
-        try #require(!pane.string.contains(other) && !pane.string.contains("retry succeeded"))
-        try await runs.followReply(in: pane)
-        if withSource { try await runs.finishCommand(in: human) }
-        try #require(window.makeFirstResponder(pane))
-        let index = (pane.string as NSString).range(of: "\(id):2").location
-        if index != NSNotFound { #expect(!pane.smokeSession.links.follow(at: index)) }
-    }
-
     private func reviewAndInsert() throws {
         let selection = app.delegate.windowSelection
         app.delegate.windowSelection = {
@@ -147,6 +131,50 @@ struct AgentSharedSelection {
         try #require(window.firstResponder === pane && !pane.isHidden)
     }
 
+}
+
+extension AgentSharedSelection {
+    func checkReply(_ runs: SharingRerun, finishSourceCommand: Bool) async throws {
+        try await waitFor("the scripted observations and the single follow-up") {
+            pane.string.contains("Cache miss (\(id):1)")
+                && pane.string.contains("Retry later (\(id):2)")
+                && pane.string.contains("The cause is unclear.")
+                && pane.string.contains("Can you share the timeout line?")
+        }
+        let other = try #require(runs.later.sharing?.excerpt.id)
+        try #require(!pane.string.contains(other) && !pane.string.contains("retry succeeded"))
+        writes.begin(pane.smokeSession)
+        defer { writes.finish() }
+        try await runs.followReply(in: pane) {
+            try await self.checkVisibleReply()
+        }
+        try #require(writes.input.isEmpty)
+        await drainTerminalCallbacks()
+        try #require(writes.input.isEmpty)
+        if finishSourceCommand { try await runs.finishCommand(in: human) }
+        try #require(window.makeFirstResponder(pane))
+        let index = (pane.string as NSString).range(of: "\(id):2").location
+        if index != NSNotFound { #expect(!pane.smokeSession.links.follow(at: index)) }
+    }
+
+    private func checkVisibleReply() async throws {
+        let lines = [
+            "Retry later (\(id):2)", "The cause is unclear.", "Can you share the timeout line?",
+        ]
+        await drainTerminalCallbacks()
+        try await waitFor("the answer beside the selected evidence") {
+            lines.allSatisfy { pane.string.contains($0) }
+        }
+        for line in lines { _ = try visibleText(line, in: pane) }
+        let text = reader.textView
+        try #require(
+            !text.isHiddenOrHasHiddenAncestor && text.accessibilitySelectedText() == "retry later")
+        try assertVisibleGlyphs(text.selectedRange(), in: text)
+        let rows = Int(
+            pane.visibleRect.intersection(pane.bounds).height / pane.minimumViewportSize.height)
+        print(
+            "CHECK_VISIBLE window=\(window.frame.size) columns=\(pane.columns) visibleRows=\(rows)")
+    }
 }
 
 extension AgentSharedSelection {

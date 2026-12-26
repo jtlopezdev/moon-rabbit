@@ -111,6 +111,25 @@ struct SharingRerun {
 }
 
 extension SharingRerun {
+    func exposeQuestion(in pane: PrismTerminalView, writes: AgentSmokeWrites) async throws {
+        let panel = try #require(later.sidebar?.panel)
+        try #require(panel.expanded && panel.sidebar.current === later)
+        let collapse = try #require(alertButton("Show Terminal", in: panel))
+        let before = pane.rows
+        writes.begin(pane.smokeSession)
+        defer { writes.finish() }
+        try #require(!collapse.isHiddenOrHasHiddenAncestor && collapse.accessibilityPerformPress())
+        try #require(!panel.expanded && pane.window?.firstResponder === pane)
+        try #require(writes.input.isEmpty)
+        try await waitFor("both options in the receiving pane") {
+            pane.string.contains("› 1. Continue") && pane.string.contains("2. Stop")
+        }
+        try #require(writes.input.isEmpty)
+        try #require(textValues(in: panel).contains("Draft · Did it recover?"))
+        try verifyReadings()
+        print("QUESTION_VISIBLE rows=\(before)→\(pane.rows)")
+    }
+
     func showCurrentDraft(beside pane: PrismTerminalView) throws {
         let panel = try #require(later.sidebar?.panel)
         try #require(panel.sidebar.current === later)
@@ -153,7 +172,8 @@ extension SharingRerun {
         try #require(first.textView.accessibilitySelectedText() == "retry later")
     }
 
-    func followReply(in pane: PrismTerminalView) async throws {
+    func followReply(in pane: PrismTerminalView, inspect: () async throws -> Void = {}) async throws
+    {
         let id = queued.excerpt.id
         let window = try #require(pane.window as? TerminalWindow)
         try await waitFor("the current presentation of A's answer") {
@@ -168,6 +188,7 @@ extension SharingRerun {
         try app.pressSelectionButton("Show line 2", in: window)
         try #require(first.textView.accessibilitySelectedText() == "retry later")
         try verifyReadings()
+        try await inspect()
         try inspectQueued(beside: pane)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
         try #require(window.firstResponder === pane)

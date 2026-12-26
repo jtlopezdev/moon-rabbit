@@ -45,3 +45,44 @@ struct CodexProject {
         try #require(pane.smokeSession.process.directorySample().current == directory.path)
     }
 }
+
+@MainActor
+struct SiblingDraft {
+    let pane: PrismTerminalView
+    let recording: (screen: [String], capture: URL)?
+    var waiting: String {
+        recording == nil ? "Needs Input · Right pane" : "Needs Input · Left pane"
+    }
+
+    func check() throws {
+        try #require(pane.smokeSession.process.running)
+        if let recording {
+            try #require(pane.projectRows == recording.screen)
+            try #require(try Data(contentsOf: recording.capture) == Data("echo rabbit".utf8))
+        } else {
+            try #require(pane.string.contains(SharingRerun.partial))
+            try #require(pane.string.contains("retry succeeded"))
+        }
+    }
+}
+
+extension PrismTerminalView {
+    var projectRows: [String] { string.components(separatedBy: "\n") }
+
+    var shellPrompt: String? {
+        let row = projectRows.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let prompt = row?.trimmingCharacters(in: .whitespaces),
+            prompt.hasPrefix("shell["), prompt.hasSuffix("]>")
+        else { return nil }
+        return prompt
+    }
+
+    func shows(_ text: String) -> Bool {
+        projectRows.contains { $0.contains(text) }
+    }
+
+    var hasScrollbackMarker: Bool {
+        String(decoding: smokeSession.scrollbackExportData(), as: UTF8.self).contains(
+            "project-scrollback")
+    }
+}
