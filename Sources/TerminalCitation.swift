@@ -64,6 +64,33 @@ extension TerminalReadingWindows {
 }
 
 extension TerminalApplicationDelegate {
+    func follow(_ click: SharedReferenceClick, from view: NSTextView, at range: NSRange) -> Bool {
+        let selected: String
+        switch click {
+        case .single(let token): selected = token
+        case .pair(let token, let other):
+            guard readers.resolve(other) != nil else { return declineClick(on: click.id, in: view) }
+            selected = token
+        case .incomplete(let id):
+            return declineClick(on: id, in: view)
+        }
+        guard let (reader, address) = readers.resolve(selected) else {
+            return declineClick(on: click.id, in: view)
+        }
+        return reveal(address, in: reader, from: view, at: range)
+    }
+
+    private func declineClick(on id: String, in view: NSTextView) -> Bool {
+        guard let window = view.window as? TerminalWindow, let pane = window.citationOrigin,
+            pane.view.window === window, !pane.session.isClosed, window.attachedSheet == nil,
+            window.firstResponder === pane.view || window.firstResponder === view,
+            readers.drafts.contains(where: { $0.sharing?.excerpt.id == id })
+        else { return false }
+        window.makeFirstResponder(pane.view)
+        announceTerminalStatus(in: window, message: "Select the complete reference to check it.")
+        return true
+    }
+
     func reveal(
         _ address: SharedCitation, in reader: TerminalReading, from view: NSTextView,
         at range: NSRange

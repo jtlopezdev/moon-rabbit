@@ -30,12 +30,12 @@ extension PrismLinks {
         word.hasPrefix("./") || word.hasPrefix("../") || word.hasPrefix("/")
     }
 
-    private struct Word {
+    struct Word {
         let text: String
         let range: NSRange
     }
 
-    private static func visibleWord(
+    static func visibleWord(
         in display: String, at index: Int, joins: [Bool], clips: [RowClip]
     ) -> Word? {
         guard index >= 0, index < display.utf16.count else { return nil }
@@ -92,18 +92,19 @@ extension PrismLinks {
             present(word.text, at: index)
             return true
         }
-        guard word.text.utf8.count <= 128,
-            let controller = window.windowController as? TerminalWindowController,
+        guard let controller = window.windowController as? TerminalWindowController,
             let reveal = controller.onRevealCitation,
-            SharedCitation.proseToken(word.text).hasPrefix("MR"),
-            current(word, at: index, in: session)
+            let click = referenceClick(word, in: session)
         else { return false }
-        return reveal(view, word.text, word.range)
+        let shown = current(word, click: click, at: index, in: session)
+        return reveal(view, shown ? click : .incomplete(id: click.id), word.range)
     }
 
     // A ⌘-click has no selection to watch. Recheck the full word under
     // the pointer, including its boundaries, if the PTY has advanced.
-    private func current(_ word: Word, at index: Int, in session: PrismSession) -> Bool {
+    private func current(
+        _ word: Word, click: SharedReferenceClick, at index: Int, in session: PrismSession
+    ) -> Bool {
         let view = session.terminal
         guard let shown = view.displayedRevision, !session.isClosed else { return false }
         if shown == session.liveRevision { return true }
@@ -112,7 +113,8 @@ extension PrismLinks {
         guard view.joins == joins,
             let next = Self.visibleWord(
                 in: view.string, at: index, joins: joins, clips: session.machine.viewportClips),
-            next.range == word.range, next.text.utf8.elementsEqual(word.text.utf8)
+            next.range == word.range, next.text.utf8.elementsEqual(word.text.utf8),
+            referenceClick(next, in: session) == click
         else { return false }
         return !session.isClosed && view.displayedRevision == session.liveRevision
     }

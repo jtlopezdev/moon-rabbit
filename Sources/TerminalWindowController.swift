@@ -16,7 +16,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((TerminalWindowController) -> Void)?
     var onChildTermination: ((@escaping TerminalChildReaped) -> Void)?
     var onKeyboardFocusChanged: ((TerminalWindow?) -> Void)?
-    var onRevealCitation: ((NSTextView, String, NSRange) -> Bool)?
+    var onRevealCitation: ((NSTextView, SharedReferenceClick, NSRange) -> Bool)?
     var selectionMenuItems: ((NSTextView) -> [NSMenuItem])?
     var terminalAttention = TerminalAttentionEnvironment()
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
