@@ -21,11 +21,13 @@ final class TerminalDraftMenu: NSObject, NSMenuItemValidation {
 
     static func install(in menu: NSMenu, delegate: TerminalApplicationDelegate) {
         menu.delegate = delegate
+        menu.addItem(withTitle: CodexPairCommand.title, action: nil, keyEquivalent: "")
         menu.addItem(withTitle: chooseTitle, action: nil, keyEquivalent: "")
         menu.addItem(withTitle: disconnectTitle, action: nil, keyEquivalent: "").isHidden = true
     }
 
     static func update(_ menu: NSMenu, pairing: TerminalDraftPairing?) {
+        CodexPairCommand.update(menu, pairing: pairing)
         guard let choose = menu.item(withTitle: chooseTitle),
             let disconnect = menu.item(withTitle: disconnectTitle)
         else { return }

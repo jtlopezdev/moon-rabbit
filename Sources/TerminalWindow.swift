@@ -45,7 +45,7 @@ final class TerminalWindow: NSWindow {
                 guard let self, let current = self.tabGroup, ObjectIdentifier(current) == groupID
                 else { return }
                 guard current.selectedWindow === self else {
-                    self.sharingSidebar?.panel?.cancelReview()
+                    self.sharingSidebar?.panel?.interruptReview()
                     return
                 }
                 self.onTabSelected?()

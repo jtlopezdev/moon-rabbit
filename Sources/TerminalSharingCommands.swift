@@ -49,7 +49,9 @@ extension TerminalApplicationDelegate {
 
     @objc func switchSharingFocus(_ sender: NSMenuItem) {
         guard let sidebar = activeSharingSidebar else { return }
+        if let visit = sidebar.panel?.visit { return visit.done() }
         if sidebar.focused == nil {
+            if let panel = sidebar.panel, panel.focusCheck() { return }
             sidebar.panel?.expand()
             sidebar.current?.sharing?.question.selectText(nil)
         } else {
@@ -60,7 +62,8 @@ extension TerminalApplicationDelegate {
     func validateSharingCommand(_ item: NSMenuItem) -> Bool? {
         switch item.action {
         case #selector(askAboutSelection(_:)):
-            return keptQuestionSource != nil || readingSource?.session.selectionIsActive == true
+            return keptQuestionSource != nil || checkedQuestionSource != nil
+                || readingSource?.session.selectionIsActive == true
         case #selector(shareSelection(_:)), #selector(revealEvidence(_:)):
             return readingSource?.session.selectionIsActive == true
         case #selector(insertSharedSelection(_:)):
@@ -73,6 +76,7 @@ extension TerminalApplicationDelegate {
     @objc func shareSelection(_ sender: NSMenuItem) { shareSelection(ask: false) }
     @objc func askAboutSelection(_ sender: NSMenuItem) {
         if windowSelection().key is TerminalReadingWindow { return askFromKeptText() }
+        if let visit = checkedQuestionSource { return askFromResult(visit) }
         shareSelection(ask: true)
     }
 

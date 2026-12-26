@@ -80,12 +80,12 @@ extension TerminalWindowController {
     }
 
     func windowDidResignKey(_: Notification) {
-        terminalWindow?.sharingSidebar?.panel?.cancelReview()
+        terminalWindow?.sharingSidebar?.panel?.interruptReview()
         onKeyboardFocusChanged?(terminalWindow)
     }
 
     func windowWillBeginSheet(_: Notification) {
-        terminalWindow?.sharingSidebar?.panel?.cancelReview()
+        terminalWindow?.sharingSidebar?.panel?.interruptReview()
         onKeyboardFocusChanged?(terminalWindow)
     }
 

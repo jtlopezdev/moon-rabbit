@@ -93,6 +93,7 @@ final class TerminalAskButton: NSButton {
         guard isEnabled, let terminal, !isHidden, let window, terminal.window === window,
             window.firstResponder === terminal, let application,
             application.readingSource?.session.view === terminal
+                || application.checkedQuestionSource?.selectedView === terminal
         else { return false }
         guard let citation else {
             application.askAboutSelection(NSMenuItem())

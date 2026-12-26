@@ -129,6 +129,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func closeSession() {
+        draftPairing?.retire()
         draftPairing = nil
         terminalWindow?.stopWatchingTabSelection()
         for pane in panes { close(pane) }

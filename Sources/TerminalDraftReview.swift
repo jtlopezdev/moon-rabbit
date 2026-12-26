@@ -11,6 +11,7 @@ struct TerminalDraftApproval {
     weak var recipient: TerminalDraftRecipient?
     let draft: SharedDraft
     let insert: @MainActor (String) -> Bool
+    var previousTurn: String?
 
     func admit(to session: any TerminalSharedInsertion) -> DraftInsertionIssue? {
         guard recipient?.isCurrent == true else { return .disconnected }
@@ -48,13 +49,53 @@ extension TerminalDraftPanel {
             sidebar.recipient === target, target.isCurrent, reader.sharing?.matches(draft) == true,
             sidebar.pairing?.canAct == true
         else { return reject(.unfocused) }
+        let action = TerminalDraftApproval(
+            reading: reader, recipient: target, draft: draft, insert: insert)
+        guard let codex = target.codex else { return present(action, reader, target, keyboard) }
+        prepare(action, in: codex, keyboard: keyboard)
+    }
+
+    private func prepare(_ action: TerminalDraftApproval, in codex: CodexReview, keyboard: Bool) {
+        action.reading?.reportSharingStatus("Checking destination…")
+        preflight?.cancel()
+        preflight = Task { [weak self] in
+            do {
+                var prepared = action
+                prepared.previousTurn = try await codex.prepare(action.draft)
+                try Task.checkCancellation()
+                self?.prepared(prepared, in: codex, keyboard: keyboard)
+            } catch {
+                if !Task.isCancelled {
+                    self?.preflight = nil
+                    action.reading?.reportSharingStatus(
+                        ((error as? CodexIssue) ?? .unavailable).message)
+                }
+            }
+        }
+    }
+
+    private func prepared(_ action: TerminalDraftApproval, in codex: CodexReview, keyboard: Bool) {
+        preflight = nil
+        guard let reader = action.reading, let target = action.recipient, codex.isCurrent,
+            sidebar.current === reader, sidebar.recipient === target,
+            reader.sharing?.matches(action.draft) == true, sidebar.pairing?.canAct == true,
+            window?.firstResponder === target.pane?.view
+        else { return }
+        present(action, reader, target, keyboard)
+    }
+
+    private func present(
+        _ action: TerminalDraftApproval, _ reader: TerminalReading,
+        _ target: TerminalDraftRecipient,
+        _ keyboard: Bool
+    ) {
+        preflight = nil
         let button = DraftInsertButton(
             title: "Insert Draft", target: self, action: #selector(confirm(_:)))
         button.toolTip = "Queue one bracketed paste without Return"
         button.controlSize = .small
         insertButton = button
-        approval = TerminalDraftApproval(
-            reading: reader, recipient: target, draft: draft, insert: insert)
+        approval = action
         if expanded { reader.sharing?.actions.reviewing(in: self) }
         let title = keyboard && !expanded ? "\(target.position) · Space to insert" : target.position
         showBar(compactBar(barLabel(title), insert: button, keyboard: keyboard))
@@ -82,6 +123,7 @@ extension TerminalDraftPanel {
             action.draft,
             message: "Paste queued. Check and submit in \(target.position.lowercased()).",
             visible: "")
+        target.codex?.record(action.draft, for: sharing, after: action.previousTurn)
         collapse(pasteQueued: true)
     }
 

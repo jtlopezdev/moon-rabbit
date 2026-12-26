@@ -77,7 +77,7 @@ private struct DockedPreview {
             if rebuild {
                 text.string = draft.prompt
             } else {
-                draft.disclosure.update(question: question)
+                draft.disclosure.questionChanged()
             }
             content.layoutSubtreeIfNeeded()
             text.layoutSubtreeIfNeeded()

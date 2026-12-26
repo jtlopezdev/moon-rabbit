@@ -5,6 +5,10 @@ import AppKit
 
 @MainActor
 protocol TerminalSharedInsertion: TerminalSession {
+    /// Observe just the next admitted action after a checked paste. Only
+    /// report whether it was Return. The action itself stays with the PTY.
+    var afterDraft: (@MainActor (Bool) -> Void)? { get set }
+
     /// A non-shell foreground generation, independent of individual keystrokes.
     func watchDraftJob() -> (@MainActor () -> Bool)?
     func draftIssue(for text: String) -> DraftInsertionIssue?

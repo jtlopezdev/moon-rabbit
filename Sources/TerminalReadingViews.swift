@@ -21,6 +21,7 @@ final class KeptTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if reader?.visit != nil, handleCheckKey(event, from: self) { return }
         if event.charactersIgnoringModifiers == "\t",
             event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
             reader?.sharing?.moveFocus() == true
@@ -31,6 +32,7 @@ final class KeptTextView: NSTextView {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if let visit = reader?.visit { return visit.done() }
         let restore = returnFromCitation
         returnFromCitation = nil
         reader?.sidebar?.panel?.finishCheck()
@@ -79,4 +81,29 @@ final class KeptSearchCell: NSSearchFieldCell {
     }()
 
     override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
+}
+
+extension TerminalReading {
+    func keptLayout(_ scroll: NSScrollView) -> NSView {
+        let view = NSView()
+        let strip = NSStackView(views: [searchField, previousButton, nextButton])
+        let options = makeReadingOptions()
+        for child in [strip, options, scroll] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            strip.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            strip.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+            options.leadingAnchor.constraint(equalTo: strip.leadingAnchor),
+            options.trailingAnchor.constraint(equalTo: strip.trailingAnchor),
+            options.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 8),
+            scroll.topAnchor.constraint(equalTo: options.bottomAnchor, constant: 10),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        return view
+    }
 }

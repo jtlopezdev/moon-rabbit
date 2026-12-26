@@ -99,8 +99,8 @@ struct SharedExcerpt {
         return label.count > 24 ? String(label.prefix(23)) + "…" : label
     }
 
-    func prompt(question: String) -> String {
-        var message = Self.questionPrefix(question) + instructions + "1 | "
+    func prompt(question: String, runPrefix: String = "") -> String {
+        var message = Self.questionPrefix(question) + runPrefix + instructions + "1 | "
         var number = 1
         for scalar in text.unicodeScalars {
             message.unicodeScalars.append(scalar)

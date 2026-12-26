@@ -36,6 +36,7 @@ final class PrismSession: TerminalSession {
     }
 
     var onEvent: ((TerminalSessionEvent) -> Void)?
+    var afterDraft: (@MainActor (Bool) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
     var isActivePane: (@MainActor () -> Bool)?
     var bracketedPaste: Bool { live.withLock { $0.machine.bracketedPaste } }
@@ -94,6 +95,7 @@ final class PrismSession: TerminalSession {
     }
 
     private func stopDelivery() {
+        afterDraft = nil
         output.close()
         writer.close()
         login = nil

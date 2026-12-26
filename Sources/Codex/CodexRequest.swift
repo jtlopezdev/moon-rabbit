@@ -1,0 +1,140 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Foundation
+import Synchronization
+
+/// One short-lived, read-only connection. No subscription, thread resume,
+/// turn submission or access to the user's ordinary app server.
+final class CodexRequest {
+    final class Cancellation: Sendable {
+        let stopped = Mutex(false)
+    }
+
+    private let socket: CodexSocket
+    private let cancellation: Cancellation
+    private var next = 0
+
+    init(_ endpoint: CodexEndpoint, cancellation: Cancellation) throws {
+        socket = try CodexSocket(endpoint)
+        self.cancellation = cancellation
+        let info = ["name": "moon-rabbit", "version": "1"]
+        let options = ["optOutNotificationMethods": Self.excludedNotifications]
+        let _: Welcome = try call(
+            "initialize", ["clientInfo": info, "capabilities": options])
+        try socket.send(Data(#"{"method":"initialized","params":{}}"#.utf8))
+    }
+
+    private struct Welcome: Decodable {
+        let userAgent: String
+    }
+
+    private struct Reply<Payload: Decodable>: Decodable {
+        let id: Int
+        let result: Payload?
+        let error: Failure?
+    }
+
+    private struct Failure: Decodable, Error {
+        let code: Int
+        let message: String
+    }
+
+    private func call<T: Decodable>(
+        _ method: String, _ params: [String: Any], budget: Int = 8192
+    ) throws -> T {
+        try response(method, params, budget: budget).value
+    }
+
+    private func response<T: Decodable>(
+        _ method: String, _ params: [String: Any], budget: Int
+    ) throws -> (value: T, bytes: Int) {
+        guard !cancellation.stopped.withLock({ $0 }) else { throw CancellationError() }
+        next += 1
+        let request: [String: Any] = ["id": next, "method": method, "params": params]
+        try socket.send(JSONSerialization.data(withJSONObject: request))
+        let packet = try socket.receive(limit: budget)
+        let reply = try JSONDecoder().decode(Reply<T>.self, from: packet)
+        guard reply.id == next else { throw CodexIssue.mismatch }
+        if let error = reply.error { throw error }
+        guard let result = reply.result else { throw CodexIssue.mismatch }
+        return (result, packet.count)
+    }
+
+    private struct Threads: Decodable {
+        let data: [String]
+        let nextCursor: String?
+    }
+
+    func loaded() throws -> Set<String> {
+        let threads: Threads = try call("thread/loaded/list", ["limit": 4])
+        let ids = Set(threads.data)
+        guard threads.nextCursor == nil, ids.count == threads.data.count,
+            ids.allSatisfy(CodexHeaders.validID)
+        else { throw CodexIssue.changed }
+        return ids
+    }
+
+    func headers(_ thread: String, cursor: String? = nil) throws -> CodexHeaders {
+        var params: [String: Any] = ["threadId": thread, "limit": 2, "itemsView": "notLoaded"]
+        if let cursor { params["cursor"] = cursor }
+        do {
+            return try call("thread/turns/list", params)
+        } catch let error as Failure {
+            // The fresh TUI has an ID before it has a persisted history.
+            guard error.code == -32600,
+                error.message
+                    == "thread \(thread) is not materialized yet; thread/turns/list is unavailable before first user message"
+            else { throw CodexIssue.unavailable }
+            return CodexHeaders(data: [], nextCursor: nil)
+        }
+    }
+
+    /// No first-page shortcut. An identical quote can recur on the last page.
+    func result(_ grant: CodexGrant) throws -> CodexResult {
+        var entries = [CodexPage.Entry]()
+        var cursors = Set<String>()
+        var remaining = 131_072
+        var params: [String: Any] = [
+            "threadId": grant.binding.thread, "turnId": grant.turn, "limit": 4,
+        ]
+        for _ in 0..<8 {
+            let (page, count): (CodexPage, Int) = try response(
+                "thread/items/list", params, budget: min(remaining, 65_536))
+            remaining -= count
+            guard (1...4).contains(page.data.count) else { throw CodexIssue.mismatch }
+            entries.append(contentsOf: page.data)
+            guard let cursor = page.nextCursor else {
+                return try CodexResult(grant: grant, entries: entries)
+            }
+            guard (1...1024).contains(cursor.utf8.count), cursors.insert(cursor).inserted else {
+                throw CodexIssue.mismatch
+            }
+            params["cursor"] = cursor
+        }
+        throw CodexIssue.limit
+    }
+}
+
+extension CodexEndpoint {
+    /// A blocked socket only holds a dispatch worker up to its timeout.
+    /// Cancellation prevents later requests, including subsequent pages.
+    func read<Value: Sendable>(
+        _ body: @escaping @Sendable (CodexRequest) throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        let cancellation = CodexRequest.Cancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = Result {
+                        try body(CodexRequest(self, cancellation: cancellation))
+                    }
+                    continuation.resume(with: result)
+                }
+            }
+        } onCancel: {
+            cancellation.stopped.withLock { $0 = true }
+        }
+    }
+}

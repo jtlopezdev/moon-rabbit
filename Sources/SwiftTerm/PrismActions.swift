@@ -68,6 +68,10 @@ extension PrismSession {
         terminal.liveFind?.cancel()
         writer.drain()
         targets.invalidate()
+        if let observer = afterDraft {
+            afterDraft = nil
+            if case .bytes([13]) = input { observer(true) } else { observer(false) }
+        }
         attention.acknowledge()
         if isScrolledBack && !isClosed { render() }
         return true

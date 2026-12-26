@@ -16,6 +16,7 @@ extension TerminalDraftPanel {
 
     var collapsedTitle: String {
         guard let recipient = sidebar.recipient else { return "Disconnected" }
+        if let receipt = checkedPaste { return receipt.name }
         if sidebar.hasMultipleReadings, let draft = sidebar.current?.sharing {
             let hint = draft.excerpt.draftHint(question: draft.question.stringValue)
             return "Draft · \(hint)"
@@ -30,6 +31,7 @@ extension TerminalDraftPanel {
         var items: [NSView] = [title, NSView()]
         if !expanded && !keyboard {
             if insert == nil, sidebar.current?.sharing?.lastQueued != nil {
+                if let receipt = checkedPaste { items.append(checkButton(receipt)) }
                 items.append(receiptButton())
             }
             items.append(show)
@@ -165,4 +167,20 @@ extension TerminalSelectionSharing {
             question.currentEditor()?.selectedRange = selection
         }
     }
+}
+
+extension TerminalDraftPanel {
+    @objc func showTerminal() {
+        guard let terminal, let window else { return }
+        collapse()
+        window.makeFirstResponder(terminal)
+    }
+
+    @objc func showDraft() {
+        guard let reader = sidebar.current else { return }
+        expand()
+        window?.makeFirstResponder(reader.textView)
+        reader.textView.scrollRangeToVisible(reader.textView.selectedRange())
+    }
+
 }

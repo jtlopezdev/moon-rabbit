@@ -21,6 +21,8 @@ final class TerminalDraftPanel: NSScrollView {
     private(set) var mode = DraftPaneLayout.Mode.editing
     var expanded: Bool { mode != .collapsed }
     var approval: TerminalDraftApproval?
+    var preflight: Task<Void, Never>?
+    var visit: CodexVisit?
     weak var insertButton: NSButton?
 
     init(sidebar: TerminalSharingSidebar, terminal: NSView) {
@@ -40,7 +42,10 @@ final class TerminalDraftPanel: NSScrollView {
 
     required init?(coder: NSCoder) { nil }
 
-    deinit { confirmation?.cancel() }
+    deinit {
+        confirmation?.cancel()
+        preflight?.cancel()
+    }
 
     private var terminalHasFocus: Bool {
         guard let view = window?.firstResponder as? NSView, let terminal else { return false }
@@ -48,6 +53,11 @@ final class TerminalDraftPanel: NSScrollView {
     }
 
     private func layoutForSize(_ size: NSSize, opening: Bool = false) -> DraftPaneLayout {
+        if let visit, !opening {
+            return DraftPaneLayout(
+                size: size, mode: .checking, preview: false, find: !visit.search.isHidden,
+                selection: (3, false))
+        }
         let draft = sidebar.current?.sharing
         return DraftPaneLayout(
             size: size, mode: opening ? .editing : mode,
@@ -78,7 +88,11 @@ final class TerminalDraftPanel: NSScrollView {
         let parts = frame.divided(atDistance: mode.barHeight, from: .minYEdge)
         if document.frame != frame { document.frame = frame }
         bar?.frame = parts.slice
-        if expanded && sidebar.frame != parts.remainder { sidebar.frame = parts.remainder }
+        if let visit {
+            visit.reader?.view.frame = frame
+        } else if expanded && sidebar.frame != parts.remainder {
+            sidebar.frame = parts.remainder
+        }
         return layout
     }
 
@@ -97,6 +111,7 @@ final class TerminalDraftPanel: NSScrollView {
 
     func prepareFocus(_ responder: NSResponder?) {
         guard let view = responder as? NSView, let terminal else { return }
+        visit?.yieldToPane(view)
         if view !== terminal && view !== insertButton { cancelReview() }
         guard view === terminal || view.isDescendant(of: terminal) else { return }
         if keepsAnswerTop {
@@ -107,11 +122,13 @@ final class TerminalDraftPanel: NSScrollView {
     }
 
     @objc func cancelReview() {
-        guard approval != nil else { return }
+        guard approval != nil || preflight != nil else { return }
         updateDestination()
     }
 
     private func retireReview() {
+        preflight?.cancel()
+        preflight = nil
         guard let approval else { return }
         self.approval = nil
         approval.reading?.reportSharingStatus("Review again before inserting.")
@@ -120,7 +137,7 @@ final class TerminalDraftPanel: NSScrollView {
     func beginInspection() {
         // Give the reading focus before a taller disclosure could hide the
         // current recipient. A genuine resize still protects live typing.
-        if terminalHasFocus || approval != nil {
+        if terminalHasFocus || approval != nil || preflight != nil {
             window?.makeFirstResponder(sidebar.current?.textView)
         }
     }
@@ -129,6 +146,7 @@ final class TerminalDraftPanel: NSScrollView {
 
 extension TerminalDraftPanel {
     func expand() {
+        endVisit()
         priorDraft = nil
         keepsAnswerTop = false
         retireReview()
@@ -141,6 +159,7 @@ extension TerminalDraftPanel {
     }
 
     func updateDestination() {
+        if visit != nil { return finishCheck() }
         retireReview()
         sidebar.current?.sharing?.disclosure.usePaneLayout(true)
         sidebar.current?.sharing?.configureDestination(sidebar.recipient)
@@ -149,6 +168,7 @@ extension TerminalDraftPanel {
     }
 
     func collapse(_ status: String? = nil, resize: Bool = true, pasteQueued: Bool = false) {
+        endVisit()
         priorDraft = nil
         keepsAnswerTop = false
         retireReview()
@@ -174,6 +194,7 @@ extension TerminalDraftPanel {
     }
 
     func checkCitation(from previous: TerminalReading? = nil, keepingTop: Bool = false) {
+        endVisit()
         if mode != .checking { priorDraft = previous }
         keepsAnswerTop = keepingTop
         retireReview()
@@ -195,6 +216,14 @@ extension TerminalDraftPanel {
         collapse()
     }
 
+    func check(_ visit: CodexVisit, restoring passage: CodexPassage? = nil) {
+        if expanded { collapse(resize: false) }
+        self.visit = visit
+        mode = .checking
+        showBar(nil)
+        if let passage { visit.open(passage) } else { visit.begin() }
+    }
+
     func showBar(_ view: NSView?, resize: Bool = true) {
         confirmation?.cancel()
         confirmation = nil
@@ -207,22 +236,6 @@ extension TerminalDraftPanel {
         }
         if resize { resizeReview() }
         contentView.scroll(to: .zero)
-    }
-
-}
-
-extension TerminalDraftPanel {
-    @objc func showTerminal() {
-        guard let terminal, let window else { return }
-        collapse()
-        window.makeFirstResponder(terminal)
-    }
-
-    @objc func showDraft() {
-        guard let reader = sidebar.current else { return }
-        expand()
-        window?.makeFirstResponder(reader.textView)
-        reader.textView.scrollRangeToVisible(reader.textView.selectedRange())
     }
 
 }

@@ -10,13 +10,28 @@ struct SharedDraft {
     let question: String
     let revision: UInt64
 
-    var prompt: String { excerpt.prompt(question: question) }
+    let run: Int?
+
+    init(excerpt: SharedExcerpt, question: String, revision: UInt64, run: Int? = nil) {
+        self.excerpt = excerpt
+        self.question = question
+        self.revision = revision
+        self.run = run
+    }
+
+    var runPrefix: String {
+        guard let run else { return "" }
+        return
+            "Run \(run). For each result, start a line with its run name and quote one exact output line in backticks.\n"
+    }
+
+    var prompt: String { excerpt.prompt(question: question, runPrefix: runPrefix) }
 
     /// Count the exact paste without numbering the frozen text again on
     /// each edit. Admission still checks the actual bytes and control modes.
     var pasteByteCount: Int {
         SharedExcerpt.questionPrefix(question).utf8.count + excerpt.evidenceByteCount
-            + TerminalPastePolicy.framingBytes
+            + runPrefix.utf8.count + TerminalPastePolicy.framingBytes
     }
 
     var fitsForInsertion: Bool { pasteByteCount <= TerminalPastePolicy.inputByteLimit }

@@ -38,7 +38,8 @@ extension TerminalWindow {
         if accepted {
             onFirstResponderChanged?(firstResponder)
             let controller = windowController as? TerminalWindowController
-            titlebar.ask?.track(controller?.focusedCommandSession?.view as? NSTextView)
+            let checked = sharingSidebar?.panel?.visit?.selectedView
+            titlebar.ask?.track(checked ?? controller?.focusedCommandSession?.view as? NSTextView)
         }
         return accepted
     }

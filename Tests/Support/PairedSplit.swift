@@ -6,6 +6,13 @@ import Testing
 
 @testable import MoonRabbit
 
+@MainActor
+func visibleDraftButton(_ title: String, in view: NSView) -> NSButton? {
+    if view.isHidden { return nil }
+    if let button = view as? NSButton, button.title == title { return button }
+    return view.subviews.lazy.compactMap { visibleDraftButton(title, in: $0) }.first
+}
+
 extension SharingSplit {
     func pair(ready: String = "input-ready") async throws {
         try await waitFor("the job to choose in the split") {
@@ -19,15 +26,9 @@ extension SharingSplit {
     func control(_ title: String) throws -> NSButton {
         let sidebar = try #require(window.sharingSidebar)
         let host: NSView = sidebar.panel ?? sidebar
-        let button = try #require(visibleButton(title, in: host))
+        let button = try #require(visibleDraftButton(title, in: host))
         try #require(button.isEnabled && !button.isHiddenOrHasHiddenAncestor)
         return button
-    }
-
-    private func visibleButton(_ title: String, in view: NSView) -> NSButton? {
-        if view.isHidden { return nil }
-        if let button = view as? NSButton, button.title == title { return button }
-        return view.subviews.lazy.compactMap { visibleButton(title, in: $0) }.first
     }
 
     func menu(for title: String) throws -> NSMenu {

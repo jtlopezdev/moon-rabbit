@@ -22,6 +22,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     var panePicker: TerminalPanePicker?
     var updater: TerminalUpdater?
     var copyActivity: TerminalCopyActivity?
+    var codexInstallation = { CodexInstallation.locate() }
     lazy var readers = TerminalReadingWindows()
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
@@ -160,6 +161,10 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     @objc func splitPane(_ sender: NSMenuItem) {
         guard isRunning, let direction = sender.representedObject as? SplitDirection else { return }
         activeController?.split(direction, plan: launchPlan, make: makeSession)
+    }
+
+    func openCodex(in controller: TerminalWindowController, plan: ShellLaunchPlan) {
+        controller.split(.right, plan: plan, make: makeSession)
     }
 }
 

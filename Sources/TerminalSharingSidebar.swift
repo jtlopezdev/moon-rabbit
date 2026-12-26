@@ -92,7 +92,7 @@ final class TerminalSharingSidebar: NSView {
 
     var focused: TerminalReading? {
         guard let responder = window?.firstResponder as? NSView else { return nil }
-        return responder.isDescendant(of: panel ?? self) ? current : nil
+        return responder.isDescendant(of: panel ?? self) ? panel?.visit?.reader ?? current : nil
     }
 
     func mount(in content: NSView) {
@@ -172,6 +172,7 @@ final class TerminalSharingSidebar: NSView {
 
     func remove(_ reader: TerminalReading) {
         guard let index = readings.firstIndex(of: reader) else { return }
+        if current === reader { panel?.visit?.done() }
         if current === reader, focused != nil { returnToTerminal() }
         readings.remove(at: index)
         reader.sharing?.choices.removeAllItems()
@@ -206,6 +207,7 @@ final class TerminalSharingSidebar: NSView {
 
 extension TerminalSharingSidebar {
     private func releaseReadings() -> [TerminalReading] {
+        panel?.endVisit()
         let detached = readings
         readings.removeAll()
         current = nil
@@ -215,9 +217,9 @@ extension TerminalSharingSidebar {
             reader.sharing?.displayCheck(false)
             reader.sharing?.updateTools(in: nil)
             reader.sharing?.disclosure.usePaneLayout(false)
+            reader.sidebar = nil
             reader.sharing?.configureDestination(nil)
             reader.sharing?.invalidateInsertion()
-            reader.sidebar = nil
         }
         return detached
     }

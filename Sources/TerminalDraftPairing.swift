@@ -9,6 +9,7 @@ import AppKit
 final class TerminalDraftRecipient {
     weak var pane: TerminalPane?
     let position: String
+    var codex: CodexReview?
     private let current: @MainActor () -> Bool
 
     init?(pane: TerminalPane, position: String) {
@@ -27,7 +28,8 @@ final class TerminalDraftRecipient {
 @MainActor
 final class TerminalDraftPairing {
     weak var controller: TerminalWindowController?
-    private weak var application: TerminalApplicationDelegate?
+    private(set) weak var application: TerminalApplicationDelegate?
+    var launching: Task<Void, Never>?
     private(set) var recipient: TerminalDraftRecipient?
     private(set) var generation: UInt64 = 0
 
@@ -68,7 +70,17 @@ final class TerminalDraftPairing {
     }
 
     func checkExit(of pane: TerminalPane) {
+        if !pane.session.isRunning { pane.codexServer = nil }
         if pane === recipient?.pane && !pane.session.isRunning { refresh() }
+    }
+
+    func retire() {
+        controller?.terminalWindow?.sharingSidebar?.panel?.endVisit()
+        launching?.cancel()
+        launching = nil
+        recipient?.codex?.retire()
+        recipient = nil
+        controller = nil
     }
 
     func refresh() {
@@ -82,6 +94,11 @@ final class TerminalDraftPairing {
     }
 
     private func setRecipient(_ choice: TerminalDraftRecipient?, message: String) {
+        controller?.terminalWindow?.sharingSidebar?.panel?.visit?.done()
+        launching?.cancel()
+        launching = nil
+        recipient?.codex?.retire()
+        recipient?.codex = nil
         generation &+= 1
         recipient = choice
         guard let host = controller?.terminalWindow else { return }

@@ -5,6 +5,7 @@ import AppKit
 
 extension TerminalSelectionSharing {
     func configureDestination(_ recipient: TerminalDraftRecipient?) {
+        disclosure.refreshDestination()
         actions.configure(for: recipient)
         let help = recipient == nil ? "Copy with ⌘Return" : "Review with Return. Copy with ⌘Return."
         question.cell?.setAccessibilityHelp(help)

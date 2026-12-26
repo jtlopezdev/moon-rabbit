@@ -10,11 +10,14 @@ final class TerminalReading: NSObject {
     enum Content {
         case kept(String, title: String)
         case shared(TerminalSelectionSharing)
+        case checked(String, title: String, visit: CodexVisit)
     }
 
     let title: String
     let sharing: TerminalSelectionSharing?
     weak var sidebar: TerminalSharingSidebar?
+    weak var visit: CodexVisit?
+    private var searchRow: NSStackView? { sharing?.search ?? visit?.search }
     weak var owner: TerminalReadingWindows?
     var hostWindow: NSWindow? { sidebar?.window ?? textView.window }
     private(set) var view = NSView()
@@ -40,6 +43,9 @@ final class TerminalReading: NSObject {
         switch content {
         case .kept(let value, let label):
             (text, title, sharing) = (value, label, nil)
+        case .checked(let value, let label, let visit):
+            (text, title, sharing) = (value, label, nil)
+            self.visit = visit
         case .shared(let draft):
             (text, title, sharing) = (draft.excerpt.text, "Shared Selection", draft)
         }
@@ -85,10 +91,10 @@ final class TerminalReading: NSObject {
             searchField.stringValue = (textView.string as NSString).substring(
                 with: textView.selectedRange())
             showStatus("")
-            sharing?.search.isHidden = false
+            searchRow?.isHidden = false
             searchField.selectText(nil)
         default:
-            sharing?.search.isHidden = false
+            searchRow?.isHidden = false
             searchField.selectText(nil)
         }
     }
@@ -103,7 +109,7 @@ final class TerminalReading: NSObject {
     private func selectMatch(backwards: Bool) -> TerminalRuntimeLog.Outcome {
         showStatus("")
         guard !searchField.stringValue.isEmpty else {
-            sharing?.search.isHidden = false
+            searchRow?.isHidden = false
             searchField.selectText(nil)
             return .unavailable
         }
@@ -163,7 +169,7 @@ extension TerminalReading: NSSearchFieldDelegate {
         switch commandSelector {
         case #selector(NSResponder.cancelOperation(_:)):
             hostWindow?.makeFirstResponder(self.textView)
-            sharing?.search.isHidden = true
+            searchRow?.isHidden = true
             sidebar?.panel?.resizeReview()
         case #selector(NSResponder.insertNewline(_:)):
             search(backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
@@ -175,27 +181,9 @@ extension TerminalReading: NSSearchFieldDelegate {
     private func makeContent(_ text: String) -> NSView {
         configureSearchControls()
         let scroll = makeDocument(text)
+        if let visit { return visit.layout(in: self, scroll: scroll) }
         if let sharing { return sharing.layout(in: self, scroll: scroll) }
-        let view = NSView()
-        let strip = NSStackView(views: [searchField, previousButton, nextButton])
-        let options = makeReadingOptions()
-        for child in [strip, options, scroll] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(child)
-        }
-        NSLayoutConstraint.activate([
-            strip.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            strip.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            strip.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
-            options.leadingAnchor.constraint(equalTo: strip.leadingAnchor),
-            options.trailingAnchor.constraint(equalTo: strip.trailingAnchor),
-            options.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 8),
-            scroll.topAnchor.constraint(equalTo: options.bottomAnchor, constant: 10),
-            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
-        return view
+        return keptLayout(scroll)
     }
 
     private func configureSearchControls() {

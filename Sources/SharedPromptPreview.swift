@@ -3,7 +3,7 @@
 
 import AppKit
 
-/// Expand only on demand. Once open, editing changes only the question prefix,
+/// Expand only on demand. Once open, editing changes only the question and run name,
 /// keeping the potentially large numbered excerpt out of the typing path.
 @MainActor
 final class SharedPromptPreview: NSObject {
@@ -167,15 +167,17 @@ extension SharedPromptPreview {
         }
     }
 
-    func update(question: String) {
+    func questionChanged() {
         if showingQueued { selectVersion(queued: false) }
-        refreshHistory()
-        guard !scroll.isHidden else { return }
-        replacePrefix(question)
+        refreshDestination()
     }
 
-    private func replacePrefix(_ question: String) {
-        let prefix = SharedExcerpt.questionPrefix(question)
+    func refreshDestination() {
+        refreshHistory()
+        guard !showingQueued, !scroll.isHidden, let draft = reader?.sharing?.snapshot else {
+            return
+        }
+        let prefix = SharedExcerpt.questionPrefix(draft.question) + draft.runPrefix
         text.textStorage?.replaceCharacters(
             in: NSRange(location: 0, length: prefixLength), with: prefix)
         prefixLength = prefix.utf16.count
@@ -185,7 +187,8 @@ extension SharedPromptPreview {
 extension SharedPromptPreview {
     private func display(_ draft: SharedDraft) {
         text.string = draft.prompt
-        prefixLength = SharedExcerpt.questionPrefix(draft.question).utf16.count
+        prefixLength =
+            SharedExcerpt.questionPrefix(draft.question).utf16.count + draft.runPrefix.utf16.count
         text.scrollToBeginningOfDocument(nil)
     }
 

@@ -54,6 +54,7 @@ extension TerminalDraftPanel {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if let visit { return visit.done() }
         guard mode == .checking, let reader = sidebar.current else {
             return super.cancelOperation(sender)
         }

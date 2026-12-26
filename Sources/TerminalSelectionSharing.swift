@@ -47,12 +47,15 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
 
     private var revision: UInt64 = 0
     var snapshot: SharedDraft {
-        SharedDraft(excerpt: excerpt, question: question.stringValue, revision: revision)
+        SharedDraft(
+            excerpt: excerpt, question: question.stringValue, revision: revision,
+            run: reader?.sidebar?.recipient?.codex?.nextRun)
     }
     var isComposing: Bool { (question.currentEditor() as? NSTextView)?.hasMarkedText() == true }
     var prompt: String { snapshot.prompt }
     func matches(_ draft: SharedDraft) -> Bool {
-        !isComposing && draft.matches(question: question.stringValue, revision: revision)
+        !isComposing && draft.run == snapshot.run
+            && draft.matches(question: question.stringValue, revision: revision)
     }
 
     func invalidateInsertion() {
@@ -104,6 +107,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     func retire() {
+        reader?.sidebar?.recipient?.codex?.forget(self)
         invalidateInsertion()
         lastQueued = nil
         reader = nil
@@ -145,7 +149,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
             choices.selectedItem?.title = menuLabel
         }
         updateSizeWarning(afterEdit: true)
-        disclosure.update(question: question.stringValue)
+        disclosure.questionChanged()
     }
 
     func control(

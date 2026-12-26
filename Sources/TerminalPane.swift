@@ -79,6 +79,9 @@ final class TerminalPane {
     private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
+    var codexServer: CodexServer? {
+        didSet { if oldValue !== codexServer { oldValue?.stop() } }
+    }
     private var lastKnownDirectory: String?
     private var observedLiveDirectory = false
     private(set) var hasUnreadBell = false
@@ -225,7 +228,11 @@ final class TerminalPane {
         }
     }
 
+}
+
+extension TerminalPane {
     func close() -> TerminalChildReaped? {
+        codexServer = nil
         guard !session.isClosed else { return nil }
         sampleShellDirectory()
         hasUnreadBell = false
