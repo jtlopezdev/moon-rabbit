@@ -5,12 +5,14 @@ import Testing
 
 @testable import MoonRabbit
 
-@Test
-func onlyAnActiveSelectionDragCanLoseItsSource() {
-    for changed in [true, false] {
-        #expect(TerminalSelectionDrag.idle.invalidated(if: changed) == .idle)
-        #expect(TerminalSelectionDrag.cancelled.invalidated(if: changed) == .cancelled)
+struct TerminalSelectionDragTests {
+    @Test
+    func onlyAnActiveSelectionDragCanLoseItsSource() {
+        for changed in [true, false] {
+            #expect(TerminalSelectionDrag.idle.invalidated(if: changed) == .idle)
+            #expect(TerminalSelectionDrag.cancelled.invalidated(if: changed) == .cancelled)
+        }
+        #expect(TerminalSelectionDrag.tracking.invalidated(if: false) == .tracking)
+        #expect(TerminalSelectionDrag.tracking.invalidated(if: true) == .cancelled)
     }
-    #expect(TerminalSelectionDrag.tracking.invalidated(if: false) == .tracking)
-    #expect(TerminalSelectionDrag.tracking.invalidated(if: true) == .cancelled)
 }
