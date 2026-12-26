@@ -2,13 +2,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import SwiftTerm
 import Synchronization
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func cursorReplyCanPrecedeDeliveryOfTheClipboardRequest() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Data().write(to: home.appending(path: "replace"))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let before = board.changeCount
+        let session = clipboardSession(board)
+        let plan = clipboardProbe(.replacedReader, in: home)
+        let app = AppFixture(plan) { _ in session }
+        defer { app.close() }
+        let window = try #require(session.terminal.window)
+        try whileHoldingMainActor("exec after the automatic cursor reply") {
+            FileManager.default.fileExists(atPath: home.appending(path: "replaced").path)
+        }
+        try await waitFor("output from the new reader") {
+            session.terminal.string.contains("replacement-ok")
+        }
+        await drainTerminalCallbacks()
+        #expect(window.attachedSheet == nil && board.changeCount == before)
+        #expect(session.process.sendCount == 1 && session.process.total == 6)
+    }
+
     @Test
     func prismRejectsClipboardRequestsQueuedBeforeExec() async throws {
         let board = NSPasteboard.withUniqueName()

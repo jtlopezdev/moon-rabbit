@@ -5,6 +5,7 @@ import AppKit
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
     enum PrismRead: CaseIterable {
@@ -13,24 +14,20 @@ extension TerminalWindowTests {
 
     @Test(arguments: PrismRead.allCases)
     func prismAdvancesWhileClipboardConsentIsPending(_ branch: PrismRead) async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let session = clipboardSession(board)
-        let app = AppFixture(clipboardProbe(branch)) { _ in session }
+        let app = AppFixture(clipboardProbe(branch, in: home)) { _ in session }
         defer { app.close() }
         let window = try #require(session.terminal.window)
-        try await waitFor("cursor reply behind OSC 52") {
-            window.attachedSheet != nil && session.terminal.string.contains("cursor-ok")
-        }
-        #expect(board.string(forType: .string) == "text")
-        #expect(session.attentionEpisodes[.resultReady] != nil)
-        if branch == .changedBoard {
-            board.clearContents()
-            try #require(board.setString("text", forType: .string))
-        }
+        try await prepareClipboardConsent(branch, session: session, in: window, home: home)
         try await answerClipboardPrompt(.read, allow: branch != .cancelled, in: window)
         if branch == .approved {
             try await waitFor("approved reply") { session.terminal.string.contains("read-ok") }
+        } else {
+            try #require(session.process.sendCount == 1 && session.process.total == 6)
         }
         #expect(session.attentionEpisodes[.resultReady] != nil)
         session.send([106])
@@ -39,9 +36,32 @@ extension TerminalWindowTests {
         try await waitFor("two edits only") { session.terminal.string.contains("edits-ok") }
     }
 
-    // The first six bytes must answer the cursor query. Only after receiving
-    // them can this fixture replace the watched image, preserving its PID.
-    private func clipboardProbe(_ branch: PrismRead) -> ShellLaunchPlan {
+    private func prepareClipboardConsent(
+        _ branch: PrismRead, session: PrismSession, in window: NSWindow, home: URL
+    ) async throws {
+        try await waitFor("cursor reply behind OSC 52") {
+            session.terminal.string.contains("cursor-ok")
+        }
+        try await waitFor("the original reader’s consent sheet") { window.attachedSheet != nil }
+        try #require(session.process.sendCount == 1 && session.process.total == 6)
+        let board = session.terminal.clipboard
+        try #require(board.string(forType: .string) == "text")
+        #expect(session.attentionEpisodes[.resultReady] != nil)
+        if branch == .changedBoard {
+            board.clearContents()
+            try #require(board.setString("text", forType: .string))
+        } else if branch == .replacedReader {
+            let job = try #require(session.process.foregroundJob())
+            let first = try #require(session.targets.snapshot())
+            try Data().write(to: home.appending(path: "replace"))
+            try await waitFor("exec while consent is pending") {
+                session.terminal.string.contains("replacement-ok") && !first.matches(job)
+            }
+            try #require(session.process.foregroundJob() == job)
+        }
+    }
+
+    private func clipboardReader(_ branch: PrismRead) -> String {
         let check = #"""
             expected=$(printf '\033]52;p;dGV4dA==\033\\')
             [ "$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)" = "$expected" ] || exit 4
@@ -52,17 +72,30 @@ extension TerminalWindowTests {
             printf edits-ok
             IFS= read -r finish
             """#
-        let reply = branch == .approved ? check : ""
-        let reader = "printf cursor-ok\n\(reply)\n\(edits)"
-        let next = branch == .replacedReader ? "exec /bin/sh -c '\(reader)'" : reader
-        return shellFixture(
+        guard branch == .replacedReader else {
+            return branch == .approved ? "\(check)\n\(edits)" : edits
+        }
+        return """
+            while [ ! -f replace ]; do /bin/sleep 0.01; done
+            exec /bin/sh -c 'printf replacement-ok
+            : > replaced
+            \(edits)'
+            """
+    }
+
+    // A cursor reply can reach the child before the main actor sees the
+    // request. The file gate orders exec without sending terminal input.
+    func clipboardProbe(_ branch: PrismRead, in home: URL) -> ShellLaunchPlan {
+        shellFixture(
             #"""
             /bin/stty raw -echo || exit 1
             printf '\033]52;c;dGV4dA==\007\033]7501;state=done\007'
             printf '\033]52;p;?\033\\\033[2;3H\033[6n'
             [ "$(/bin/dd bs=1 count=6 2>/dev/null)" = "$(printf '\033[2;3R')" ] || exit 2
-            \#(next)
-            """#)
+            printf cursor-ok
+            \#(clipboardReader(branch))
+            """#
+        ).startingIn(home.path)
     }
 
     func clipboardSession(_ board: NSPasteboard) -> PrismSession {
