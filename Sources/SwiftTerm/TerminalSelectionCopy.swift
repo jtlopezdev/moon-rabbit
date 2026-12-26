@@ -96,7 +96,9 @@ extension PrismSession: TerminalReadingSource {
         if scope == .viewport {
             return machine.captureViewport(byteLimit: byteLimit).terminalCapture
         }
-        let text = terminal.sourceText
+        // Painted substitutions occupy exactly one BMP code unit each.
+        // Check scalar boundaries without expanding the whole source.
+        let text = terminal.string
         guard
             terminal.selectedRanges.allSatisfy({ $0.rangeValue.terminalTextRange(in: text) != nil })
         else { return .partialCharacter }
@@ -110,10 +112,8 @@ extension PrismSession: TerminalEvidenceSource {
     func selectedReference() -> String? {
         let range = terminal.selectedRange()
         guard !isClosed, terminal.selectedRanges.count == 1, (10...128).contains(range.length),
-            let text = terminal.textStorage?.mutableString,
-            range.location >= 0, range.location <= text.length - range.length
+            let token = terminal.passage(in: range)?.string
         else { return nil }
-        let token = terminal.referenceText(text.substring(with: range), at: range)
         return token.utf8.count <= 128 ? token : nil
     }
 

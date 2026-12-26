@@ -94,6 +94,10 @@ extension SharingSplit {
             view.copy(nil)
             #expect(fixture.board.string(forType: .string) == query)
         }
+        let service = NSPasteboard.withUniqueName()
+        defer { service.releaseGlobally() }
+        try #require(view.writeSelection(to: service, types: view.writablePasteboardTypes))
+        #expect(service.string(forType: .string)?.utf8.elementsEqual(query.utf8) == true)
         try inspectKeptAndSharedPassage(query)
     }
 
