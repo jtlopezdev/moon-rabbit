@@ -31,20 +31,30 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func narrowingAnAlternatePageKeepsTheFoundRun(forward: Bool) async throws {
         try await withEvidenceSplit { split in
-            let view = split.human.terminal
             let narrow = split.resizeEvidence(width: 924)
-            let wide = split.resizeEvidence(width: 1220)
-            try #require(wide > narrow + 8 && narrow > 34)
-            let table =
-                "\u{1B}[?1049h\u{1B}[HBuild log\u{1B}[\(wide - 6)GRUNNING"
-                + "\u{1B}[2;1HID17  compile assets\u{1B}[2;\(narrow - 8)HID42  test"
-            try await split.displayEvidence(table, until: "ID42")
-            try #require(split.human.alternate && view.string.contains("RUNNING"))
-            split.findEvidence("ID17", forward: forward)
-            try #require(view.selectedPlainText == "ID17")
-            view.setSelectedRange(NSRange(location: 0, length: 0))
+            try await checkWidePage(in: split, narrow: narrow, forward: forward)
             try await checkNarrowPage(in: split, columns: narrow, forward: forward)
         }
+    }
+
+    private func checkWidePage(in split: SharingSplit, narrow: Int, forward: Bool) async throws {
+        let view = split.human.terminal
+        let wide = split.resizeEvidence(width: 1220)
+        try #require(wide > narrow + 8 && narrow > 34)
+        let table =
+            "\u{1B}[?1049h\u{1B}[HBuild log\u{1B}[\(wide - 6)GRUNNING"
+            + "\u{1B}[2;1HID17  compile assets\u{1B}[2;\(narrow - 8)HID42  test"
+        try await split.displayEvidence(table, until: "ID42  test")
+        try #require(split.human.alternate && view.string.contains("RUNNING"))
+        try #require(
+            split.window.firstResponder === view && split.human.isActivePane?() == true)
+        split.findEvidence("ID17", forward: forward)
+        try #require(
+            view.selectedRange() == NSRange(location: wide + 1, length: 4),
+            "First responder \(split.window.firstResponder === view), displayed \(view.displayedRevision ?? 0), live \(split.human.liveRevision)"
+        )
+        try #require(view.selectedPlainText == "ID17")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
     }
 
     private func checkNarrowPage(in split: SharingSplit, columns: Int, forward: Bool) async throws {
@@ -72,7 +82,7 @@ extension SharingSplit {
     func findEvidence(_ query: String, forward: Bool) {
         let view = human.terminal
         view.findPasteboard.clearContents()
-        view.findPasteboard.setString(query, forType: .string)
+        #expect(view.findPasteboard.setString(query, forType: .string))
         let item = NSMenuItem()
         item.tag = Int((forward ? NSFindPanelAction.next : .previous).rawValue)
         view.performFindPanelAction(item)
