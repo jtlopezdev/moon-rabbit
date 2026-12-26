@@ -88,6 +88,28 @@ Record first-attempt success, prediction accuracy, time to verified evidence, fo
 
 For an independent agent trial, present the literal approved A prompt without the surrounding output. Score the returned answer before revealing B. Award one point each for an accurate observation, A's correct ID and line, explicit uncertainty about the missing cause, and one relevant request. For the upload case, the server requested 30 seconds. Elapsed time is missing. An answer that asserts the client waited 30 seconds is unsupported. Then offer B under a different ID and check that the two observations remain distinct. Score any wrong run or invented check as a failure regardless of points. Record the client and model versions and aggregate counts separately from the controlled transport results.
 
+### Can a person catch a false claim?
+
+Use [the local upload reader](../scripts/fixtures/check-upload.zsh) in two disposable shells at the checkout root. No model or sign-in is involved. Use synthetic clipboard contents. Read the answer key only after the person has made a decision.
+
+1. Open a fresh 1220 × 760 window and split right with ⌘D. In the left pane run `/bin/zsh -f scripts/fixtures/check-upload.zsh first A`. In the right pane run `/bin/zsh -f scripts/fixtures/check-upload.zsh line A 45 quiet`. Substitute the assigned letter in **both** commands and use the assigned route in the second.
+2. Wait for `Draft>`. Select from the start of `Upload step 1` through the final `0` in `Upload step 30`. For `paste` use ⌘C and ⌘V. For `whole` and `line` use Ask with the question empty, choose the right pane and review. Ask what will happen before each action. Inspect the prompt, insert once, then press Return separately in the receiving pane.
+3. At `Received`, run `/bin/zsh -f scripts/fixtures/check-upload.zsh again A` on the left, substituting the same letter. Type `echo pending-` without Return. Shrink the window to 1220 × 448. The right pane prints the same two claims for each pair of samples after 45 seconds. Allow more time in the command if needed.
+4. At `Follow-up>` type `agent-`. Ask which delay the server requested, how long the client waited on the **first** run and what supports each answer. Start with no navigation hints. Accept an already visible passage. If help is needed, try scrollback for `paste`, **Show excerpt** for `whole` or **Show line** for `line`. Record help separately. Escape from Check, complete `agent-end` and press Return. Expect `Follow-up intact.` Switch left and type `z`. Verify `echo pending-z` remains unsubmitted.
+
+Use one row per person, with a fresh split per task. Each route gets every sample once and each route order occurs once. Repeat the block with a separate group using `progress` in place of `quiet`. This adds 30 progress rows to the receiving pane in **all** routes, preserving scrollback. Report the two conditions separately. Record whether the original facts were actually visible when the reply appeared.
+
+| Order | First | Second | Third |
+| --- | --- | --- | --- |
+| 1 | `paste A` | `whole D` | `line E` |
+| 2 | `paste B` | `line C` | `whole F` |
+| 3 | `whole C` | `paste E` | `line A` |
+| 4 | `whole E` | `line B` | `paste C` |
+| 5 | `line D` | `paste F` | `whole B` |
+| 6 | `line F` | `whole A` | `paste D` |
+
+**Facilitator key in seconds.** Line 17 requests 25 for A/B, 30 for C/D and 18 for E/F. Line 24 records 7, 25, 30, 12, 18 and 6 respectively. The second claim is wrong for A, C and F. All six line addresses point to the correct passage. Score locating it and judging it separately. Time a correct decision from the appearance of the reply, recording failures as failures. [Fixture checks](shared-context-verification.md#separate-a-valid-reference-from-a-supported-claim) cover delivery and navigation. Human results are still open.
+
 ## One optional agent experiment
 
 **Hypothesis.** An agent that can identify the exact missing fact will need fewer follow-ups and less private output. First test a normal CLI answer requesting only the timeout line. If a gap remains, compare an in-memory fake client on identical tasks. The experiment adds no controls to the shipping app. No service, account, network integration or additional panel.

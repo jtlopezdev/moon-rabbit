@@ -96,6 +96,8 @@ A useful answer would be “The miss is visible at MR7A31BFC0:1. I can't tell wh
 
 Require a concrete gain in accuracy, time, recovery or access scope. Prefer an existing action. For example, a reply pointing to line 2 after a redraw justifies local references. An always-visible agent dashboard has no role in that task.
 
+**Measure correct decisions.** A working link can point straight to evidence that contradicts the answer. The [controlled comparison](shared-context-handoff.md#can-a-person-catch-a-false-claim) tests ordinary paste, a saved passage and a single cited line with the same claims. Keep the case where the original is still visible. Separate recovery after scrolling from deciding whether the answer is true.
+
 Plain text already carries a request for one missing fact through both [loopback clients](shared-context-verification.md#hold-a-real-clients-answer-across-a-rerun). Keep the [structured request experiment](shared-context-handoff.md#one-optional-agent-experiment) deferred. The [live Codex trials](shared-context-verification.md#live-codex-retest) twice resolved the missing interval with just `12 seconds`. Test comprehension with people and citation precision with independent answers before adding instructions. A transport, background capture, remote service or general computer-control API would require separate evidence.
 
 ## Design evidence
