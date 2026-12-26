@@ -15,6 +15,8 @@ final class TerminalDraftPanel: NSScrollView {
     weak var terminal: NSView?
     private let document = DraftDocument()
     private var bar: NSView?
+    private var confirmation: Task<Void, Never>?
+    private weak var priorDraft: TerminalReading?
     private(set) var mode = DraftPaneLayout.Mode.editing
     var expanded: Bool { mode != .collapsed }
     var approval: TerminalDraftApproval?
@@ -37,6 +39,8 @@ final class TerminalDraftPanel: NSScrollView {
 
     required init?(coder: NSCoder) { nil }
 
+    deinit { confirmation?.cancel() }
+
     private var terminalHasFocus: Bool {
         guard let view = window?.firstResponder as? NSView, let terminal else { return false }
         return view === terminal || view.isDescendant(of: terminal)
@@ -47,7 +51,8 @@ final class TerminalDraftPanel: NSScrollView {
         return DraftPaneLayout(
             size: size, mode: opening ? .editing : mode,
             preview: draft?.disclosure.scroll.isHidden == false,
-            find: draft?.search.isHidden == false, multiple: sidebar.hasMultipleReadings)
+            find: draft?.search.isHidden == false,
+            selection: (draft?.excerpt.lineCount ?? 1, sidebar.hasMultipleReadings))
     }
 
     func prepareToMount() {
@@ -116,7 +121,11 @@ final class TerminalDraftPanel: NSScrollView {
         }
     }
 
+}
+
+extension TerminalDraftPanel {
     func expand() {
+        priorDraft = nil
         retireReview()
         mode = .editing
         prepareToMount()
@@ -134,14 +143,32 @@ final class TerminalDraftPanel: NSScrollView {
         if mode == .editing { showBar(editorBar()) }
     }
 
-    func collapse(_ status: String? = nil, resize: Bool = true) {
+    func collapse(_ status: String? = nil, resize: Bool = true, pasteQueued: Bool = false) {
+        priorDraft = nil
         retireReview()
         mode = .collapsed
         sidebar.isHidden = true
-        showBar(compactBar(status ?? collapsedTitle), resize: resize)
+        let label = barLabel(status ?? collapsedTitle)
+        showBar(compactBar(label), resize: resize)
+        if pasteQueued { confirmPaste(in: label) }
     }
 
-    func checkCitation() {
+    // Only the local acknowledgement expires. Do not replace the focused
+    // controls, infer submission, or watch the terminal for a response.
+    private func confirmPaste(in label: NSTextField) {
+        let resting = label.stringValue
+        label.stringValue = "Paste queued"
+        confirmation = Task { [weak label] in
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch { return }
+            guard !Task.isCancelled else { return }
+            label?.stringValue = resting
+        }
+    }
+
+    func checkCitation(from previous: TerminalReading? = nil) {
+        if mode != .checking { priorDraft = previous }
         retireReview()
         sidebar.isHidden = false
         if terminalHasFocus { window?.makeFirstResponder(sidebar.current?.textView) }
@@ -150,7 +177,19 @@ final class TerminalDraftPanel: NSScrollView {
         showBar(nil)
     }
 
+    // Checking is a visit. Only Edit Draft chooses the cited reading for
+    // editing. A closed or detached draft must never be remounted here.
+    func finishCheck() {
+        guard mode == .checking else { return }
+        if let priorDraft, priorDraft !== sidebar.current, priorDraft.sidebar === sidebar {
+            sidebar.show(priorDraft, expanding: false)
+        }
+        collapse()
+    }
+
     func showBar(_ view: NSView?, resize: Bool = true) {
+        confirmation?.cancel()
+        confirmation = nil
         bar?.removeFromSuperview()
         bar = view
         if let view {

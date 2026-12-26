@@ -57,6 +57,30 @@ extension TerminalWindowTests {
         try split.checkUndisclosed()
     }
 
+    @Test
+    func choosingAPaneDoesNotCommitMarkedQuestionText() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
+        defer { fixture.close() }
+        let split = try inputSplit(fixture, home: home)
+        try await split.begin()
+        let reader = try fixture.open("Ask About Selection…")
+        let draft = try #require(reader.sharing)
+        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        let menu = try split.menu(for: "Choose Pane")
+        let right = try #require(menu.item(withTitle: "Right pane"))
+        try checkMarkedQuestion(draft, editor: editor)
+        menu.performActionForItem(at: menu.index(of: right))
+        try #require(editor.hasMarkedText() && split.window.firstResponder === editor)
+        try #require(reader.sidebar?.recipient == nil && reader.sidebar?.panel == nil)
+        try split.checkUndisclosed()
+        editor.unmarkText()
+        await drainTerminalCallbacks()
+        try #require(reader.sidebar?.recipient == nil && draft.lastQueued == nil)
+        try split.checkUndisclosed()
+    }
+
     private func checkMarkedQuestion(_ draft: TerminalSelectionSharing, editor: NSTextView) throws {
         editor.setMarkedText(
             "ni", selectedRange: NSRange(location: 2, length: 0),

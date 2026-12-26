@@ -8,6 +8,7 @@ extension TerminalSelectionSharing {
         let edit = DraftButton(title: "Edit Draft", target: self, action: #selector(editDraft))
         let done = DraftButton(title: "Done", target: self, action: #selector(finishChecking))
         done.toolTip = "Return to the terminal (Escape)"
+        checkControls.spacing = 5
         for button in [edit, done] {
             button.controlSize = .small
             checkControls.addArrangedSubview(button)
@@ -24,6 +25,7 @@ extension TerminalSelectionSharing {
             disclosure.collapseForCheck()
         }
         choices.isHidden = checking || reader?.sidebar?.hasMultipleReadings != true
+        disclosure.placeInFooter(checking ? checkControls : nil)
         checkControls.isHidden = !checking
         composerView?.isHidden = checking
     }
@@ -47,7 +49,7 @@ extension TerminalDraftPanel {
         checkCitation()
         window?.makeFirstResponder(reader.textView)
         draft.disclosure.inspectQueued()
-        reader.reportSharingStatus("Last queued prompt")
+        reader.reportSharingStatus("Last pasted prompt", visible: "Last paste")
     }
 
     override func cancelOperation(_ sender: Any?) {

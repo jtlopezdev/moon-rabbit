@@ -57,7 +57,7 @@ extension TerminalDraftPanel {
             reading: reader, recipient: target, draft: draft, insert: insert)
         if expanded { reader.sharing?.actions.reviewing(in: self) }
         let title = keyboard && !expanded ? "\(target.position) · Space to insert" : target.position
-        showBar(compactBar(title, insert: button, keyboard: keyboard))
+        showBar(compactBar(barLabel(title), insert: button, keyboard: keyboard))
         button.panel = self
         if keyboard {
             focusForConfirmation(button, reader: reader)
@@ -80,8 +80,9 @@ extension TerminalDraftPanel {
         if let issue = action.admit(to: session) { return reject(issue) }
         sharing.recordQueued(
             action.draft,
-            message: "Paste queued. Check and submit in \(target.position.lowercased()).")
-        collapse("Paste queued")
+            message: "Paste queued. Check and submit in \(target.position.lowercased()).",
+            visible: "")
+        collapse(pasteQueued: true)
     }
 
     private func reject(_ issue: DraftInsertionIssue) {

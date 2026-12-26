@@ -39,7 +39,7 @@ extension TerminalWindowTests {
         try #require(split.window.makeFirstResponder(reader.textView))
         try pressSelectionItem("Wrap lines", in: split)
         try #require(scroll.hasHorizontalScroller)
-        let menu = try split.menu(for: "2 selected lines")
+        let menu = try split.menu(for: "2 lines")
         try #require(menu.item(withTitle: "Wrap lines")?.state == .off)
         try #require(split.window.performKeyEquivalent(with: shortcut))
         #expect(!scroll.hasHorizontalScroller && split.window.firstResponder === reader.textView)
@@ -57,7 +57,7 @@ extension TerminalWindowTests {
         try pressSelectionItem("Show in Terminal", in: split)
         try #require(split.window.firstResponder === split.human.terminal)
         try #require(split.human.terminal.accessibilitySelectedText() == SharingSplit.selected)
-        let menu = try split.menu(for: "2 selected lines")
+        let menu = try split.menu(for: "2 lines")
         let stale = try #require(menu.item(withTitle: "Copy Reference"))
         try pressSelectionItem("Close Shared Selection", in: split)
         try #require(split.fixture.app.delegate.readers.drafts.isEmpty)
@@ -66,7 +66,7 @@ extension TerminalWindowTests {
     }
 
     private func pressSelectionItem(_ title: String, in split: SharingSplit) throws {
-        let menu = try split.menu(for: "2 selected lines")
+        let menu = try split.menu(for: "2 lines")
         let item = try #require(menu.item(withTitle: title))
         try #require(item.isEnabled)
         menu.performActionForItem(at: menu.index(of: item))

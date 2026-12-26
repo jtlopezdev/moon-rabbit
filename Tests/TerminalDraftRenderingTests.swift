@@ -5,6 +5,7 @@ import AppKit
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -26,7 +27,7 @@ extension TerminalWindowTests {
         try captureReview(window, name: "paired-prompt")
         try #require(!draft.disclosure.scroll.isHidden)
         try split.checkUndisclosed()
-        try checkCompactControls(split, draft: draft)
+        try await checkCompactControls(split, draft: draft)
     }
 
     private func comparePaneSizes(_ split: SharingSplit) throws {
@@ -102,7 +103,7 @@ extension TerminalWindowTests {
         root.layoutSubtreeIfNeeded()
         root.displayIfNeeded()
         for title in [
-            "Review Draft", "Copy for Agent", "Right pane", "3 selected lines", "Show Terminal",
+            "Review Draft", "Copy for Agent", "Right pane", "3 lines", "Show Terminal",
         ] {
             let control = try split.control(title)
             try expectDraftTarget(control, in: root)
@@ -111,9 +112,14 @@ extension TerminalWindowTests {
             let control = try split.control(title)
             try checkSharedInk(control.convert(control.bounds, to: root), in: root)
         }
+        let collapse = try split.control("Show Terminal")
+        try #require(collapse.imagePosition != .imageOnly)
+        try #require(collapse.visibleRect.width >= collapse.intrinsicContentSize.width)
+        try checkSharedInk(collapse.convert(collapse.bounds, to: root), in: root)
     }
 
-    private func checkCompactControls(_ split: SharingSplit, draft: TerminalSelectionSharing) throws
+    private func checkCompactControls(_ split: SharingSplit, draft: TerminalSelectionSharing)
+        async throws
     {
         let root = try #require(split.window.contentView)
         let button = try split.review()
@@ -128,6 +134,29 @@ extension TerminalWindowTests {
         try expectDraftTarget(split.control("Show Draft"), in: root)
         try #require(draft.lastQueued?.prompt == draft.prompt)
         try captureReview(split.window, name: "paired-receipt")
+        try await checkRestingReceipt(in: split, root: root)
+    }
+
+    private func checkRestingReceipt(in split: SharingSplit, root: NSView) async throws {
+        let panel = try #require(split.window.sharingSidebar?.panel)
+        let receipt = try split.control("Last paste")
+        try expectDraftTarget(receipt, in: root)
+        try #require(receipt.accessibilityHelp()?.contains("without Return") == true)
+        try #require(textValues(in: panel).contains("Paste queued"))
+        try #require(split.window.makeFirstResponder(receipt))
+        try #require(split.window.firstResponder === receipt)
+        await drainTerminalCallbacks()
+        try #require(split.window.firstResponder === receipt)
+        try await waitFor("only the local confirmation to clear") {
+            !textValues(in: panel).contains("Paste queued")
+        }
+        try #require(split.window.firstResponder === receipt)
+        let remaining = try split.control("Last paste")
+        try #require(remaining === receipt && panel.mode == .collapsed)
+        try captureReview(split.window, name: "paired-resting")
+        try #require(receipt.accessibilityPerformPress())
+        try #require(panel.mode == .checking && split.recipient.process.sendCount == 1)
+        try #require(split.fixture.board.changeCount == split.changes)
     }
 
     private func expectDraftTarget(_ button: NSButton, in root: NSView) throws {
@@ -137,7 +166,7 @@ extension TerminalWindowTests {
         #expect(hit === button)
         #expect(button.visibleRect.contains(point))
         let labels = [
-            "Right pane": "Draft destination", "3 selected lines": "Selection actions",
+            "Right pane": "Draft destination", "3 lines": "Selection actions",
             "Review Draft": "Review Draft in Right Pane",
         ]
         let label = labels[button.title] ?? button.title

@@ -83,7 +83,7 @@ struct SharingRerun {
         draft.question.selectText(nil)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
         editor.insertText("Edited after submission", replacementRange: editor.selectedRange())
-        let history = try #require(alertButton("Last queued", in: first.view))
+        let history = try #require(alertButton("Last paste", in: first.view))
         try #require(!history.isHiddenOrHasHiddenAncestor)
         history.performClick(nil)
         let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
@@ -117,7 +117,7 @@ extension SharingRerun {
         let collapse = try #require(alertButton("Show Terminal", in: panel))
         collapse.performClick(nil)
         try #require(!panel.expanded && pane.window?.firstResponder === pane)
-        try #require(textValues(in: panel).contains("Did it recover?"))
+        try #require(textValues(in: panel).contains("Draft · Did it recover?"))
         let show = try #require(alertButton("Show Draft", in: panel))
         try #require(!show.isHiddenOrHasHiddenAncestor)
         show.performClick(nil)
@@ -132,6 +132,8 @@ extension SharingRerun {
     private func inspectQueued(beside pane: PrismTerminalView) throws {
         let draft = try #require(first.sharing)
         if let panel = first.sidebar?.panel {
+            try #require(first.status.stringValue == "Line 2")
+            try #require(first.status.accessibilityLabel() == "Showing line 2")
             try #require(panel.mode == .checking && !pane.isHiddenOrHasHiddenAncestor)
             try #require(draft.question.isHiddenOrHasHiddenAncestor)
             try #require(draft.disclosure.scroll.isHidden && draft.choices.isHidden)
@@ -139,8 +141,10 @@ extension SharingRerun {
             try #require(
                 alertButton("Review Draft", in: panel)?.isHiddenOrHasHiddenAncestor != false)
             try #require(alertButton("Edit Draft", in: panel)?.isHiddenOrHasHiddenAncestor == false)
+        } else {
+            try #require(first.status.stringValue == "Showing line 2")
         }
-        let history = try #require(alertButton("Last queued", in: first.view))
+        let history = try #require(alertButton("Last paste", in: first.view))
         try #require(!history.isHiddenOrHasHiddenAncestor)
         history.performClick(nil)
         let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
@@ -163,11 +167,18 @@ extension SharingRerun {
         pane.setSelectedRange(range)
         try app.pressSelectionButton("Show line 2", in: window)
         try #require(first.textView.accessibilitySelectedText() == "retry later")
-        try #require(first.status.stringValue == "Showing line 2")
         try verifyReadings()
         try inspectQueued(beside: pane)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
         try #require(window.firstResponder === pane)
+        try closeAfterCheck(in: window, pane: pane)
+    }
+
+    private func closeAfterCheck(in window: NSWindow, pane: PrismTerminalView) throws {
+        let id = queued.excerpt.id
+        if let panel = later.sidebar?.panel {
+            try #require(panel.sidebar.current === later && panel.approval == nil)
+        }
         first.close()
         try #require(app.delegate.readers.resolve("\(id):2") == nil)
         try #require(app.delegate.readers.drafts == [later] && later.sharing?.lastQueued == nil)

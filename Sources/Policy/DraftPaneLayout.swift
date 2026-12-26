@@ -11,10 +11,10 @@ struct DraftPaneLayout {
 
         var barHeight: CGFloat { self == .checking ? 0 : DraftPaneLayout.bar }
 
-        func preferredHeight(multiple: Bool) -> CGFloat {
+        func preferredHeight(selection: (lines: Int, multiple: Bool)) -> CGFloat {
             switch self {
-            case .editing: 306 + (multiple ? 24 : 0)
-            case .checking: 152
+            case .editing: 306 + (selection.multiple ? 24 : 0)
+            case .checking: selection.lines <= 2 ? 104 : 152
             case .collapsed: DraftPaneLayout.bar
             }
         }
@@ -26,9 +26,13 @@ struct DraftPaneLayout {
     let document: CGSize
     let showsTerminal: Bool
 
-    init(size: CGSize, mode: Mode, preview: Bool, find: Bool, multiple: Bool = false) {
+    init(
+        size: CGSize, mode: Mode, preview: Bool, find: Bool,
+        selection: (lines: Int, multiple: Bool) = (1, false)
+    ) {
         let extra: CGFloat = (preview ? Self.previewHeight : 0) + (find ? 32 : 0)
-        let preferred = mode.preferredHeight(multiple: multiple) + (mode == .collapsed ? 0 : extra)
+        let preferred =
+            mode.preferredHeight(selection: selection) + (mode == .collapsed ? 0 : extra)
         // Aim for five rows plus insets while drafting. A short split can
         // still show the response beside a line check in two or three rows.
         let minimum: CGFloat = mode == .checking ? 60 : 112

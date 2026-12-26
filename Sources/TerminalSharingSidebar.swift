@@ -118,6 +118,7 @@ final class TerminalSharingSidebar: NSView {
         guard let draft = reader.sharing,
             let index = readings.firstIndex(of: reader)
         else { return }
+        let previous = current
         if current !== reader {
             if focused != nil { returnToTerminal() }
             current?.sharing?.choices.removeAllItems()
@@ -128,13 +129,14 @@ final class TerminalSharingSidebar: NSView {
             pin(reader.view, to: self)
         }
         if checking {
-            panel?.checkCitation()
+            panel?.checkCitation(from: previous)
         } else if expanding {
             panel?.expand()
         }
         draft.choices.removeAllItems()
         draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
         draft.choices.selectItem(at: index)
+        draft.showChoiceNumber(index + 1)
         draft.choices.isHidden = !hasMultipleReadings || panel?.mode == .checking
         window?.contentView?.layoutSubtreeIfNeeded()
     }

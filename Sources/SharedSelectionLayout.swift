@@ -28,6 +28,16 @@ extension TerminalSelectionSharing {
         choices.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
+    func showChoiceNumber(_ position: Int) {
+        // Keep the full, disambiguated menu titles without repeating the
+        // question and identifier above the field while the person types.
+        guard let cell = choices.cell as? NSPopUpButtonCell else { return }
+        let label = "Draft \(position) of \(choices.numberOfItems)"
+        cell.usesItemFromMenu = false
+        cell.menuItem = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+        choices.setAccessibilityValue(label)
+    }
+
     private func icon(_ name: String, label: String, action: Selector) -> NSButton {
         let button = NSButton(title: label, target: self, action: action)
         button.isBordered = false
@@ -123,6 +133,8 @@ extension TerminalSelectionSharing {
         reader.status.font = .systemFont(ofSize: 12)
         reader.status.textColor = Style.ink
         reader.status.backgroundColor = Style.panel
+        reader.status.lineBreakMode = .byTruncatingTail
+        reader.status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         configureCheckControls()
         return Style.row([privacy, reader.status, NSView(), checkControls], height: 34)
     }

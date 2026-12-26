@@ -35,15 +35,6 @@ enum SharedSelectionStyle {
         return field
     }
 
-    static func symbol(_ name: String, color: NSColor = muted) -> NSImageView {
-        let view = NSImageView()
-        view.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-        view.symbolConfiguration = .init(pointSize: 13, weight: .medium)
-        view.contentTintColor = color
-        view.setAccessibilityElement(false)
-        return view
-    }
-
     static func row(_ views: [NSView], height: CGFloat) -> NSStackView {
         let row = NSStackView(views: views)
         row.spacing = 7

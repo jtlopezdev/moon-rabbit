@@ -141,7 +141,7 @@ struct AgentSharedSelection {
         try #require(insert.accessibilityPerformPress())
         insert.performClick(nil)
         try checkSinglePaste()
-        try #require(reader.status.stringValue.hasPrefix("Paste queued"))
+        try #require(reader.status.accessibilityLabel()?.hasPrefix("Paste queued") == true)
         try #require(alertButton("Show Draft", in: panel) != nil)
         try #require(window.firstResponder === pane && !pane.isHidden)
     }

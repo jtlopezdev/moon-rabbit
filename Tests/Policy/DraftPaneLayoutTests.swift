@@ -14,7 +14,7 @@ struct DraftPaneLayoutTests {
         #expect(editor.height == 306 && editor.showsTerminal)
         let multiple = DraftPaneLayout(
             size: CGSize(width: 355, height: 442), mode: .editing, preview: false, find: false,
-            multiple: true)
+            selection: (2, true))
         #expect(multiple.height == 330 && multiple.showsTerminal)
     }
 
@@ -22,13 +22,18 @@ struct DraftPaneLayoutTests {
     func checkingLetsTheAnswerStayVisibleInEitherSplit() {
         let lower = DraftPaneLayout(
             size: CGSize(width: 720, height: 212), mode: .checking, preview: false, find: false,
-            multiple: true)
+            selection: (3, true))
         #expect(lower.showsTerminal && lower.height == 152)
         let right = DraftPaneLayout(
             size: CGSize(width: 350, height: 450), mode: .checking, preview: true, find: false)
-        #expect(right.showsTerminal && right.height == 320)
+        #expect(right.showsTerminal && right.height == 272)
+        let short = DraftPaneLayout(
+            size: CGSize(width: 350, height: 164), mode: .checking, preview: false, find: false,
+            selection: (2, true))
+        #expect(short.showsTerminal && short.height == 104)
         let tiny = DraftPaneLayout(
-            size: CGSize(width: 123, height: 211), mode: .checking, preview: false, find: false)
+            size: CGSize(width: 123, height: 211), mode: .checking, preview: false, find: false,
+            selection: (3, false))
         #expect(!tiny.showsTerminal && tiny.height == 211)
         #expect(DraftPaneLayout.Mode.checking.barHeight == 0)
         #expect(DraftPaneLayout.Mode.editing.barHeight == 40)

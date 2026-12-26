@@ -9,29 +9,28 @@ extension TerminalDraftPanel {
     func editorBar() -> NSView {
         var items = sidebar.headerControls()
         let hide = button("Show Terminal", #selector(showTerminal))
-        hide.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: nil)
-        hide.imagePosition = .imageOnly
-        hide.toolTip = hide.title
-        hide.setAccessibilityLabel(hide.title)
-        hide.widthAnchor.constraint(equalToConstant: 25).isActive = true
+        hide.toolTip = "Return to the receiving pane without sending the draft"
         items.append(hide)
         return surface(items)
     }
 
     var collapsedTitle: String {
+        guard let recipient = sidebar.recipient else { return "Disconnected" }
         if sidebar.hasMultipleReadings, let draft = sidebar.current?.sharing {
-            return draft.excerpt.draftHint(question: draft.question.stringValue)
+            let hint = draft.excerpt.draftHint(question: draft.question.stringValue)
+            return "Draft · \(hint)"
         }
-        return sidebar.recipient?.position ?? "Disconnected"
+        return sidebar.current?.sharing?.lastQueued == nil ? recipient.position : ""
     }
 
-    func compactBar(_ title: String, insert: NSButton? = nil, keyboard: Bool = false) -> NSView {
+    func compactBar(_ title: NSTextField, insert: NSButton? = nil, keyboard: Bool = false) -> NSView
+    {
         let show = button("Show Draft", #selector(showDraft))
         show.toolTip = "Reopen the current draft"
-        var items: [NSView] = [label(title), NSView()]
+        var items: [NSView] = [title, NSView()]
         if !expanded && !keyboard {
             if insert == nil, sidebar.current?.sharing?.lastQueued != nil {
-                items.append(button("Last queued", #selector(inspectLastQueued(_:))))
+                items.append(receiptButton())
             }
             items.append(show)
         }
@@ -51,13 +50,21 @@ extension TerminalDraftPanel {
         return surface(items)
     }
 
+    private func receiptButton() -> NSButton {
+        let receipt = button("Last paste", #selector(inspectLastQueued(_:)))
+        let help = SharedPromptPreview.lastPasteHelp
+        receipt.setAccessibilityHelp(help)
+        receipt.toolTip = help
+        return receipt
+    }
+
     private func surface(_ items: [NSView]) -> NSView {
         let row = Style.row(items, height: DraftPaneLayout.bar)
         row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
         return Style.surface(Style.paper, containing: row)
     }
 
-    private func label(_ title: String) -> NSTextField {
+    func barLabel(_ title: String) -> NSTextField {
         let field = Style.label(title, size: 13, color: Style.ink, weight: .semibold)
         field.lineBreakMode = .byTruncatingTail
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -120,11 +127,42 @@ extension TerminalSharingSidebar: NSMenuDelegate {
     }
 
     @objc private func change(_ item: NSMenuItem) {
-        guard let pairing, pairing.canAct,
+        guard let window, let pairing, pairing.canAct, let draft = current?.sharing,
+            !draft.isComposing,
             let choice = item.representedObject as? Change, choice.generation == pairing.generation,
-            choice.destination.isCurrent, let pane = choice.destination.pane,
-            window?.makeFirstResponder(pane.view) == true
+            choice.destination.isCurrent, let pane = choice.destination.pane
         else { return }
+        // The destination needs focus for validation. A remount detaches the
+        // field editor, so save its range before moving through the terminal.
+        let restore = draft.focusAfterPairing(in: window)
+        guard window.makeFirstResponder(pane.view) else { return }
         pairing.choose(choice.destination)
+        guard pairing.recipient === choice.destination, pairing.canAct,
+            draft.reader?.sidebar?.current?.sharing === draft
+        else { return }
+        restore()
+    }
+}
+
+extension TerminalSelectionSharing {
+    fileprivate func focusAfterPairing(in window: NSWindow) -> () -> Void {
+        guard let editor = question.currentEditor(), window.firstResponder === editor else {
+            let prior = window.firstResponder as? NSView
+            return {
+                guard let prior, prior.window === window, !prior.isHiddenOrHasHiddenAncestor else {
+                    return
+                }
+                window.makeFirstResponder(prior)
+            }
+        }
+        let selection = editor.selectedRange
+        let value = editor.string
+        return { [question] in
+            guard question.window === window, !question.isHiddenOrHasHiddenAncestor,
+                question.stringValue.utf8.elementsEqual(value.utf8),
+                window.makeFirstResponder(question)
+            else { return }
+            question.currentEditor()?.selectedRange = selection
+        }
     }
 }

@@ -33,7 +33,7 @@ final class KeptTextView: NSTextView {
     override func cancelOperation(_ sender: Any?) {
         let restore = returnFromCitation
         returnFromCitation = nil
-        if let panel = reader?.sidebar?.panel, panel.mode == .checking { panel.collapse() }
+        reader?.sidebar?.panel?.finishCheck()
         if restore?() == true { return }
         guard let sidebar = reader?.sidebar else { return super.cancelOperation(sender) }
         sidebar.returnToTerminal()

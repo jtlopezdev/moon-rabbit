@@ -35,7 +35,7 @@ extension TerminalAccessibilityAuditTests {
         app.typeText("Later")
         for _ in 0..<4 { app.typeKey(.tab, modifierFlags: []) }
         app.typeKey(.space, modifierFlags: [])
-        let earlier = app.textViews["Last queued prompt"]
+        let earlier = app.textViews["Last pasted prompt"]
         XCTAssertTrue(earlier.waitForExistence(timeout: 5))
         XCTAssertEqual(earlier.value as? String, approved)
         XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Later")
@@ -104,8 +104,11 @@ extension TerminalAccessibilityAuditTests {
         try chooseTheRightPane(in: app)
         XCTAssertEqual(app.windows["Accessibility fixture"].frame.size, size)
         XCTAssertEqual(question.value as? String, "Why?")
-        XCTAssertEqual(app.textViews["Shared selection"].value as? String, "cache miss")
-        XCTAssertEqual(app.textViews.matching(identifier: "Terminal").count, 2)
+        app.typeText("x")
+        XCTAssertEqual(question.value as? String, "Why?x")
+        XCTAssertFalse(app.buttons["Insert Draft"].exists)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Insert Draft"].waitForExistence(timeout: 5))
         XCTAssertEqual(board.changeCount, before)
         try audit(app)
     }
@@ -127,10 +130,14 @@ extension TerminalAccessibilityAuditTests {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertEqual(field.value as? String, "Why?")
         try audit(app)
+        field.click()
+        app.typeKey(.rightArrow, modifierFlags: .command)
         destination.click()
         XCTAssertFalse(app.menuItems["Disconnect"].exists)
         app.menuItems["Right pane"].click()
         XCTAssertTrue(review.waitForExistence(timeout: 5) && review.isHittable)
+        XCTAssertEqual(app.textViews["Shared selection"].value as? String, "cache miss")
+        XCTAssertEqual(app.textViews.matching(identifier: "Terminal").count, 2)
         XCTAssertFalse(insert.exists)
         XCTAssertTrue(app.buttons["Copy for Agent"].isHittable)
     }

@@ -8,6 +8,7 @@ import AppKit
 @MainActor
 final class SharedPromptPreview: NSObject {
     typealias Style = SharedSelectionStyle
+    static let lastPasteHelp = "Inspect the exact prompt last queued from this draft without Return"
     weak var reader: TerminalReading? {
         didSet { text.excerpt = reader?.textView }
     }
@@ -15,6 +16,8 @@ final class SharedPromptPreview: NSObject {
     private let text = SharedPromptText(usingTextLayoutManager: true)
     private let disclosure = SharingButton()
     private let history = SharingButton()
+    private weak var headerRow: NSStackView?
+    private weak var headerSurface: NSView?
     var buttons: [NSButton] { [disclosure, history] }
     private(set) var showingQueued = false
     private let height: CGFloat = 108
@@ -46,27 +49,64 @@ final class SharedPromptPreview: NSObject {
     }
 
     func header() -> NSView {
-        disclosure.title = "Exact prompt"
-        disclosure.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
-        disclosure.imagePosition = .imageLeading
+        labelDisclosure()
+        setChevron(expanded: false)
         disclosure.contentTintColor = Style.ink
-        disclosure.isBordered = false
-        disclosure.setAccessibilityLabel(disclosure.title)
         disclosure.target = self
         disclosure.action = #selector(toggle)
-        disclosure.toolTip = "Show the exact text Moon Rabbit copies or inserts"
         disclosure.setAccessibilityExpanded(false)
-        history.title = "Last queued"
+        history.title = "Last paste"
         history.controlSize = .small
-        history.toolTip = "Inspect the last paste queued from this draft"
+        history.toolTip = Self.lastPasteHelp
+        history.setAccessibilityHelp(Self.lastPasteHelp)
         history.target = self
         history.action = #selector(switchVersion)
         history.isHidden = true
         let row = Style.row([disclosure, NSView(), history], height: 36)
-        return Style.surface(Style.panel, containing: row)
+        let surface = Style.surface(Style.panel, containing: row)
+        headerRow = row
+        headerSurface = surface
+        return surface
+    }
+
+    // Checking keeps the original disclosure in the same row as Edit and
+    // Done. Prefer what actually left if the question has since changed.
+    func placeInFooter(_ controls: NSStackView?) {
+        guard let row = controls ?? headerRow, disclosure.superview !== row else { return }
+        disclosure.removeFromSuperview()
+        row.insertArrangedSubview(disclosure, at: 0)
+        headerSurface?.isHidden = controls != nil
+        setChevron(expanded: !scroll.isHidden)
+        disclosure.cell?.wraps = false
+        disclosure.setContentCompressionResistancePriority(.required, for: .horizontal)
+        labelDisclosure()
+    }
+
+    private var inFooter: Bool { headerSurface?.isHidden == true }
+
+    private func setChevron(expanded: Bool) {
+        let symbol = expanded ? "chevron.down" : "chevron.right"
+        disclosure.image =
+            inFooter ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        disclosure.imagePosition = inFooter ? .noImage : .imageLeading
+        disclosure.controlSize = inFooter ? .small : .regular
+        disclosure.isBordered = inFooter
+    }
+
+    private func labelDisclosure() {
+        let last = showingQueued || (inFooter && !history.isHidden)
+        let prompt = inFooter ? "Prompt" : "Exact prompt"
+        disclosure.title = last ? "Last paste" : prompt
+        disclosure.setAccessibilityLabel(last ? "Last paste" : "Exact prompt")
+        disclosure.toolTip =
+            last
+            ? Self.lastPasteHelp
+            : "Show the exact text Moon Rabbit copies or inserts"
+        disclosure.setAccessibilityHelp(disclosure.toolTip)
     }
 
     @objc private func toggle() {
+        if inFooter, scroll.isHidden { return inspectQueued() }
         if showingQueued { selectVersion(queued: false) }
         setExpanded(scroll.isHidden)
     }
@@ -83,6 +123,8 @@ final class SharedPromptPreview: NSObject {
         }
         if expanding {
             reader.sidebar?.panel?.beginInspection()
+            let last = showingQueued || (inFooter && sharing.lastQueued != nil)
+            text.setAccessibilityLabel(last ? "Last pasted prompt" : "Exact prompt for agent")
             let value = showingQueued ? sharing.lastQueued ?? sharing.snapshot : sharing.snapshot
             text.string = value.prompt
             prefixLength = SharedExcerpt.questionPrefix(value.question).utf16.count
@@ -92,9 +134,7 @@ final class SharedPromptPreview: NSObject {
             text.string = ""
         }
         disclosure.setAccessibilityExpanded(expanding)
-        disclosure.image = NSImage(
-            systemSymbolName: expanding ? "chevron.down" : "chevron.right",
-            accessibilityDescription: nil)
+        setChevron(expanded: expanding)
         scroll.isHidden = !expanding
         guard resizeHost else { return }
         if reader.sidebar != nil {
@@ -170,12 +210,12 @@ extension SharedPromptPreview {
 
     private func selectVersion(queued: Bool) {
         showingQueued = queued
-        disclosure.title = queued ? "Last queued" : "Exact prompt"
-        disclosure.setAccessibilityLabel(disclosure.title)
-        history.title = queued ? "Show current" : "Last queued"
+        labelDisclosure()
+        history.title = queued ? "Show current" : "Last paste"
         history.toolTip =
-            queued ? "Return to this draft" : "Inspect the last paste queued from this draft"
-        text.setAccessibilityLabel(queued ? "Last queued prompt" : "Exact prompt for agent")
+            queued ? "Return to this draft" : Self.lastPasteHelp
+        history.setAccessibilityHelp(history.toolTip)
+        text.setAccessibilityLabel(queued ? "Last pasted prompt" : "Exact prompt for agent")
         if reader?.sidebar?.panel?.mode != .checking {
             reader?.reportSharingStatus(queued ? "Last paste. Copy uses the current draft." : "")
         }

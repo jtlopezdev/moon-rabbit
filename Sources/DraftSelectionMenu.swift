@@ -11,7 +11,7 @@ extension TerminalSelectionSharing: NSMenuDelegate {
         control.controlSize = .small
         control.isBordered = false
         control.font = .systemFont(ofSize: 13, weight: .semibold)
-        control.addItem(withTitle: label)
+        control.addItem(withTitle: excerpt.lineCount == 1 ? "1 line" : "\(excerpt.lineCount) lines")
         control.menu?.delegate = self
         control.setAccessibilityLabel("Selection actions")
         control.setAccessibilityValue(label)

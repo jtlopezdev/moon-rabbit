@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -23,6 +24,7 @@ extension TerminalWindowTests {
         let draft = try split.ask()
         let prompt = draft.prompt
         try chooseFromDraft(in: split, draft: draft, direction: direction)
+        try #require(split.window.firstResponder === split.human.view)
         try #require(split.controller.draftPairing?.recipient?.pane?.session === split.recipient)
         try #require(split.window.frame == frame)
         try #require(split.window.sharingSidebar?.panel != nil)
@@ -32,6 +34,52 @@ extension TerminalWindowTests {
         try #require(try split.control("Copy for Agent").isEnabled)
         try split.checkUndisclosed()
         try #require(split.human.process.sendCount == 1)
+    }
+
+    enum QuestionEdit: CaseIterable { case blank, caret, selection }
+
+    @Test(arguments: QuestionEdit.allCases)
+    func choosingADestinationKeepsTheActiveQuestionAndSelection(edit: QuestionEdit) async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
+        defer { fixture.close() }
+        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
+        try await split.begin()
+        let reader = try fixture.open("Ask About Selection…")
+        let draft = try #require(reader.sharing)
+        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        if edit != .blank {
+            editor.insertText("A🐇 B?", replacementRange: editor.selectedRange())
+            editor.setSelectedRange(NSRange(location: 4, length: edit == .caret ? 0 : 1))
+        }
+        let selection = editor.selectedRange()
+        try chooseFromDraft(in: split, draft: draft, direction: .right)
+        try #require(split.window.sharingSidebar?.panel?.approval == nil)
+        let focused = try #require(draft.question.currentEditor() as? NSTextView)
+        try #require(
+            split.window.firstResponder === focused && focused.selectedRange() == selection)
+        try continueQuestion(edit, in: split, editor: focused, draft: draft)
+    }
+
+    private func continueQuestion(
+        _ edit: QuestionEdit, in split: SharingSplit, editor: NSTextView,
+        draft: TerminalSelectionSharing
+    ) throws {
+        let expected: String =
+            switch edit {
+            case .blank: "x"
+            case .caret: "A🐇 xB?"
+            case .selection: "A🐇 x?"
+            }
+        try split.fixture.app.type("x", keyCode: UInt16(kVK_ANSI_X), in: editor)
+        try #require(draft.question.stringValue == expected)
+        try split.checkUndisclosed()
+        try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        let insert = try split.control("Insert Draft")
+        try #require(split.window.firstResponder === insert)
+        try split.checkUndisclosed()
     }
 
     private func chooseFromDraft(

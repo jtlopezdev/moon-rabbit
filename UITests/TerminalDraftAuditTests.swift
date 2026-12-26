@@ -19,7 +19,8 @@ extension TerminalAccessibilityAuditTests {
         try insertPairedDraft(in: app)
         XCTAssertEqual(board.changeCount, before)
         try redrawAndRelease(in: app, gate: gate)
-        try followLateAnswer(in: app, prompt: prompt)
+        try followLateAnswer(in: app, prompt: prompt, gate: gate)
+        XCTAssertTrue(app.staticTexts["Draft · Did B recover?"].waitForExistence(timeout: 5))
         XCTAssertEqual(board.changeCount, before)
         app.typeText("end\n")
         expectTerminalOutput("command agent-end", in: app)
@@ -125,7 +126,7 @@ extension TerminalAccessibilityAuditTests {
         app.typeText("Did B recover")
         let question = app.textFields["Question for agent"]
         XCTAssertEqual(question.value as? String, "Did B recover")
-        try Data().write(to: gate, options: .atomic)
+        try Data("hold".utf8).write(to: gate, options: .atomic)
         expectTerminalOutput("timeout line", in: app)
         app.typeText("?")
         XCTAssertEqual(question.value as? String, "Did B recover?")
@@ -139,22 +140,25 @@ extension TerminalAccessibilityAuditTests {
         expectTerminalOutput("timeout line", in: app)
         let draft = app.buttons["Show Draft"]
         XCTAssertTrue(draft.isHittable)
-        XCTAssertTrue(app.staticTexts["Did B recover?"].exists)
-        XCTAssertFalse(app.buttons["Last queued"].exists || app.buttons["Show Evidence"].exists)
+        XCTAssertTrue(app.staticTexts["Draft · Did B recover?"].exists)
+        XCTAssertFalse(app.buttons["Last paste"].exists || app.buttons["Show Evidence"].exists)
         draft.click()
         XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Did B recover?")
         XCTAssertEqual(app.textViews["Shared selection"].value as? String, "retry succeeded")
-        XCTAssertFalse(app.buttons["Insert Draft"].exists || app.buttons["Last queued"].exists)
+        XCTAssertFalse(app.buttons["Insert Draft"].exists || app.buttons["Last paste"].exists)
         try audit(app)
         terminal.click()
     }
 
     @MainActor
-    private func followLateAnswer(in app: XCUIApplication, prompt: String) throws {
+    private func followLateAnswer(in app: XCUIApplication, prompt: String, gate: URL) throws {
         let id = try XCTUnwrap(prompt.range(of: #"MR[0-9A-F]{8}"#, options: .regularExpression))
         selectSharedText("(\(prompt[id]):2).", in: app)
         let show = app.buttons["Show line 2"]
         XCTAssertTrue(show.waitForExistence(timeout: 5) && show.isHittable)
+        try Data().write(to: gate, options: .atomic)
+        expectTerminalOutput("Working 35", in: app)
+        XCTAssertTrue(show.isHittable)
         show.click()
         XCTAssertTrue(app.staticTexts["Showing line 2"].waitForExistence(timeout: 5))
         XCTAssertEqual(
@@ -164,10 +168,10 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertFalse(app.buttons["Review Draft in Right Pane"].exists)
         XCTAssertFalse(app.textFields["Question for agent"].exists)
         expectTerminalOutput("timeout line", in: app)
-        let history = app.buttons["Last queued"]
+        let history = app.buttons["Last paste"]
         XCTAssertTrue(history.isHittable)
         history.click()
-        let queued = app.textViews["Last queued prompt"]
+        let queued = app.textViews["Last pasted prompt"]
         XCTAssertTrue(queued.waitForExistence(timeout: 5))
         XCTAssertEqual(queued.value as? String, prompt)
         try audit(app)
@@ -196,6 +200,18 @@ extension TerminalAccessibilityAuditTests {
         """#
     }
 
+    private var footerUpdates: String {
+        #"""
+                if [[ -s $1 ]]; then
+                    while [[ -s $1 ]]; do /bin/sleep 0.02; done
+                    for tick in {1..35}; do
+                        printf '\rWorking %s' "$tick"
+                        /bin/sleep 0.015
+                    done
+                fi
+        """#
+    }
+
     func pairedReader(_ gate: URL) -> String {
         #"""
         reader=$(/bin/cat <<'SCRIPT'
@@ -211,6 +227,7 @@ extension TerminalAccessibilityAuditTests {
                 printf 'submitted 1\r\n'
                 while [[ ! -e $1 ]]; do /bin/sleep 0.02; done
                 printf 'Cache miss %s:1\r\nRetry (%s:2).\r\nShare the timeout line?\r\n' "$id" "$id"
+                \#(footerUpdates)
             else
                 printf 'command %s\r\n' "$input"
             fi

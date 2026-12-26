@@ -66,8 +66,25 @@ extension TerminalWindowTests {
         try #require(review.accessibilityPerformPress())
         let insert = try split.control("Insert Draft")
         try #require(split.window.firstResponder === insert)
+        try holdSpaceAcrossReview(in: split)
         try split.checkUndisclosed()
         return insert
+    }
+
+    private func holdSpaceAcrossReview(in split: SharingSplit) throws {
+        let window = split.window
+        let key = UInt16(kVK_Space)
+        let repeatDown = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: " ",
+                charactersIgnoringModifiers: " ", isARepeat: true, keyCode: key))
+        let up = try split.fixture.app.keyEvent(
+            " ", keyCode: key, in: window, modifiers: [], eventType: .keyUp)
+        split.fixture.app.application.postEvent(up, atStart: true)
+        window.sendEvent(repeatDown)
+        try #require(split.recipient.process.sendCount == 0)
+        try #require(window.firstResponder === window.sharingSidebar?.panel?.insertButton)
     }
 
     @Test
@@ -87,7 +104,7 @@ extension TerminalWindowTests {
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
         editor.insertText("Current", replacementRange: editor.selectedRange())
         try tabThroughControls(in: split, startingAt: editor)
-        let history = try split.control("Last queued")
+        let history = try split.control("Last paste")
         try #require(history.accessibilityPerformPress())
         let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
         try #require(text.string == first && draft.disclosure.showingQueued)
@@ -98,7 +115,7 @@ extension TerminalWindowTests {
     private func tabThroughControls(in split: SharingSplit, startingAt editor: NSTextView) throws {
         let window = split.window
         var current: NSView = editor
-        for label in ["Review Draft", "Copy for Agent", "Exact prompt", "Last queued"] {
+        for label in ["Review Draft", "Copy for Agent", "Exact prompt", "Last paste"] {
             try split.fixture.app.type("\t", keyCode: UInt16(kVK_Tab), in: current)
             let button = try split.control(label)
             try #require(window.firstResponder === button, "Expected \(label)")
@@ -158,7 +175,7 @@ extension TerminalWindowTests {
         try split.review().performClick(nil)
         let paste = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
         try await verifyPastedBytes(paste, at: split.bytes)
-        try #require(try split.control("Last queued").accessibilityPerformPress())
+        try #require(try split.control("Last paste").accessibilityPerformPress())
         let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
         try #require(text.string == draft.prompt && !text.isHiddenOrHasHiddenAncestor)
         try #require(split.window.makeFirstResponder(text))
@@ -186,7 +203,7 @@ extension TerminalWindowTests {
         try await verifyPastedBytes(expected, at: split.bytes)
         let panel = try #require(split.window.sharingSidebar?.panel)
         for route in CheckExit.allCases {
-            try #require(try split.control("Last queued").accessibilityPerformPress())
+            try #require(try split.control("Last paste").accessibilityPerformPress())
             try #require(panel.mode == .checking && draft.question.isHiddenOrHasHiddenAncestor)
             try finishCheck(via: route, in: split, panel: panel)
             try #require(
@@ -210,7 +227,8 @@ extension TerminalWindowTests {
         case .disclosure:
             let excerpt = try #require(panel.sidebar.current?.textView)
             try app.type("\t", keyCode: UInt16(kVK_Tab), in: excerpt)
-            let disclosure = try split.control("Exact prompt")
+            let disclosure = try split.control("Prompt")
+            try #require(disclosure.accessibilityLabel() == "Exact prompt")
             try #require(split.window.firstResponder === disclosure)
             try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: disclosure)
         case .cancel:

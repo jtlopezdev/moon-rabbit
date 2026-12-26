@@ -86,11 +86,11 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         reader.reportSharingStatus(copied ? "Prompt copied" : "Copy failed. Check the clipboard.")
     }
 
-    func recordQueued(_ draft: SharedDraft, message: String) {
+    func recordQueued(_ draft: SharedDraft, message: String, visible: String? = nil) {
         guard let reader else { return }
         lastQueued = draft
         disclosure.refreshHistory()
-        if matches(draft) { reader.reportSharingStatus(message) }
+        if matches(draft) { reader.reportSharingStatus(message, visible: visible) }
     }
 
     func retire() {
@@ -131,6 +131,9 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         reader?.sidebar?.panel?.cancelReview()
         invalidateInsertion()
         revision &+= 1
+        if !isComposing, choices.numberOfItems > 1 {
+            choices.selectedItem?.title = menuLabel
+        }
         updateSizeWarning(afterEdit: true)
         disclosure.update(question: question.stringValue)
     }
