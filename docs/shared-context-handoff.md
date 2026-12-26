@@ -1,8 +1,58 @@
 # Start here for shared context
 
-**Experimental Moon Rabbit · Implementation branch `codex/shared-context-implementation` · Started at `e97befe`**
+**Experimental Moon Rabbit · 25 December 2026** · [Decision record](shared-context.md) · [Competitor findings and reproducible checks](shared-context-research.md)
 
-Read [AGENTS.md](../AGENTS.md) and the [design decisions and native screenshots](shared-context.md). This handoff is self-contained. The private chat, local build products and the original mock are unnecessary.
+> Continue in `codex/shared-context-implementation`. Read [AGENTS.md](../AGENTS.md), inspect the latest commits and worktree, then complete the first missing check below. Keep Moon Rabbit a fast terminal with one contextual Ask action. Preserve the user's working shell. Give the agent only the approved evidence, an exact way to cite it and a way to ask for one missing fact. Use controlled children and loopback clients. Record the result here. Leave foreground checks for an unlocked Mac.
+
+**First priority · Ask → Check.** Give the person an obvious way to verify the agent's claim and give the agent enough context to make a bounded claim. Use the [same contextual button](shared-context.md#make-checking-as-easy-as-asking) for Ask and Show Line. Preserve the menu and modifier-click paths. Compare the proposed cue with the existing shortcut before adding any other surface.
+
+**Test with a second run.** The original two-pane menu already worked with Claude Code and Codex. The next question is whether the pair can still agree on which run the answer concerns. Verify the paired path before adding any other feature.
+
+### Equal success criteria
+
+- **Human.** Without knowing a shortcut, identify exactly what will leave, inspect the cited line after a rerun, then return to the half-typed command. One contextual control, no extra window or automatic focus change. Verify keyboard activation, VoiceOver name, focus return, ordinary Copy and the case where a reference closes between selection and click.
+- **Agent.** Given only A's two lines, identify the cache miss, cite the first line with A's actual ID (for example, `MR7A31BFC0:1`), avoid inventing the reason for the retry and ask for one relevant missing fact. On receiving a fresh excerpt, distinguish it from A. When reporting computer work, identify the check actually performed and its outcome. A model that abstains correctly should beat a confident unsupported answer.
+- **Cost.** Compare the [proposed wording](shared-context.md#what-an-agent-needs) with the current prompt. In the two-line example it adds two UTF-8 bytes and a neutral first line. Keep single-line citation examples in range and omit an empty question section. Update both CLI fixtures and exact-preview tests together if adopted. Byte size alone does not predict model quality or token count.
+
+## What to borrow and what to test next
+
+| Priority | Borrow | Moon Rabbit's acceptance test |
+| --- | --- | --- |
+| 1. Know the receiver | Daintree checks the destination and kind of action again. Next Term tests actual client formatting. | Review moves zero bytes. Confirm once. A stale button, job change, recipient input or edit followed by undo cannot reuse approval. A new deliberate review can repeat identical text. |
+| 2. Reopen what was offered | Warp distinguishes pending and attached context. HerdDog makes quoting a small part easy. | Use the existing compact status to inspect the last queued version after a collapsed paste or draft edit. Resolve citations against the saved lines, including an empty line. |
+| 3. Explain limits only when needed | korTTY checks the outgoing selection before preview. | Precompute the fixed cost of numbered lines. Count the question and 12 framing bytes before offering insertion. A rejected draft remains available. Offer a smaller selection through the existing Ask interaction. Never truncate, mask silently or attach a file. |
+| 4. Remove friction | cmux lets people return to work that needs them. | Reuse the existing Needs Input action. Test removing duplicate headings, persistent hints and visible IDs. Add no new badge, preference or shortcut. Keep keyboard and VoiceOver access to secondary actions. |
+
+### Two-run acceptance test
+
+Use `Tests/Support/SharingSplit.swift` and `Tests/Support/AgentSharedSelection.swift` in the implementation branch. Exercise a real zsh beside a controlled reader, then beside each real CLI with local model responses. Preserve the original menu as the comparison.
+
+1. **Run A.** Print private markers around `cache miss` and `retry later`. Start a private shell command. Select only the middle lines, click Ask and add a question. Check both PTYs and the pasteboard before any later action can hide a write.
+2. **Review.** The actual destination is visible. Insert once, then try the stale action. Expect exactly one bracketed paste matching the preview and no Return, extra input or clipboard change. Submit separately in the CLI. Hold the response.
+3. **Run B.** Finish the private command, including two identical keys. Run again with `retry succeeded` on line 2. Edit the question, then create a second excerpt. A's last queued text must remain inspectable. B must stay local.
+4. **Return.** Release A's reply citing line 2. Arrival leaves focus and B alone. Following that citation selects `retry later` in A. Repeat after closing the source. Closing A retires its local reference.
+5. **Failure order.** Repeat independently with a changed tab, sheet, busy writer, scrollback, disabled bracketed paste, replacement job with the same title, marked IME text, an occupied composer and a late completion. Verify immediately and after pending work. Known failures decline without a write or retry. When the CLI's state is unknowable, require human review and never clear its input.
+
+### Findings worth a regression test
+
+- A [Swift probe](shared-context-research.md#what-the-local-policy-actually-did) found that a 220,000-byte sample became 1,099,049 bytes after formatting. Test one byte either side of the final limit and a question edit that crosses it. Preserve the optimized prefix-only update.
+- An empty final line resolves to a zero-length range. Re-deriving the citation from that range alone loses the line number. Exercise Reveal → Copy Reference through AppKit. Preserve the explicitly revealed `:4` until a genuine selection change. Verify the spoken line number.
+- Test leading blanks, trailing spaces, emoji, combining marks, embedded fences and inert punctuation-prefixed questions. Check the receiving composer before submission. The current byte checks cannot establish how each client interprets input.
+
+## Recommendation test
+
+Compare the existing menu and paired flow with first-time users in counterbalanced order. Include a similar wrong destination and a collapsed paste. Ask which lines will leave, where they will go and whether the client will submit them. Then ask the person to verify A after B and finish the unrelated command.
+
+Record first-attempt success, prediction accuracy, time to verified evidence, focus changes, requests for help and wrong-target attempts. Keep counts and timing only. Report sample size and failures. **Any unintended byte, automatic submission, incorrect citation or lost input blocks adoption.** Prefer pairing as a default only if it reduces effort without weakening comprehension or recovery. Include both split directions, small windows, full screen, native tabs, keyboard and VoiceOver. Check an ordinary terminal session with no sharing for regressions.
+
+## One optional agent experiment
+
+**Hypothesis.** An agent that can identify the exact missing fact will need fewer follow-ups and less private output. First test a normal CLI answer requesting only the timeout line. If a gap remains, compare an in-memory fake client on identical tasks. The experiment adds no controls to the shipping app. No service, account, network integration or additional panel.
+
+- Offer only the confirmed text, question, evidence ID and LF line coordinates. Bind a fresh delivery ID to one approved client session and reviewed version. A printed ID grants no access. Advertise only `cite` and `request_context`.
+- `cite` returns a range within that delivery. Only the human follows it. `request_context` carries a request ID and a short reason. One pending request per delivery. Acknowledge it so the agent can keep working. The person can decline or review a new selection. Never fetch the answer from the screen or type it for them.
+- Decline releases zero new content. Approval creates a separately reviewed delivery linked to the request. An identical retry yields the same outcome. Reject conflicting reuse, invalid ranges, over-limit messages and stale or foreign sessions. End pending work on close or disconnect. No automatic focus or new global discovery.
+- Measure correct run and line, missing facts recognized, extra bytes requested, unresolved requests and interruptions. Scripted clients establish routing only. Require evidence of a user or agent benefit before implementing a transport. Keep the plain-text path if it suffices.
 
 ## Current evidence
 
@@ -17,59 +67,21 @@ Use the implementation branch for continuation. The prototype and design refs be
 ## Current implementation notes
 
 - `c44d204` distinguishes **Paste queued** from submission and uses a bounded question or excerpt hint alongside the ID. Ask starts in the question and Share Selection starts in the excerpt. Both return to the live terminal on Escape. All 48 focused tests passed in Debug.
-- The reader refactor keeps one main-actor `TerminalReading` with the original controls and an optional draft in `TerminalReadingWindows.drafts`. Only standalone or detached readings require a window. Closing a reading invalidates lookup and stale copy actions before editor teardown. Native tests cover repeated detach and close, dismissal while editing, and releasing the source session.
+- `f873220` keeps one main-actor `TerminalReading` with the original controls and an optional draft in `TerminalReadingWindows.drafts`. Only standalone or detached readings require a window. Closing a reading invalidates lookup and stale copy actions before editor teardown. Native tests cover repeated detach and close, dismissal while editing, and releasing the source session.
 - The combined Debug selection of 78 tests consistently lost PTY writes late in one host. In a temporary isolation test, 98 consecutive Prism launches without windows wrote and read successfully. Opening one native window per launch stalled on write 64 with only 14 descriptors open. A stack sample of that synthetic host found 64 concurrent workers in AppKit’s blocking animation loop. This observation is specific to the locked desktop. Using the project’s 48-slot Debug batches for the same 78 identifiers passed 45 tests in 9.192 s and 33 in 11.135 s. The optimized selection now uses the same partitioner and checks every result. No timeout or coverage threshold changed.
+- `bc82fa7` binds review to the draft revision and observed job generation. See `Sources/Policy/SharedDraft.swift`, `Sources/SwiftTerm/PrismSharedInsertion.swift` and `Tests/TerminalDraftJobTests.swift`. Pairing work was underway during this review. Check the current pane menu, review and layout code and tests before starting another implementation.
 
-## Original starting points
+## Verification still due
 
-Two local Git branches contain the same design record. Neither changes `main`.
+- With a locked desktop, work through `make tools`, `make lint`, `make test-policy`, `make test-moon-prism`, `make test-hosted-accessibility`, `make test-claude`, `make test-codex` and `make experimental` as available. The CLI tests require the project binaries. Use `MOON_RABBIT_CLAUDE_BIN` for the pinned executable. See [development](development.md#agent-smoke-tests). Avoid concurrent Xcode actions using the same derived data.
+- With an unlocked desktop, run `make check`. An earlier run passed 170 Moon Prism tests, then `approvedQuitReopensTwoTabGroupsAndOneStandaloneWindow` timed out waiting for a key window. macOS authentication also prevented UI runner discovery. Reproduce both before attributing any failure solely to the lock. Verify `testSharedSelectionQuestionCopyAndReveal`, accessibility audit, real focus and the [VoiceOver exercise](voiceover-evaluation.md). Recheck on the CI toolchain. Coverage requirements are 95% overall and 90% per file in each project, with 100% for app policy.
 
-| Branch | Contents | When to use |
-| --- | --- | --- |
-| `codex/shared-context-design` | This handoff, the decision record and two native captures over the original base | Start a fresh implementation from the design. |
-| `codex/shared-context-prototype` | Everything above plus the macOS implementation, tests, fixtures and walkthrough | Recommended when continuing the existing work. Inspect the prototype before replacing it. |
+## Historical checkpoints
 
-From a clone that has these refs, create an independent working branch without disturbing other checkouts. Choose just one starting point.
+The local refs `codex/shared-context-design` at `93ccd71` and `codex/shared-context-prototype` at `e97befe` preserve the original design and first app. View the original prompt and proposed exchange format with `git show 93ccd71:docs/shared-context.md`. For ongoing work, use the implementation branch above. The older measurements below predate the two-pane tests.
 
-```sh
-git worktree add -b shared-context-next ../moon-rabbit-next codex/shared-context-prototype
-cd ../moon-rabbit-next
-git diff --stat codex/shared-context-design..HEAD
-```
-
-For a fresh implementation, substitute `codex/shared-context-design` in the first command. Inspect the reference code with `git diff codex/shared-context-design..codex/shared-context-prototype`. These names are local starting points, with no dependency on a hosted repository. The file map and measurements below refer to the prototype.
-
-## Opening instruction for the next agent
-
-> Own implementation of shared context in Experimental Moon Rabbit. Read AGENTS.md, docs/shared-context.md and this handoff. First reproduce the two-pane workflow below. Keep the user's original shell live and private, require an explicit selection and a separate delivery action, and make every citation verifiable against the saved excerpt. Prioritize a visible, user-chosen recipient over automatic routing. Proceed in small tested changes. Record evidence, uncertainties and the next step in this file. Save foreground-only checks until the Mac is unlocked. Keep all tests on synthetic data and local model fixtures by default.
-
-## First acceptance test
-
-The prototype exercises a real interactive shell and real agent CLIs. The most valuable missing demonstration combines **two simultaneous jobs** in one native split. Begin there.
-
-1. Launch a controlled interactive zsh on the left. Print `private-before`, `cache miss`, `retry later` and `private-after` on separate lines. Leave part of a command unsubmitted. Start a controlled bracketed-paste reader on the right. Capture each PTY's input and the test pasteboard change count.
-2. Select just the middle two lines and click **Ask**. Enter a question. Verify both PTYs and the pasteboard are unchanged. Expand the exact prompt. Return to the shell and complete the private command. Have both children emit new output. Assert byte-for-byte prompt equality before any further action.
-3. Focus the right pane and insert through the native menu. Exactly one paste with the reviewed text should reach the right child, bounded by bracketed paste markers. No Return, surrounding marker, private command, path, later output or clipboard change is permissible. Repeat identical keystrokes in the left pane to catch accidental input coalescing.
-4. Change the recipient, switch focus, close the draft, scroll back, disable bracketed paste or block the writer between menu preparation and action. Test each race independently. Assert zero unintended writes immediately and after pending work drains. Never deliver a rejected request later.
-5. Repeat with Claude Code and Codex against local model fixtures. Submit in the client separately. Return a citation to line 2 after the human pane has redrawn. Following it must select `retry later` in the saved reading. Closing the draft retires the reference. Closing the source first must preserve the draft.
-
-## Implementation order
-
-| Order | Decision and owner | Exit evidence |
-| --- | --- | --- |
-| 1 | Reproduce the split scenario with the existing menu before changing UI. Verify keyboard and mouse focus, narrow windows, native tabs, both split directions and full screen. | One complete run per client with the private markers absent. Record the first failing step and fix it at its owner. |
-| 2 | Clarify the boundary in the UI. Replace the broad **Private shell** label with precise sharing language. Show a short human-readable draft label alongside its ID when choosing between several. Distinguish a queued paste from confirmation by a client. | A first-time user can tell what will be included, who could receive it and whether it has been submitted. No additional settings. |
-| 3 | Separate the draft's lifetime from its presentation before introducing a second presentation. The prototype moves content between an offscreen reader window and the sidebar. Preserve the tested reader behavior while moving ownership to one main-actor draft object with a reusable AppKit view. Keep the app's existing reader collection as the lookup owner. | Switching, detaching and closing are idempotent. No lost field edits, duplicate observers, orphan windows or retained terminal sessions. |
-| 4 | Implement explicit pairing to a visible split as described in the decision record. Store the weak recipient and job generation at the window controller. Derive pure readiness from immutable snapshots in `Sources/Policy/`. Revalidate at the PTY boundary. | Changing the foreground job invalidates the binding. No auto-launch, inference, auto-submit, silent redirection or permanent third column. |
-| 5 | Evaluate the typed adapter only after measuring a limitation of the plain-text path. Start with a fake recipient. Keep it separate from terminal parsing. | Demonstrate a concrete benefit and negative tests for a wrong recipient, stale acknowledgment, duplicate event, oversize request, revoked delivery and a request for more text. |
-
-### Code map in the prototype
-
-- **Selection and routing** live in `Sources/TerminalAskButton.swift`, `TerminalSelectionMenu.swift`, `TerminalSharingCommands.swift` and `TerminalReadingCommands.swift`. Check the focused session again before capture. Ordinary Copy and retained readings remain independent.
-- **Policy** lives in `Sources/Policy/SharedExcerpt.swift` and `SharingWindowGeometry.swift`. Match UTF-16 ranges to AppKit and use UTF-8 for byte limits. Keep policy free of AppKit, clocks and I/O.
-- **Presentation** lives in `Sources/TerminalSharingSidebar.swift`, `TerminalSelectionSharing.swift`, `SharedSelectionLayout.swift`, `SharedPromptPreview.swift`, `TerminalReadingWindow.swift` and `TerminalWindow.swift`. Route keyboard actions through the actual host window. Respect composition, focus and workspace restoration.
-- **Delivery** runs from `Sources/TerminalInsertionMenu.swift` through `Sources/SwiftTerm/PrismSharedInsertion.swift` and `PrismWriter.swift`. Source validity is checked in `TerminalSelectionCopy.swift`. The two operations use different identities. Never conflate the pane that produced text with the intended recipient.
-- **Fixtures** include `Tests/Support/SelectionFixture.swift`, `AgentSharedSelection.swift`, `Tests/TerminalSharing*Tests.swift`, `Tests/PrismSharedInsertionTests.swift`, `Tests/Policy/SharedExcerptTests.swift` and `UITests/TerminalSharingAuditTests.swift`. Keep selector lists in `scripts/check` current.
+<details>
+<summary>Original prototype results</summary>
 
 ## Evidence from the prototype
 
@@ -83,13 +95,9 @@ Local Apple silicon runs used macOS 27.3.1 and Xcode 27.3. CI pins Xcode 26.6. T
 | Build and quality | Lint and source checks, 153 policy tests, 220 tooling tests, four host type-check configurations, regular Release and Experimental builds and Experimental signature verification passed. | Local build. Accessibility test bundle compiled. Foreground UI remains pending. |
 | Native layout | In an offscreen render the window grew from 720 × 482 to 1108 × 522 points. The terminal stayed 692 × 428 and its revision stayed at 8. The selected text passed the rendered contrast test in Aqua and Dark Aqua. | One available screen size for the geometry measurement. The screenshots contain synthetic output. |
 
-**Prompt editing experiment.** In an optimized earlier standalone view, alternate rebuilding the expanded prompt with replacing only the question prefix. Use 3, 1,000 and 10,000 copies of the same line. Time update and layout, discard the first three iterations and take the median of 15 per method. Check the entire prompt after each edit. Paired medians in milliseconds were 0.374 vs 0.242, 1.387 vs 0.454 and 5.164 vs 0.543 respectively. Keep prefix-only editing. Remeasure in the docked view before drawing end-to-end performance conclusions.
+**Prompt editing experiment.** In an optimized earlier standalone view, alternate rebuilding the expanded prompt with replacing only the question prefix. Use 3, 1,000 and 10,000 copies of the same line. Time update and layout, discard the first three iterations and take the median of 15 per method. Check the entire prompt after each edit. Paired medians in milliseconds were 0.374 vs 0.242, 1.387 vs 0.454 and 5.164 vs 0.543 respectively. Keep prefix-only editing. The docked measurement appears in Current evidence above.
 
-## Verification still due
-
-- With a locked desktop, work through `make tools`, `make lint`, `make test-policy`, `make test-moon-prism`, `make test-hosted-accessibility`, `make test-claude`, `make test-codex` and `make experimental` as available. The CLI tests require the project binaries. Use `MOON_RABBIT_CLAUDE_BIN` for the pinned executable. See [development](development.md#agent-smoke-tests). Avoid concurrent Xcode actions using the same derived data.
-- With an unlocked desktop, run `make check`. An earlier run passed 170 Moon Prism tests, then `approvedQuitReopensTwoTabGroupsAndOneStandaloneWindow` timed out waiting for a key window. macOS authentication also prevented UI runner discovery. Reproduce both before attributing any failure solely to the lock. Verify `testSharedSelectionQuestionCopyAndReveal`, accessibility audit, real focus and the [VoiceOver exercise](voiceover-evaluation.md). Recheck on the CI toolchain. Coverage requirements are 95% overall and 90% per file in each project, with 100% for app policy.
-- Before changing the default, compare the current menu and explicit pairing with first-time users. Counterbalance order. Ask them to share two lines, continue working, identify the recipient and reopen a citation after a redraw. Record task success, time, focus switches, wrong-recipient attempts and which text they believe was sent. Any accidental disclosure, submission or lost input blocks adoption. Prefer the simpler flow if pairing does not reduce confusion or task time. Record counts and timings only, without user terminal contents.
+</details>
 
 ## How to update this handoff
 
