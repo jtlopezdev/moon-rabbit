@@ -25,6 +25,10 @@ enum SharedSelectionStyle {
         }
     }
 
+    static func statusFont(checking: Bool) -> NSFont {
+        .systemFont(ofSize: 12, weight: checking ? .medium : .regular)
+    }
+
     static func label(
         _ title: String, size: CGFloat = 12, color: NSColor = muted,
         weight: NSFont.Weight = .regular

@@ -168,6 +168,11 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertFalse(app.buttons["Review Draft in Right Pane"].exists)
         XCTAssertFalse(app.textFields["Question for agent"].exists)
         expectTerminalOutput("timeout line", in: app)
+        try inspectLastPaste(in: app, prompt: prompt)
+    }
+
+    @MainActor
+    private func inspectLastPaste(in app: XCUIApplication, prompt: String) throws {
         let history = app.buttons["Last paste"]
         XCTAssertTrue(history.isHittable)
         history.click()
@@ -175,6 +180,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(queued.waitForExistence(timeout: 5))
         XCTAssertEqual(queued.value as? String, prompt)
         try audit(app)
+        try verifyCheckedLineContrast(in: app)
         queued.click()
         app.typeKey(.escape, modifierFlags: [])
     }

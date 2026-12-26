@@ -25,6 +25,7 @@ extension TerminalSelectionSharing {
             disclosure.collapseForCheck()
         }
         choices.isHidden = checking || reader?.sidebar?.hasMultipleReadings != true
+        reader?.status.font = Style.statusFont(checking: checking)
         disclosure.placeInFooter(checking ? checkControls : nil)
         checkControls.isHidden = !checking
         composerView?.isHidden = checking

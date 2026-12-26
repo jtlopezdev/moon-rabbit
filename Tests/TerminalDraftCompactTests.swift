@@ -134,6 +134,8 @@ extension TerminalWindowTests {
         try #require(text.selectedRange() == address.range)
         try assertVisibleGlyphs(address.range, in: text)
         await drainTerminalCallbacks()
+        let label = try #require(draft.reader?.status)
+        if suffix == "16-18" { try expectCheckedLineContrast(label) }
         try captureReview(split.window, name: "\(log.run.title)-\(suffix)")
         try checkContext(log, address: address, draft: draft, text: text, copyTo: board)
         _ = try visibleText(log.claim, in: pane)

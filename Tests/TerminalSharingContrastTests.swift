@@ -51,6 +51,33 @@ extension TerminalWindowTests {
         }
     }
 
+    func expectCheckedLineContrast(_ label: NSTextField) throws {
+        let window = try #require(label.window)
+        let content = try #require(window.contentView)
+        let original = window.appearance
+        defer { window.appearance = original }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: name)
+            content.layoutSubtreeIfNeeded()
+            try #require(label.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == name)
+            try expectVisibleInk(label, in: name)
+            try #require(label.visibleRect.width >= label.intrinsicContentSize.width)
+            // Include the actual backing where the label ends on a half point.
+            let bounds = label.convert(label.bounds, to: content).integral
+            for scale in [1, 2] {
+                let pixels = try bitmap(
+                    width: Int(bounds.width) * scale, height: Int(bounds.height) * scale
+                ) {}
+                pixels.size = bounds.size
+                content.cacheDisplay(in: bounds, to: pixels)
+                let image = try #require(pixels.cgImage)
+                let sample = try #require(
+                    SheetTextContrast(image, text: label.stringValue), "\(name) \(scale)×")
+                #expect(sample.passes, "\(name) \(scale)× contrast \(sample.minimumRatio)")
+            }
+        }
+    }
+
     func checkSharedInk(_ area: NSRect, in content: NSView) throws {
         // Draw the actual control over its parent surface. Sample the backing
         // inside the left inset, clear of both the title and the rounded edge.

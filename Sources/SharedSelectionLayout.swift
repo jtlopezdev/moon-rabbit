@@ -131,7 +131,7 @@ extension TerminalSelectionSharing {
 
 extension TerminalSelectionSharing {
     private func footer(_ reader: TerminalReading) -> NSView {
-        reader.status.font = .systemFont(ofSize: 12)
+        reader.status.font = Style.statusFont(checking: false)
         reader.status.textColor = Style.ink
         reader.status.backgroundColor = Style.panel
         reader.status.lineBreakMode = .byTruncatingTail

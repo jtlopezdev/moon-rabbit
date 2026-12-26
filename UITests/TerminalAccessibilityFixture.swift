@@ -177,6 +177,23 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    func verifyCheckedLineContrast(in app: XCUIApplication) throws {
+        let label = app.staticTexts["Showing line 2"]
+        XCTAssertEqual(label.value as? String, "Line 2")
+        guard app.state == .runningForeground else { return XCTFail("Check lost focus") }
+        let screenshot = label.screenshot()
+        XCTAssertEqual(app.state, .runningForeground)
+        let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
+        let sample = try XCTUnwrap(SheetTextContrast(image, text: "Line 2"))
+        let evidence = XCTAttachment(screenshot: screenshot)
+        evidence.name = String(format: "Checked line contrast %.2f to 1.png", sample.minimumRatio)
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        print("Checked line measured \(sample.minimumRatio):1")
+        XCTAssertTrue(sample.passes)
+    }
+
+    @MainActor
     private func verifiedSheetText(
         _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: Set<String>
     ) -> Bool {

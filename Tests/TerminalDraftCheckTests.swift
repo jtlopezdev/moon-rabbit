@@ -227,6 +227,7 @@ extension TerminalWindowTests {
         try #require(first.question.isHiddenOrHasHiddenAncestor && first.disclosure.scroll.isHidden)
         try #require(reader.status.stringValue == "Line 2")
         try #require(reader.status.accessibilityLabel() == "Showing line 2")
+        try expectCheckedLineContrast(reader.status)
         try captureReview(split.window, name: "checking-first-upload")
         let prompt = try split.control("Prompt")
         try #require(prompt.image == nil && prompt.accessibilityLabel() == "Exact prompt")
