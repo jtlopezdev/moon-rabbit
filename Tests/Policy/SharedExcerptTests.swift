@@ -10,6 +10,22 @@ struct SharedExcerptTests {
     private let id = "MR7A31BFC0"
 
     @Test
+    func addressesPreserveExplicitEmptyLinesAndSpeakTheBounds() throws {
+        let excerpt = SharedExcerpt(id: id, text: "alpha\nbeta\n\n")
+        let all = try #require(excerpt.resolve(id))
+        let span = try #require(excerpt.resolve(id + ":1-4"))
+        #expect(all.range == span.range && all.lines == nil)
+        #expect(all.description == "excerpt")
+        #expect(span.description == "lines 1–4")
+        #expect(span.lines == 1...4)
+        let empty = try #require(excerpt.resolve(" " + id + ":4\n"))
+        #expect(empty.token == id + ":4")
+        #expect(empty.description == "line 4")
+        #expect(empty.range == NSRange(location: 12, length: 0))
+        #expect(excerpt.resolve(id + ":2-2")?.description == "line 2")
+    }
+
+    @Test
     func chooserUsesABoundedHintWithoutChangingTheEvidence() {
         let text = "\n\tcache miss\nretry later"
         let excerpt = SharedExcerpt(id: id, text: text)

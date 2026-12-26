@@ -121,7 +121,7 @@ extension TerminalWindowTests {
         #expect(
             reader.textView.selectedRange()
                 == (reader.textView.string as NSString).range(of: "retry later"))
-        #expect(reader.status.stringValue == "Showing \(citation)")
+        #expect(reader.status.stringValue == "Showing line 2")
         reader.close()
         try sendStaleSelectionCommand(reveal, in: fixture)
         #expect(window.attachedSheet == nil)

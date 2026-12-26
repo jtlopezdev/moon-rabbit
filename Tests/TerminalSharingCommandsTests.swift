@@ -63,7 +63,7 @@ extension TerminalWindowTests {
         let before = session.process.sendCount
         try commandClickReference(in: view)
         #expect(reader.textView.selectedRange() == NSRange(location: 6, length: 6))
-        #expect(reader.status.stringValue == "Showing \(id):2")
+        #expect(reader.status.stringValue == "Showing line 2")
         reader.close()
         #expect(!session.links.follow(at: 3))
         #expect(!session.links.follow(at: -1))
@@ -96,7 +96,7 @@ extension TerminalWindowTests {
         }
         reader.searchField.stringValue = " \(id):1 "
         find.performActionForItem(at: find.index(of: next))
-        #expect(reader.status.stringValue == "Showing \(id):1")
+        #expect(reader.status.stringValue == "Showing line 1")
         #expect(
             reader.textView.selectedRange()
                 == (reader.textView.string as NSString).range(of: "Café 🐇"))
@@ -178,7 +178,7 @@ extension TerminalWindowTests {
             first.textView.selectedRange()
                 == (first.textView.string as NSString).range(of: "retry later"))
         #expect(first.hostWindow?.firstResponder === first.textView)
-        #expect(first.status.stringValue == "Showing \(citation)")
+        #expect(first.status.stringValue == "Showing line 2")
         #expect(!second.hasTextSelection)
         first.close()
         try fixture.perform("Reveal Evidence")

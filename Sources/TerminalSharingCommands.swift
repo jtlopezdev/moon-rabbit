@@ -129,36 +129,23 @@ extension TerminalApplicationDelegate {
     func connectEvidence(to controller: TerminalWindowController) {
         controller.draftPairing = TerminalDraftPairing(controller, application: self)
         controller.selectionMenuItems = selectionMenuItems
-        controller.terminalWindow?.titlebar.enableSharing { [weak self] view in
-            guard let self, readingSource?.session.view === view else { return }
-            shareSelection(ask: true)
-        }
+        controller.terminalWindow?.titlebar.enableSharing(in: self)
         controller.onRevealCitation = { [weak self] view, token in
-            guard let self, readingSource?.session.view === view else { return false }
-            return revealCitation(token)
+            guard let self, let (reader, address) = readers.resolve(token) else { return false }
+            return reveal(address, in: reader, from: view)
         }
-    }
-
-    private func revealCitation(_ citation: String) -> Bool {
-        for reader in readers.drafts {
-            if let range = reader.sharing?.excerpt.range(for: citation) {
-                reader.revealCitation(citation, range: range)
-                return true
-            }
-        }
-        return false
     }
 
     @objc func revealEvidence(_ sender: NSMenuItem) {
         guard let source = readingSource else { return }
-        if case .retained(let selected) = source.session.captureReading(.selection, byteLimit: 128),
-            revealCitation(selected)
+        if let view = source.session.view as? NSTextView,
+            TerminalCitation(in: self, view: view)?.follow(in: self) == true
         {
             return
         }
         explainSharingFailure(
             "Couldn’t Reveal Evidence",
-            "Select a reference such as MR7A31BFC0:2-4. Its Shared Selection window must still be open.",
+            "Select a reference such as MR7A31BFC0:2-4. Keep its draft open.",
             in: source.window)
     }
 

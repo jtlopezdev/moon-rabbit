@@ -98,6 +98,22 @@ extension PrismSession: TerminalReadingSource {
 }
 
 extension PrismSession: TerminalEvidenceSource {
+    /// Avoid constructing the logical viewport for an ordinary selection.
+    /// Only a short span crossing a potential soft wrap needs that projection.
+    func selectedReference() -> String? {
+        let range = terminal.selectedRange()
+        guard !isClosed, terminal.selectedRanges.count == 1, (10...128).contains(range.length),
+            let text = terminal.textStorage?.mutableString,
+            range.location >= 0, range.location <= text.length - range.length
+        else { return nil }
+        var token = text.substring(with: range)
+        if token.contains("\n"), terminal.joins.contains(true) {
+            guard let logical = terminal.selectedPlainText else { return nil }
+            token = logical
+        }
+        return token.utf8.count <= 128 ? token : nil
+    }
+
     func selectionEvidence() -> TerminalSelectionEvidence? {
         guard selectionIsActive, let revision = terminal.displayedRevision,
             isCurrent(revision)

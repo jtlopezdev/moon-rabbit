@@ -106,8 +106,8 @@ final class TerminalReading: NSObject {
             searchField.selectText(nil)
             return .unavailable
         }
-        if let range = sharing?.excerpt.range(for: searchField.stringValue) {
-            revealCitation(searchField.stringValue, range: range)
+        if let citation = sharing?.excerpt.resolve(searchField.stringValue) {
+            revealCitation(citation)
             return .found
         }
         let match = wrappedMatch(backwards: backwards)
@@ -146,8 +146,8 @@ extension TerminalReading: NSSearchFieldDelegate {
         sharing?.privacy.isHidden = !message.isEmpty
     }
 
-    func reportSharingStatus(_ message: String) {
-        guard message != status.stringValue else { return }
+    func reportSharingStatus(_ message: String, repeatAnnouncement: Bool = false) {
+        guard repeatAnnouncement || message != status.stringValue else { return }
         showStatus(message)
         if !message.isEmpty { announce(message) }
     }

@@ -6,6 +6,13 @@ import AppKit
 @MainActor
 final class KeptTextView: NSTextView {
     weak var reader: TerminalReading?
+    var returnFromCitation: (() -> Bool)?
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { returnFromCitation = nil }
+        return resigned
+    }
 
     override func drawBackground(in rect: NSRect) {
         guard reader?.sharing != nil, let textLayoutManager else {
@@ -20,6 +27,9 @@ final class KeptTextView: NSTextView {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        let restore = returnFromCitation
+        returnFromCitation = nil
+        if restore?() == true { return }
         guard let sidebar = reader?.sidebar else { return super.cancelOperation(sender) }
         sidebar.returnToTerminal()
     }

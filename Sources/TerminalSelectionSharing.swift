@@ -17,6 +17,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     )
     let question = NSTextField()
     let reference = NSButton()
+    private var revealed: SharedCitation?
     let search = NSStackView()
     let disclosure = SharedPromptPreview()
     let actions = SharedDraftActions()
@@ -159,7 +160,18 @@ extension TerminalSelectionSharing: NSTextViewDelegate {
 
     func textViewDidChangeSelection(_ notification: Notification) {
         guard let view = notification.object as? NSTextView else { return }
-        reference.title = excerpt.citation(for: view.selectedRange())
+        guard revealed?.range != view.selectedRange() else { return }
+        revealed = nil
+        updateReference(excerpt.citation(for: view.selectedRange()))
+    }
+
+    func showReference(_ citation: SharedCitation) {
+        revealed = citation
+        updateReference(citation.token)
+    }
+
+    private func updateReference(_ token: String) {
+        reference.title = token
         reference.imagePosition = .imageOnly
         reference.toolTip = "Copy reference (\(reference.title))"
         reference.setAccessibilityValue(reference.title)
@@ -170,18 +182,5 @@ extension TerminalSelectionSharing: NSTextViewDelegate {
         let copied = copyText(reference.title)
         reader.reportSharingStatus(
             copied ? "Reference copied" : "Copy failed. Check the clipboard.")
-    }
-}
-
-extension TerminalReading {
-    func revealCitation(_ citation: String, range: NSRange) {
-        sidebar?.show(self)
-        guard let host = hostWindow, host.canRevealTerminalTab else { return }
-        if host.isMiniaturized { host.deminiaturize(nil) }
-        host.revealTerminalTab()
-        host.makeFirstResponder(textView)
-        textView.setSelectedRange(range)
-        textView.scrollRangeToVisible(range)
-        reportSharingStatus("Showing \(citation.trimmingCharacters(in: .whitespacesAndNewlines))")
     }
 }

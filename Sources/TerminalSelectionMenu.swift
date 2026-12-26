@@ -19,7 +19,7 @@ extension TerminalApplicationDelegate {
 private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     private weak var application: TerminalApplicationDelegate?
     private weak var view: NSTextView?
-    private weak var reference: TerminalReading?
+    private let reference: TerminalCitation?
     private let evidence: TerminalSelectionEvidence
     private let ranges: [NSValue]
 
@@ -31,12 +31,7 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
         self.view = view
         self.evidence = evidence
         ranges = view.selectedRanges
-        let readers = application.readers.drafts
-        if !readers.isEmpty,
-            case .retained(let token) = session.captureReading(.selection, byteLimit: 128)
-        {
-            reference = readers.first { $0.sharing?.excerpt.range(for: token) != nil }
-        }
+        reference = TerminalCitation(in: application, view: view)
     }
 
     func items() -> [NSMenuItem] {
@@ -60,7 +55,7 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
             view.selectedRanges == ranges, evidence.isCurrent
         else { return false }
         if item.action == #selector(reveal(_:)) {
-            return application.readers.drafts.contains { $0 === reference }
+            return reference?.current(in: application) != nil
         }
         return true
     }
@@ -74,6 +69,6 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     }
 
     @objc private func reveal(_ sender: NSMenuItem) {
-        if validateMenuItem(sender) { application?.revealEvidence(sender) }
+        if let application { _ = reference?.follow(in: application) }
     }
 }

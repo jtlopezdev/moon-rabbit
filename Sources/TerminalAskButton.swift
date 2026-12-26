@@ -3,27 +3,25 @@
 
 import AppKit
 
-/// Observe only the focused terminal. Selection changes affect visibility
-/// without ever reading the text, constructing an excerpt or changing focus.
+/// NSTextView posts didChangeSelection when a selection finishes. Observe
+/// only the focused view, never the terminal output or an in-progress drag.
 @MainActor
 final class TerminalAskButton: NSButton {
     private weak var terminal: NSTextView?
-    private let ask: (NSTextView) -> Void
+    private weak var application: TerminalApplicationDelegate?
+    private var citation: TerminalCitation?
+    private var pressing = false
 
-    init(ask: @escaping (NSTextView) -> Void) {
-        self.ask = ask
+    init(_ application: TerminalApplicationDelegate) {
+        self.application = application
         super.init(frame: .zero)
-        title = "Ask"
         font = .systemFont(ofSize: 12, weight: .medium)
-        image = NSImage(systemSymbolName: "bubble.left", accessibilityDescription: nil)
         imagePosition = .imageLeading
         isBordered = false
         contentTintColor = SharedSelectionStyle.accent
-        setAccessibilityLabel("Ask About Selection")
-        toolTip = "Ask about the selected text (⇧⌘A)"
         isHidden = true
         target = self
-        action = #selector(openQuestion)
+        action = #selector(activateSelection)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -45,24 +43,59 @@ final class TerminalAskButton: NSButton {
     @objc private func selectionChanged(_ notification: Notification) { refresh() }
 
     private func refresh() {
+        guard !pressing else { return }
         let selected = terminal?.selectedRanges.contains { $0.rangeValue.length > 0 } == true
-        guard isHidden == selected else { return }
-        isHidden = !selected
+        guard selected, let terminal, let application else {
+            citation = nil
+            if !isHidden {
+                isHidden = true
+                superview?.needsLayout = true
+            }
+            return
+        }
+        citation = TerminalCitation(in: application, view: terminal)
+        let label = citation.map { "Show \($0.address.description)" }
+        let next = label ?? "Ask"
+        guard isHidden || title != next else { return }
+        title = next
+        let symbol = label == nil ? "bubble.left" : "text.magnifyingglass"
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        setAccessibilityLabel(label ?? "Ask About Selection")
+        toolTip =
+            label.map { "\($0) in the saved selection (⇧⌘R)" }
+            ?? "Ask about the selected text (⇧⌘A)"
+        isHidden = false
         superview?.needsLayout = true
+    }
+
+    // AppKit may run a nested loop between press and release. Never change
+    // the action under the pointer if the selection or reading disappears.
+    override func mouseDown(with event: NSEvent) {
+        pressing = true
+        super.mouseDown(with: event)
+        pressing = false
+        refresh()
     }
 
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled, !isHidden, terminal != nil, window?.firstResponder === terminal else {
             return false
         }
+        pressing = true
         performClick(nil)
+        pressing = false
+        refresh()
         return true
     }
 
-    @objc private func openQuestion() {
-        guard let terminal, !isHidden, terminal.window === window,
-            window?.firstResponder === terminal
+    @objc private func activateSelection() {
+        guard let terminal, !isHidden, let window, terminal.window === window,
+            window.firstResponder === terminal, let application,
+            application.readingSource?.session.view === terminal
         else { return }
-        ask(terminal)
+        guard let citation else { return application.askAboutSelection(NSMenuItem()) }
+        if !citation.follow(in: application) {
+            announceTerminalStatus(in: window, message: "Reference unavailable. Select again.")
+        }
     }
 }

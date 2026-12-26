@@ -80,9 +80,14 @@ extension TerminalAccessibilityAuditTests {
         expectTerminalOutput("fixture received " + citation, in: app)
         XCTAssertEqual(reader.textViews["Shared selection"].value as? String, "314159")
         selectSharedText(citation, in: app)
-        app.typeKey("r", modifierFlags: [.command, .shift])
-        let status = reader.staticTexts["Showing " + citation]
+        let show = app.buttons["Show line 1"]
+        XCTAssertTrue(show.waitForExistence(timeout: 5) && show.isHittable)
+        show.click()
+        let status = reader.staticTexts["Showing line 1"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        app.typeKey("r", modifierFlags: [.command, .shift])
         XCTAssertEqual(reader.textFields["Question for agent"].value as? String, "Why?")
         XCTAssertEqual(board.changeCount, before)
         app.typeKey("c", modifierFlags: .command)

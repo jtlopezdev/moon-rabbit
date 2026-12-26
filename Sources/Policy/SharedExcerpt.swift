@@ -3,6 +3,20 @@
 
 import Foundation
 
+/// A range alone cannot distinguish the final empty line from an insertion
+/// point, or the entire excerpt from an explicit range covering every line.
+struct SharedCitation: Equatable {
+    let token: String
+    let range: NSRange
+    let lines: ClosedRange<Int>?
+
+    var description: String {
+        guard let lines else { return "excerpt" }
+        if lines.lowerBound == lines.upperBound { return "line \(lines.lowerBound)" }
+        return "lines \(lines.lowerBound)–\(lines.upperBound)"
+    }
+}
+
 /// The host assigns an opaque ID to a frozen selection. Neither the prompt nor
 /// the citation needs the pane's title, working directory or process identity.
 struct SharedExcerpt {
@@ -64,17 +78,25 @@ struct SharedExcerpt {
     }
 
     func range(for citation: String) -> NSRange? {
+        resolve(citation)?.range
+    }
+
+    func resolve(_ citation: String) -> SharedCitation? {
         let token = citation.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = token.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts[0].utf8.elementsEqual(id.utf8) else { return nil }
-        if parts.count == 1 { return NSRange(location: 0, length: length) }
+        if parts.count == 1 {
+            return SharedCitation(
+                token: id, range: NSRange(location: 0, length: length), lines: nil)
+        }
         let lines = parts[1].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
         guard let first = lineNumber(lines[0]), let last = lineNumber(lines[lines.count - 1]),
             first <= last
         else { return nil }
         let start = starts[first - 1]
         let end = last == lineCount ? length : starts[last] - 1
-        return NSRange(location: start, length: end - start)
+        return SharedCitation(
+            token: token, range: NSRange(location: start, length: end - start), lines: first...last)
     }
 
     private func lineNumber(_ digits: Substring) -> Int? {

@@ -37,8 +37,8 @@ final class TerminalTitlebar: NSView {
     private let label = NSTextField(labelWithString: "")
     private(set) var ask: TerminalAskButton?
 
-    func enableSharing(_ perform: @escaping (NSTextView) -> Void) {
-        let button = TerminalAskButton(ask: perform)
+    func enableSharing(in application: TerminalApplicationDelegate) {
+        let button = TerminalAskButton(application)
         ask = button
         addSubview(button)
     }
@@ -71,8 +71,10 @@ final class TerminalTitlebar: NSView {
         let midpoint = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil).x
         var right = bounds.maxX
         if let ask, !ask.isHidden {
-            ask.frame = NSRect(x: right - 73, y: bounds.midY - 12, width: 66, height: 24)
-            right -= 78
+            let width = min(
+                max(0, bounds.width - 12), max(66, ceil(ask.intrinsicContentSize.width) + 8))
+            ask.frame = NSRect(x: right - width - 7, y: bounds.midY - 12, width: width, height: 24)
+            right -= width + 12
         }
         let halfWidth = max(0, min(midpoint - bounds.minX, right - midpoint))
         let height = label.intrinsicContentSize.height
