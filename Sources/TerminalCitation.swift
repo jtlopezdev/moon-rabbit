@@ -4,12 +4,12 @@
 import AppKit
 
 /// Selection and reading lifetimes are independent. Keep the exact token,
-/// the native coordinates and a watch on the original screen until dispatch.
+/// the native coordinates and a watch on just that selection until dispatch.
 @MainActor
 struct TerminalCitation {
     private weak var reader: TerminalReading?
     private weak var view: NSTextView?
-    private let evidence: TerminalSelectionEvidence?
+    private let isPresented: @MainActor () -> Bool
     private let selection: NSRange
     private let token: String
     let address: SharedCitation
@@ -23,9 +23,9 @@ struct TerminalCitation {
         else { return nil }
         self.reader = reader
         self.view = view
-        // During repaint a valid address must never silently turn into Ask.
-        // An offer without a current revision can only explain its expiry.
-        self.evidence = source.selectionEvidence()
+        // Only a resolved, explicitly selected address can survive changes
+        // elsewhere in the CLI. Restoring a source still requires its revision.
+        self.isPresented = source.watchSelectedReference()
         self.selection = view.selectedRange()
         self.token = token
         self.address = address
@@ -34,7 +34,7 @@ struct TerminalCitation {
     func current(in application: TerminalApplicationDelegate) -> TerminalReading? {
         guard let reader, reader.owner === application.readers, let view,
             let source = application.readingSource?.session as? any TerminalEvidenceSource,
-            source.view === view, evidence?.isCurrent == true, view.selectedRange() == selection,
+            source.view === view, isPresented(), view.selectedRange() == selection,
             source.selectedReference()?.utf8.elementsEqual(token.utf8) == true
         else { return nil }
         return reader

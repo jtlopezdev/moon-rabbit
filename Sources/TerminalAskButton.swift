@@ -78,24 +78,30 @@ final class TerminalAskButton: NSButton {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard isEnabled, !isHidden, terminal != nil, window?.firstResponder === terminal else {
-            return false
-        }
+        guard !pressing else { return false }
         pressing = true
-        performClick(nil)
-        pressing = false
-        refresh()
-        return true
+        defer {
+            pressing = false
+            refresh()
+        }
+        return useSelection()
     }
 
-    @objc private func activateSelection() {
-        guard let terminal, !isHidden, let window, terminal.window === window,
+    @objc private func activateSelection() { _ = useSelection() }
+
+    private func useSelection() -> Bool {
+        guard isEnabled, let terminal, !isHidden, let window, terminal.window === window,
             window.firstResponder === terminal, let application,
             application.readingSource?.session.view === terminal
-        else { return }
-        guard let citation else { return application.askAboutSelection(NSMenuItem()) }
-        if !citation.follow(in: application) {
-            announceTerminalStatus(in: window, message: "Reference unavailable. Select again.")
+        else { return false }
+        guard let citation else {
+            application.askAboutSelection(NSMenuItem())
+            return true
         }
+        guard citation.follow(in: application) else {
+            announceTerminalStatus(in: window, message: "Reference unavailable. Select again.")
+            return false
+        }
+        return true
     }
 }

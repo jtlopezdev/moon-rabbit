@@ -121,12 +121,17 @@ struct PrismViewPaint {
         return (text.readable(on: backing), backing.prismColor)
     }
 
-    func text(_ lines: [[PrismViewCell]]) -> NSAttributedString {
+    func text(_ lines: [[PrismViewCell]], joins: [Bool], wraps: inout IndexSet)
+        -> NSAttributedString
+    {
         let output = NSMutableAttributedString()
         let newline = NSAttributedString(
             string: "\n", attributes: attributes(for: PrismViewCell(text: "")))
         for (index, line) in lines.enumerated() {
-            if index > 0 { output.append(newline) }
+            if index > 0 {
+                if joins.indices.contains(index), joins[index] { wraps.insert(output.length) }
+                output.append(newline)
+            }
             append(line, to: output)
         }
         return output

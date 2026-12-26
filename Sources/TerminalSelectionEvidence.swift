@@ -7,6 +7,7 @@
 protocol TerminalEvidenceSource: TerminalReadingSource {
     func selectionEvidence() -> TerminalSelectionEvidence?
     func selectedReference() -> String?
+    func watchSelectedReference() -> @MainActor () -> Bool
 }
 
 /// The source owns the checks and original selection coordinates. No window

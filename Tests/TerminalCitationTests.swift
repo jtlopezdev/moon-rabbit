@@ -130,7 +130,7 @@ extension TerminalWindowTests {
         try #require(button.title == "Show line 2")
         let offer = try #require(TerminalCitation(in: fixture.app.delegate, view: view))
         reader.close()
-        try #require(button.accessibilityPerformPress())
+        try #require(!button.accessibilityPerformPress())
         #expect(!offer.follow(in: fixture.app.delegate))
         #expect(fixture.app.delegate.readers.drafts == [other])
         #expect(!other.hasTextSelection && window.firstResponder === view)
@@ -177,7 +177,7 @@ extension TerminalWindowTests {
         try #require(session.liveRevision != view.displayedRevision)
         view.setSelectedRange(range)
         try #require(button.title == "Show line 2")
-        try #require(button.accessibilityPerformPress())
+        try #require(!button.accessibilityPerformPress())
         #expect(!reader.hasTextSelection && view.window?.firstResponder === view)
         try await waitFor("the identical redraw") { session.liveRevision == view.displayedRevision }
         #expect(fixture.app.delegate.readers.drafts == [reader])
@@ -215,9 +215,12 @@ extension TerminalWindowTests {
 
     @Test
     func citationChecksOnlyOneShortSelectionIncludingSoftWraps() {
+        let fixture = SelectionFixture()
+        defer { fixture.close() }
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
         let view = session.terminal
+        view.recordCopy(with: fixture.activity)
         let id = "MR7A31BFC0"
         view.show(
             [[PrismViewCell(text: id)], [PrismViewCell(text: ":2")]], cursor: nil,

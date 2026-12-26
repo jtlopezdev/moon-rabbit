@@ -22,7 +22,10 @@ struct SharedCitation: Equatable {
             token.removeFirst()
             token.removeLast()
         }
-        return token
+        // A client can print a hard break after the range hyphen. Only an
+        // explicit whole selection can contain this continuation. The strict
+        // address parser still has to accept the entire result and both ends.
+        return token.replacingOccurrences(of: "-\n  ", with: "-", options: .literal)
     }
 
     var description: String {

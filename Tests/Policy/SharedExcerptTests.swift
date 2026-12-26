@@ -31,6 +31,25 @@ struct SharedExcerptTests {
     }
 
     @Test
+    func clientLineBreakRequiresExactlyOneIndentedRangeEnd() {
+        let excerpt = SharedExcerpt(id: id, text: "one\ntwo\nthree")
+        let split = "\(id):1-\n  2"
+        for selection in [split, "[\(split)].", " (\(split))\n"] {
+            let result = excerpt.resolve(SharedCitation.proseToken(selection))
+            #expect(result?.token == id + ":1-2" && result?.lines == 1...2)
+        }
+        #expect(excerpt.resolve(split) == nil)
+        for suffix in [
+            "1-", "1-\n", "1-\n2", "1-\n 2", "1-\n   2", "1-\n\t2", "1-\n  02",
+            "1-\n  2 and 3", "1-\n  2\n  3", "1-\n  4", "1-\n  2-\n  3", "2-\n  1",
+            "1-\r\n  2", "1\n  -2", "\n  1-2", "1-\n  2.", "1-\n  2 \(id):1",
+        ] {
+            let selection = "[\(id):\(suffix)]"
+            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
+        }
+    }
+
+    @Test
     func addressesPreserveExplicitEmptyLinesAndSpeakTheBounds() throws {
         let excerpt = SharedExcerpt(id: id, text: "alpha\nbeta\n\n")
         let all = try #require(excerpt.resolve(id))

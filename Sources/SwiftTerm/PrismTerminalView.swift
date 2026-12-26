@@ -24,6 +24,8 @@ final class PrismTerminalView: NSTextView {
     var findDocument: () -> PrismFindDocument? = { nil }
     private(set) var joins = [Bool]()
     private(set) var displayedRevision: UInt64?
+    weak var selectedReferenceWatch: PrismSelectedReference?
+    private(set) var referenceWraps = IndexSet()
     var clipboard = NSPasteboard.general
 
     let composition = PrismViewComposition(frame: .zero)
@@ -97,6 +99,7 @@ final class PrismTerminalView: NSTextView {
         let columns = Int(min(1_000, max(2, bounds.width / paint.cell.width)))
         let rows = Int(min(500, max(1, bounds.height / paint.cell.height)))
         guard (columns, rows) != (self.columns, self.rows) else { return }
+        selectedReferenceWatch = nil
         self.columns = columns
         self.rows = rows
         onResize?(columns, rows)
@@ -109,11 +112,13 @@ final class PrismTerminalView: NSTextView {
         displayedRevision = nil
         self.cursor = cursor
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
-        if self.joins != joins {
+        let rewrapped = self.joins != joins
+        if rewrapped {
             self.joins = joins
+            selectedReferenceWatch = nil
             setSelectedRange(NSRange(location: 0, length: 0))
         }
-        if self.lines != lines {
+        if self.lines != lines || (rewrapped && copyActivity != nil) {
             self.lines = lines
             refresh()
         }
@@ -122,13 +127,16 @@ final class PrismTerminalView: NSTextView {
     }
 
     private func refresh() {
-        let next = paint.text(lines)
+        referenceWraps.removeAll()
+        let next = paint.text(
+            lines, joins: copyActivity == nil ? [] : joins, wraps: &referenceWraps)
         let selected = selectedRanges
-        let sameText = string.utf8.elementsEqual(next.string.utf8)
+        let preserve = string.utf8.elementsEqual(next.string.utf8) || keepsReference(in: next)
         textStorage?.setAttributedString(next)
-        if sameText {
+        if preserve {
             selectedRanges = selected
         } else {
+            selectedReferenceWatch = nil
             setSelectedRange(NSRange(location: 0, length: 0))
         }
         needsDisplay = true
@@ -201,20 +209,6 @@ extension PrismTerminalView {
     override func performFindPanelAction(_ sender: Any?) {
         guard canCopy(), let item = sender as? NSMenuItem else { return }
         liveFind.perform(item, in: self)
-    }
-
-    override func copy(_ sender: Any?) {
-        if let copyActivity {
-            copyActivity.copySelection(
-                from: self, isOpen: canCopy, selection: { selectedPlainText }, write: write)
-        } else if canCopy(), let value = selectedPlainText, !value.isEmpty {
-            _ = write(value)
-        }
-    }
-
-    private func write(_ value: String) -> Bool {
-        clipboard.clearContents()
-        return clipboard.setString(value, forType: .string)
     }
 
     private var acceptsTerminalPaste: Bool {

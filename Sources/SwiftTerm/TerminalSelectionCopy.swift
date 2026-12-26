@@ -98,19 +98,15 @@ extension PrismSession: TerminalReadingSource {
 }
 
 extension PrismSession: TerminalEvidenceSource {
-    /// Avoid constructing the logical viewport for an ordinary selection.
-    /// Only a short span crossing a potential soft wrap needs that projection.
+    /// Read only the selected span. A painted separator at a soft wrap is
+    /// layout, while a hard line break is part of the client's literal text.
     func selectedReference() -> String? {
         let range = terminal.selectedRange()
         guard !isClosed, terminal.selectedRanges.count == 1, (10...128).contains(range.length),
             let text = terminal.textStorage?.mutableString,
             range.location >= 0, range.location <= text.length - range.length
         else { return nil }
-        var token = text.substring(with: range)
-        if token.contains("\n"), terminal.joins.contains(true) {
-            guard let logical = terminal.selectedPlainText else { return nil }
-            token = logical
-        }
+        let token = terminal.referenceText(text.substring(with: range), at: range)
         return token.utf8.count <= 128 ? token : nil
     }
 
@@ -132,5 +128,21 @@ extension PrismSession: TerminalEvidenceSource {
     // text and a newer live document can be waiting for the next draw.
     private func isCurrent(_ revision: UInt64) -> Bool {
         !isClosed && terminal.displayedRevision == revision && liveRevision == revision
+    }
+}
+
+extension PrismTerminalView {
+    override func copy(_ sender: Any?) {
+        if let copyActivity {
+            copyActivity.copySelection(
+                from: self, isOpen: canCopy, selection: { selectedPlainText }, write: write)
+        } else if canCopy(), let value = selectedPlainText, !value.isEmpty {
+            _ = write(value)
+        }
+    }
+
+    private func write(_ value: String) -> Bool {
+        clipboard.clearContents()
+        return clipboard.setString(value, forType: .string)
     }
 }
