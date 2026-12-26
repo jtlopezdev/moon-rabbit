@@ -61,11 +61,16 @@ extension TerminalAccessibilityAuditTests {
         destination.click()
         XCTAssertTrue(app.menuItems["Disconnect"].exists)
         app.typeKey(.escape, modifierFlags: [])
+        app.buttons["Review Draft in Right Pane"].click()
+        let insert = app.buttons["Insert Draft"]
+        XCTAssertTrue(insert.waitForExistence(timeout: 5))
         let disclosure = app.buttons["Exact prompt"]
         XCTAssertTrue(disclosure.isHittable)
         disclosure.click()
         let prompt = app.textViews["Exact prompt for agent"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertFalse(insert.exists)
+        XCTAssertTrue(app.staticTexts["Review again before inserting."].exists)
         let value = try XCTUnwrap(prompt.value as? String)
         XCTAssertTrue(value.hasPrefix("Question\nWhy?\n\n"))
         XCTAssertTrue(value.hasSuffix("\n\n1 | cache miss\n2 | retry later"))

@@ -109,11 +109,24 @@ final class TerminalDraftPanel: NSScrollView {
     @objc func cancelReview() {
         guard approval != nil else { return }
         updateDestination()
-        sidebar.current?.reportSharingStatus("Review again before inserting.")
+    }
+
+    private func retireReview() {
+        guard let approval else { return }
+        self.approval = nil
+        approval.reading?.reportSharingStatus("Review again before inserting.")
+    }
+
+    func beginInspection() {
+        // Give the reading focus before a taller disclosure could hide the
+        // current recipient. A genuine resize still protects live typing.
+        if terminalHasFocus || approval != nil {
+            window?.makeFirstResponder(sidebar.current?.textView)
+        }
     }
 
     func expand() {
-        approval = nil
+        retireReview()
         expanded = true
         sidebar.isHidden = false
         if terminalHasFocus { window?.makeFirstResponder(sidebar.current?.textView) }
@@ -121,7 +134,7 @@ final class TerminalDraftPanel: NSScrollView {
     }
 
     func updateDestination() {
-        approval = nil
+        retireReview()
         sidebar.current?.sharing?.disclosure.usePaneLayout(true)
         sidebar.current?.sharing?.configureDestination(sidebar.recipient)
         guard expanded else { return collapse() }
@@ -129,7 +142,7 @@ final class TerminalDraftPanel: NSScrollView {
     }
 
     func collapse(_ status: String? = nil, resize: Bool = true) {
-        approval = nil
+        retireReview()
         expanded = false
         sidebar.isHidden = true
         let title = status ?? sidebar.recipient?.position ?? "Disconnected"

@@ -10,6 +10,48 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func exactPromptDuringReviewShowsTheBytesAndRetiresInsertion() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
+        defer { fixture.close() }
+        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
+        split.window.setContentSize(NSSize(width: 720, height: 482))
+        try await split.pair()
+        let reader = try fixture.open("Ask About Selection…")
+        let draft = try #require(reader.sharing)
+        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        editor.insertText("Why?", replacementRange: editor.selectedRange())
+        try #require(draft.disclosure.scroll.isHidden)
+        let stale = try split.review()
+        try #require(reader.status.stringValue == "Ready to insert. No text sent.")
+        try split.control("Exact prompt").performClick(nil)
+        try checkInspection(in: split, draft: draft, reader: reader)
+        stale.performClick(nil)
+        await drainTerminalCallbacks()
+        try checkInspection(in: split, draft: draft, reader: reader)
+        let fresh = try split.review()
+        try #require(fresh !== stale)
+        try split.checkUndisclosed()
+    }
+
+    private func checkInspection(
+        in split: SharingSplit, draft: TerminalSelectionSharing, reader: TerminalReading
+    ) throws {
+        let panel = try #require(reader.sidebar?.panel)
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(panel.expanded && !text.isHiddenOrHasHiddenAncestor)
+        try #require(
+            text.visibleRect.height > 0 && text.string.utf8.elementsEqual(draft.prompt.utf8))
+        try #require(split.window.firstResponder === reader.textView)
+        try #require(alertButton("Insert Draft", in: panel) == nil && panel.approval == nil)
+        try #require(reader.status.stringValue == "Review again before inserting.")
+        try #require(try split.control("Review Draft").isEnabled)
+        try split.checkUndisclosed()
+    }
+
+    @Test
     func pairedResizeNeverLeavesTypingInAHiddenTerminal() async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }

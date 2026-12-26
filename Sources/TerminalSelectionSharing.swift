@@ -109,6 +109,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
 
     @objc func toggleFind() {
         guard let reader else { return }
+        if search.isHidden { reader.sidebar?.panel?.beginInspection() }
         search.isHidden.toggle()
         reader.sidebar?.panel?.resizeReview()
         if search.isHidden {

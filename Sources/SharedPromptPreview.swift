@@ -73,6 +73,7 @@ final class SharedPromptPreview: NSObject {
             return
         }
         if expanding {
+            reader.sidebar?.panel?.beginInspection()
             let value = showingQueued ? sharing.lastQueued ?? sharing.snapshot : sharing.snapshot
             text.string = value.prompt
             prefixLength = SharedExcerpt.questionPrefix(value.question).utf16.count
