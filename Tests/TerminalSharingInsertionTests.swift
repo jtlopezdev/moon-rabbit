@@ -15,7 +15,7 @@ extension TerminalWindowTests {
         let session = try await fixture.ready()
         let menu = try fixture.insertionMenu()
         #expect(menu.items.map(\.title) == ["Share a selection first"])
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let unavailable = try fixture.insertionMenu()
         #expect(unavailable.items.first?.isEnabled == false)
         #expect(unavailable.items.first?.title.contains("bracketed paste") == true)
@@ -37,19 +37,29 @@ extension TerminalWindowTests {
         let sharing = try #require(first.sharing)
         sharing.question.stringValue = "Is it ready?"
         try #require(first.hostWindow.makeFirstResponder(session.view))
-        let second = try fixture.open("Share Selection…")
+        let second = try fixture.shareAndResume()
         let menu = try fixture.insertionMenu()
-        let labels = [second.sharing?.label, sharing.label].compactMap { $0 }
-        try #require(menu.items.map(\.title) == labels)
-        try #require(menu.items.allSatisfy { $0.isEnabled })
+        try checkDraftChoices(menu, first: sharing, second: second)
         try #require(session.process.sendCount == 0)
         menu.performActionForItem(at: 1)
         try #require(session.process.sendCount == 1)
+        #expect(sharing.stage.stringValue == "Paste queued")
+        #expect(first.status.stringValue == "Review and submit in the receiving pane.")
         try appendingMarker(in: fixture, session: session)
         let expected = Data("\u{1b}[200~\(sharing.prompt)\u{1b}[201~x".utf8)
         try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
         #expect(fixture.board.changeCount == before)
         #expect(fixture.activity.runtime.events.isEmpty)
+    }
+
+    private func checkDraftChoices(
+        _ menu: NSMenu, first: TerminalSelectionSharing, second: TerminalReadingWindow
+    ) throws {
+        let labels = [second.sharing?.menuLabel, first.menuLabel].compactMap { $0 }
+        #expect(labels.last?.contains("Is it ready?") == true)
+        try #require(menu.items.map(\.title) == labels)
+        try #require(menu.items.allSatisfy { $0.isEnabled })
+        #expect(second.sharing?.choices.itemTitles == Array(labels.reversed()))
     }
 
     @Test
@@ -61,7 +71,7 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let session = try await fixture.ready("input-ready")
         let window = try #require(session.view.window)
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let item = try #require(try fixture.insertionMenu().items.first)
         try #require(item.isEnabled)
         try #require(window.makeFirstResponder(nil))
@@ -82,7 +92,7 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let session = try await fixture.ready("input-ready")
         let window = try #require(session.view.window)
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let menu = try fixture.insertionMenu()
         try #require(menu.items.first?.isEnabled == true)
         session.dataReceived(slice: Array("\u{1b}[?2004l".utf8)[...])
@@ -127,7 +137,7 @@ extension TerminalWindowTests {
         let agent = try await fixture.ready("input-ready")
         let controller = try #require(fixture.app.delegate.controllers.first)
         let human = try await openHumanDraft(in: controller)
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let draft = try #require(reader.sharing)
         #expect(draft.excerpt.text == "cache miss")
         controller.focusOtherPane()

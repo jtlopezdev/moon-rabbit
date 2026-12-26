@@ -28,6 +28,25 @@ struct SharedExcerpt {
         question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : question + "\n\n"
     }
 
+    /// Use only a short, single-line hint in the local chooser. Keep the full
+    /// prompt and the window title independent of the menu's presentation.
+    func menuLabel(question: String) -> String {
+        let hint = Self.hint(question) ?? Self.hint(text) ?? "Selection"
+        return "\(id) · \(hint)"
+    }
+
+    private static func hint(_ value: String) -> String? {
+        // Bound work even for a long run of whitespace or combining marks.
+        let sample = String(String.UnicodeScalarView(value.unicodeScalars.prefix(128)))
+        let words = sample.components(
+            separatedBy: CharacterSet.whitespacesAndNewlines
+                .union(.controlCharacters)
+        ).filter { !$0.isEmpty }
+        let label = words.joined(separator: " ")
+        guard !label.isEmpty else { return nil }
+        return label.count > 24 ? String(label.prefix(23)) + "…" : label
+    }
+
     func prompt(question: String) -> String {
         var message = Self.questionPrefix(question)
         let span = lineCount > 1 ? " or \(id):1-\(min(3, lineCount))" : ""

@@ -60,6 +60,14 @@ struct SelectionFixture {
         return try #require(app.delegate.readers.windows.last)
     }
 
+    func shareAndResume() throws -> TerminalReadingWindow {
+        let reader = try open("Share Selection…")
+        try #require(reader.hostWindow.firstResponder === reader.textView)
+        try app.type("\u{1b}", keyCode: 53, in: reader.textView)
+        try #require(app.delegate.readingSource != nil)
+        return reader
+    }
+
     func close() {
         app.close()
         board.releaseGlobally()

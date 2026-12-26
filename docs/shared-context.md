@@ -74,7 +74,9 @@ Do not append a path, pane title, shell history, process name, neighboring text 
 
 Bind the action to a particular open draft and a particular destination. At action time, recheck window and pane focus, absence of a sheet, live viewport, foreground job identity distinct from the launching shell, bracketed paste mode, normal paste policy, idle writer and total byte limit including wrappers. The process can change after admission. A non-shell job accepting bracketed paste is a compatibility signal, never proof of a particular agent or conversation.
 
-A declined action leaves the draft intact. Explain the next action, such as returning to live output. Never fall back to the system clipboard, plain keystrokes, another pane or a queued retry. Distinguish clipboard acceptance, writer admission and actual downstream acknowledgment. The prototype says **Inserted** at admission. Use **Paste queued** for that state in the next revision. Reserve claims of receipt or submission for a client that can confirm them.
+A declined action leaves the draft intact. Explain the next action, such as returning to live output. Never fall back to the system clipboard, plain keystrokes, another pane or a queued retry. **Prompt copied** means the pasteboard accepted the text. **Paste queued** means the local writer admitted the bracketed paste. Reserve claims of receipt or submission for a client that can confirm them.
+
+The chooser shows an ID and a single-line hint from the question or the selected text. The hint is local, limited to 24 characters and excluded from window titles. It never alters the evidence or the prompt. **Share Selection…** focuses the excerpt. **Ask** focuses the question. Escape from either returns to the terminal.
 
 ## Next design decisions
 

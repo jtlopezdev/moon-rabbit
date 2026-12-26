@@ -18,7 +18,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     let reference = NSButton()
     let search = NSStackView()
     let disclosure = SharedPromptPreview()
-    let privacy = Style.label("You choose when to send.")
+    let privacy = Style.label("Only selected terminal text is included.")
     let stage = Style.label("Preview", weight: .medium)
     private let showSource: () -> Bool
     private let copyText: (String) -> Bool
@@ -33,6 +33,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     var prompt: String { excerpt.prompt(question: question.stringValue) }
+    var menuLabel: String { excerpt.menuLabel(question: question.stringValue) }
     var label: String {
         let lines = excerpt.lineCount == 1 ? "1 line" : "\(excerpt.lineCount) lines"
         return "\(excerpt.id) · \(lines)"
@@ -63,11 +64,11 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
 
     @objc func copyForAgent() {
         let copied = copyText(prompt)
-        if copied { markDelivered("Copied") }
+        if copied { markAction("Copied") }
         reader?.reportSharingStatus(copied ? "Prompt copied" : "Copy failed. Check the clipboard.")
     }
 
-    func markDelivered(_ title: String) {
+    func markAction(_ title: String) {
         stage.stringValue = title
         stage.textColor = Style.success
     }

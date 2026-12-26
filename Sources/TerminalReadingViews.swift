@@ -19,6 +19,11 @@ final class KeptTextView: NSTextView {
         NSBezierPath(roundedRect: block, xRadius: 6, yRadius: 6).fill()
     }
 
+    override func cancelOperation(_ sender: Any?) {
+        guard let sidebar = reader?.sidebar else { return super.cancelOperation(sender) }
+        sidebar.returnToTerminal()
+    }
+
     override func copy(_ sender: Any?) {
         reader?.copySelection()
     }

@@ -60,9 +60,8 @@ final class TerminalSharingSidebar: NSView {
         let row = Style.row(
             [
                 Style.symbol("terminal", color: Style.ink),
-                Style.label("You", size: 13, color: Style.ink, weight: .semibold),
-                Style.label("Terminal"), NSView(), Style.symbol("lock"),
-                Style.label("Private shell"),
+                Style.label("Live terminal", size: 13, color: Style.ink, weight: .semibold),
+                NSView(),
             ], height: SharingWindowGeometry.header)
         pin(Style.surface(Style.paper, containing: row), to: heading)
         NSLayoutConstraint.activate([
@@ -109,7 +108,7 @@ final class TerminalSharingSidebar: NSView {
             pin(view, to: self)
         }
         draft.choices.removeAllItems()
-        draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.label })
+        draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
         draft.choices.selectItem(at: index)
         draft.choices.isHidden = readings.count < 2
         window?.contentView?.layoutSubtreeIfNeeded()

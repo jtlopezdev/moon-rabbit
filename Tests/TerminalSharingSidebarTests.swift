@@ -60,9 +60,9 @@ extension TerminalWindowTests {
         let session = try await fixture.ready()
         let window = try #require(session.view.window as? TerminalWindow)
         let frame = window.frame
-        let first = try fixture.open("Share Selection…")
+        let first = try fixture.shareAndResume()
         session.terminal.setSelectedRange(NSRange(location: 0, length: 7))
-        let second = try fixture.open("Share Selection…")
+        let second = try fixture.shareAndResume()
         try #require(second.textView.string == "private")
         try #require(first.textView.window == nil)
         let choices = try #require(second.sharing?.choices)
@@ -121,7 +121,7 @@ extension TerminalWindowTests {
         let key = try #require(session.view.window)
         let item = try #require(fixture.edit.item(withTitle: "Switch Between Terminal and Agent"))
         #expect(!fixture.app.delegate.validateMenuItem(item))
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let original = reader.textView.string
         let before = fixture.board.changeCount
         session.terminal.setSelectedRange(NSRange(location: 0, length: 7))
@@ -141,7 +141,7 @@ extension TerminalWindowTests {
         let fixture = SelectionFixture()
         defer { fixture.close() }
         let session = try await fixture.ready()
-        let first = try fixture.open("Share Selection…")
+        let first = try fixture.shareAndResume()
         let reader = try fixture.open("Ask About Selection…")
         let draft = try #require(reader.sharing)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)

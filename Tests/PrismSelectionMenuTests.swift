@@ -30,7 +30,7 @@ extension TerminalWindowTests {
             let editor = try #require(sharing.question.currentEditor())
             #expect(reader.hostWindow.firstResponder === editor)
         } else {
-            #expect(reader.hostWindow.firstResponder === session.view)
+            #expect(reader.hostWindow.firstResponder === reader.textView)
         }
         #expect(fixture.board.changeCount == before)
         #expect(session.process.sendCount == sends)
@@ -104,7 +104,7 @@ extension TerminalWindowTests {
         let fixture = SelectionFixture()
         defer { fixture.close() }
         let session = try await fixture.ready()
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id)
         let view = session.terminal
         let window = try #require(view.window)

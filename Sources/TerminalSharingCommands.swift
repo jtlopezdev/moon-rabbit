@@ -81,7 +81,21 @@ extension TerminalApplicationDelegate {
             return explainReadingFailure(
                 capture, scope: .selection, in: source.window, sharing: true)
         }
-        let evidence = (source.session as? any TerminalEvidenceSource)?.selectionEvidence()
+        let reader = makeSharedReading(text, pane: pane, activity: activity)
+        readers.present(reader, beside: source.window as? TerminalWindow)
+        if ask {
+            reader.sharing?.question.selectText(nil)
+        } else {
+            reader.hostWindow.makeFirstResponder(reader.textView)
+        }
+    }
+
+    private func makeSharedReading(
+        _ text: String, pane: TerminalPane, activity: TerminalCopyActivity
+    )
+        -> TerminalReadingWindow
+    {
+        let evidence = (pane.session as? any TerminalEvidenceSource)?.selectionEvidence()
         let reader = TerminalReadingWindow(
             text: text, log: activity.runtime, pasteboard: activity.pasteboard,
             title: "Shared Selection")
@@ -95,8 +109,7 @@ extension TerminalApplicationDelegate {
                 return board.setString(prompt, forType: .string)
             })
         reader.installSharing(sharing)
-        readers.present(reader, beside: source.window as? TerminalWindow)
-        if ask { sharing.question.selectText(nil) }
+        return reader
     }
 
     private func nextShareID() -> String {

@@ -55,7 +55,7 @@ extension TerminalWindowTests {
         let fixture = SelectionFixture(plan: plan)
         defer { fixture.close() }
         let session = try await fixture.ready("first\nsecond")
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id)
         try #require(session.send(Array("\(id):2\n".utf8)))
         let view = session.terminal
@@ -85,7 +85,7 @@ extension TerminalWindowTests {
         let fixture = SelectionFixture()
         defer { fixture.close() }
         let session = try await fixture.ready()
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id)
         session.view.window?.close()
         let find = try #require(fixture.edit.item(withTitle: "Find")?.submenu)
@@ -139,7 +139,7 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let session = try await fixture.ready()
         let original = session.terminal.selectedRange()
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         #expect(reader.hostWindow.firstResponder === session.view)
         session.terminal.setSelectedRange(NSRange(location: 0, length: 3))
         try pressSharingButton("Show in Terminal", in: reader)
@@ -164,8 +164,8 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let session = try await fixture.ready()
         let window = try #require(session.view.window)
-        let first = try fixture.open("Share Selection…")
-        let second = try fixture.open("Share Selection…")
+        let first = try fixture.shareAndResume()
+        let second = try fixture.shareAndResume()
         let id = try #require(first.sharing?.excerpt.id)
         #expect(second.sharing?.excerpt.id != id)
         let citation = "\(id):2"
@@ -207,7 +207,7 @@ extension TerminalWindowTests {
         try await dismissReadingWarning(window, message: "Couldn’t Share Selection")
         #expect(fixture.app.delegate.readers.windows.isEmpty)
         session.terminal.setSelectedRange(NSRange(location: 0, length: 7))
-        let reader = try fixture.open("Share Selection…")
+        let reader = try fixture.shareAndResume()
         #expect(reader.sharing?.label.hasSuffix("1 line") == true)
         #expect(reader.textView.string == "private")
     }

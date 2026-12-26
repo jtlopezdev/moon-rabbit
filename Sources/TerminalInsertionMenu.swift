@@ -48,7 +48,7 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         for reader in shares {
             guard let sharing = reader.sharing else { continue }
             let item = menu.addItem(
-                withTitle: sharing.label, action: #selector(insertSharedSelection(_:)),
+                withTitle: sharing.menuLabel, action: #selector(insertSharedSelection(_:)),
                 keyEquivalent: "")
             item.target = self
             item.representedObject = SharedInsertion(
@@ -75,7 +75,7 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
                 "Check the agent pane and retry when input is idle. For large excerpts, use Copy for Agent.",
                 in: source.window)
         }
-        sharing.markDelivered("Inserted")
-        reader.reportSharingStatus("Inserted into the active pane")
+        sharing.markAction("Paste queued")
+        reader.reportSharingStatus("Review and submit in the receiving pane.")
     }
 }
