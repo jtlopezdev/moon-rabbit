@@ -170,4 +170,51 @@ extension TerminalWindowTests {
         try await verifyPastedBytes(paste, at: split.bytes)
         #expect(fixture.board.changeCount == split.changes)
     }
+
+    @Test
+    func leavingACompactCheckPreservesThePendingPaste() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
+        defer { fixture.close() }
+        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
+        try await split.pair()
+        let draft = try split.ask()
+        try split.review().performClick(nil)
+        let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
+        try await verifyPastedBytes(expected, at: split.bytes)
+        let panel = try #require(split.window.sharingSidebar?.panel)
+        for route in CheckExit.allCases {
+            try #require(try split.control("Last queued").accessibilityPerformPress())
+            try #require(panel.mode == .checking && draft.question.isHiddenOrHasHiddenAncestor)
+            try finishCheck(via: route, in: split, panel: panel)
+            try #require(
+                panel.mode == .collapsed && split.window.firstResponder === split.recipient.terminal
+            )
+            try await verifyPastedBytes(expected, at: split.bytes)
+            try #require(split.recipient.process.sendCount == 1)
+        }
+        #expect(fixture.board.changeCount == split.changes)
+    }
+
+    private enum CheckExit: CaseIterable { case done, disclosure, cancel }
+
+    private func finishCheck(
+        via route: CheckExit, in split: SharingSplit, panel: TerminalDraftPanel
+    ) throws {
+        let app = split.fixture.app
+        switch route {
+        case .done:
+            try #require(try split.control("Done").accessibilityPerformPress())
+        case .disclosure:
+            let excerpt = try #require(panel.sidebar.current?.textView)
+            try app.type("\t", keyCode: UInt16(kVK_Tab), in: excerpt)
+            let disclosure = try split.control("Exact prompt")
+            try #require(split.window.firstResponder === disclosure)
+            try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: disclosure)
+        case .cancel:
+            try #require(panel.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: nil))
+        }
+    }
 }
