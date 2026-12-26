@@ -12,7 +12,7 @@ enum SharedReferenceClick: Equatable {
 
     enum Neighbor { case previous, next, previousRow }
 
-    /// An unsuccessful press may protect focus for a known open reading.
+    /// An unsuccessful press may protect focus even after a reading closes.
     /// Its identifier alone is never sufficient to navigate to a range.
     var id: String {
         switch self {

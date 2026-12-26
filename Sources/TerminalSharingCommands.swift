@@ -109,7 +109,7 @@ extension TerminalApplicationDelegate {
         showSource: @escaping () -> Bool
     ) -> TerminalReading {
         let sharing = TerminalSelectionSharing(
-            excerpt: SharedExcerpt(id: nextShareID(), text: text),
+            excerpt: SharedExcerpt(id: readers.nextShareID(), text: text),
             sourceTitle: sourceTitle, showSource: showSource,
             copy: { [board = activity.pasteboard] prompt in
                 board.clearContents()
@@ -117,13 +117,6 @@ extension TerminalApplicationDelegate {
             })
         return TerminalReading(
             .shared(sharing), log: activity.runtime, pasteboard: activity.pasteboard)
-    }
-
-    private func nextShareID() -> String {
-        let open = Set(readers.drafts.compactMap { $0.sharing?.excerpt.id })
-        var id: String
-        repeat { id = "MR" + UUID().uuidString.prefix(8) } while open.contains(id)
-        return id
     }
 
     private func showOriginal(_ id: UUID, evidence: TerminalSelectionEvidence?) -> Bool {

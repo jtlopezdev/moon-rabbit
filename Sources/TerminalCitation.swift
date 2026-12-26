@@ -84,10 +84,14 @@ extension TerminalApplicationDelegate {
         guard let window = view.window as? TerminalWindow, let pane = window.citationOrigin,
             pane.view.window === window, !pane.session.isClosed, window.attachedSheet == nil,
             window.firstResponder === pane.view || window.firstResponder === view,
-            readers.drafts.contains(where: { $0.sharing?.excerpt.id == id })
+            readers.hasIssued(id)
         else { return false }
         window.makeFirstResponder(pane.view)
-        announceTerminalStatus(in: window, message: "Select the complete reference to check it.")
+        let message =
+            readers.resolve(id) == nil
+            ? "The draft for this reference is closed."
+            : "Select the complete reference to check it."
+        announceTerminalStatus(in: window, message: message)
         return true
     }
 

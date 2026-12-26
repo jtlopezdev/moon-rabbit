@@ -10,6 +10,23 @@ final class TerminalReadingWindows: NSObject, NSWindowDelegate {
     private(set) var drafts: [TerminalReading] = []
     private(set) var windows: [TerminalReadingWindow] = []
 
+    // Old replies can stay in another pane after their reading closes. Reserve
+    // only the opaque IDs for this app lifetime, never the readings or text.
+    private var issued = Set<String>()
+    private let nextNumber: () -> UInt32
+
+    init(nextNumber: @escaping () -> UInt32 = { .random(in: .min ... .max) }) {
+        self.nextNumber = nextNumber
+    }
+
+    func nextShareID() -> String {
+        var id: String
+        repeat { id = String(format: "MR%08X", nextNumber()) } while !issued.insert(id).inserted
+        return id
+    }
+
+    func hasIssued(_ id: String) -> Bool { issued.contains(id) }
+
     func present(_ reader: TerminalReading, beside terminal: TerminalWindow?) {
         guard reader.owner == nil, reader.sharing?.reader === reader else { return }
         drafts.append(reader)
