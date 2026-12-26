@@ -11,6 +11,8 @@ import re
 from socketserver import ThreadingTCPServer
 import time
 
+from shared_evidence import cache_reply, check_scope
+
 
 QUESTION = "Choose a fixture color."
 # Claude Code wraps a collapsed paste with its own four-character identifier.
@@ -57,8 +59,7 @@ def shared_id(message):
 
 
 def choose_response(messages, tools):
-    if "private-sentinel" in json.dumps(messages):
-        raise ValueError("Unexpected text outside the shared selection")
+    check_scope(messages)
     if "AskUserQuestion" not in {tool.get("name") for tool in tools}:
         # Claude also requests an auxiliary title without tools.
         return {"type": "text", "text": "Fixture session"}
@@ -72,7 +73,7 @@ def choose_response(messages, tools):
                 raise ValueError("Expected Claude Code to submit Blue")
             # The replayed user message binds the answer to the original reader.
             reader = shared_id(messages[0])
-            return {"type": "text", "text": f"Claude fixture accepted Blue.\n\n{reader}:2"}
+            return {"type": "text", "text": f"Claude fixture accepted Blue.\n\n{cache_reply(reader)}"}
     shared_id(messages[-1])
     return question_content()
 

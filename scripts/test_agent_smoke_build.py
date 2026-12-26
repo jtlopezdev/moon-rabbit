@@ -259,7 +259,9 @@ class ClaudeModelFixtureTests(unittest.TestCase):
             self.prompt + "\n", self.prompt.replace("MR7A31BFC0", "MRFFFFFFFF", 1),
             self.prompt.replace("1 | cache miss", "cache miss"), "Please ask the fixture color question.",
             self.prompt.replace("bb54", "50d1", 1), self.prompt.replace("pasted_content", "other"),
-            [text, {"type": "text", "text": "private-sentinel"}],
+            [text, text], [text, {"type": "text", "text": "private-sentinel"}],
+            [text, {"type": "text", "text": "retry succeeded"}],
+            [text, {"type": "text", "text": "Did it recover?"}],
         ):
             with self.subTest(content=content), self.assertRaises(ValueError):
                 response_for([{"content": content}], tools)
@@ -278,7 +280,10 @@ class ClaudeModelFixtureTests(unittest.TestCase):
         history = [{"content": self.prompt}, {"content": [CLAUDE_MODEL["question_content"]()]}]
         self.assertEqual(
             response_for(history + [{"content": [reply]}], tools),
-            {"type": "text", "text": "Claude fixture accepted Blue.\n\nMR7A31BFC0:2"},
+            {"type": "text", "text": (
+                "Claude fixture accepted Blue.\n\nCache miss (MR7A31BFC0:1).\n"
+                "Retry later (MR7A31BFC0:2).\nThe cause is unclear.\nCan you share the timeout line?"
+            )},
         )
         with self.assertRaisesRegex(ValueError, "shared selection"):
             response_for([{"content": [reply]}], tools)

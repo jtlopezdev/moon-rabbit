@@ -73,7 +73,10 @@ class ProjectModelTests(unittest.TestCase):
 
         result = self.post(inputs + [MODEL["question_item"](MODEL["QUESTION"]), answer()])
         self.assertIn("Fixture accepted Stop.", result)
-        self.assertIn("MR7A31BFC0:2", result)
+        self.assertIn("Cache miss (MR7A31BFC0:1).", result)
+        self.assertIn("Retry later (MR7A31BFC0:2).", result)
+        self.assertIn("The cause is unclear.", result)
+        self.assertIn("Can you share the timeout line?", result)
         self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\nstop\n")
 
     def test_title_generation_is_separate_from_either_user_turn(self):
@@ -102,6 +105,9 @@ class ProjectModelTests(unittest.TestCase):
             ([user(PROMPT.replace("MR7A31BFC0", "MRFFFFFFFF", 1))], {}),
             ([user(PROMPT.replace("2 | retry later", "retry later"))], {}),
             ([user(PROMPT.replace("1 | cache miss", "1 | private-sentinel\n2 | cache miss"))], {}),
+            ([user("<environment_context>private-B"), prompt], {}),
+            ([user("<environment_context>echo still-"), prompt], {}),
+            ([user("<environment_context>Edited after submission"), prompt], {}),
             ([prompt, prompt], {}), ([prompt, user("other")], {}),
             ([duplicate, prompt], {}), ([duplicate, user(TITLE)], {"tools": []}),
             ([prompt], {"tools": []}), ([user(TITLE)], {}),

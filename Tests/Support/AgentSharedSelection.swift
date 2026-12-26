@@ -11,8 +11,10 @@ import Testing
 struct AgentSharedSelection {
     private let app: AppFixture
     private let pane: PrismTerminalView
-    private let window: NSWindow
+    private let window: TerminalWindow
+    private let human: PrismTerminalView
     private let reader: TerminalReading
+    private let writes: AgentSmokeWrites
     private let id: String
 
     static func split(_ controller: TerminalWindowController, app: AppFixture) throws {
@@ -25,47 +27,50 @@ struct AgentSharedSelection {
         try #require(controller.prism !== human)
     }
 
-    init(app: AppFixture, agent: TerminalWindowController, question: String) async throws {
+    init(
+        app: AppFixture, agent: TerminalWindowController, question: String, writes: AgentSmokeWrites
+    ) async throws {
+        self.writes = writes
         self.app = app
         pane = agent.prism
-        window = try #require(pane.window)
+        window = try #require(pane.window as? TerminalWindow)
         let human = try #require(agent.terminalPanes.first?.view as? PrismTerminalView)
+        self.human = human
         try #require(human !== pane)
-        try Self.perform("Use This Pane for Drafts", in: window, app: app, menu: "Window")
+        try Self.perform("Use This Pane for Drafts", in: window, app: app)
         try #require(agent.draftPairing?.recipient?.pane?.view === pane)
         try app.pressFocusPaneShortcut(in: window)
         try #require(window.firstResponder === human)
-        human.sendText(#"printf '\033[2J\033[Hprivate-command-%s\n' "#)
+        human.sendText(SharingSplit.command)
         try await waitFor("the unsubmitted human command") {
-            human.string.contains("private-command-")
+            human.string.contains(SharingSplit.command)
         }
+        writes.begin(pane.smokeSession)
         reader = try Self.ask(about: human, question: question, app: app)
-        let sharing = try #require(reader.sharing)
-        id = sharing.excerpt.id
-        let frozen = sharing.prompt
-        for _ in 0..<2 { try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: human) }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: human)
-        try await waitFor("the human shell to redraw") {
-            human.string.contains("private-command-xx") && !human.string.contains("cache miss")
-        }
-        try #require(sharing.prompt.utf8.elementsEqual(frozen.utf8))
+        id = try #require(reader.sharing?.excerpt.id)
         try #require(window.firstResponder === human)
+        try #require(writes.input.isEmpty)
     }
 
     private static func ask(about source: PrismTerminalView, question: String, app: AppFixture)
         throws -> TerminalReading
     {
-        let window = try #require(source.window)
+        let window = try #require(source.window as? TerminalWindow)
         let selection = SharingSplit.selected
         try #require(source.string.contains("private-sentinel\n\(selection)\nprivate-sentinel"))
         source.setSelectedRange((source.string as NSString).range(of: selection))
-        try Self.perform("Ask About Selection…", in: window, app: app)
+        try app.pressSelectionButton("Ask", in: window)
         let reader = try #require(app.delegate.readers.drafts.last)
         let sharing = try #require(reader.sharing)
         try #require(sharing.excerpt.text == selection)
         let editor = try #require(sharing.question.currentEditor() as? NSTextView)
         try #require(editor.window === window && reader.textView.window === window)
         editor.insertText(question, replacementRange: editor.selectedRange())
+        let button = try #require(alertButton("Exact prompt", in: reader.view))
+        try #require(button.accessibilityPerformPress())
+        let preview = try #require(sharing.disclosure.scroll.documentView as? NSTextView)
+        try #require(!preview.isHiddenOrHasHiddenAncestor && !preview.string.contains("private"))
+        try #require(preview.string.utf8.elementsEqual(sharing.prompt.utf8))
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
         try #require(window.firstResponder === source)
         return reader
@@ -73,8 +78,7 @@ struct AgentSharedSelection {
 
     func closeSource() throws {
         let controller = try #require(window.windowController as? TerminalWindowController)
-        try app.pressFocusPaneShortcut(in: window)
-        try #require(controller.prism !== pane)
+        try #require(window.makeFirstResponder(human) && controller.prism === human)
         try app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
         try #require(controller.terminalPanes.count == 1 && controller.prism === pane)
         try #require(reader.textView.string == SharingSplit.selected)
@@ -90,27 +94,29 @@ struct AgentSharedSelection {
                 && pane.string.contains("2 | retry later")
         }
         #expect(!pane.string.contains("private-sentinel"))
+        try checkSinglePaste()
+        writes.finish()
     }
 
-    func reveal() async throws {
-        try await waitFor("the current presentation of the reply") {
-            pane.string.contains("\(id):2")
-                && pane.displayedRevision == pane.smokeSession.liveRevision
+    func rerun() async throws -> SharingRerun {
+        let result = try await SharingRerun(reader, source: human, app: app)
+        try #require(window.makeFirstResponder(pane))
+        try #require(window.sharingSidebar?.current === result.later)
+        try #require(human.string.contains(SharingRerun.partial))
+        return result
+    }
+
+    func checkReply(_ runs: SharingRerun, withSource: Bool) async throws {
+        try await waitFor("the scripted observations and the single follow-up") {
+            pane.string.contains("Cache miss (\(id):1)")
+                && pane.string.contains("Retry later (\(id):2)")
+                && pane.string.contains("The cause is unclear.")
+                && pane.string.contains("Can you share the timeout line?")
         }
-        let citation = (pane.string as NSString).range(of: "\(id):2")
-        try #require(citation.location != NSNotFound)
-        pane.setSelectedRange(citation)
-        try #require(pane.smokeSession.selectedReference() == "\(id):2")
-        try #require(pane.smokeSession.selectionEvidence()?.isCurrent == true)
-        try #require(reader.hostWindow?.canRevealTerminalTab == true)
-        try Self.perform("Reveal Evidence", in: window, app: app)
-        try #require(window.attachedSheet == nil)
-        let expected = (reader.textView.string as NSString).range(of: "retry later")
-        try #require(reader.textView.selectedRange() == expected)
-        try #require(reader.textView.accessibilitySelectedText() == "retry later")
-        reader.close()
-        try #require(app.delegate.readers.drafts.isEmpty)
-        window.makeKeyAndOrderFront(nil)
+        let other = try #require(runs.later.sharing?.excerpt.id)
+        try #require(!pane.string.contains(other) && !pane.string.contains("retry succeeded"))
+        try await runs.followReply(in: pane)
+        if withSource { try await runs.finishCommand(in: human) }
         try #require(window.makeFirstResponder(pane))
         let index = (pane.string as NSString).range(of: "\(id):2").location
         if index != NSNotFound { #expect(!pane.smokeSession.links.follow(at: index)) }
@@ -126,18 +132,32 @@ struct AgentSharedSelection {
         let review = try #require(alertButton("Review Draft", in: panel))
         try #require(panel.expanded && !review.isHiddenOrHasHiddenAncestor)
         try #require(!pane.isHidden && !pane.frame.intersects(panel.frame))
-        review.performClick(nil)
+        try #require(writes.input.isEmpty)
+        try #require(review.accessibilityPerformPress())
+        try #require(writes.input.isEmpty)
         try #require(window.firstResponder === pane && panel.expanded)
         let insert = try #require(alertButton("Insert Draft", in: panel))
         try #require(!insert.isHiddenOrHasHiddenAncestor)
+        try #require(insert.accessibilityPerformPress())
         insert.performClick(nil)
+        try checkSinglePaste()
         try #require(reader.status.stringValue.hasPrefix("Paste queued"))
         try #require(alertButton("Show Draft", in: panel) != nil)
         try #require(window.firstResponder === pane && !pane.isHidden)
     }
 
+}
+
+extension AgentSharedSelection {
+    private func checkSinglePaste() throws {
+        let draft = try #require(reader.sharing)
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        let expected = Array("\u{1b}[200~\(text.string)\u{1b}[201~".utf8)
+        try #require(writes.input == [expected])
+    }
+
     private static func perform(
-        _ title: String, in window: NSWindow, app: AppFixture, menu: String = "Edit"
+        _ title: String, in window: NSWindow, app: AppFixture
     ) throws {
         // A background test host may have no AppKit key window.
         let selection = app.delegate.windowSelection
@@ -145,7 +165,7 @@ struct AgentSharedSelection {
             TerminalWindowSelection(key: window, main: window, ordered: [window])
         }
         defer { app.delegate.windowSelection = selection }
-        let root = try #require(app.application.mainMenu?.item(withTitle: menu)?.submenu)
+        let root = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
         root.delegate?.menuNeedsUpdate?(root)
         root.update()
         let item = try #require(root.item(withTitle: title))

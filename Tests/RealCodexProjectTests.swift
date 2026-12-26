@@ -25,6 +25,7 @@ extension TerminalWindowTests {
         try #require(try project.events.isEmpty)
         try pasteThroughMenu(in: workflow.window, app: app)
         try await workflow.submitPrompt()
+        let runs = try await shared.rerun()
 
         // Remove the original source while the response is pending. The agent
         // is now the left pane of the next split. Its citation must still work.
@@ -32,7 +33,8 @@ extension TerminalWindowTests {
         let draft = try await workflow.splitAndTypeDraft()
         try await workflow.receiveQuestion(whileEditing: draft)
         try await workflow.chooseStop(whileEditing: draft)
-        try await shared.reveal()
+        try await shared.checkReply(runs, withSource: false)
+        try draft.check()
         #expect(board.changeCount == changes)
         try await workflow.resumeLoginShell()
         try await workflow.finishDraft(draft)
@@ -83,7 +85,8 @@ private struct CodexWindow {
         try type("/plan ", in: left)
         try await waitFor("plan input") { left.shows("/plan") }
         return try await AgentSharedSelection(
-            app: app, agent: controller, question: "/Why did the cache retry?")
+            app: app, agent: controller, question: "/Why did the cache retry?",
+            writes: project.writes)
     }
 
     func submitPrompt() async throws {
@@ -101,6 +104,7 @@ private struct CodexWindow {
     }
 
     func splitAndTypeDraft() async throws -> SiblingDraft {
+        try #require(try project.events == ["prompt", "paused"])
         try app.press("d", keyCode: 2, in: window)
         let right = controller.prism
         try await project.verifyLogin(right)

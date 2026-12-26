@@ -10,37 +10,39 @@ extension TerminalWindowTests {
             if: ProcessInfo.processInfo.environment["MOON_RABBIT_CLAUDE_SMOKE_LAUNCHER"] != nil))
     func realClaudeQuestionLifecycleInZsh() async throws {
         let environment = ProcessInfo.processInfo.environment
-        let launcher = try #require(environment["MOON_RABBIT_CLAUDE_SMOKE_LAUNCHER"])
         let directory = try #require(environment["MOON_RABBIT_CLAUDE_SMOKE_DIRECTORY"])
         let board = NSPasteboard.withUniqueName()
         let changes = board.changeCount
-        let app = makeAgentSmokeApp(in: directory, pasteboard: board)
+        let writes = AgentSmokeWrites()
+        let app = makeAgentSmokeApp(in: directory, pasteboard: board, writes: writes)
         defer {
             app.close()
             board.releaseGlobally()
         }
         let other = try #require(app.delegate.controllers.first?.window)
         let claude = try await openProgramBadgeTestTab(from: other, in: app)
-        let window = try #require(claude.window)
-
-        let shared = try await launchClaude(launcher, in: claude, app: app)
+        let shared = try await launchClaude(in: claude, app: app, writes: writes)
         // Claude collapses an eight-line paste. The fixture validates its expanded contents.
         try await shared.insert(in: claude, collapsedPreview: "[Pasted text #1 +7 lines]")
         try #require(board.changeCount == changes)
-        try await requestClaudeQuestion(
+        try await submitClaudePrompt(in: claude, directory: directory, app: app)
+        let runs = try await shared.rerun()
+        let badge = try await releaseClaudeQuestion(
             in: claude, switchingTo: other, directory: directory, app: app)
-        let badge = try await awaitVisibleBadge(
-            "Needs Input · Right pane", on: window, shownIn: other)
+        try runs.verifyReadings()
         try await answerClaudeQuestion(in: claude, from: other, app: app)
-        try await shared.reveal()
+        try await shared.checkReply(runs, withSource: true)
         #expect(board.changeCount == changes)
         try await exitClaude(in: claude, app: app)
         #expect(badge.window == nil)
     }
 
     private func launchClaude(
-        _ launcher: String, in claude: TerminalWindowController, app: AppFixture
+        in claude: TerminalWindowController, app: AppFixture,
+        writes: AgentSmokeWrites
     ) async throws -> AgentSharedSelection {
+        let launcher = try #require(
+            ProcessInfo.processInfo.environment["MOON_RABBIT_CLAUDE_SMOKE_LAUNCHER"])
         let source = #"printf 'private-sentinel\ncache miss\nretry later\nprivate-sentinel\n'"#
         claude.prism.sendText(source + "\r")
         try await waitForAgentSmoke("the shell output to share", in: claude) {
@@ -58,12 +60,11 @@ extension TerminalWindowTests {
         }
         #expect(claude.window?.tab.accessoryView == nil)
         return try await AgentSharedSelection(
-            app: app, agent: claude, question: "!Why did the cache retry?")
+            app: app, agent: claude, question: "!Why did the cache retry?", writes: writes)
     }
 
-    private func requestClaudeQuestion(
-        in claude: TerminalWindowController, switchingTo other: NSWindow, directory: String,
-        app: AppFixture
+    private func submitClaudePrompt(
+        in claude: TerminalWindowController, directory: String, app: AppFixture
     ) async throws {
         let workspace = URL(fileURLWithPath: directory)
         let received = workspace.appending(path: "received-question")
@@ -73,10 +74,19 @@ extension TerminalWindowTests {
                 $0.app == "claude-code" && $0.state == .idle
             })
         try app.type("\r", keyCode: UInt16(kVK_Return), in: claude.prism)
-        try await app.selectOtherNativeTab(other)
         try await waitForAgentSmoke("the submitted Claude prompt", in: claude) {
             FileManager.default.fileExists(atPath: received.path)
         }
+        try #require(!claude.needsInput)
+    }
+
+    private func releaseClaudeQuestion(
+        in claude: TerminalWindowController, switchingTo other: NSWindow, directory: String,
+        app: AppFixture
+    ) async throws -> NSView {
+        let window = try #require(claude.window)
+        try await app.selectOtherNativeTab(other)
+        let workspace = URL(fileURLWithPath: directory)
         try #require(!claude.needsInput)
         // Release the response only after the other native tab has become selected.
         let gate = workspace.appending(path: "release-question")
@@ -89,6 +99,8 @@ extension TerminalWindowTests {
             } && agentSmokeTranscript(claude).contains("Choose a fixture color.")
                 && agentSmokeTranscript(claude).contains("Enter to select")
         }
+        try #require(other.tabGroup?.selectedWindow === other)
+        return try await awaitVisibleBadge("Needs Input · Right pane", on: window, shownIn: other)
     }
 
     private func answerClaudeQuestion(

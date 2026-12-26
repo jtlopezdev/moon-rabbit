@@ -9,6 +9,7 @@ import Testing
 @MainActor
 struct CodexProject {
     let directory: URL
+    let writes = AgentSmokeWrites()
     var root: URL { directory.deletingLastPathComponent() }
     var home: URL { root.appending(path: "home") }
     var events: [String] {
@@ -26,6 +27,7 @@ struct CodexProject {
         let delegate = TerminalApplicationDelegate(launchPlan: plan, defaults: defaults) { frame in
             let session = PrismSession(frame: frame, parentEnvironment: ["HOME": home.path])
             session.terminal.recordCopy(with: activity)
+            writes.attach(to: session)
             return session
         }
         delegate.copyActivity = activity

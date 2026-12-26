@@ -14,7 +14,7 @@ elif git diff --quiet HEAD^1 HEAD -- \
     Resources/ShellIntegration/ MoonRabbit.xcodeproj/ Config/ Makefile \
     scripts/check scripts/prepare-swiftterm scripts/swiftterm-integrity scripts/stamp-build-revision \
     scripts/test-agent scripts/select-agent-smoke \
-    scripts/fixtures/codex-project.zsh scripts/test_codex_project.py \
+    scripts/fixtures/codex-project.zsh scripts/test_codex_project.py scripts/shared_evidence.py \
     scripts/check_test_results.py scripts/mock-codex-responses.py scripts/mock-claude-responses.py \
     scripts/mock-opencode-responses.py Tests/RealOpenCodeAttentionTests.swift \
     'Tests/*AgentAttention*' Tests/RealCodexAttentionTests.swift Tests/RealClaudeAttentionTests.swift \

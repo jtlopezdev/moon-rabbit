@@ -11,6 +11,8 @@ import re
 from socketserver import TCPServer
 import time
 
+from shared_evidence import cache_reply, check_scope
+
 
 QUESTION = {
     "id": "continue_test",
@@ -134,6 +136,8 @@ def user_text(user):
 
 
 def choose_response(tools, inputs, *, project):
+    if project:
+        check_scope(inputs)
     outputs = [item for item in inputs if item.get("type") == "function_call_output"]
     if not project and (tools or outputs):
         return None, response_item(tools, inputs)
@@ -154,7 +158,7 @@ def choose_response(tools, inputs, *, project):
         raise ValueError("Expected the exact project prompt and question tool")
     if outputs:
         output, = outputs
-        return "stop", accept_answer(output, "Stop", citation=f"{shared.group(1)}:2")
+        return "stop", accept_answer(output, "Stop", citation=cache_reply(shared.group(1)))
     return "prompt", ("response-continue_test", question_item(QUESTION))
 
 
