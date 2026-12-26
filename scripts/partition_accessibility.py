@@ -38,7 +38,7 @@ SECONDS = {
     # Foreground shared-selection journeys, local macOS 27.3.1.
     "testSharedSelectionQuestionCopyAndReveal": 22,
     "testChoosingAPaneInsideTheDraftKeepsTheQuestion": 16,
-    "testPairedDraftAfterRedrawReturnsToTheInvokingPane": 33,
+    "testPairedDraftAfterRedrawReturnsToTheInvokingPane": 44,
     "testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI": 18,
     "testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts": 19,
 }

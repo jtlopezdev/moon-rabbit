@@ -51,6 +51,8 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     private func selectTwoLinesBesideTheRecipient(in app: XCUIApplication) {
         splitWindow(app)
+        let ready = app.textViews.matching(NSPredicate(format: "value CONTAINS 'retry later'"))
+        XCTAssertTrue(ready.element(boundBy: 1).waitForExistence(timeout: 5))
         let window = app.menuBars.menuBarItems["Window"]
         window.click()
         let choose = window.menuItems["Use This Pane for Drafts"]
@@ -118,15 +120,39 @@ extension TerminalAccessibilityAuditTests {
         app.typeText("xx\n")
         expectTerminalOutput("retry succeeded", in: app)
         app.typeText("human-")
+        selectSharedText("retry succeeded", in: app)
+        app.buttons["Ask About Selection"].click()
+        app.typeText("Did B recover")
+        let question = app.textFields["Question for agent"]
+        XCTAssertEqual(question.value as? String, "Did B recover")
         try Data().write(to: gate, options: .atomic)
         expectTerminalOutput("timeout line", in: app)
-        app.typeKey("o", modifierFlags: [.command, .shift])
+        app.typeText("?")
+        XCTAssertEqual(question.value as? String, "Did B recover?")
+        try checkUnsentDraft(in: app)
+    }
+
+    @MainActor
+    private func checkUnsentDraft(in app: XCUIApplication) throws {
+        let terminal = app.buttons["Show Terminal"]
+        terminal.click()
+        expectTerminalOutput("timeout line", in: app)
+        let draft = app.buttons["Show Draft"]
+        XCTAssertTrue(draft.isHittable)
+        XCTAssertTrue(app.staticTexts["Did B recover?"].exists)
+        XCTAssertFalse(app.buttons["Last queued"].exists || app.buttons["Show Evidence"].exists)
+        draft.click()
+        XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Did B recover?")
+        XCTAssertEqual(app.textViews["Shared selection"].value as? String, "retry succeeded")
+        XCTAssertFalse(app.buttons["Insert Draft"].exists || app.buttons["Last queued"].exists)
+        try audit(app)
+        terminal.click()
     }
 
     @MainActor
     private func followLateAnswer(in app: XCUIApplication, prompt: String) throws {
         let id = try XCTUnwrap(prompt.range(of: #"MR[0-9A-F]{8}"#, options: .regularExpression))
-        selectSharedText(String(prompt[id]) + ":2", in: app)
+        selectSharedText("(\(prompt[id]):2).", in: app)
         let show = app.buttons["Show line 2"]
         XCTAssertTrue(show.waitForExistence(timeout: 5) && show.isHittable)
         show.click()
@@ -145,6 +171,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(queued.waitForExistence(timeout: 5))
         XCTAssertEqual(queued.value as? String, prompt)
         try audit(app)
+        queued.click()
         app.typeKey(.escape, modifierFlags: [])
     }
 }
@@ -183,7 +210,7 @@ extension TerminalAccessibilityAuditTests {
             elif [[ -z $input && $count -eq 1 ]]; then
                 printf 'submitted 1\r\n'
                 while [[ ! -e $1 ]]; do /bin/sleep 0.02; done
-                printf 'Cache miss %s:1\r\nRetry %s:2\r\nShare the timeout line?\r\n' "$id" "$id"
+                printf 'Cache miss %s:1\r\nRetry (%s:2).\r\nShare the timeout line?\r\n' "$id" "$id"
             else
                 printf 'command %s\r\n' "$input"
             fi
