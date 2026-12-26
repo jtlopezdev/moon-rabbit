@@ -19,7 +19,7 @@ enum TerminalReadingScope {
 
 enum TerminalReadingCapture: Equatable {
     case retained(String)
-    case unavailable, empty, exceedsLimit
+    case unavailable, empty, exceedsLimit, partialCharacter
 
     func outcome(for scope: TerminalReadingScope) -> TerminalRuntimeLog.Outcome {
         switch self {
@@ -27,6 +27,7 @@ enum TerminalReadingCapture: Equatable {
         case .unavailable: scope == .selection ? .noSelection : .unavailable
         case .empty: scope == .selection ? .emptySelection : .emptyViewport
         case .exceedsLimit: .exceedsLimit
+        case .partialCharacter: .unavailable
         }
     }
 }
@@ -95,7 +96,7 @@ extension TerminalApplicationDelegate {
                 TerminalReadingWindow(
                     text: text, log: activity.runtime, pasteboard: activity.pasteboard,
                     title: scope.title, origin: origin))
-        case .empty, .unavailable, .exceedsLimit:
+        case .empty, .unavailable, .exceedsLimit, .partialCharacter:
             explainReadingFailure(capture, scope: scope, in: window)
         }
     }
@@ -105,7 +106,9 @@ extension TerminalApplicationDelegate {
         sharing: Bool = false
     ) {
         let reason: String
-        if capture == .exceedsLimit {
+        if capture == .partialCharacter {
+            reason = "Part of a character is missing. Select whole characters and try again."
+        } else if capture == .exceedsLimit {
             reason =
                 scope == .selection
                 ? "The selection exceeds 1 MiB. Select less text."

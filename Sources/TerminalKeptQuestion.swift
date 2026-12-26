@@ -33,8 +33,9 @@ extension TerminalApplicationDelegate {
         guard view.selectedRanges.count == 1 else { return explainSeparatePassages(in: source) }
         let selection = view.selectedRange()
         let kept = view.string
-        guard let range = Range(selection, in: kept), !range.isEmpty else {
-            return explainReadingFailure(.empty, scope: .selection, in: source, sharing: true)
+        guard let range = selection.terminalTextRange(in: kept) else {
+            return explainReadingFailure(
+                .partialCharacter, scope: .selection, in: source, sharing: true)
         }
         let passage = String(kept[range])
         let reader = makeSharedReading(
@@ -56,7 +57,8 @@ extension TerminalApplicationDelegate {
         else { return false }
         let view = source.reading.textView
         let kept = view.string
-        guard let selected = Range(range, in: kept), kept[selected].utf8.elementsEqual(text.utf8)
+        guard let selected = range.terminalTextRange(in: kept),
+            kept[selected].utf8.elementsEqual(text.utf8)
         else { return false }
         focusPane(view, in: source)
         view.setSelectedRange(range)

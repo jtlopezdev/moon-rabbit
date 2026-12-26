@@ -93,11 +93,14 @@ extension PrismSession: TerminalReadingSource {
 
     func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture {
         guard !isClosed else { return .unavailable }
-        let sample =
-            scope == .selection
-            ? Reading.capture(terminal.selectedPlainText, byteLimit: byteLimit)
-            : machine.captureViewport(byteLimit: byteLimit)
-        return sample.terminalCapture
+        if scope == .viewport {
+            return machine.captureViewport(byteLimit: byteLimit).terminalCapture
+        }
+        let text = terminal.string
+        guard
+            terminal.selectedRanges.allSatisfy({ $0.rangeValue.terminalTextRange(in: text) != nil })
+        else { return .partialCharacter }
+        return Reading.capture(terminal.selectedPlainText, byteLimit: byteLimit).terminalCapture
     }
 }
 
