@@ -12,6 +12,8 @@
 
 ### Ask → Check follow-ups from live Codex
 
+**[Live comparison with ordinary paste](shared-context-research.md#does-ask-beat-ordinary-paste).** Preserve the ordinary terminal path. At 1220 × 760 Codex already showed the evidence above all five pasted answers. Test the case where that stops working. Shrink to 1220 × 448 after 120 newer lines. The latest upload says 5 s. The old one requested 25 s on line 17 and retried after 7 s on line 24. Verify both links from the unfinished shell, Escape and the next key. Keep an unqualified “line 17” as plain text. The active draft may be a different run.
+
 Work through these in order on `codex/shared-context-implementation`. Mark each item with the decision, commit and test result as you go. Use the existing controls.
 
 - [ ] **Keep the claim beside the evidence.** At 720 × 482, opening Check reduced the terminal from 24 rows to 20. A short answer fit. With a longer reply and a pending question, all three lines of the claim scrolled out and only the citation remained. Reproduce both lengths in the [two-run test](#two-run-acceptance-test). Compare the visible claim, qualifier, reference and highlighted lines before and after Check. Preserve the user's scroll position and return typing to the originating pane. Avoid parsing the reply or forcing a live terminal to scroll.
@@ -49,6 +51,7 @@ For the upload version, select `upload stopped after 2 attempts` and `HTTP 429  
 
 ### Boundary cases
 
+- At 1220 × 760, cite lines 16–18 of a 30-line test run, then 27, then 16–18 again. Put `got 401, expected 403` on line 18 and `got 500` in the next run. The original Check panel selected the whole range but clipped the 401. Check the actual on-screen bounds of the first and last glyphs after layout, with the answer still visible. A larger range needs a visible start and a way to reach its end.
 - A [Swift probe](shared-context-research.md#what-the-local-policy-actually-did) found that a 220,000-byte sample became 1,099,049 bytes after formatting. The [limit tests](shared-context-verification.md#count-the-entire-paste-before-offering-it) now cover one byte either side and a question edit that crosses it. Preserve the optimized prefix-only update.
 - An empty final line resolves to a zero-length range. Re-deriving the citation from that range alone loses the line number. The native Reveal → Copy Reference test preserves the explicitly revealed `:4` until a genuine selection change. The announcement sink received the right line. Verify the spoken line number with VoiceOver.
 - Test leading blanks, trailing spaces, emoji, combining marks, embedded fences and inert punctuation-prefixed questions. Check the receiving composer before submission. The current byte checks cannot establish how each client interprets input.

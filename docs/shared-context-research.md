@@ -37,6 +37,34 @@ I replayed the first reply for each of 30 distinct approved prompts from four Co
 - **27 of 30 citations selected the entire excerpt.** For the same question about the requested delay, all five ordinary prompts yielded both lines. The three that explicitly asked for the line stating the delay yielded line 2 alone. The prompt examples themselves show `:1` and `:1-2`. This small retrospective comparison cannot isolate their effect.
 - The strongest result is identifying the right run. The additional benefit of precise ranges remains open. The independent CLI's ability to ask for the missing interval already supported a complete answer. Keep that path simple.
 
+### Does Ask beat ordinary paste?
+
+**Leave Ask optional.** In five matched tasks, both routes got all five answers right. At 1220 × 760 the Codex transcript already contained the lines for each reported value above every reply, even after 120 new lines in the other pane. Looking only at how far the shell scrolled would give Check too much credit.
+
+The independent reviewer ran fresh signed-in Codex CLI sessions in the optimized Experimental Xcode test host on macOS. The test used frozen 21:16 CST sources, based on `9beffbf` with pending Check layout changes. Codex CLI 0.179.0 ran read-only with `--no-alt-screen`. Native controls drove the interaction. Each pair used the same synthetic text, question and split window. Order varied. Copy used an isolated pasteboard, the terminal's Copy and Paste actions, and a separate Return. Ask used a fresh destination choice, review, insert and separate Return. During every long question, the shell printed new output before Codex answered.
+
+| Selection and question | Later log lines | Correct answer from both | References in Ask reply |
+| --- | ---: | --- | --- |
+| Two lines, requested delay | 0 | 30 s | Both lines |
+| Upload, no timing record | 30 | 30 s requested, actual wait unknown | Bare “line 17” only |
+| Upload, recorded retry | 30 | 45 s requested, 12 s observed | Bare “line 17” and “line 24” |
+| Failing test, then a different status | 30 | testDenied, expected 403, got 401, nine tests | Lines 16–18 and 27 |
+| Upload, then four similar runs | 120 | 25 s requested, 7 s observed | Lines 17 and 24 |
+
+All ten submitted messages matched the expected question and selection, including Ask's formatting. No surrounding markers, reruns or unfinished commands crossed over. The next keystroke went to the shell in every trial. Ask preserved the pasteboard and added 271 UTF-8 bytes per 30-line question. The median from Return to the CLI completion signal was 3.68 s for paste and 5.69 s for Ask. Five variable model calls per route cannot establish a speed difference. We did not time people reading, deciding or navigating.
+
+**Two of four long Ask replies were actionable.** All five distinct links across the five Ask trials selected the right text. Only four showed the full selection. The panel labeled “Lines 16–18” showed lines 13–17. The clipped assertion said 401, while the newer run beside it said 500. Selecting the bare ID after checking recovered the whole excerpt but left the reader near the last range. That follow-up measures recovery. A fresh whole-excerpt comparison remains open.
+
+**When the original is off screen, links can earn their keep.** In a separate pair the reviewer shortened the window to 1220 × 448 after the four-rerun reply. The source line requesting 25 s was gone from both panes. The shell now said 5 s. A Command-click showed the frozen request beside the answer. Escape restored the unfinished shell command. Another click verified the 7 s retry. With paste, Shift–Page Up in the Codex pane didn't recover the request. A fresh paste trial with a five-line wheel event there didn't move the transcript either. Five Shift–Page Ups in the shell recovered the two facts together. The clipboard still held the original, and the larger window had already shown it. These counts describe the routes exercised in this CLI setup.
+
+**Prompt experiment.** The reviewer repeated the four long Ask questions in a separate build. The only change was the citation instruction, substituting the actual excerpt ID for `{id}` in both places.
+
+> Cite each fact as `{id}:N` or `{id}:N-M` using actual line numbers. Repeat the full ID each time.
+
+All four replies included usable links. The change added 69 bytes. All nine links selected their intended text. One covered 15 lines, and one two-line selection clipped its last line. This was one later pass per fixture with fresh IDs. Retest before changing the default. Keep bare line numbers inert because another draft may be current.
+
+Prioritize showing the entire cited range when it fits, especially the last line. Keep the reply and unfinished command in place. [The handoff](shared-context-handoff.md#boundary-cases) records the native regression case.
+
 ### A test that could change the decision
 
 A [workplace study of 11 developers](https://arxiv.org/abs/2610.33588) observed substantial time spent prompting and checking responses. A [question-answering experiment](https://arxiv.org/abs/2501.01303) found that even random citations increased reported trust. Neither study tested this terminal. Count unsupported claims people catch, alongside the time and effort to check them.
