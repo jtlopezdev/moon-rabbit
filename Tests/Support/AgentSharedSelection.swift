@@ -58,8 +58,7 @@ struct AgentSharedSelection {
         let window = try #require(source.window as? TerminalWindow)
         let selection = SharingSplit.selected
         try #require(source.string.contains("private-sentinel\n\(selection)\nprivate-sentinel"))
-        source.setSelectedRange((source.string as NSString).range(of: selection))
-        try app.pressSelectionButton("Ask", in: window)
+        try selectEvidence(selection, in: source, window: window, app: app)
         let reader = try #require(app.delegate.readers.drafts.last)
         let sharing = try #require(reader.sharing)
         try #require(sharing.excerpt.text == selection)
@@ -171,5 +170,40 @@ extension AgentSharedSelection {
         let item = try #require(root.item(withTitle: title))
         try #require(item.isEnabled)
         root.performActionForItem(at: root.index(of: item))
+    }
+}
+
+extension AgentSharedSelection {
+    private static func selectEvidence(
+        _ selection: String, in source: PrismTerminalView, window: TerminalWindow, app: AppFixture
+    ) throws {
+        if ProcessInfo.processInfo.environment["MOON_RABBIT_KEEP_EVIDENCE"] != "1" {
+            source.setSelectedRange((source.string as NSString).range(of: selection))
+            return try app.pressSelectionButton("Ask", in: window)
+        }
+        let original = app.delegate.windowSelection
+        defer { app.delegate.windowSelection = original }
+        try edit("Keep Visible Text", in: window, app: app)
+        let kept = try #require(app.delegate.readers.windows.last)
+        defer { kept.close() }
+        let text = kept.reading.textView
+        try #require(text.string.contains("private-sentinel") && text.string.contains(selection))
+        source.setSelectedRange((source.string as NSString).range(of: "private-sentinel"))
+        text.setSelectedRange((text.string as NSString).range(of: selection))
+        try edit("Ask About Selection…", in: kept, app: app)
+        try #require(source.selectedPlainText == "private-sentinel")
+        try #require(app.delegate.readers.windows == [kept])
+        print("Kept two lines from a private reading with a different live selection")
+    }
+
+    private static func edit(_ title: String, in window: NSWindow, app: AppFixture) throws {
+        app.delegate.windowSelection = {
+            TerminalWindowSelection(key: window, main: window, ordered: [window])
+        }
+        let menu = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
+        menu.update()
+        let item = try #require(menu.item(withTitle: title))
+        try #require(item.isEnabled)
+        menu.performActionForItem(at: menu.index(of: item))
     }
 }
