@@ -14,10 +14,11 @@ TESTS_PER_HOST = 48
 
 
 def fixture_slots(identifier):
-    # Xcode enumerates a parameterized method once. Multi-argument window tests
-    # currently run up to ten cases, each of which can create windows and sheets.
-    if "/TerminalWindowTests/" not in identifier or ":" not in identifier:
+    if "/TerminalWindowTests/" not in identifier:
         return 1
+    # Window and sheet animations can outlive even a single test. Reserve
+    # at least two slots per window method to keep PTY writes serviceable.
+    # Xcode enumerates multi-argument matrices of up to ten cases only once.
     return 10 if identifier.count(":") > 1 else 2
 
 

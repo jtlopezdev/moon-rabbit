@@ -12,7 +12,7 @@ For fast feedback, run `make test-policy` to test the Swift policy directly. Run
 
 You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The optimized hosts use `local.moonrabbit.optimized-tests` and `local.moonrabbit.experimental-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
 
-`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
+`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. Debug and optimized runs share the [partitioner](../scripts/partition_tests.py). A window test reserves at least two of the 48 slots in its host, since AppKit animations can outlast a method and exhaust the workers serving PTY writes. The check matches the recorded results against every selected test before merging coverage.
 
 Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
 
