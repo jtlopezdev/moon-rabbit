@@ -67,6 +67,24 @@ extension TerminalWindowTests {
 
 struct PrismFindRegexTests {
     @Test
+    func literalProgressCannotHideAMatchOrAdvanceAfterCancellation() async throws {
+        var rows = Array(
+            repeating: (String(repeating: "x", count: 60), 0, false, false), count: 2_000)
+        rows[1_999] = ("xxY", 0, false, false)
+        let page = PrismFindDocument(rows: rows, first: rows.count - 24, height: 24)
+        let options = TerminalFindOptions()
+        let result = try page.find("xxy", settings: options, forward: true, after: nil)
+        #expect(result?.selection == NSRange(location: 23 * 61, length: 3))
+        #expect(result?.scroll == 0)
+        let job = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try page.find("xxy", settings: options, forward: true, after: nil)
+        }
+        let cancelled = try await job.value
+        #expect(cancelled == nil)
+    }
+
+    @Test
     func stopBeforeEnumeratingTheRemainingHistory() async throws {
         let rows = Array(repeating: ("one two three", 0, false, false), count: 20_000)
         let page = PrismFindDocument(rows: rows, first: rows.count - 24, height: 24)

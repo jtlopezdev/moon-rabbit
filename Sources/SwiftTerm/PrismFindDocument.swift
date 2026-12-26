@@ -69,7 +69,10 @@ struct PrismFindDocument {
         let previous = after.map {
             NSRange(location: offsets[first].logical + $0.location, length: $0.length)
         }
-        guard let match = occurrence(expression, forward: forward, after: previous) else {
+        guard
+            let match = occurrence(
+                expression, forward: forward, after: previous, regex: settings.regex)
+        else {
             return nil
         }
         return hit(match)
@@ -78,15 +81,15 @@ struct PrismFindDocument {
     // Enumerate from the start in either direction. For "AA" in "AAAAA"
     // Previous must visit 2 then 0, not 3 then 1.
     private func occurrence(
-        _ expression: NSRegularExpression, forward: Bool, after: NSRange?
+        _ expression: NSRegularExpression, forward: Bool, after: NSRange?, regex: Bool
     ) -> NSRange? {
         var result: NSRange?
         var wrapped: NSRange?
-        var row = 0
+        var cursor = MatchCursor(regex: regex)
         let all = NSRange(location: 0, length: text.utf16.count)
         expression.enumerateMatches(in: text, options: .reportProgress, range: all) {
             match, _, stop in
-            guard let range = visibleMatch(match, row: &row, stop: stop) else { return }
+            guard let range = visibleMatch(match, cursor: &cursor, stop: stop) else { return }
             if forward {
                 if wrapped == nil { wrapped = range }
                 if range.location >= after.map(NSMaxRange) ?? 0 {
@@ -101,14 +104,33 @@ struct PrismFindDocument {
         return result ?? wrapped
     }
 
+    private struct MatchCursor {
+        let regex: Bool
+        var row = 0
+        private var progress = 0
+
+        init(regex: Bool) { self.regex = regex }
+
+        // Even a literal miss can be slow on repetitive text. Amortize the
+        // task lookup over progress reports, never actual matches or regexes.
+        mutating func shouldCheckCancellation(_ match: NSTextCheckingResult?) -> Bool {
+            if match != nil || regex { return true }
+            progress += 1
+            return progress.isMultiple(of: 128)
+        }
+    }
+
     private func visibleMatch(
-        _ match: NSTextCheckingResult?, row: inout Int, stop: UnsafeMutablePointer<ObjCBool>
+        _ match: NSTextCheckingResult?, cursor: inout MatchCursor,
+        stop: UnsafeMutablePointer<ObjCBool>
     ) -> NSRange? {
-        if Task.isCancelled {
+        if cursor.shouldCheckCancellation(match) && Task.isCancelled {
             stop.pointee = true
             return nil
         }
-        guard let range = match?.range, range.length > 0, fits(range, row: &row) else { return nil }
+        guard let range = match?.range, range.length > 0, fits(range, row: &cursor.row) else {
+            return nil
+        }
         return range
     }
 
