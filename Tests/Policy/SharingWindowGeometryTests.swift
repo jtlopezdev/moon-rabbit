@@ -15,7 +15,7 @@ struct SharingWindowGeometryTests {
         let geometry = SharingWindowGeometry(
             frame: frame, minimumSize: minimum, chromeHeight: 32,
             available: CGRect(x: 0, y: 0, width: 1440, height: 900))
-        #expect(geometry.expanded == CGRect(x: 180, y: 40, width: 1108, height: 522))
+        #expect(geometry.expanded == CGRect(x: 180, y: 80, width: 1108, height: 482))
         #expect(geometry.minimum == CGSize(width: 648, height: 482))
         #expect(geometry.withoutSidebar(geometry.expanded) == frame)
         let resized = geometry.expanded.insetBy(dx: -10, dy: -10)
@@ -27,7 +27,7 @@ struct SharingWindowGeometryTests {
         let screen = CGRect(x: -900, y: -200, width: 900, height: 490)
         let geometry = SharingWindowGeometry(
             frame: frame, minimumSize: minimum, chromeHeight: 32, available: screen)
-        #expect(geometry.expanded == screen)
+        #expect(geometry.expanded == CGRect(x: -900, y: -192, width: 900, height: 482))
         let fixed = SharingWindowGeometry(
             frame: screen, minimumSize: minimum, chromeHeight: 32, available: nil)
         #expect(fixed.expanded == screen)

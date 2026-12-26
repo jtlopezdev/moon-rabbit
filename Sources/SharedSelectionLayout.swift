@@ -5,30 +5,24 @@ import AppKit
 
 extension TerminalSelectionSharing {
     func layout(in reader: TerminalReading, scroll: NSScrollView) -> NSView {
+        configureChoices()
         configureSearch(reader)
         configureReference(for: reader.textView)
         let excerptView = reading(reader.textView, scroll: scroll)
         let views = Style.column([
-            header(), toolbar(reader), search, excerptView, composer(), footer(reader),
+            choices, toolbar(reader), search, excerptView, composer(), footer(reader),
             Style.line(), disclosure.header(), disclosure.scroll, Style.line(),
         ])
         return Style.surface(Style.panel, containing: views)
     }
 
-    private func header() -> NSView {
+    private func configureChoices() {
         choices.isHidden = true
         choices.controlSize = .small
         choices.setAccessibilityLabel("Shared selections")
         choices.target = self
         choices.action = #selector(chooseDraft)
         choices.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let close = icon("xmark", label: "Close Shared Selection", action: #selector(closeDraft))
-        return Style.row(
-            [
-                Style.symbol("rectangle.split.2x1", color: Style.ink),
-                Style.label("Agent", size: 13, color: Style.ink, weight: .semibold),
-                NSView(), choices, stage, close,
-            ], height: SharingWindowGeometry.header)
     }
 
     private func icon(_ name: String, label: String, action: Selector) -> NSButton {
@@ -48,8 +42,7 @@ extension TerminalSelectionSharing {
             "magnifyingglass", label: "Find text or a reference", action: #selector(toggleFind))
         let source = icon(
             "arrow.up.forward.square", label: "Show in Terminal", action: #selector(reveal))
-        let count =
-            excerpt.lineCount == 1 ? "1 selected line" : "\(excerpt.lineCount) selected lines"
+        let close = icon("xmark", label: "Close Shared Selection", action: #selector(closeDraft))
         let wrap = reader.makeWrapButton()
         wrap.setAccessibilityLabel("Wrap lines")
         wrap.toolTip = "Wrap lines"
@@ -62,10 +55,10 @@ extension TerminalSelectionSharing {
         wrap.contentTintColor = Style.accent
         return Style.row(
             [
-                Style.symbol("selection.pin.in.out", color: Style.accent),
-                Style.label(count, color: Style.accent, weight: .medium), NSView(), reference, wrap,
-                find, source,
-            ], height: 30)
+                Style.label(label, size: 13, color: Style.ink, weight: .semibold), NSView(),
+                reference, wrap,
+                find, source, close,
+            ], height: 40)
     }
 
     private func configureSearch(_ reader: TerminalReading) {
@@ -127,15 +120,13 @@ extension TerminalSelectionSharing {
         reader.status.textColor = Style.ink
         reader.status.backgroundColor = Style.panel
         return Style.row(
-            [Style.symbol("checkmark.shield"), privacy, reader.status, NSView()], height: 34)
+            [privacy, reader.status, NSView()], height: 34)
     }
 
     private func composer() -> NSView {
-        hint.textColor = Style.ink
-        hint.font = .systemFont(ofSize: 13)
         let fields = Style.column(
             [
-                Style.label("Your question"), question, Style.line(), hint, NSView(),
+                Style.label("Question (optional)"), question, Style.line(), NSView(),
                 actions.makeRow(self),
             ], spacing: 5)
         let container = NSView()

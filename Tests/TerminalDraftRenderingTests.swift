@@ -22,7 +22,7 @@ extension TerminalWindowTests {
         let draft = try #require(window.sharingSidebar?.current?.sharing)
         try checkReviewControls(split, appearance: .aqua)
         try captureReview(window, name: "paired-light")
-        try split.control("Agent interface").performClick(nil)
+        try split.control("Exact prompt").performClick(nil)
         try checkReviewControls(split, appearance: .darkAqua)
         try captureReview(window, name: "paired-prompt")
         try #require(!draft.disclosure.scroll.isHidden)
@@ -108,7 +108,7 @@ extension TerminalWindowTests {
         button.performClick(nil)
         root.layoutSubtreeIfNeeded()
         try expectDraftTarget(split.control("Show Evidence"), in: root)
-        try #require(draft.stage.stringValue == "Paste queued")
+        try #require(draft.lastQueued?.prompt == draft.prompt)
         try captureReview(split.window, name: "paired-receipt")
     }
 

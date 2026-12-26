@@ -40,7 +40,7 @@ extension TerminalAccessibilityAuditTests {
         let excerpt = reader.textViews["Shared selection"]
         XCTAssertTrue(terminal.exists && excerpt.exists)
         XCTAssertLessThanOrEqual(terminal.frame.maxX, excerpt.frame.minX)
-        let disclosure = reader.buttons["Agent interface"]
+        let disclosure = reader.buttons["Exact prompt"]
         disclosure.click()
         let prompt = reader.textViews["Exact prompt for agent"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))

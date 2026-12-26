@@ -23,11 +23,13 @@ struct TerminalDraftApproval {
 extension TerminalDraftPanel {
     func review(in target: TerminalDraftRecipient) {
         guard let reading = sidebar.current, let sharing = reading.sharing,
-            !sharing.isComposing, sidebar.pairing?.canAct == true,
+            !sharing.isComposing, !sharing.disclosure.showingQueued,
+            sidebar.pairing?.canAct == true,
             let session = target.pane?.session as? any TerminalSharedInsertion
         else { return }
         let draft = sharing.snapshot
         guard draft.fitsForInsertion else { return reject(.tooLarge) }
+        (window as? TerminalWindow)?.watchTabSelection()
         guard target.isCurrent else {
             sidebar.pairing?.refresh()
             return
@@ -69,10 +71,10 @@ extension TerminalDraftPanel {
         // Keyboard navigation can put focus on this specific confirm button.
         if window?.firstResponder === sender { window?.makeFirstResponder(session.view) }
         if let issue = action.admit(to: session) { return reject(issue) }
-        sharing.markAction("Paste queued")
+        sharing.recordQueued(
+            action.draft,
+            message: "Paste queued. Check and submit in \(target.position.lowercased()).")
         collapse("Paste queued")
-        reading.reportSharingStatus(
-            "Paste queued. Review and submit in \(target.position.lowercased()).")
     }
 
     private func reject(_ issue: DraftInsertionIssue) {

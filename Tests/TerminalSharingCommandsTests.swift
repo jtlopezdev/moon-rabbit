@@ -120,7 +120,7 @@ extension TerminalWindowTests {
         let editor = try #require(sharing.question.currentEditor() as? NSTextView)
         #expect(reader.hostWindow?.firstResponder === editor)
         #expect(reader.textView.string == "Café 🐇\nretry later")
-        #expect(sharing.label == "\(sharing.excerpt.id) · 2 lines")
+        #expect(sharing.label == "2 selected lines")
         #expect(fixture.app.delegate.readers.windows.isEmpty && !reader.textView.isEditable)
         editor.insertText("Why?", replacementRange: editor.selectedRange())
         try #require(fixture.board.changeCount == before)
@@ -209,7 +209,7 @@ extension TerminalWindowTests {
         #expect(fixture.app.delegate.readers.drafts.isEmpty)
         session.terminal.setSelectedRange(NSRange(location: 0, length: 7))
         let reader = try fixture.shareAndResume()
-        #expect(reader.sharing?.label.hasSuffix("1 line") == true)
+        #expect(reader.sharing?.label == "1 selected line")
         #expect(reader.textView.string == "private")
     }
 

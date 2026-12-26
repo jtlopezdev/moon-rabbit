@@ -64,8 +64,11 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
             guard let sharing = reader.sharing else { continue }
             sharing.invalidateInsertion()
             let draft = sharing.snapshot
-            guard draft.fitsForInsertion else {
-                let label = "\(sharing.menuLabel) — \(DraftInsertionIssue.tooLarge.message)"
+            guard draft.fitsForInsertion, !sharing.disclosure.showingQueued else {
+                let reason =
+                    sharing.disclosure.showingQueued
+                    ? "Show current first" : DraftInsertionIssue.tooLarge.message
+                let label = "\(sharing.menuLabel) — \(reason)"
                 menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
                 continue
             }
@@ -105,7 +108,6 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
                 "Check the agent pane and retry when input is idle. For large excerpts, use Copy for Agent.",
                 in: source.window)
         }
-        sharing.markAction("Paste queued")
-        reader.reportSharingStatus("Review and submit in the receiving pane.")
+        sharing.recordQueued(request.draft, message: "Paste queued. Check the receiving pane.")
     }
 }

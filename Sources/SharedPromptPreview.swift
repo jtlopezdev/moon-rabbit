@@ -12,6 +12,8 @@ final class SharedPromptPreview: NSObject {
     let scroll = NSScrollView()
     private let text = NSTextView(usingTextLayoutManager: true)
     private let disclosure = NSButton()
+    private let history = NSButton()
+    private(set) var showingQueued = false
     private let height: CGFloat = 108
     private lazy var preferred = scroll.heightAnchor.constraint(equalToConstant: height)
     private var prefixLength = 0
@@ -41,29 +43,39 @@ final class SharedPromptPreview: NSObject {
     }
 
     func header() -> NSView {
-        disclosure.title = "Agent interface"
+        disclosure.title = "Exact prompt"
         disclosure.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
         disclosure.imagePosition = .imageLeading
         disclosure.contentTintColor = Style.ink
         disclosure.isBordered = false
-        disclosure.setAccessibilityLabel("Agent interface")
+        disclosure.setAccessibilityLabel(disclosure.title)
         disclosure.target = self
         disclosure.action = #selector(toggle)
         disclosure.toolTip = "Show the exact text Moon Rabbit copies or inserts"
         disclosure.setAccessibilityExpanded(false)
-        let caption = Style.label("Exact prompt")
-        let row = Style.row(
-            [disclosure, NSView(), caption, Style.symbol("curlybraces")], height: 36)
+        history.title = "Last queued"
+        history.controlSize = .small
+        history.toolTip = "Inspect the last paste queued from this draft"
+        history.target = self
+        history.action = #selector(switchVersion)
+        history.isHidden = true
+        let row = Style.row([disclosure, NSView(), history], height: 36)
         return Style.surface(Style.panel, containing: row)
     }
 
     @objc private func toggle() {
-        guard let window = disclosure.window, let reader, let sharing = reader.sharing
-        else { return }
-        let expanding = scroll.isHidden
+        if showingQueued { selectVersion(queued: false) }
+        setExpanded(scroll.isHidden)
+    }
+
+    private func setExpanded(_ expanding: Bool) {
+        guard let window = disclosure.window, let reader, let sharing = reader.sharing else {
+            return
+        }
         if expanding {
-            text.string = sharing.prompt
-            prefixLength = SharedExcerpt.questionPrefix(sharing.question.stringValue).utf16.count
+            let value = showingQueued ? sharing.lastQueued ?? sharing.snapshot : sharing.snapshot
+            text.string = value.prompt
+            prefixLength = SharedExcerpt.questionPrefix(value.question).utf16.count
             text.scrollToBeginningOfDocument(nil)
         } else {
             if window.firstResponder === text { window.makeFirstResponder(reader.textView) }
@@ -75,7 +87,6 @@ final class SharedPromptPreview: NSObject {
             accessibilityDescription: nil)
         scroll.isHidden = !expanding
         if reader.sidebar != nil {
-            sharing.hint.isHidden = expanding || reader.sidebar?.recipient != nil
             reader.sidebar?.panel?.resizeReview()
             return
         }
@@ -98,10 +109,60 @@ final class SharedPromptPreview: NSObject {
     }
 
     func update(question: String) {
+        if showingQueued { selectVersion(queued: false) }
+        refreshHistory()
         guard !scroll.isHidden else { return }
+        replacePrefix(question)
+    }
+
+    private func replacePrefix(_ question: String) {
         let prefix = SharedExcerpt.questionPrefix(question)
         text.textStorage?.replaceCharacters(
             in: NSRange(location: 0, length: prefixLength), with: prefix)
         prefixLength = prefix.utf16.count
+    }
+}
+
+extension SharedPromptPreview {
+    func refreshHistory() {
+        guard let draft = reader?.sharing, let previous = draft.lastQueued else {
+            history.isHidden = true
+            return
+        }
+        history.isHidden = draft.matches(previous)
+    }
+
+    @objc private func switchVersion() {
+        guard let reader, let sharing = reader.sharing, let last = sharing.lastQueued,
+            !history.isHidden, !sharing.isComposing
+        else { return }
+        reader.sidebar?.panel?.cancelReview()
+        sharing.invalidateInsertion()
+        selectVersion(queued: !showingQueued)
+        if scroll.isHidden {
+            setExpanded(true)
+        } else {
+            replacePrefix(showingQueued ? last.question : sharing.question.stringValue)
+            text.scrollToBeginningOfDocument(nil)
+        }
+        scroll.scrollToVisible(scroll.bounds)
+    }
+
+    private func selectVersion(queued: Bool) {
+        showingQueued = queued
+        disclosure.title = queued ? "Last queued" : "Exact prompt"
+        disclosure.setAccessibilityLabel(disclosure.title)
+        history.title = queued ? "Show current" : "Last queued"
+        history.toolTip =
+            queued ? "Return to this draft" : "Inspect the last paste queued from this draft"
+        text.setAccessibilityLabel(queued ? "Last queued prompt" : "Exact prompt for agent")
+        reader?.reportSharingStatus(queued ? "Last paste. Copy uses the current draft." : "")
+        reader?.sharing?.updateSizeWarning()
+    }
+
+    func retire() {
+        reader = nil
+        text.string = ""
+        history.isHidden = true
     }
 }

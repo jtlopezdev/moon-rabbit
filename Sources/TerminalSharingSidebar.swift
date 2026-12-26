@@ -38,7 +38,7 @@ extension TerminalWindow {
         sidebar.mount(in: contentView)
         // Apply both offsets before AppKit lays out the next frame. The live
         // grid stays put when the screen can accommodate the entire sidebar.
-        insetForSharing(width: SharingWindowGeometry.width, height: SharingWindowGeometry.header)
+        insetForSharing(width: SharingWindowGeometry.width)
         setFrame(geometry.expanded, display: false)
         minSize = geometry.minimum
         sidebar.add(reader)
@@ -49,13 +49,11 @@ extension TerminalWindow {
 /// scrollback with the terminal split beside it.
 @MainActor
 final class TerminalSharingSidebar: NSView {
-    typealias Style = SharedSelectionStyle
     let geometry: SharingWindowGeometry?
     weak var panel: TerminalDraftPanel?
     private let originalMinimum: NSSize
     private var readings: [TerminalReading] = []
     private(set) var current: TerminalReading?
-    private let heading = NSView()
 
     init(geometry: SharingWindowGeometry?, minimum: NSSize) {
         self.geometry = geometry
@@ -87,21 +85,9 @@ final class TerminalSharingSidebar: NSView {
 
     func mount(in content: NSView) {
         let area = content.safeAreaLayoutGuide
-        for view in [self, heading] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
-        }
-        let row = Style.row(
-            [
-                Style.symbol("terminal", color: Style.ink),
-                Style.label("Live terminal", size: 13, color: Style.ink, weight: .semibold),
-                NSView(),
-            ], height: SharingWindowGeometry.header)
-        pin(Style.surface(Style.paper, containing: row), to: heading)
+        translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(self)
         NSLayoutConstraint.activate([
-            heading.leftAnchor.constraint(equalTo: area.leftAnchor),
-            heading.topAnchor.constraint(equalTo: area.topAnchor),
-            heading.rightAnchor.constraint(equalTo: leftAnchor),
             topAnchor.constraint(equalTo: area.topAnchor),
             bottomAnchor.constraint(equalTo: area.bottomAnchor),
             rightAnchor.constraint(equalTo: area.rightAnchor),
@@ -181,9 +167,8 @@ final class TerminalSharingSidebar: NSView {
         }
         guard let geometry else { return }
         host.minSize = originalMinimum
-        heading.removeFromSuperview()
         removeFromSuperview()
-        host.insetForSharing(width: 0, height: 0)
+        host.insetForSharing(width: 0)
         if !host.styleMask.contains(.fullScreen) {
             host.setFrame(geometry.withoutSidebar(host.frame), display: false)
         }

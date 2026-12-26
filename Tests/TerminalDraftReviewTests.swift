@@ -81,7 +81,7 @@ extension TerminalWindowTests {
         #expect(panel.frame.height == DraftPaneLayout.bar)
         #expect(split.window.firstResponder === split.recipient.terminal)
         #expect(textValues(in: panel).contains("Paste queued"))
-        #expect(draft.stage.stringValue == "Paste queued")
+        #expect(draft.lastQueued?.prompt == draft.prompt)
         #expect(draft.reader?.status.stringValue.contains("submit") == true)
         let show = try split.control("Show Evidence")
         show.performClick(nil)

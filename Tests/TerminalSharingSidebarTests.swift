@@ -88,7 +88,7 @@ extension TerminalWindowTests {
         let window = try #require(reader.hostWindow)
         window.setContentSize(window.contentMinSize)
         let frame = window.frame
-        try pressInspectorButton("Agent interface", in: reader)
+        try pressInspectorButton("Exact prompt", in: reader)
         try fixture.app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let search = try #require(reader.searchField.currentEditor() as? NSTextView)
         search.insertText("retry", replacementRange: search.selectedRange())
@@ -146,7 +146,7 @@ extension TerminalWindowTests {
         let draft = try #require(reader.sharing)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
         editor.insertText("Why?", replacementRange: editor.selectedRange())
-        try pressInspectorButton("Agent interface", in: reader)
+        try pressInspectorButton("Exact prompt", in: reader)
         let before = draft.prompt
         session.view.window?.close()
         let detached = try #require(reader.hostWindow as? TerminalReadingWindow)
@@ -155,8 +155,9 @@ extension TerminalWindowTests {
         #expect(draft.choices.isHidden && !draft.disclosure.scroll.isHidden)
         try pressInspectorButton("Copy for Agent", in: reader)
         #expect(fixture.board.string(forType: .string) == before)
-        try pressInspectorButton("Agent interface", in: reader)
-        #expect(draft.disclosure.scroll.isHidden && !draft.hint.isHidden)
+        try pressInspectorButton("Exact prompt", in: reader)
+        #expect(draft.disclosure.scroll.isHidden && !reader.status.isHidden)
+        #expect(reader.status.stringValue == "Prompt copied")
         #expect(draft.question.stringValue == "Why?")
         #expect(first.textView.string == reader.textView.string)
     }

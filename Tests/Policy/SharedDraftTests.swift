@@ -80,18 +80,18 @@ struct SharedDraftTests {
     @Test
     func readinessExplainsTheFirstUnmetCondition() {
         let issues: [DraftInsertionIssue?] = [
-            .disconnected, .history, .unbracketed, .busy, .unfocused, nil,
+            .disconnected, .history, .unbracketed, .busy, .unfocused, .composing, nil,
         ]
         for (count, issue) in issues.enumerated() {
             let destination = DraftDestination(
                 current: count > 0, live: count > 1, bracketed: count > 2, idle: count > 3,
-                focused: count > 4)
+                focused: count > 4, composing: count <= 5)
             #expect(destination.issue == issue)
         }
         let messages = (issues.compactMap { $0 } + [.tooLarge, .unsafe]).map(\.message)
-        #expect(Set(messages).count == 7 && !messages.contains(""))
+        #expect(Set(messages).count == 8 && !messages.contains(""))
         let labels = (issues.compactMap { $0 } + [.tooLarge, .unsafe]).map(\.shortMessage)
-        #expect(Set(labels).count == 7 && !labels.contains(""))
+        #expect(Set(labels).count == 8 && !labels.contains(""))
     }
 
     @Test

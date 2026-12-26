@@ -14,7 +14,6 @@ enum SharedSelectionStyle {
     static let accent = color(0x6b419c, 0xd5b9ff)
     static let onAccent = color(0xfffaff, 0x271a42)
     static let highlight = color(0xe8d8f6, 0x45396a)
-    static let success = color(0x146451, 0x8fdfc7)
 
     private static func color(_ light: UInt32, _ dark: UInt32) -> NSColor {
         NSColor(name: nil) { appearance in

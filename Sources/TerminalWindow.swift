@@ -14,12 +14,10 @@ final class TerminalWindow: NSWindow {
     private let titlebarBackground = TerminalTitlebarBackground()
     let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
-    private var topEdge: NSLayoutConstraint?
     private var rightEdge: NSLayoutConstraint?
     var sharingSidebar: TerminalSharingSidebar?
 
-    func insetForSharing(width: CGFloat, height: CGFloat) {
-        topEdge?.constant = height
+    func insetForSharing(width: CGFloat) {
         rightEdge?.constant = -width
     }
 
@@ -59,9 +57,12 @@ final class TerminalWindow: NSWindow {
             let groupID = ObjectIdentifier(group)
             // AppKit changes a native tab group on the main thread.
             MainActor.assumeIsolated {
-                guard let self, let current = self.tabGroup, ObjectIdentifier(current) == groupID,
-                    current.selectedWindow === self
+                guard let self, let current = self.tabGroup, ObjectIdentifier(current) == groupID
                 else { return }
+                guard current.selectedWindow === self else {
+                    self.sharingSidebar?.panel?.cancelReview()
+                    return
+                }
                 self.onTabSelected?()
             }
         }
@@ -182,15 +183,14 @@ extension TerminalWindow {
         split.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(split)
         let area = chrome.safeAreaLayoutGuide
-        let top = split.topAnchor.constraint(equalTo: area.topAnchor)
         let right = split.rightAnchor.constraint(equalTo: area.rightAnchor)
-        (topEdge, rightEdge) = (top, right)
+        rightEdge = right
         NSLayoutConstraint.activate([
             titlebarBackground.topAnchor.constraint(equalTo: chrome.topAnchor),
             titlebarBackground.bottomAnchor.constraint(equalTo: area.topAnchor),
             titlebarBackground.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
             titlebarBackground.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
-            top,
+            split.topAnchor.constraint(equalTo: area.topAnchor),
             split.bottomAnchor.constraint(equalTo: area.bottomAnchor),
             split.leftAnchor.constraint(equalTo: area.leftAnchor),
             right,

@@ -32,15 +32,18 @@ extension PrismSession: TerminalSharedInsertion {
         let focused = window?.firstResponder === terminal && window?.attachedSheet == nil
         return DraftDestination(
             current: isRunning, live: !isScrolledBack, bracketed: bracketedPaste,
-            idle: writer.isIdle, focused: focused && isActivePane?() == true)
+            idle: writer.isIdle, focused: focused && isActivePane?() == true,
+            composing: terminal.composition.hasMarkedText())
     }
 
     func prepareSharedInsertion() -> (@MainActor (String) -> Bool)? {
         guard let window = terminal.window, let current = watchDraftJob(),
             let target = sharedInsertionTarget, current()
         else { return nil }
+        let revision = terminal.composition.revision
         return { [weak self, weak window] text in
             guard let self, let window, terminal.window === window,
+                terminal.composition.revision == revision,
                 case .success(let bytes) = paste(text),
                 sharedInsertionTarget === target, current()
             else { return false }

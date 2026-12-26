@@ -15,6 +15,7 @@ final class PrismViewComposition: NSView, @MainActor NSTextInputClient {
     private var marked = ""
     private var selection = NSRange(location: 0, length: 0)
     private var command = false
+    private(set) var revision: UInt64 = 0
 
     private var focused: PrismTerminalView? {
         guard let view, view.window?.firstResponder === view, view.onInput != nil else {
@@ -64,6 +65,8 @@ final class PrismViewComposition: NSView, @MainActor NSTextInputClient {
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         guard let focused else { return }
+        // Input can be composed and canceled without sending a single byte.
+        revision &+= 1
         marked = plain(string)
         selection = clipped(selectedRange)
         focused.needsDisplay = true

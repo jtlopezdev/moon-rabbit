@@ -98,7 +98,7 @@ struct SharingSplit {
         let editor = try #require(sharing.question.currentEditor() as? NSTextView)
         editor.insertText("Why?", replacementRange: editor.selectedRange())
         let panel = reader.view
-        let preview = try #require(alertButton("Agent interface", in: panel))
+        let preview = try #require(alertButton("Exact prompt", in: panel))
         preview.performClick(nil)
         try #require(sharing.excerpt.text == Self.selected)
         try #require(!sharing.disclosure.scroll.isHidden)

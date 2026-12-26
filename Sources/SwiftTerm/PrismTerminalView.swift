@@ -26,7 +26,7 @@ final class PrismTerminalView: NSTextView {
     private(set) var displayedRevision: UInt64?
     var clipboard = NSPasteboard.general
 
-    private let composition = PrismViewComposition(frame: .zero)
+    let composition = PrismViewComposition(frame: .zero)
     override var inputContext: NSTextInputContext? { composition.context }
 
     private(set) var columns = 2

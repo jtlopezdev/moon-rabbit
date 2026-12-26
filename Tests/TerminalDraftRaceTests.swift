@@ -35,7 +35,7 @@ extension TerminalWindowTests {
         _ change: SharingChange, split: SharingSplit, reader: TerminalReading
     ) throws {
         #expect(split.window.sharingSidebar?.panel?.approval == nil)
-        #expect(reader.sharing?.stage.stringValue == "Preview")
+        #expect(reader.sharing?.lastQueued == nil)
         #expect(split.window.attachedSheet == nil)
         let expected: DraftInsertionIssue
         switch change {

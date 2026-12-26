@@ -18,7 +18,7 @@ extension TerminalHostedAccessibilityTests {
         defer { host.close() }
         let before = fixture.board.changeCount
         let initial = reader.frame.size
-        let disclosure = try host.button("Agent interface")
+        let disclosure = try host.button("Exact prompt")
         try #require(draft.disclosure.scroll.isHidden)
         try disclosure.press(requiringCenterHit: true)
         let prompt = try host.textArea("Exact prompt for agent")
@@ -28,8 +28,8 @@ extension TerminalHostedAccessibilityTests {
         #expect(fixture.board.changeCount == before)
         try host.button("Copy for Agent").press(requiringCenterHit: true)
         #expect(fixture.board.string(forType: .string) == draft.prompt)
-        #expect(try host.staticText("Copied").textLayout.fitsWithoutClipping)
-        try host.button("Agent interface").press(requiringCenterHit: true)
+        #expect(try host.staticText("Prompt copied").textLayout.fitsWithoutClipping)
+        try host.button("Exact prompt").press(requiringCenterHit: true)
         #expect(draft.disclosure.scroll.isHidden)
         #expect(reader.frame.size == initial)
         #expect(reader.reading.textView.string == draft.excerpt.text)
@@ -65,7 +65,7 @@ extension TerminalHostedAccessibilityTests {
         #expect(fixture.board.string(forType: .string) == "MR12345678:2-3")
         #expect(try host.staticText("Reference copied").textLayout.fitsWithoutClipping)
         #expect(draft.prompt == original)
-        #expect(draft.stage.stringValue == "Preview")
+        #expect(draft.lastQueued == nil)
     }
 
     @Test
@@ -76,7 +76,7 @@ extension TerminalHostedAccessibilityTests {
         let host = try AppKitHost(window: fixture.window)
         defer { host.close() }
         try host.resize(to: fixture.window.contentMinSize)
-        try host.button("Agent interface").press(requiringCenterHit: true)
+        try host.button("Exact prompt").press(requiringCenterHit: true)
         let field = try host.byRole(.textField, name: "Question for agent").exactlyOne()
         try field.focus(requiringCenterHit: true)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)

@@ -29,8 +29,6 @@ final class TerminalReadingWindow: NSWindow {
 
     private func configure(for draft: TerminalSelectionSharing) {
         draft.choices.isHidden = true
-        draft.hint.isHidden = false
-        subtitle = draft.label
         titlebarAppearsTransparent = true
         backgroundColor = SharedSelectionStyle.paper
         let extra = draft.disclosure.extraHeight

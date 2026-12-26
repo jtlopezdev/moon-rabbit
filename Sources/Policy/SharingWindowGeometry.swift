@@ -6,7 +6,6 @@ import Foundation
 /// Prefer room beside the current grid. A full-screen window keeps its frame.
 struct SharingWindowGeometry {
     static let width: CGFloat = 388
-    static let header: CGFloat = 40
     static let minimumHeight: CGFloat = 450
 
     let original: CGRect
@@ -23,7 +22,7 @@ struct SharingWindowGeometry {
             return
         }
         let width = min(available.width, frame.width + Self.width)
-        let height = min(available.height, max(minimum.height, frame.height + Self.header))
+        let height = min(available.height, max(minimum.height, frame.height))
         expanded = CGRect(
             x: max(available.minX, min(frame.minX, available.maxX - width)),
             y: max(available.minY, min(frame.maxY - height, available.maxY - height)),

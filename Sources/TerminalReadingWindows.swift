@@ -40,9 +40,7 @@ final class TerminalReadingWindows: NSObject, NSWindowDelegate {
         // Remove the lookup before resigning an editor or invoking AppKit.
         reader.owner = nil
         drafts.removeAll { $0 === reader }
-        reader.sharing?.invalidateInsertion()
-        reader.sharing?.reader = nil
-        reader.sharing?.disclosure.reader = nil
+        reader.sharing?.retire()
         reader.textView.reader = nil
         reader.sidebar?.remove(reader)
         windows.first { $0.reading === reader }?.close()

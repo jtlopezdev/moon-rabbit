@@ -11,10 +11,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     weak var reader: TerminalReading?
     weak var insertionItem: NSMenuItem?
     let choices = NSPopUpButton()
-    let hint = NSTextField(
-        wrappingLabelWithString:
-            "The prompt includes your question and the full excerpt. In an agent pane, choose Edit → Insert Shared Selection."
-    )
+    private(set) var lastQueued: SharedDraft?
     let question = NSTextField()
     let reference = NSButton()
     private var revealed: SharedCitation?
@@ -22,7 +19,6 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     let disclosure = SharedPromptPreview()
     let actions = SharedDraftActions()
     let privacy = Style.label("Only selected terminal text is included.")
-    let stage = Style.label("Preview", weight: .medium)
     private let showSource: () -> Bool
     private let copyText: (String) -> Bool
 
@@ -53,8 +49,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
     var menuLabel: String { excerpt.menuLabel(question: question.stringValue) }
     var label: String {
-        let lines = excerpt.lineCount == 1 ? "1 line" : "\(excerpt.lineCount) lines"
-        return "\(excerpt.id) · \(lines)"
+        excerpt.lineCount == 1 ? "1 selected line" : "\(excerpt.lineCount) selected lines"
     }
 
     private func configureQuestion() {
@@ -83,13 +78,21 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     @objc func copyForAgent() {
         guard let reader, !isComposing else { return }
         let copied = copyText(prompt)
-        if copied { markAction("Copied") }
         reader.reportSharingStatus(copied ? "Prompt copied" : "Copy failed. Check the clipboard.")
     }
 
-    func markAction(_ title: String) {
-        stage.stringValue = title
-        stage.textColor = Style.success
+    func recordQueued(_ draft: SharedDraft, message: String) {
+        guard let reader else { return }
+        lastQueued = draft
+        disclosure.refreshHistory()
+        if matches(draft) { reader.reportSharingStatus(message) }
+    }
+
+    func retire() {
+        invalidateInsertion()
+        lastQueued = nil
+        reader = nil
+        disclosure.retire()
     }
 
     @objc func reveal() {
@@ -121,8 +124,6 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         reader?.sidebar?.panel?.cancelReview()
         invalidateInsertion()
         revision &+= 1
-        stage.stringValue = "Preview"
-        stage.textColor = Style.muted
         updateSizeWarning(afterEdit: true)
         disclosure.update(question: question.stringValue)
     }

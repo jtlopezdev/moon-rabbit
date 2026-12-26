@@ -52,7 +52,7 @@ private struct DockedPreview {
             .shared(draft), log: fixture.activity.runtime, pasteboard: fixture.board)
         fixture.app.delegate.readers.present(reader, beside: host)
         content = try #require(host.contentView)
-        let button = try #require(alertButton("Agent interface", in: content))
+        let button = try #require(alertButton("Exact prompt", in: content))
         button.performClick(nil)
         text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
         try #require(text.window === host && !text.isHiddenOrHasHiddenAncestor)

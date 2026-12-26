@@ -6,13 +6,12 @@ import AppKit
 extension TerminalSelectionSharing {
     func configureDestination(_ recipient: TerminalDraftRecipient?) {
         actions.configure(for: recipient)
-        hint.isHidden = recipient != nil || !disclosure.scroll.isHidden
         updateSizeWarning()
     }
 
     func updateSizeWarning(afterEdit: Bool = false) {
         let fits = snapshot.fitsForInsertion
-        actions.allowInsertion(fits)
+        actions.update(fits: fits, inspecting: disclosure.showingQueued)
         if !fits {
             reader?.reportSharingStatus(DraftInsertionIssue.tooLarge.message)
         } else if afterEdit {
@@ -31,12 +30,19 @@ final class SharedDraftActions: NSObject {
     private weak var review: SharingButton?
     private weak var reviewSurface: NSBox?
 
-    func allowInsertion(_ fits: Bool) {
-        review?.isEnabled = fits
-        review?.toolTip =
-            fits
-            ? "Focus the receiving pane without pasting" : DraftInsertionIssue.tooLarge.message
-        reviewSurface?.fillColor = fits ? Style.accent : Style.muted
+    func update(fits: Bool, inspecting: Bool) {
+        let title = inspecting ? "Copy Current" : "Copy for Agent"
+        if copy.title != title {
+            copy.title = title
+            copy.attributedTitle = titleForButton(
+                copy, color: destination == nil ? Style.onAccent : Style.accent)
+        }
+        review?.isEnabled = fits && !inspecting
+        let hint =
+            inspecting
+            ? "Show the current prompt first" : "Focus the receiving pane without pasting"
+        review?.toolTip = fits ? hint : DraftInsertionIssue.tooLarge.message
+        reviewSurface?.fillColor = fits && !inspecting ? Style.accent : Style.muted
     }
 
     func makeRow(_ draft: TerminalSelectionSharing) -> NSStackView {

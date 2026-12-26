@@ -27,7 +27,7 @@ struct SharedDraft {
 }
 
 enum DraftInsertionIssue: Error, Equatable {
-    case disconnected, history, unbracketed, busy, unfocused, tooLarge, unsafe
+    case disconnected, history, unbracketed, busy, unfocused, composing, tooLarge, unsafe
 
     var shortMessage: String {
         switch self {
@@ -36,6 +36,7 @@ enum DraftInsertionIssue: Error, Equatable {
         case .unbracketed: "No bracketed paste"
         case .busy: "Input busy"
         case .unfocused: "Review again"
+        case .composing: "Finish typing"
         case .tooLarge: "Over 1 MiB"
         case .unsafe: "Unsafe paste"
         }
@@ -48,6 +49,7 @@ enum DraftInsertionIssue: Error, Equatable {
         case .unbracketed: "This job needs bracketed paste."
         case .busy: "Wait for input to finish. Review again."
         case .unfocused: "Focus the receiving pane and review again."
+        case .composing: "Finish composing in the receiving pane."
         case .tooLarge: "Over 1 MiB. Shorten or Ask with fewer lines."
         case .unsafe: "Can’t paste this text safely."
         }
@@ -62,13 +64,15 @@ struct DraftDestination {
     let bracketed: Bool
     let idle: Bool
     let focused: Bool
+    let composing: Bool
 
     var issue: DraftInsertionIssue? {
         guard current else { return .disconnected }
         guard live else { return .history }
         guard bracketed else { return .unbracketed }
         guard idle else { return .busy }
-        return focused ? nil : .unfocused
+        guard focused else { return .unfocused }
+        return composing ? .composing : nil
     }
 
     static func paste(_ text: String, controls: Set<UInt8>?, limit: Int)
