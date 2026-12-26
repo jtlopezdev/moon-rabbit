@@ -19,7 +19,7 @@ struct AgentSharedSelection {
 
     static func split(_ controller: TerminalWindowController, app: AppFixture) throws {
         let window = try #require(controller.window)
-        window.setContentSize(NSSize(width: 1240, height: 720))
+        window.setContentSize(NSSize(width: 720, height: 482))
         window.center()
         window.makeKeyAndOrderFront(nil)
         let human = controller.prism
@@ -131,11 +131,11 @@ struct AgentSharedSelection {
         let panel = try #require(reader.sidebar?.panel)
         let review = try #require(alertButton("Review Draft", in: panel))
         try #require(panel.expanded && !review.isHiddenOrHasHiddenAncestor)
-        try #require(!pane.isHidden && !pane.frame.intersects(panel.frame))
         try #require(writes.input.isEmpty)
         try #require(review.accessibilityPerformPress())
         try #require(writes.input.isEmpty)
-        try #require(window.firstResponder === pane && panel.expanded)
+        try #require(window.firstResponder === pane && !pane.isHiddenOrHasHiddenAncestor)
+        try #require(!pane.frame.intersects(panel.frame))
         let insert = try #require(alertButton("Insert Draft", in: panel))
         try #require(!insert.isHiddenOrHasHiddenAncestor)
         try #require(insert.accessibilityPerformPress())
