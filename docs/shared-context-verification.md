@@ -576,6 +576,25 @@ Before the change, all eight initial focus and pair cases failed, and changing t
 
 ## Stop at the first unexpected byte
 
+### Identify unexpected input without recording it
+
+**Observed on December 26.** At `f9a769f` the optimized check stopped in the eighth sharing batch. The two [compact cases](../Tests/TerminalDraftCompactTests.swift) failed before choosing a pane and the [marked-text case](../Tests/TerminalDraftInputTests.swift) failed after declining that choice. The recipient reported one write where zero was required. With a diagnostic assertion, six fresh runs of the full 20-method batch passed. The next failed in both compact cases after insertion and before the separate Return. In 12 repetitions of the three cases, three first failures had one completed byte before pane choice. The values varied and included Delete. Six more failed the pre-Return write count and one timed out waiting for the shell rerun. None of these jobs was an agent. The raw reader in a Bash job prints its ready marker, enables bracketed paste and records incoming bytes. It requests no terminal replies.
+
+**Controlled reproduction.** A scratch Debug host posted one synthetic `q` to AppKit with the receiving terminal as first responder in the key window. The event went through `NSApplication.sendEvent`, `TerminalWindow.sendEvent`, `PrismTerminalView.keyDown`, the input context and `PrismViewComposition.insertText`. The same foreground window can receive keys during startup and immediately after Insert. A typed key at either point is legitimate input to that terminal.
+
+| Synthetic key delivered | Allow that event through | Reject it at the fixture boundary |
+| --- | --- | --- |
+| On reader readiness, before the first focus switch | All three tests stopped at one write and one recorded byte | All three stopped on the queued event with zero writes and zero bytes |
+| Immediately after Insert, before Return | Both stopped at two writes. The full reviewed prefixes of 1,926 and 1,748 bytes were followed by one byte each | Both stopped on the event with one write and exactly 1,926 and 1,748 bytes respectively |
+
+An initial monitor reported an issue directly from the AppKit callback. Swift Testing assigned it to an unknown test and Xcode returned success. [`87f5e97`](../Tests/Support/SelectionFixture.swift) counts interruptions on the main actor and asserts on the owning test task at checkpoints and teardown. Each negative batch now exits 65 and names the affected tests. Only the fixture’s own window is protected. The test drives its keyboard events directly through the window or menu. The application queue remains open for button releases. The installed terminal has no such filter. The raw checks retain byte equality, count writes before and after callbacks and report the exact matching prefix without logging the unexpected text.
+
+**Positive control.** [The native test](../Tests/TerminalDraftInputTests.swift) expects exactly two rejected synthetic keys, one before pairing and one after Insert. It then types the same key directly into the focused recipient and requires exactly one copy after the reviewed paste. The control and all three original tests passed twelve repetitions each in one Debug host. A separate ten-method run in 12.403 s covered both split directions, marked text, a full writer, a replay with multiple commands and choosing between similar command names.
+
+**Limit.** This reproduces both failure shapes. The original runs lack an event trace. A mechanism for the extra byte does not identify the source of the earlier event. Keep both checkpoints and the original raw-file checks. Any new recipient mismatch with a clean event count blocks integration. Keep the older foreground-job observation separate.
+
+### Earlier reader and writer controls
+
 One Debug run of [the 40-column case](../Tests/TerminalDraftCompactTests.swift) after a series of mouse gestures recorded 1,927 bytes where the reviewed paste including the brackets required 1,926. The test continued and observed 1,928 after the separate Return. The earlier assertion reported lengths without the differing byte or its position. We cannot infer that the extra byte was a Return, explain its origin or claim it was fixed.
 
 `7c5a8fe` strengthened [the first write check](../Tests/Support/LongDraft.swift). Freeze the approved prompt before pressing Insert. Require byte equality with the saved receipt, one write and the exact child recording after callbacks. On mismatch fail before sending Return and report the first differing offset. Keep the synthetic inputs in the fixture and keep real user text out of diagnostics.
