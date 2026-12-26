@@ -1,8 +1,8 @@
 import Foundation
-import SwiftTerm
 import Testing
 
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -67,10 +67,18 @@ extension TerminalWindowTests {
 
     private func verifyNewForegroundInput(in terminal: LocalProcessTerminalView) async throws {
         await drainTerminalCallbacks()
+        // Only the shell's "start" line may have crossed the PTY. A later
+        // good line must never hide a stale paste or delayed file insertion.
+        try #require(terminal.process.sendCount == 1)
+        try #require(!terminalText(terminal).contains("foreground-received:"))
         terminal.send(txt: "kept-input\n")
         try await waitFor("the new foreground job to report the input it received") {
             terminalText(terminal).contains("foreground-received:<")
         }
+        let expected = "start\nkept-input\n".utf8.count
+        try await waitFor("the PTY write completions") { terminal.process.total >= expected }
+        #expect(terminal.process.sendCount == 2)
+        #expect(terminal.process.total == expected)
         #expect(terminalText(terminal).contains("foreground-received:<kept-input>"))
     }
 

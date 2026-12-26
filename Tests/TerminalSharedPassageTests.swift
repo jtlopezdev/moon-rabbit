@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test(arguments: ["Ask", "Ask About Selection…", "Share Selection…"])
+    @Test(arguments: ["Ask", "Ask About Selection…", "Share Selection…", "shortcut", "context"])
     func separateSelectionsCannotInventASuccessfulRun(action: String) async throws {
         try await withEvidenceSplit { split in
             let view = split.human.terminal
@@ -29,13 +30,30 @@ extension TerminalWindowTests {
     }
 
     private func checkPassageWarning(_ action: String, in split: SharingSplit) async throws {
-        if action == "Ask" {
+        let sends = split.human.process.sendCount
+        switch action {
+        case "Ask":
             try split.fixture.app.pressSelectionButton("Ask", in: split.window)
-        } else {
-            try split.fixture.perform(action)
+        case "shortcut":
+            try split.fixture.app.press(
+                "A", keyCode: UInt16(kVK_ANSI_A), in: split.window, modifiers: [.command, .shift])
+        case "context":
+            let menu = try selectionContextMenu(split.human.terminal)
+            let share = try #require(menu.item(withTitle: "Share Selection…"))
+            menu.performActionForItem(at: menu.index(of: share))
+        default: try split.fixture.perform(action)
         }
         try #require(split.fixture.app.delegate.readers.drafts.isEmpty)
+        try #require(split.human.process.sendCount == sends)
         try split.checkUndisclosed()
+        try await waitFor("a message about separate selections") {
+            split.window.attachedSheet?.isVisible == true
+        }
+        let message = try #require(split.window.attachedSheet?.contentView)
+        #expect(
+            textValues(in: message).contains {
+                $0.contains("continuous passage") && $0.contains("Copy")
+            })
         try await dismissReadingWarning(split.window, message: "Select One Passage")
     }
 
