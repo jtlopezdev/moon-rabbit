@@ -36,6 +36,17 @@ struct SharedDraftTests {
     }
 
     @Test
+    func numberingChargesOneMoreByteAtEachPowerOfTen() {
+        for lines in [2, 9, 10, 11, 99, 100, 101, 999, 1_000, 1_001] {
+            let body = String(repeating: "\n", count: lines - 1)
+            let value = draft(body, question: "")
+            #expect(value.excerpt.lineCount == lines)
+            #expect(value.pasteByteCount == value.prompt.utf8.count + 12)
+            #expect(value.prompt.hasSuffix("\n\(lines) | "))
+        }
+    }
+
+    @Test
     func oneByteAcrossTheWriterLimitChangesOnlyEligibility() {
         let limit = TerminalPastePolicy.inputByteLimit
         let overhead = draft("", question: "🐇").pasteByteCount

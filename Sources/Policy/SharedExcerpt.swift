@@ -53,13 +53,13 @@ struct SharedExcerpt {
         // Use LF boundaries throughout, in the UTF-16 offsets used by NSTextView.
         var offsets = [0]
         var width = 1
-        var boundary = 10
+        var nextWidthAt = 10
         var margins = 4  // "1 | "
         for (index, unit) in text.utf16.enumerated() where unit == 10 {
             offsets.append(index + 1)
-            if offsets.count == boundary {
+            if offsets.count == nextWidthAt {
                 width += 1
-                boundary *= 10
+                nextWidthAt = offsets.count * 10
             }
             margins += width + 3
         }
