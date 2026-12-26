@@ -65,6 +65,7 @@ extension PrismSession {
             NSSound.beep()
             return false
         }
+        terminal.liveFind?.cancel()
         writer.drain()
         targets.invalidate()
         attention.acknowledge()
@@ -123,6 +124,7 @@ extension PrismSession {
     }
 
     func disconnectView() {
+        terminal.liveFind?.cancel()
         terminal.cancelSelectionDrag()
         clipboard.deactivate()
         links.deactivate()

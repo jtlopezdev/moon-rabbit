@@ -14,7 +14,7 @@ extension TerminalWindowTests {
             let subject = split.human
             try await prepareBusyPage(in: split, next: "FAIL two")
             let interruption = FindInterruption()
-            interruption.perform(in: subject.terminal) { retrying in
+            try await interruption.perform(in: subject.terminal) { retrying in
                 if !retrying { subject.dataReceived(slice: Array("\r\ntick".utf8)[...]) }
             } action: {
                 split.findEvidence("FAIL", forward: forward)
@@ -35,7 +35,7 @@ extension TerminalWindowTests {
             split.findEvidence("PASS", forward: true)
             try #require(view.selectedPlainText == "PASS")
             let interruption = FindInterruption()
-            interruption.perform(in: view) { _ in
+            try await interruption.perform(in: view) { _ in
                 source.dataReceived(slice: Array("\r\ntick".utf8)[...])
             } action: {
                 split.findEvidence("FAIL", forward: true)
@@ -87,7 +87,7 @@ extension TerminalWindowTests {
             let last = missing ? "PASS" : "FAIL"
             try await split.displayEvidence(first, until: first)
             let interruption = FindInterruption()
-            interruption.perform(in: view) { retrying in
+            try await interruption.perform(in: view) { retrying in
                 if !retrying { source.dataReceived(slice: Array(("\r" + last).utf8)[...]) }
             } action: {
                 split.findEvidence("FAIL", forward: true)

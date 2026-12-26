@@ -7,10 +7,17 @@ import Testing
 @testable import MoonRabbit
 
 extension PrismTerminalView {
+    func waitForFind() async throws {
+        try await waitFor("Find to finish applying or declining its selection") {
+            self.liveFind?.pending != true
+        }
+    }
+
     func useFindDocument(_ document: @escaping () -> PrismFindDocument) {
         findSource = {
             let sampled = document()
             return PrismFindSource(
+                cells: 80,
                 document: { sampled },
                 commit: { lines, _ in
                     #expect(lines == 0)
@@ -30,12 +37,13 @@ final class FindInterruption {
     func perform(
         in view: PrismTerminalView, before: @escaping @MainActor (Bool) -> Void,
         action: () throws -> Void
-    ) rethrows {
+    ) async throws {
         let sample = view.findSource
         defer { view.findSource = sample }
         view.findSource = {
             guard let source = sample() else { return nil }
-            return PrismFindSource(document: source.document) { [self] scroll, retrying in
+            return PrismFindSource(cells: source.cells, document: source.document) {
+                [self] scroll, retrying in
                 before(retrying)
                 guard let decision = source.commit(scroll, retrying) else { return nil }
                 movements.append(scroll)
@@ -44,5 +52,6 @@ final class FindInterruption {
             }
         }
         try action()
+        try await view.waitForFind()
     }
 }

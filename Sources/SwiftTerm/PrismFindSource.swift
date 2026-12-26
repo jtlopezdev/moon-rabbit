@@ -5,12 +5,13 @@ import Foundation
 
 /// The same session owns both sides. Building a document uses only the
 /// sampled value. Committing can refuse or abandon a retired session.
-struct PrismFindSource {
+struct PrismFindSource: Sendable {
+    let cells: Int
     let document: @Sendable () -> PrismFindDocument
     let commit: @MainActor (_ scroll: Int, _ retrying: Bool) -> TerminalFindAdmission?
 }
 
-struct PrismFindRequest {
+struct PrismFindRequest: Sendable {
     let text: String
     let settings: TerminalFindOptions
     let forward: Bool
@@ -28,7 +29,7 @@ struct PrismFindRequest {
     }
 }
 
-enum PrismFindResult {
+enum PrismFindResult: Sendable {
     case found(PrismFindPosition)
     case missing, invalid
 
@@ -40,7 +41,7 @@ enum PrismFindResult {
 
 /// Retain only the selected viewport. The same physical range can refer to
 /// a different occurrence after a wrap, repaint, resize or alternate page.
-struct PrismFindPosition {
+struct PrismFindPosition: Sendable {
     let hit: PrismFindDocument.Hit
     private let text: String
     private let settings: TerminalFindOptions
@@ -79,6 +80,7 @@ extension PrismSession {
         guard !isClosed else { return nil }
         let (page, sampled) = sampleForFind()
         return PrismFindSource(
+            cells: (page.historyCount + page.rows) * page.columns,
             document: {
                 PrismFindDocument(
                     rows: page.textRows(), first: page.historyCount - page.scrolledBack,

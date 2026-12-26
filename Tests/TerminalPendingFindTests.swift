@@ -51,7 +51,7 @@ extension TerminalWindowTests {
         try #require(split.fixture.board.setString("sentinel", forType: .string))
         let count = split.fixture.board.changeCount
         let interruption = FindInterruption()
-        interruption.perform(in: view) { retrying in
+        try await interruption.perform(in: view) { retrying in
             if !retrying { source.dataReceived(slice: Array(next.utf8)[...]) }
         } action: {
             split.findEvidence("FAIL", forward: true)

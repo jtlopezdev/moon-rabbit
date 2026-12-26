@@ -7,8 +7,24 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
+    func checkPrismFindPattern(
+        _ view: PrismTerminalView, field: NSSearchField, bar: TerminalFindControls
+    ) async throws {
+        try chooseFindItem("Regular Expression", in: field)
+        try replaceFindQuery("[", in: field)
+        try await view.waitForFind()
+        #expect(visibleFindFeedback(in: bar).map(\.stringValue) == [invalidPatternMessage])
+        try replaceFindQuery("T.O", in: field)
+        try await view.waitForFind()
+        #expect(view.selectedPlainText == "TWO")
+        try chooseFindItem("Regular Expression", in: field)
+        #expect(view.selectedPlainText == nil)
+        try replaceFindQuery("", in: field)
+        #expect(visibleFindFeedback(in: bar).isEmpty)
+    }
+
     @Test
-    func prismFindFitsTheShortestSplit() throws {
+    func prismFindFitsTheShortestSplit() async throws {
         let app = AppFixture(shellFixture("IFS= read -r line"), makeSession: startupSession)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
@@ -23,6 +39,7 @@ extension TerminalWindowTests {
         try chooseFindItem("Regular Expression", in: field)
         for (query, message) in [("[", invalidPatternMessage), ("z", "No matches")] {
             try replaceFindQuery(query, in: field)
+            try await view.waitForFind()
             view.layoutSubtreeIfNeeded()
             let label = try #require(visibleFindFeedback(in: bar).first)
             #expect(label.stringValue == message)

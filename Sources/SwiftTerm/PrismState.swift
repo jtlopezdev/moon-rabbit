@@ -18,6 +18,18 @@ extension PrismState {
         return (.apply, frame())
     }
 
+    // Decide routing and admit input together, even if drawing trails the child.
+    mutating func scroll(by lines: Int, wheel: (column: Int, row: Int)?) -> Bool? {
+        if let wheel,
+            let bytes = machine.wheelReport(
+                lines: lines, column: wheel.column, row: wheel.row)
+        {
+            return input(.bytes(bytes), bracketed: nil, idleOnly: false)
+        }
+        machine.scroll(by: lines)
+        return nil
+    }
+
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
         if let bracketed, bracketed != machine.bracketedPaste { return false }
         guard !idleOnly || machine.scrolledBack == 0 else { return false }

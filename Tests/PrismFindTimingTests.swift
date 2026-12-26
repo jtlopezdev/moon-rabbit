@@ -30,12 +30,12 @@ extension TerminalWindowTests {
 /// Use the ordinary Find action, a private pasteboard and real PTY replies.
 /// Only the optional measurement uses wall-clock overlap. Race tests use barriers.
 @MainActor
-private final class LiveFindStudy {
+final class LiveFindStudy {
     let session = PrismSession(frame: NSRect(x: 0, y: 0, width: 720, height: 450))
     let board = NSPasteboard.withUniqueName()
     let item = NSMenuItem()
     private var firstTurn: UInt64 = 0
-    private let bytes: URL
+    let bytes: URL
     private var expected = Data()
 
     init(home: URL) {
@@ -115,7 +115,7 @@ private final class LiveFindStudy {
         }
     }
 
-    private func checkReplies(_ count: Int) async throws {
+    func checkReplies(_ count: Int) async throws {
         expected.append(contentsOf: String(repeating: "\u{1b}[0n", count: count).utf8)
         try await waitFor("protocol replies") {
             try Data(contentsOf: self.bytes).count >= self.expected.count

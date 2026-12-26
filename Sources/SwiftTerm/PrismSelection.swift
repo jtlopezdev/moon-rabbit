@@ -29,6 +29,7 @@ extension PrismTerminalView {
     }
 
     override func resignFirstResponder() -> Bool {
+        liveFind?.cancel()
         cancelSelectionDrag()
         linkPress = nil
         composition.cancel()
@@ -36,13 +37,25 @@ extension PrismTerminalView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if window !== newWindow { cancelSelectionDrag() }
+        if window !== newWindow {
+            liveFind?.cancel()
+            cancelSelectionDrag()
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func cancelOperation(_ sender: Any?) {
         guard selectionDrag != .idle else { return super.cancelOperation(sender) }
         cancelSelectionDrag()
+    }
+
+    override func setSelectedRanges(
+        _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
+    ) {
+        // During presentation, TextKit can replace the selection as it
+        // refreshes the document. Only an independent change retires Find.
+        if !restoringSelection && displayedRevision != nil { liveFind?.cancel() }
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
     }
 
     // A second drag can put a range back in TextKit before mouse-up. Keep

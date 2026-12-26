@@ -183,7 +183,7 @@ extension TerminalWindowTests {
         #expect(probe.endings == [.exited(7)])
     }
 
-    private func prismKey(
+    func prismKey(
         _ key: String, code: Int, flags: NSEvent.ModifierFlags = [], window: NSWindow? = nil
     ) throws -> NSEvent {
         try #require(

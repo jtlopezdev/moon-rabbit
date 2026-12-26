@@ -20,9 +20,10 @@ final class PrismTerminalView: NSTextView {
     let filePromises = TerminalFilePromises()
     weak var fileSession: PrismSession?
     var findPasteboard = NSPasteboard(name: .find)
-    private lazy var liveFind = PrismFind(view: self)
+    private(set) var liveFind: PrismFind?
     var findSource: () -> PrismFindSource? = { nil }
     private(set) var joins = [Bool]()
+    private(set) var restoringSelection = false
     private(set) var displayedRevision: UInt64?
     weak var selectedReferenceWatch: PrismSelectedReference?
     private(set) var referenceWraps = IndexSet()
@@ -140,6 +141,8 @@ final class PrismTerminalView: NSTextView {
         let sameText = string.utf8.elementsEqual(next.string.utf8)
         selectionDrag = selectionDrag.invalidated(if: !sameText)
         let preserve = sameText || (selectionDrag == .idle && keepsReference(in: next))
+        restoringSelection = true
+        defer { restoringSelection = false }
         textStorage?.setAttributedString(next)
         if preserve {
             selectedRanges = selected
@@ -220,7 +223,8 @@ extension PrismTerminalView {
 
     override func performFindPanelAction(_ sender: Any?) {
         guard canCopy(), let item = sender as? NSMenuItem else { return }
-        liveFind.perform(item, in: self)
+        if liveFind == nil { liveFind = PrismFind(view: self) }
+        liveFind?.perform(item, in: self)
     }
 }
 

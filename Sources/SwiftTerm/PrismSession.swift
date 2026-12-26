@@ -126,6 +126,7 @@ extension PrismSession {
     func resize(columns: Int, rows: Int) {
         let size = LiveSize(columns: columns, rows: rows)
         guard let size, size != machine.size else { return }
+        terminal.liveFind?.cancel()
         let child = isRunning ? process : nil
         let changed = live.withLock { state in
             var request = size.window
@@ -149,17 +150,8 @@ extension PrismSession {
     }
 
     func scroll(by lines: Int, wheel: (column: Int, row: Int)? = nil) {
-        // Decide routing and admit input together, even if drawing trails the child.
-        let reported = live.withLock { state -> Bool? in
-            if let wheel,
-                let bytes = state.machine.wheelReport(
-                    lines: lines, column: wheel.column, row: wheel.row)
-            {
-                return state.input(.bytes(bytes), bracketed: nil, idleOnly: false)
-            }
-            state.machine.scroll(by: lines)
-            return nil
-        }
+        terminal.liveFind?.cancel()
+        let reported = live.withLock { $0.scroll(by: lines, wheel: wheel) }
         switch reported {
         case nil: render(viewportMoved: true)
         case true: writer.drain()
@@ -168,6 +160,7 @@ extension PrismSession {
     }
 
     func clearScrollback() {
+        terminal.liveFind?.cancel()
         live.withLock { $0.machine.clearHistory() }
         render(viewportMoved: true)
     }

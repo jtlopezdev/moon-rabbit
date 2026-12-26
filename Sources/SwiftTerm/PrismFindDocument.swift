@@ -84,8 +84,9 @@ struct PrismFindDocument {
         var wrapped: NSRange?
         var row = 0
         let all = NSRange(location: 0, length: text.utf16.count)
-        expression.enumerateMatches(in: text, range: all) { match, _, stop in
-            guard let range = match?.range, range.length > 0, fits(range, row: &row) else { return }
+        expression.enumerateMatches(in: text, options: .reportProgress, range: all) {
+            match, _, stop in
+            guard let range = visibleMatch(match, row: &row, stop: stop) else { return }
             if forward {
                 if wrapped == nil { wrapped = range }
                 if range.location >= after.map(NSMaxRange) ?? 0 {
@@ -98,6 +99,17 @@ struct PrismFindDocument {
             }
         }
         return result ?? wrapped
+    }
+
+    private func visibleMatch(
+        _ match: NSTextCheckingResult?, row: inout Int, stop: UnsafeMutablePointer<ObjCBool>
+    ) -> NSRange? {
+        if Task.isCancelled {
+            stop.pointee = true
+            return nil
+        }
+        guard let range = match?.range, range.length > 0, fits(range, row: &row) else { return nil }
+        return range
     }
 
     // A long wrapped match can exceed the viewport even when a later

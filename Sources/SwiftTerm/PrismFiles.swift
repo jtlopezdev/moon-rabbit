@@ -59,6 +59,7 @@ extension PrismTerminalView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        liveFind?.cancel()
         linkPress = nil
         if event.modifierFlags.contains(.command), let session = fileSession {
             let point = convert(event.locationInWindow, from: nil)
