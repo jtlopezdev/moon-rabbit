@@ -35,6 +35,12 @@ In a disposable Experimental window, open a right split with **⌘D**. In the ri
 
 Separately, try a four-line reading with an empty last line. Use its ID followed by `:4` in the draft's Find field. Listen for **Showing line 4** even though there is no selected text to speak. With the caret unchanged, **Copy Reference** should retain `:4`. Use a disposable clipboard for this step.
 
+#### Question one line from Keep
+
+1. In a disposable shell run `printf 'before\nR17 FAIL cache.expiry expected=60 actual=30\nafter\n'`. Type `echo pending-` without Return, then use **Keep Visible Text** (⇧⌘K).
+2. Use ⌘F, type `R17 FAIL` and press Return. Verify VoiceOver follows the selected words in the reading. Use **Edit → Ask About Selection…**. Check that focus goes to **Question for agent** in the original tab. Review **Exact prompt**. It should include `R17 FAIL` alone as line 1. Check that `before`, `after`, the unselected part of the line and the unfinished command are absent.
+3. Use **Show in Kept Text**. In a split, find it in the selected-line menu. Check the search field and selected words. Copy if using a disposable clipboard. Close the reader, return to the terminal and type `z`. Verify that the command now ends in `pending-z`. Cancel it with Control-C. Nothing should have been pasted or submitted from the draft.
+
 ### Record results
 
 For a failed or blocked task, record the last successful action, the actual VoiceOver speech or caption, and where focus ended up. Include the input method and VoiceOver settings when they affect the result. A screenshot of the caption panel can help reproduce an announcement issue. For changes to Braille output, repeat the affected tasks with the Braille panel or a refreshable display and record the device used. [Selecting text with VoiceOver](https://support.apple.com/guide/voiceover/select-text-mchlp2741/mac)

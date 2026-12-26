@@ -45,6 +45,8 @@ Moon Prism accepts at most 1 MiB of UTF-8 per reading and rejects larger samples
 
 Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C for case-sensitive literal search and Copy within a reader. For wide tables, turn off **Wrap lines** (⌥⌘L) to scroll horizontally in that window. This changes only how the reader lays out the text. Line breaks already present in the sample remain. Close the reader with ⌘W.
 
+You can ask about a smaller part of a kept reading. Select one passage or press Return on a search result, then choose **Edit > Ask About Selection…** (⇧⌘A). The question opens in the original terminal tab. Use **Show in Kept Text** to see that passage in its original context. Closing the reader leaves the draft intact. If the tab has closed or cannot host a draft, use Copy. Keep separate selections available for Copy and start with a continuous reading for Ask.
+
 #### Share a selection with an agent
 
 1. **Select a few lines.** Click **Ask** in the title bar or press **⇧⌘A**. The question is optional. **Share Selection…** in Edit or the selection menu opens the same draft with focus on the excerpt. Both actions freeze just the selected text. Neither sends input or changes the clipboard.
@@ -326,6 +328,8 @@ In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smo
 New commits cancel the previous run for the same pull request. The Debug job summary shows first-party coverage when the coverage check passes. Failed jobs keep available logs and test result bundles for seven days.
 
 The paired Claude and Codex journeys use [the same two-run scenario](../Tests/Support/SharingRerun.swift) in a 720 × 482 point window. A test-only writer checks the actual submissions during review. It allows complete cursor-position replies during resize and requires one framed paste exactly matching the preview. A separate Return submits the question. While the service holds its reply, the human finishes a private command, runs a second version, edits A's question and leaves B's new draft local. Both loopback services reject duplicates, surrounding output, private input and later-run text. Both supply the observations, citations and follow-up. These tests measure transport and navigation. They cannot measure model accuracy.
+
+To repeat the paired checks with a selection from a kept reading, run `TEST_RUNNER_MOON_RABBIT_KEEP_EVIDENCE=1 make test-codex test-claude` with the same binaries. The test leaves a different private selection active in the live pane and closes the reader before review. On Codex it also uses wheel events to recover the numbered lines in the client transcript and return to the latest response. This switch is confined to the test host.
 
 ### Codex
 
