@@ -102,7 +102,14 @@ struct LiveRowGrid: Sendable {
     }
 
     func textRow(_ columns: Int) -> LiveTextRow {
-        let visible = visiblePrefix(columns)
+        var visible = visiblePrefix(columns)
+        if cells.count > columns {
+            // Offscreen ink can leave unwritten cells at the visible edge.
+            // Keep printed spaces, masks and visible wide continuations.
+            while let cell = visible.last, cell.width == 1 && cell.text.isEmpty {
+                visible.removeLast()
+            }
+        }
         var text = ""
         append(visible, to: &text)
         return (text, columns - visible.count, joined, visible.first?.width == 2)
