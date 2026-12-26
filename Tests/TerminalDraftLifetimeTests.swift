@@ -62,7 +62,7 @@ extension TerminalWindowTests {
 
     private func changeToLeft(in split: SharingSplit) throws {
         let panel = try #require(split.window.sharingSidebar?.panel)
-        if !panel.expanded { try split.control("Show Evidence").performClick(nil) }
+        if !panel.expanded { try split.control("Show Draft").performClick(nil) }
         let menu = try split.destinationMenu()
         try #require(menu.items.dropFirst().first { $0.title == "Right pane" }?.state == .on)
         let left = try #require(menu.item(withTitle: "Left pane"))

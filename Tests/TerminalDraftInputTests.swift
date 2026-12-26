@@ -77,7 +77,7 @@ extension TerminalWindowTests {
         try await verifyPastedBytes(Data("xx".utf8), at: split.bytes)
         let paste = "\u{1b}[200~\(draft.prompt)\u{1b}[201~"
         for count in 1...2 {
-            try split.control("Show Evidence").performClick(nil)
+            try split.control("Show Draft").performClick(nil)
             let fresh = try split.review()
             fresh.performClick(nil)
             fresh.performClick(nil)

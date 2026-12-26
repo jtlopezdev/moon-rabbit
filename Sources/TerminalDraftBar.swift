@@ -20,9 +20,16 @@ extension TerminalDraftPanel: NSMenuDelegate {
         return surface(items)
     }
 
+    var collapsedTitle: String {
+        if sidebar.hasMultipleReadings, let draft = sidebar.current?.sharing {
+            return draft.excerpt.draftHint(question: draft.question.stringValue)
+        }
+        return sidebar.recipient?.position ?? "Disconnected"
+    }
+
     func compactBar(_ title: String, insert: NSButton? = nil) -> NSView {
-        let show = button("Show Evidence", #selector(showEvidence))
-        show.toolTip = "Reopen the saved excerpt and question"
+        let show = button("Show Draft", #selector(showDraft))
+        show.toolTip = "Reopen the current draft"
         var items: [NSView] = [label(title), NSView()]
         if !expanded { items.append(show) }
         if let insert {

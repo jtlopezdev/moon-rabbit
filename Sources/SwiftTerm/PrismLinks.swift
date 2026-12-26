@@ -91,9 +91,7 @@ extension PrismLinks {
             let controller = window.windowController as? TerminalWindowController,
             let reveal = controller.onRevealCitation
         else { return false }
-        // A reference in prose is often followed by punctuation.
-        let citation = word.trimmingCharacters(in: CharacterSet(charactersIn: "`.,()[]"))
-        return citation.hasPrefix("MR") && reveal(view, citation)
+        return reveal(view, word)
     }
 
 }

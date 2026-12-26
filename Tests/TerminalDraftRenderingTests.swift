@@ -125,7 +125,7 @@ extension TerminalWindowTests {
         try split.checkUndisclosed()
         button.performClick(nil)
         root.layoutSubtreeIfNeeded()
-        try expectDraftTarget(split.control("Show Evidence"), in: root)
+        try expectDraftTarget(split.control("Show Draft"), in: root)
         try #require(draft.lastQueued?.prompt == draft.prompt)
         try captureReview(split.window, name: "paired-receipt")
     }

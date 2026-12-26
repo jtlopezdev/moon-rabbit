@@ -145,8 +145,7 @@ final class TerminalDraftPanel: NSScrollView {
         retireReview()
         expanded = false
         sidebar.isHidden = true
-        let title = status ?? sidebar.recipient?.position ?? "Disconnected"
-        showBar(compactBar(title), resize: resize)
+        showBar(compactBar(status ?? collapsedTitle), resize: resize)
     }
 
     func showBar(_ view: NSView, resize: Bool = true) {
@@ -164,7 +163,7 @@ final class TerminalDraftPanel: NSScrollView {
         window.makeFirstResponder(terminal)
     }
 
-    @objc func showEvidence() {
+    @objc func showDraft() {
         guard let reader = sidebar.current else { return }
         expand()
         window?.makeFirstResponder(reader.textView)

@@ -62,7 +62,7 @@ final class TerminalAskButton: NSButton {
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         setAccessibilityLabel(label ?? "Ask About Selection")
         toolTip =
-            label.map { "\($0) in the saved selection (⇧⌘R)" }
+            label.map { "\($0) in the saved selection (⇧⌘R). You can also ⌘-click a reference." }
             ?? "Ask about the selected text (⇧⌘A)"
         isHidden = false
         superview?.needsLayout = true

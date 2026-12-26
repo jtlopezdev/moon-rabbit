@@ -47,7 +47,9 @@ struct TerminalCitation {
 }
 
 extension TerminalReadingWindows {
-    func resolve(_ token: String) -> (TerminalReading, SharedCitation)? {
+    func resolve(_ selection: String) -> (TerminalReading, SharedCitation)? {
+        let token = SharedCitation.proseToken(selection)
+        guard token.hasPrefix("MR") else { return nil }
         for reader in drafts {
             if let address = reader.sharing?.excerpt.resolve(token) {
                 return (reader, address)

@@ -132,7 +132,7 @@ struct AgentSharedSelection {
         try #require(!insert.isHiddenOrHasHiddenAncestor)
         insert.performClick(nil)
         try #require(reader.status.stringValue.hasPrefix("Paste queued"))
-        try #require(alertButton("Show Evidence", in: panel) != nil)
+        try #require(alertButton("Show Draft", in: panel) != nil)
         try #require(window.firstResponder === pane && !pane.isHidden)
     }
 

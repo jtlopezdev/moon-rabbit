@@ -10,6 +10,27 @@ struct SharedExcerptTests {
     private let id = "MR7A31BFC0"
 
     @Test
+    func proseSelectionsAllowOneWrappedReferenceWithoutWeakeningTheAddress() {
+        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
+        let token = id + ":2"
+        let citations = [
+            "(\(token)).", "[\(token)],", "‘\(token)’", "“\(token)”!", "\"\(token)\"",
+            "'\(token)'", "\u{60}\(token)\u{60}", " \t\(token)?\n", token,
+        ]
+        for selection in citations {
+            #expect(excerpt.resolve(SharedCitation.proseToken(selection))?.token == token)
+        }
+        for selection in [
+            "(\(token)]", "\(token))", "\(token)-", "\(token)-1.", "see \(token).",
+            "\(id):", "\(token).txt", "\(token)..", "\(token) \(id)", "", ".", "(\(token):3)",
+            "(\(id):02).", "[\(id):3]", "(\(token)).\(token)", "((\(token)))", "prefix\(token)",
+        ] {
+            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
+        }
+        #expect(excerpt.resolve(SharedCitation.proseToken("(\(id):1-2)."))?.lines == 1...2)
+    }
+
+    @Test
     func addressesPreserveExplicitEmptyLinesAndSpeakTheBounds() throws {
         let excerpt = SharedExcerpt(id: id, text: "alpha\nbeta\n\n")
         let all = try #require(excerpt.resolve(id))

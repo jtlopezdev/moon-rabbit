@@ -27,6 +27,7 @@ extension TerminalWindowTests {
         let runs = try await SharingRerun(reader, source: split.human.terminal, app: fixture.app)
         try await verifyPastedBytes(submitted, at: split.bytes)
         try await releaseReply(to: runs, in: split)
+        try runs.showCurrentDraft(beside: split.recipient.terminal)
         try await runs.followReply(in: split.recipient.terminal)
         try await verifyPastedBytes(submitted, at: split.bytes)
         let human = SharingSplit.command + "xx\r" + SharingRerun.command
@@ -82,7 +83,7 @@ extension TerminalWindowTests {
         let editor = try #require(runs.later.sharing?.question.currentEditor())
         try #require(split.window.firstResponder === editor)
         let id = runs.queued.excerpt.id
-        let reply = "Cache miss \(id):1\r\nRetry \(id):2\r\nCan you share the timeout line?\r\n"
+        let reply = "Cache miss \(id):1\r\nRetry (\(id):2).\r\nCan you share the timeout line?\r\n"
         try Data(reply.utf8).write(to: split.home.appending(path: "reply"), options: .atomic)
         try await waitFor("the late response") {
             split.recipient.terminal.string.contains("timeout line")

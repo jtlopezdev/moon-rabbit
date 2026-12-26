@@ -115,14 +115,14 @@ extension TerminalWindowTests {
         try #require(split.window.makeFirstResponder(split.recipient.view))
         old.performClick(nil)
         try split.checkUndisclosed()
-        try split.control("Show Evidence").performClick(nil)
+        try split.control("Show Draft").performClick(nil)
         try checkRetiredAction(in: split, draft: draft)
     }
 
     private func checkRetiredAction(in split: SharingSplit, draft: TerminalSelectionSharing) throws
     {
         let stale = try split.review()
-        try split.control("Show Evidence").performClick(nil)
+        try split.control("Show Draft").performClick(nil)
         draft.question.selectText(nil)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
         editor.insertText("New question", replacementRange: editor.selectedRange())

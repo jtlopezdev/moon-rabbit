@@ -50,7 +50,7 @@ struct SharingRerun {
         _ draft: TerminalSelectionSharing, first: TerminalReading, queued: SharedDraft
     ) throws {
         let panel = try #require(first.sidebar?.panel)
-        let show = try #require(alertButton("Show Evidence", in: panel))
+        let show = try #require(alertButton("Show Draft", in: panel))
         show.performClick(nil)
         try #require(first.textView.string == SharingSplit.selected)
         try #require(draft.prompt.utf8.elementsEqual(queued.prompt.utf8))
@@ -80,6 +80,24 @@ struct SharingRerun {
             first.sharing?.lastQueued?.prompt.utf8.elementsEqual(queued.prompt.utf8) == true)
         try #require(first.sharing?.question.stringValue == "Edited after submission")
         try #require(first.textView.string == SharingSplit.selected)
+    }
+
+    func showCurrentDraft(beside pane: PrismTerminalView) throws {
+        let panel = try #require(later.sidebar?.panel)
+        try #require(panel.sidebar.current === later)
+        let collapse = try #require(alertButton("Show Terminal", in: panel))
+        collapse.performClick(nil)
+        try #require(!panel.expanded && pane.window?.firstResponder === pane)
+        try #require(textValues(in: panel).contains("Did it recover?"))
+        let show = try #require(alertButton("Show Draft", in: panel))
+        try #require(!show.isHiddenOrHasHiddenAncestor)
+        show.performClick(nil)
+        try #require(panel.expanded && panel.sidebar.current === later)
+        try #require(pane.window?.firstResponder === later.textView)
+        try verifyReadings()
+        let hide = try #require(alertButton("Show Terminal", in: panel))
+        hide.performClick(nil)
+        try #require(!panel.expanded && pane.window?.firstResponder === pane)
     }
 
     func followReply(in pane: PrismTerminalView) async throws {

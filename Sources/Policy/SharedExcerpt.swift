@@ -10,6 +10,21 @@ struct SharedCitation: Equatable {
     let range: NSRange
     let lines: ClosedRange<Int>?
 
+    /// Accept one enclosing pair and an optional sentence mark. Keep
+    /// matching against the entire remainder, including malformed suffixes.
+    static func proseToken(_ selection: String) -> String {
+        var token = selection.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let last = token.last, ".,!?;".contains(last) { token.removeLast() }
+        let pairs: [Character: Character] = [
+            "(": ")", "[": "]", "`": "`", "\"": "\"", "'": "'", "“": "”", "‘": "’",
+        ]
+        if token.count > 1, let first = token.first, pairs[first] == token.last {
+            token.removeFirst()
+            token.removeLast()
+        }
+        return token
+    }
+
     var description: String {
         guard let lines else { return "excerpt" }
         if lines.lowerBound == lines.upperBound { return "line \(lines.lowerBound)" }
@@ -61,8 +76,11 @@ struct SharedExcerpt {
     /// Use only a short, single-line hint in the local chooser. Keep the full
     /// prompt and the window title independent of the menu's presentation.
     func menuLabel(question: String) -> String {
-        let hint = Self.hint(question) ?? Self.hint(text) ?? "Selection"
-        return "\(id) · \(hint)"
+        "\(id) · \(draftHint(question: question))"
+    }
+
+    func draftHint(question: String) -> String {
+        Self.hint(question) ?? Self.hint(text) ?? "Selection"
     }
 
     private static func hint(_ value: String) -> String? {

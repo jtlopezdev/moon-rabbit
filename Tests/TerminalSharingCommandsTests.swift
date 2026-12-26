@@ -61,6 +61,7 @@ extension TerminalWindowTests {
         let view = session.terminal
         try await waitFor("the reference in a sentence") { view.string.hasPrefix("(\(id):2).") }
         let before = session.process.sendCount
+        try inspectSentence(in: view, reader: reader, id: id, fixture: fixture)
         try commandClickReference(in: view)
         #expect(reader.textView.selectedRange() == NSRange(location: 6, length: 6))
         #expect(reader.status.stringValue == "Showing line 2")
@@ -68,6 +69,26 @@ extension TerminalWindowTests {
         #expect(!session.links.follow(at: 3))
         #expect(!session.links.follow(at: -1))
         #expect(session.process.sendCount == before)
+    }
+
+    private func inspectSentence(
+        in view: PrismTerminalView, reader: TerminalReading, id: String, fixture: SelectionFixture
+    ) throws {
+        let window = try #require(view.window as? TerminalWindow)
+        let sentence = "(\(id):2)."
+        let selected = (view.string as NSString).range(of: sentence)
+        view.setSelectedRange(selected)
+        let button = try #require(window.titlebar.ask)
+        try #require(button.title == "Show line 2" && button.toolTip?.contains("⌘-click") == true)
+        view.copy(nil)
+        try #require(fixture.board.string(forType: .string) == sentence)
+        try #require(button.accessibilityPerformPress())
+        try #require(reader.textView.accessibilitySelectedText() == "second")
+        try fixture.app.type("\u{1b}", keyCode: 53, in: reader.textView)
+        try #require(view.selectedRange() == selected && window.firstResponder === view)
+        view.setSelectedRange((view.string as NSString).range(of: id))
+        #expect(button.title == "Show excerpt")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
     }
 
     private func commandClickReference(in view: PrismTerminalView) throws {
