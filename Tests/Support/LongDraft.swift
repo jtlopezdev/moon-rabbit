@@ -97,13 +97,16 @@ extension TerminalWindowTests {
         return draft
     }
 
-    func submitKeyboardReview(_ draft: TerminalSelectionSharing, in split: SharingSplit)
+    func submitKeyboardReview(
+        _ draft: TerminalSelectionSharing, in split: SharingSplit, inspect: () throws -> Void = {}
+    )
         async throws -> Data
     {
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
         try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
         let button = try split.control("Insert Draft")
         try #require(split.window.firstResponder === button)
+        try inspect()
         try split.checkUndisclosed()
         try #require(button.accessibilityPerformPress())
         let bytes = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)

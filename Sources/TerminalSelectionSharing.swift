@@ -65,7 +65,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     private func configureQuestion() {
         question.placeholderString = "Ask a question (optional)"
         question.cell?.setAccessibilityLabel("Question for agent")
-        question.font = .systemFont(ofSize: 18, weight: .semibold)
+        question.font = .systemFont(ofSize: 15, weight: .semibold)
         question.textColor = Style.ink
         question.isBezeled = false
         question.drawsBackground = false
@@ -73,8 +73,9 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         question.cell?.truncatesLastVisibleLine = true
         question.delegate = self
         question.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        question.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        question.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        question.maximumNumberOfLines = 3
+        let height = question.intrinsicContentSize.height * 3
+        question.heightAnchor.constraint(greaterThanOrEqualToConstant: height).isActive = true
     }
 
     @objc func chooseDraft() {

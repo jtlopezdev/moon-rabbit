@@ -99,7 +99,8 @@ extension TerminalSelectionSharing {
         text.textColor = Style.ink
         text.textContainerInset = NSSize(width: 9, height: 10)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 4
+        // Separate source lines, keeping a soft continuation with its text.
+        paragraph.paragraphSpacing = 2
         text.textStorage?.addAttribute(
             .paragraphStyle, value: paragraph,
             range: NSRange(location: 0, length: text.string.utf16.count))
@@ -121,8 +122,8 @@ extension TerminalSelectionSharing {
         NSLayoutConstraint.activate([
             frame.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 16),
             frame.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -16),
-            frame.topAnchor.constraint(equalTo: body.topAnchor, constant: 8),
-            frame.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -6),
+            frame.topAnchor.constraint(equalTo: body.topAnchor, constant: 5),
+            frame.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -3),
         ])
         return body
     }
