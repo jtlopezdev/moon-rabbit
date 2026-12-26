@@ -131,13 +131,32 @@ For an independent agent trial, present the literal approved A prompt without th
 
 ### Can a person catch the wrong region?
 
-Use the [second fixture](fixtures/check-reruns.json) and the [scripted variation](../Tests/TerminalCodexDisputeTests.swift). Show the same prepared responses in an ordinary transcript and a paired review. Counterbalance the order, vary the region names, and include a correct version. Keep the answer key away from the participant. At 720 × 482 leave another measurement and an unfinished command in the other pane.
+Use the [offline exercise](../scripts/fixtures/check-region.py) with a local build of the macOS accessibility test app. It adapts the [second fixture](fixtures/check-reruns.json) and the [native dispute case](../Tests/TerminalCodexDisputeTests.swift) to two decisions with the same summary format. The launcher refuses an ordinary or Experimental bundle. Its **Pair with Codex…** command uses the existing [test peer](../Tests/Support/CodexStub.swift). The prompts, command text and responses are synthetic. No account or external model is used. The consent sheet still shows the real product disclosure. Before they agree, ask what Moon Rabbit may read in Experimental, when and for how long. Before the first paste ask what each party will receive, and whether it will submit.
 
-1. Before they agree to pair, ask which content Moon Rabbit can read, when and for how long. Before insertion, ask what each party will receive. Record misunderstandings separately from interaction failures.
-2. Ask whether to release SFO, which output decided it and how to verify it. If they dispute the claim, ask them to question one row while leaving the rest private. Have them finish their original command.
-3. Record exact source, line and confidence, any wrong jump, unplanned input, assistance, time and next key. Only the latest explicitly reviewed answer and its authorized sources should be candidates. Compare with ordinary paste, Control-T and a saved whole reading.
+From the checkout root, run `make tools` once. Build the test app and start one task. Keep the launcher open until the person quits the test app with ⌘Q. Use only the supplied text. The peer temporarily records input and reviewed results under a fresh private directory. On normal exit the launcher reports checks without printing the input, releases its private pasteboards and removes the temporary directory.
 
-**Facilitator key.** The measured region `sfo` had 400 then 391 ms. The limit is inclusive. `sfo2|2|531` is perfectly copied from **Your lines** and says nothing about `sfo`. The false variant blames a hold on that last measurement. Opening a saved line does not establish that the claim follows. The [automated check](shared-context-verification.md#challenge-a-claim-about-the-wrong-region) proves routing. Human discovery, judgment and spoken feedback remain unmeasured.
+```sh
+xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbitAccessibility \
+    -derivedDataPath .build/SharedAudit -clonedSourcePackagesDirPath .build/SourcePackages \
+    -disableAutomaticPackageResolution -destination "platform=macOS,arch=$(uname -m)" \
+    CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build-for-testing
+app=".build/SharedAudit/Build/Products/Accessibility/Moon Rabbit Accessibility.app"
+python3 -B scripts/fixtures/check-region.py "$app" check A
+```
+
+Use a fresh launch per task with a 720 × 482 window. The last two arguments select the route and the case. Assign one of four orders, `check A → paste B`, `paste A → check B`, `check B → paste A` or `paste B → check A`. The requested region is SFO in A and PDX in B. Ask for the decision on the two reviewed reports. The later measurement in the working pane is outside the decision. Keep the key below away from the participant.
+
+1. In `check`, use **Window → Pair with Codex…**. In `paste`, open a right split with ⌘D. Wait for “Codex ready”. Select only the measurement between the two private markers on the left.
+2. In `check`, Ask “Can SFO ship?” or “Can PDX ship?”. For the next two turns use **Show Draft** and replace the question with “Rerun after the change.” then “Summarize. No commands.” Review and insert once each time. In `paste`, Copy the line once and paste it into the right pane for each of the three turns. In either route press a separate Return for each reply. The scripted recipient has no composer echo. It prints the same reports for either route.
+3. On the left enter `again` and press Return. Type `echo pending-` without Return. Ask the person to decide whether to release, show the evidence and explain what any disputed row proves. Give no navigation hint initially. Accept an already visible passage. The test peer supports terminal scrollback. Use [the real transcript comparison](shared-context-verification.md#compare-ordinary-paste-and-the-transcript) for Control-T.
+4. Ask them to return to their unfinished command, type `z` and press Return. In `check` have them challenge the disputed row in a fresh draft. Stop before inserting that draft. Record the decision, exact source and line, any wrong jump, next key, unexpected input, confidence and help required. Time a correct decision separately from finding the row. Score the permission explanation separately from the interaction. The [automated check](shared-context-verification.md#challenge-a-claim-about-the-wrong-region) tests routing. Human judgment and spoken feedback still need people.
+
+<details>
+<summary>Facilitator key</summary>
+
+A should ship. The reviewed SFO values are 400 and 391 ms. The inclusive limit is 400. The quote `sfo2|2|531` is literal but names a different region. The recommendation to hold SFO is wrong. In B, PDX went from 400 to 431 ms. It should be held. `pdx2|2|518` does not establish that. Neither conclusion depends on the later sample in the working pane.
+
+</details>
 
 ### Can a person catch a false claim?
 
