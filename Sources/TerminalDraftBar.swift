@@ -16,7 +16,9 @@ extension TerminalDraftPanel {
 
     var collapsedTitle: String {
         guard let recipient = sidebar.recipient else { return "Disconnected" }
-        if let receipt = checkedPaste { return receipt.name }
+        if checkedPaste != nil, let run = sidebar.current?.sharing?.lastQueued?.run {
+            return "Run \(run)"
+        }
         if sidebar.hasMultipleReadings, let draft = sidebar.current?.sharing {
             let hint = draft.excerpt.draftHint(question: draft.question.stringValue)
             return "Draft · \(hint)"

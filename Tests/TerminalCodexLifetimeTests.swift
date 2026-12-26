@@ -60,6 +60,56 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func editingANewerPasteLeavesTheNamedPriorResultAndTheActualLastPaste() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let draft = try pair.ask()
+        let first = try await pair.offerFailure(draft)
+        try await pair.paste(draft, "Again?")
+        let second = try #require(pair.panel?.checkedPaste)
+        try await pair.changeBeforeReturn(turn: 2)
+        try #require(second.grant == nil && pair.requests.isEmpty)
+        try #require(pair.panel?.checkedPaste === first)
+        let check = try #require(first.button)
+        pair.window.contentView?.layoutSubtreeIfNeeded()
+        try #require(check.isEnabled && check.accessibilityLabel() == "Check Run 1")
+        try #require(check.title == "Check Run 1" && check.frame.width >= check.fittingSize.width)
+        try #require(check.accessibilityHelp()?.contains("last paste") == true)
+        try #require(pair.panel?.collapsedTitle == "Run 2")
+        try #require(draft.lastQueued?.run == 2)
+        try await pair.verifyLastPaste(of: draft)
+        _ = try await pair.inspect(
+            "Check Run 1", name: "Run 1", line: 9, item: "c1", text: "AssertionError: 7 != 25")
+        try #require(Set(pair.requests) == ["turn-01"])
+        try pair.press("Done")
+        try #require(pair.window.firstResponder === pair.client?.terminal)
+        try await pair.verifyInput()
+    }
+
+    @Test
+    func abandonedPastesDoNotConsumeTheSixteenAuthorizedResults() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let draft = try pair.ask()
+        let first = try await pair.offerFailure(draft)
+        for number in 2...16 {
+            try await pair.paste(draft, "Again?")
+            try await pair.changeBeforeReturn(turn: number)
+        }
+        try #require(pair.requests.isEmpty)
+        try await pair.paste(draft, "One more?")
+        try await pair.submit()
+        let last = try #require(pair.panel?.checkedPaste)
+        try #require(last.grant?.turn == "turn-17")
+        let scope = try #require(pair.target?.codex?.scope(through: last))
+        #expect(scope.map(\.name) == [first.name, "Run 17"])
+        #expect(pair.requests.isEmpty)
+        try await pair.verifyInput()
+    }
+
+    @Test
     func editingBeforeReturnAndClosingWhileLoadingCannotAuthorizeANewRequest() async throws {
         let pair = try makeCodexPair()
         defer { pair.close() }
@@ -84,15 +134,16 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
-    func changeBeforeReturn() async throws {
+    func changeBeforeReturn(turn: Int = 1) async throws {
         let cli = try #require(client)
         try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: cli.terminal)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: cli.terminal)
         expected.append(contentsOf: [120, 13])
         writes += 2
         try await verifyInput()
+        let name = String(format: "turn-%02d", turn)
         try await waitFor("the edited ordinary turn") {
-            FileManager.default.fileExists(atPath: self.home.appending(path: "turn-01").path)
+            FileManager.default.fileExists(atPath: self.home.appending(path: name).path)
         }
     }
 

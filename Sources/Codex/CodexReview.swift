@@ -13,7 +13,7 @@ final class CodexReview {
     private(set) var loaded: Set<String>
     private var receipts: [CodexReceipt] = []
     private var capture: Task<Void, Never>?
-    private weak var pending: CodexReceipt?
+    private var pending: CodexReceipt?
 
     init(history: CodexHistory, recipient: TerminalDraftRecipient) {
         self.history = history
@@ -42,7 +42,6 @@ final class CodexReview {
         guard isCurrent, draft.run == nextRun, let session else { return }
         let receipt = CodexReceipt(run: nextRun, source: source)
         nextRun += 1
-        receipts.append(receipt)
         pending = receipt
         source.disclosure.refreshDestination()
         source.updateSizeWarning()
@@ -75,14 +74,20 @@ final class CodexReview {
 
     private func endCapture() {
         session?.afterDraft = nil
-        pending?.finish()
         capture?.cancel()
         capture = nil
+        guard let receipt = pending else { return }
         pending = nil
+        // Only a candidate turn occupies a retained slot. An edit or a
+        // missed boundary must not evict the last checkable run for this draft.
+        let previous = receipt.source.flatMap { last(for: $0) }
+        if receipt.grant != nil { receipts.append(receipt) }
+        receipt.finish(previous: previous)
     }
 
     func last(for source: TerminalSelectionSharing) -> CodexReceipt? {
-        receipts.last { $0.source === source }
+        if pending?.source === source { return pending }
+        return receipts.last { $0.source === source }
     }
 
     func freeze(_ result: CodexResult) -> CodexResult? {
@@ -130,23 +135,30 @@ final class CodexReview {
 final class CodexReceipt {
     weak var source: TerminalSelectionSharing?
     weak var button: NSButton?
-    let name: String
+    private let run: Int
+    var name: String { "Run \(run)" }
     private(set) var grant: CodexGrant?
     var frozen: CodexResult?
     private var finished = false
 
     init(run: Int, source: TerminalSelectionSharing) {
         self.source = source
-        name = "Run \(run)"
+        self.run = run
     }
 
     func authorize(_ record: CodexGrant) {
         grant = record
     }
 
-    func finish() {
+    func finish(previous: CodexReceipt?) {
         finished = true
-        if let button { bind(button) }
+        guard let button else { return }
+        if grant == nil, let previous {
+            self.button = nil
+            previous.bind(button)
+        } else {
+            bind(button)
+        }
     }
 
     func retire() {
@@ -160,14 +172,18 @@ final class CodexReceipt {
     func bind(_ button: NSButton) {
         self.button = button
         button.isEnabled = grant != nil
-        let help =
-            grant != nil
-            ? "Read the reviewed turns for this draft in Codex"
-            : finished
-                ? "No matching submission. Use the Codex transcript."
-                : "Submit the unchanged paste in Codex first"
+        let earlier = grant != nil && source?.lastQueued?.run != run
+        button.title = earlier ? "Check " + name : "Check"
+        let help = explanation(earlier: earlier)
         button.toolTip = help
         button.setAccessibilityLabel("Check " + name)
         button.setAccessibilityHelp(help)
+    }
+
+    private func explanation(earlier: Bool) -> String {
+        if earlier { return "No matching submission for the last paste. Read \(name) in Codex." }
+        if grant != nil { return "Read the reviewed turns for this draft in Codex" }
+        if finished { return "No matching submission. Use the Codex transcript." }
+        return "Submit the unchanged paste in Codex first"
     }
 }
