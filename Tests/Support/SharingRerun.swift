@@ -1,0 +1,124 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import Carbon.HIToolbox
+import Testing
+
+@testable import MoonRabbit
+
+/// A delayed answer belongs to the paste from A. The following local question
+/// uses a different reading, even though both runs begin with the same line.
+@MainActor
+struct SharingRerun {
+    static let lines = "cache miss\nretry succeeded"
+    static let command =
+        #"printf '\033[2J\033[Hprivate-B\ncache miss\nretry succeeded\nprivate-B\n'"# + "\r"
+    let first: TerminalReading
+    let later: TerminalReading
+    let queued: SharedDraft
+    let app: AppFixture
+
+    init(_ first: TerminalReading, source: PrismTerminalView, app: AppFixture) async throws {
+        self.first = first
+        self.app = app
+        let draft = try #require(first.sharing)
+        queued = try #require(draft.lastQueued)
+        let host = try #require(source.window as? TerminalWindow)
+        try #require(host.makeFirstResponder(source))
+        for _ in 0..<2 { try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: source) }
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: source)
+        try await waitFor("the completed private command") {
+            source.string.contains("\nprivate-xx")
+        }
+        source.sendText(Self.command)
+        try await waitFor("a distinct second run in the original zsh") {
+            source.string.contains("private-B\n\(Self.lines)\nprivate-B")
+                && !source.string.contains("retry later")
+        }
+        try Self.editAndInspect(draft, first: first, queued: queued)
+        try #require(host.makeFirstResponder(source))
+        source.setSelectedRange((source.string as NSString).range(of: Self.lines))
+        try app.pressSelectionButton("Ask", in: host)
+        later = try #require(app.delegate.readers.drafts.last)
+        let editor = try #require(later.sharing?.question.currentEditor() as? NSTextView)
+        editor.insertText("Did it recover?", replacementRange: editor.selectedRange())
+        try verifyReadings()
+    }
+
+    private static func editAndInspect(
+        _ draft: TerminalSelectionSharing, first: TerminalReading, queued: SharedDraft
+    ) throws {
+        let panel = try #require(first.sidebar?.panel)
+        let show = try #require(alertButton("Show Evidence", in: panel))
+        show.performClick(nil)
+        try #require(first.textView.string == SharingSplit.selected)
+        try #require(draft.prompt.utf8.elementsEqual(queued.prompt.utf8))
+        draft.question.selectText(nil)
+        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        editor.insertText("Edited after submission", replacementRange: editor.selectedRange())
+        let history = try #require(alertButton("Last queued", in: first.view))
+        try #require(!history.isHiddenOrHasHiddenAncestor)
+        history.performClick(nil)
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(draft.disclosure.showingQueued && !text.isHiddenOrHasHiddenAncestor)
+        try #require(text.string.utf8.elementsEqual(queued.prompt.utf8))
+        let target = try #require(first.sidebar?.recipient)
+        let review = try #require(
+            alertButton("Review in \(target.position.capitalized)", in: panel))
+        try #require(!review.isEnabled && panel.approval == nil)
+        let current = try #require(alertButton("Show current", in: first.view))
+        current.performClick(nil)
+        try #require(text.string.utf8.elementsEqual(draft.prompt.utf8) && review.isEnabled)
+    }
+
+    func verifyReadings() throws {
+        try #require(app.delegate.readers.drafts == [first, later])
+        try #require(later.textView.string == Self.lines)
+        try #require(later.sharing?.question.stringValue == "Did it recover?")
+        try #require(later.sharing?.lastQueued == nil && !later.hasTextSelection)
+        try #require(later.sharing?.excerpt.id != queued.excerpt.id)
+        try #require(
+            first.sharing?.lastQueued?.prompt.utf8.elementsEqual(queued.prompt.utf8) == true)
+        try #require(first.sharing?.question.stringValue == "Edited after submission")
+        try #require(first.textView.string == SharingSplit.selected)
+    }
+
+    func followReply(in pane: PrismTerminalView) async throws {
+        let id = queued.excerpt.id
+        let window = try #require(pane.window as? TerminalWindow)
+        try await waitFor("the current presentation of A's answer") {
+            pane.string.contains("\(id):1") && pane.string.contains("\(id):2")
+                && pane.string.contains("timeout line")
+                && pane.displayedRevision == pane.smokeSession.liveRevision
+        }
+        try verifyReadings()
+        try #require(window.makeFirstResponder(pane))
+        let range = (pane.string as NSString).range(of: "\(id):2")
+        pane.setSelectedRange(range)
+        try app.pressSelectionButton("Show line 2", in: window)
+        try #require(first.textView.accessibilitySelectedText() == "retry later")
+        try #require(first.status.stringValue == "Showing line 2")
+        try verifyReadings()
+        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
+        try #require(window.firstResponder === pane)
+        first.close()
+        try #require(app.delegate.readers.resolve("\(id):2") == nil)
+        try #require(app.delegate.readers.drafts == [later] && later.sharing?.lastQueued == nil)
+        later.close()
+        try #require(app.delegate.readers.drafts.isEmpty && window.firstResponder === pane)
+    }
+}
+
+extension AppFixture {
+    func pressSelectionButton(_ label: String, in window: TerminalWindow) throws {
+        let selection = delegate.windowSelection
+        delegate.windowSelection = {
+            TerminalWindowSelection(key: window, main: window, ordered: [window])
+        }
+        defer { delegate.windowSelection = selection }
+        let button = try #require(window.titlebar.ask)
+        try #require(!button.isHidden && button.title == label)
+        try #require(button.accessibilityPerformPress())
+    }
+}

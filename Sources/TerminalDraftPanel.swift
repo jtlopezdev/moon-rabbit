@@ -41,12 +41,22 @@ final class TerminalDraftPanel: NSScrollView {
         return view === terminal || view.isDescendant(of: terminal)
     }
 
-    private func layoutForSize(_ size: NSSize) -> DraftPaneLayout {
+    private func layoutForSize(_ size: NSSize, opening: Bool = false) -> DraftPaneLayout {
         let draft = sidebar.current?.sharing
         return DraftPaneLayout(
-            size: size, expanded: expanded,
+            size: size, expanded: opening || expanded,
             preview: draft?.disclosure.scroll.isHidden == false,
             find: draft?.search.isHidden == false)
+    }
+
+    func prepareToMount() {
+        guard let chrome = superview else { return }
+        // Switching readings can restore an already expanded disclosure.
+        // Reserve its size before activating the restored view's constraints.
+        let layout = layoutForSize(chrome.bounds.size, opening: true)
+        sidebar.setFrameSize(
+            NSSize(
+                width: layout.document.width, height: layout.document.height - DraftPaneLayout.bar))
     }
 
     func placement(in size: NSSize) -> DraftPaneLayout {

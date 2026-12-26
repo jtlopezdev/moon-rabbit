@@ -122,6 +122,7 @@ final class TerminalSharingSidebar: NSView {
             current?.sharing?.choices.removeAllItems()
             current?.view.removeFromSuperview()
             current = reader
+            panel?.prepareToMount()
             pin(reader.view, to: self)
         }
         if expanding { panel?.expand() }

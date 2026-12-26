@@ -20,14 +20,26 @@ extension TerminalWindowTests {
         window.setCustomTabTitle("moon-rabbit")
         try await prepareReview(split)
         let draft = try #require(window.sharingSidebar?.current?.sharing)
-        try checkReviewControls(split, appearance: .aqua)
-        try captureReview(window, name: "paired-light")
+        try comparePaneSizes(split)
         try split.control("Exact prompt").performClick(nil)
         try checkReviewControls(split, appearance: .darkAqua)
         try captureReview(window, name: "paired-prompt")
         try #require(!draft.disclosure.scroll.isHidden)
         try split.checkUndisclosed()
         try checkCompactControls(split, draft: draft)
+    }
+
+    private func comparePaneSizes(_ split: SharingSplit) throws {
+        let window = split.window
+        try checkReviewControls(split, appearance: .aqua)
+        try captureReview(window, name: "paired-light")
+        try checkReviewControls(split, appearance: .darkAqua)
+        try captureReview(window, name: "paired-dark")
+        window.setContentSize(NSSize(width: 712, height: 450))
+        try checkReviewControls(split, appearance: .aqua)
+        try captureReview(window, name: "paired-narrow")
+        window.setContentSize(NSSize(width: 1060, height: 772))
+        window.contentView?.layoutSubtreeIfNeeded()
     }
 
     private func demoShell(in home: URL) throws -> ShellLaunchPlan {
