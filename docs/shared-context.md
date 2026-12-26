@@ -1,12 +1,12 @@
 # Shared context in Experimental Moon Rabbit
 
-**Decision record · 25 December 2026** · [Implementation handoff](shared-context-handoff.md) · [Competitor review and measurements](shared-context-research.md)
+**Decision record · 25 December 2026** · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
 
 **Ask → Check.** Select a few lines, ask a question and follow a claim in the reply back to the exact lines that support it. The first run remains verifiable after the second one scrolls by. Someone who never uses an agent should get the same fast shell, keyboard behavior and working space. Someone who does should be able to use their existing CLI without configuring Moon Rabbit.
 
-![An interactive shell on the left and a draft containing just the three selected lines on the right.](images/shared-context-light.png)
+![A paired draft in the right pane with three selected lines, a question, a destination menu and the Review Draft action.](images/shared-context/paired-light.png)
 
-*Original AppKit prototype with real zsh and synthetic test output.* [Dark appearance and exact prompt](images/shared-context-prompt.png). The unfinished Git command stays out of the draft. The recommendations below simplify this early layout.
+*Native AppKit views with synthetic jobs.* [Dark](images/shared-context/paired-dark.png) · [Narrow](images/shared-context/paired-narrow.png) · [Checking a delayed 429 after a successful rerun](images/shared-context/checking-first-upload.png) · [Original prototype](images/shared-context-light.png)
 
 ## The default experience
 
@@ -16,29 +16,38 @@
 | Select output | **Ask** in the title bar, also available with ⇧⌘A. | Selecting changes neither the clipboard nor any agent's context. |
 | Ask | The exact lines, one optional question and one primary action. Keep the full prompt under a disclosure. | No other text, file, path, future output or session access is added. |
 | Work in parallel | Escape returns to the live shell. ⌥⌘A returns to the draft. | Preserve the original PTY, half-typed command and cursor. Later selections leave this draft frozen. |
-| Check the answer | ⌘-click a citation to highlight the saved lines. **Show in Terminal** is available while the source is current. | Incoming output cannot move focus. Closing a draft retires its local references. |
+| Check the answer | Select a citation and click **Show line 2**, or ⌘-click it. **Show in Terminal** is available while the source is current. | Incoming output cannot move focus. Closing a draft retires its local references. |
 
-**Without a paired pane**, the primary action is **Copy for Agent**. Keep **Edit → Insert Shared Selection** for a focused compatible CLI. **With a paired pane**, use the existing split and the receiving pane's **Use This Pane for Drafts** command. The primary action becomes **Review in Right Pane**, named for the actual position. Review moves focus and zero bytes. **Insert Draft** queues one paste without Return. The person checks the receiving prompt and submits there. ⌘Return in the draft always copies.
+**Without a paired pane**, **Copy for Agent** is primary. In an unpaired split the draft temporarily opens alongside both jobs. The header offers **Choose Pane**. Choosing a running pane restores the previous window width and sends nothing. Continue at the same caret or selection in the question. If typing was in the other live pane, leave it there. Decline the change while the question contains marked text. The person can also choose **Use This Pane for Drafts** in the Window or pane menu. The existing **Edit → Insert Shared Selection** route remains available for a one-time manual destination.
 
-Keep the live recipient visible when confirming. Reserve space within that pane and collapse review afterward. At narrow sizes, switch between the draft and destination in place. Keep the separate reading window as a fallback. No permanent third column. Choosing a pane once should remove repeated destination searches. Never route by last use or program title.
+**With a paired pane**, a single destination menu shows the position and offers change and disconnect. **Review Draft** brings the recipient into view. It queues no draft bytes. **Insert Draft** queues one reviewed bracketed paste without Return. The person verifies the CLI's composer and submits there. The app cannot know whether that composer is empty.
+
+Return in a paired question starts review. It never confirms. A focused Insert button takes Space to confirm and Escape to edit. A mouse review keeps the terminal focused. Tab reaches the primary action, Copy and the prompt controls. ⌘Return in the draft copies. Marked input stays with the input method. These are local control actions. No terminal key binding changes.
+
+Keep the live recipient visible at confirmation. **Show Terminal** uncovers it at any point without discarding a draft. Reserve space inside the paired pane, then collapse to a receipt. At small sizes, switch between the draft and destination in place. Keep the separate reading window as a fallback. Choosing a pane once removes repeated destination searches. Never route by last use, title or CLI detection.
 
 ### Make checking as easy as asking
 
-**Proposed first improvement.** Reuse the contextual Ask button. With an ordinary selection it says **Ask**. With exactly one valid open reference selected it says **Show line 2**, **Show lines 2–4** or **Show excerpt**. Keep Ask available in the menu. Keep ⌘-click for experienced users and ⇧⌘R for the keyboard. Plain clicks, dragging and Copy retain terminal behavior.
+Use one contextual button in the title bar. With an ordinary selection it says **Ask**. With exactly one valid open reference selected it says **Show line 2**, **Show lines 2–4** or **Show excerpt**. Keep Ask available in the menu. Keep ⌘-click for experienced users and ⇧⌘R for the keyboard. Plain clicks, dragging and Copy retain terminal behavior.
 
-Resolve only a short, completed selection while a reading is open. Check the length before materializing text. No history scan, link decoration pass or per-frame parsing. Revalidate the pane, revision, selected token and reading on activation. If the reference expires, do nothing beyond local feedback. Never reinterpret a stale click as Ask. A citation navigates to saved evidence. It makes no promise that the claim is true.
+Resolve only a short, completed selection while a reading is open. Accept a single whole token, optionally surrounded by whitespace, one supported pair of delimiters and a sentence mark. Selecting `(MR7A31BFC0:2).` offers **Show line 2**. Selecting just the ID offers **Show excerpt**. Keep the original characters for Copy. A single hyphen or en dash can separate two valid line numbers. Some clients print a hard break mid-range. Recognize exactly `-\n  ` between the numbers in a deliberate selection. Reject trailing hyphens and arbitrary joins. Moon Prism soft wraps are handled separately. Check the selection length before materializing text. No history scan, link decoration pass or per-frame parsing.
 
-Show the referenced lines in the existing reading. Announce the line range. Escape returns to the invoking live pane when available, leaving its partial input intact. Do not create a new reading or send any input. When the agent requests another fact, selecting new lines and choosing Ask is the same familiar gesture.
+A timer elsewhere can repaint while someone aims at Show. Keep one resolved selection at its original coordinates while its bytes and line boundaries stay the same. On activation, check the presented revision, selected token, pane and open reading. For an established selection, present at most one pending frame synchronously and verify again. A changed reference, scroll, resize or unresolved update invalidates that action. Keep the stricter original-revision rule for **Show in Terminal**. If the reference expires, do nothing beyond local feedback. Never reinterpret a stale click as Ask. A citation navigates to saved evidence. It makes no promise that the claim is true.
 
-### What to remove from the prototype
+**Show Draft** reopens the current local question. With multiple drafts, show **Draft** plus a short question or excerpt hint in the collapsed bar. While editing, use **Draft 2 of 2** on the closed chooser. Put the question or excerpt first in the menu and the ID last to disambiguate. A later draft B can sit next to a delayed answer to A. Only an explicitly resolved citation navigates to evidence. Never infer the target from the last paste, last reply or surrounding output.
 
-- Drop the extra **You / Terminal** heading and **Private shell** claim when they duplicate the window. Put the count beside the excerpt. The app can describe its own handoff. It cannot guarantee what an independently authorized CLI or clipboard manager can read.
-- Use the existing disclosure for **Exact prompt** and the existing compact status to reopen the reviewed paste. Keep IDs, byte counts and instructions out of the normal path. Show a reason and a remedy when a limit actually matters.
-- Keep alternate commands in menus. Reuse Find, Copy, the pane menu and Needs Input navigation. No parallel inbox, custom chat transcript, model picker or new global shortcut.
+In a paired pane, show a compact check in the existing reading. Put the highlighted lines first. For two short lines, 104 points left 20 rows for the reply at the initial size. Keep **Lines 1–2** and **Prompt** on the same row, with **Showing lines 1–2** and **Exact prompt** available to assistive technology. **Done** or Escape returns to the previously focused live pane and restores the prior draft if still open. This includes inspecting the prompt and ⌘-clicking a citation in the opposite pane. **Edit Draft** deliberately chooses the cited draft instead. Following a citation sends no input and creates no reading. A new selection and Ask is the same gesture for a missing fact.
+
+### What the simpler layout keeps
+
+- Put the count beside the excerpt. Show **2 lines** while preserving **2 selected lines** for assistive technology. In a split, the selection menu holds Copy Reference, source, Find, wrap and close. This leaves room for the question and one primary action. In a standalone reading the toolbar remains available.
+- **Exact prompt** shows the current text. **Paste queued** confirms local admission for two seconds. Clearing this label has no bearing on submission. **Last paste** on the receipt opens the last paste directly. After an edit, **Last paste** in the draft opens the captured version and **Show current** returns to the editor's prompt. Inspecting another version disables review. Opening the prompt during confirmation retires the offer and explains why review is needed again.
+- Keep IDs, byte counts and instructions out of the normal path. Show a reason and remedy at a limit. The app can describe its own handoff. It cannot guarantee what an independently authorized CLI or clipboard manager can read.
+- Reuse the existing pane menu and Needs Input navigation. No parallel inbox, custom chat transcript, model picker or new global shortcut.
 
 ## What an agent needs
 
-Give me a literal, bounded observation and a stable way to point back to it. Let me say what is missing. A selected excerpt may start mid-line or omit the cause. I should be able to work from that evidence without access to the user's shell. Try the following prompt against the current formatter. It keeps the boundary visible, separates the question from the data and makes a precise follow-up possible.
+Give me a literal, bounded observation and a stable way to point back to it. Let me say what is missing. A selected excerpt may start mid-line or omit the cause. I should be able to work from that evidence without access to the user's shell. The formatter places the optional question before the instructions, then numbers the literal lines. A single-line selection only shows a valid single-line citation. The example below uses the two-line case.
 
 ```text
 Question
@@ -73,7 +82,7 @@ A useful answer would be “The miss is visible at MR7A31BFC0:1. I can't tell wh
 
 Require a concrete gain in accuracy, time, recovery or access scope. Prefer an existing action. For example, a reply pointing to line 2 after a redraw justifies local references. An always-visible agent dashboard has no role in that task.
 
-The next [experiment](shared-context-handoff.md#one-optional-agent-experiment) asks whether a structured request for one missing fact beats ordinary text. It is outside the default product. A transport, remote service or general computer-control API would require separate evidence.
+Plain text already carries a request for one missing fact through both [loopback clients](shared-context-verification.md#hold-a-real-clients-answer-across-a-rerun). Keep the [structured request experiment](shared-context-handoff.md#one-optional-agent-experiment) deferred. The [live Codex trials](shared-context-verification.md#live-codex-retest) twice resolved the missing interval with just `12 seconds`. Test comprehension with people and citation precision with independent answers before adding instructions. A transport, background capture, remote service or general computer-control API would require separate evidence.
 
 ## Design evidence
 

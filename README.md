@@ -68,9 +68,9 @@ Select the **MoonRabbit** scheme and press **⌘R**.
 
 To try the separate developer build, run `make experimental` and open the **Experimental Moon Rabbit.app** it prints. [Using the two apps together](docs/development.md#experimental-moon-rabbit)
 
-In Experimental, select terminal output and click **Ask** in the title bar or press **⇧⌘A**. The **Agent** sidebar keeps a copy of those lines while you keep working in the same terminal. **⌥⌘A** moves between your shell and your question. New output and later selections stay out of the draft.
+In Experimental, select a few lines and click **Ask** (⇧⌘A). Add a question if useful. Open **Exact prompt** to see what will leave. **Copy for Agent** works with any app. In a split, **Choose Pane** lets you select a running CLI. **Review Draft** checks the destination. **Insert Draft** queues a paste without Return. **Last paste** reopens exactly what was queued. Check the CLI before submitting it yourself.
 
-Expand **Agent interface** to inspect the exact prompt. Focus a Claude Code or Codex pane and choose **Edit > Insert Shared Selection**, then review and submit it yourself. **Copy for Agent** works with other apps. **⌘-click** a reference in a reply to see the cited lines while the draft is open. [Walkthrough](docs/development.md#share-a-selection-with-an-agent) · [Design decisions](docs/shared-context.md)
+When a reply cites a saved line, select the reference and click **Show line 2** or ⌘-click the reference. You can check the original lines even after a rerun. **Escape** returns to the invoking pane. [Walkthrough](docs/development.md#share-a-selection-with-an-agent) · [Design decisions](docs/shared-context.md)
 
 ## Development checks
 
