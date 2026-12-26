@@ -41,12 +41,16 @@ extension TerminalWindowTests {
         let pane = split.recipient.terminal
         try split.control("Exact prompt").performClick(nil)
         try verifyVisiblePrompt(draft)
+        let preview = draft.prompt
+        let before = split.recipient.process.sendCount
         let button = try split.review()
         try #require(try Data(contentsOf: split.bytes) == bytes)
+        try #require(split.recipient.process.sendCount == before)
         try #require(button.accessibilityPerformPress())
-        bytes.append(contentsOf: "\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
-        try await verifyPastedBytes(bytes, at: split.bytes)
+        bytes.append(contentsOf: "\u{1b}[200~\(preview)\u{1b}[201~".utf8)
+        try #require(draft.lastQueued?.prompt.utf8.elementsEqual(preview.utf8) == true)
         try #require(!button.accessibilityPerformPress())
+        try await verifyReviewedPaste(bytes, in: split, writes: before + 1)
         try #require(split.window.firstResponder === pane)
         try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: pane)
         bytes.append(13)

@@ -112,20 +112,19 @@ extension TerminalWindowTests {
         let bytes = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
         try #require(button.accessibilityPerformPress())
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(prompt.utf8) == true)
-        try await verifyInitialPaste(bytes, in: split)
+        try await verifyReviewedPaste(bytes, in: split, writes: 1)
         try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: split.recipient.terminal)
         return bytes + Data([13])
     }
 
-    private func verifyInitialPaste(_ bytes: Data, in split: SharingSplit) async throws {
-        try await waitFor("the approved paste before the independent Return") {
-            try Data(contentsOf: split.bytes).count >= bytes.count
+    func verifyReviewedPaste(_ bytes: Data, in split: SharingSplit, writes: Int) async throws {
+        let process = split.recipient.process
+        try await waitFor("the approved write to complete before the independent Return") {
+            process.total >= bytes.count
         }
-        await drainTerminalCallbacks()
-        let received = try Data(contentsOf: split.bytes)
-        let prefix = zip(received, bytes).prefix { $0 == $1 }.count
-        try #require(split.recipient.process.sendCount == 1)
-        try #require(received == bytes, "First difference before Return at byte \(prefix)")
+        try #require(process.sendCount == writes && process.total == bytes.count)
+        try await verifyPastedBytes(bytes, at: split.bytes)
+        try #require(process.sendCount == writes && process.total == bytes.count)
     }
 
     func rerunLog(_ suite: LongDraft, reply: String, in split: SharingSplit)

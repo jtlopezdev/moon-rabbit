@@ -16,6 +16,7 @@ struct AgentSharedSelection {
     private let reader: TerminalReading
     private let writes: AgentSmokeWrites
     private let id: String
+    private let preview: String
 
     static func split(_ controller: TerminalWindowController, app: AppFixture) throws {
         let window = try #require(controller.window)
@@ -46,14 +47,14 @@ struct AgentSharedSelection {
             human.string.contains(SharingSplit.command)
         }
         writes.begin(pane.smokeSession)
-        reader = try Self.ask(about: human, question: question, app: app)
+        (reader, preview) = try Self.ask(about: human, question: question, app: app)
         id = try #require(reader.sharing?.excerpt.id)
         try #require(window.firstResponder === human)
         try #require(writes.input.isEmpty)
     }
 
     private static func ask(about source: PrismTerminalView, question: String, app: AppFixture)
-        throws -> TerminalReading
+        throws -> (TerminalReading, String)
     {
         let window = try #require(source.window as? TerminalWindow)
         let selection = SharingSplit.selected
@@ -70,9 +71,10 @@ struct AgentSharedSelection {
         let preview = try #require(sharing.disclosure.scroll.documentView as? NSTextView)
         try #require(!preview.isHiddenOrHasHiddenAncestor && !preview.string.contains("private"))
         try #require(preview.string.utf8.elementsEqual(sharing.prompt.utf8))
+        let reviewed = preview.string
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
         try #require(window.firstResponder === source)
-        return reader
+        return (reader, reviewed)
     }
 
     func closeSource() throws {
@@ -149,9 +151,9 @@ struct AgentSharedSelection {
 
 extension AgentSharedSelection {
     private func checkSinglePaste() throws {
-        let draft = try #require(reader.sharing)
-        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
-        let expected = Array("\u{1b}[200~\(text.string)\u{1b}[201~".utf8)
+        let receipt = try #require(reader.sharing?.lastQueued?.prompt)
+        try #require(receipt.utf8.elementsEqual(preview.utf8))
+        let expected = Array("\u{1b}[200~\(preview)\u{1b}[201~".utf8)
         try #require(writes.input == [expected])
     }
 
