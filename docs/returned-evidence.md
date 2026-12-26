@@ -6,6 +6,8 @@
 
 > Independent research from `df0299f`. These screenshots show a disposable build with a cooperating test command. The implementation does not accept or associate command results.
 
+**Follow-up on December 26.** [Checking a real Codex command](codex-runs.md) used an explicitly paired test session and a stock command. The [native three-turn replay](shared-context-verification.md#reopen-three-repeated-turns-in-a-paired-test-window) includes repeated questions and a pending draft.
+
 ## A concrete example
 
 You select the release rule and the name of yesterday's failing test. Codex runs a check. You rerun the suite in your own pane and see all green. Codex says the gate is still blocked. Both observations are reasonable. Which run is each of you looking at?

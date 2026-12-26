@@ -33,7 +33,28 @@ Read the [product thesis](shared-evidence.md) and [independent failure cases](sh
 
 Start with the [40-reply independent trial and three native screens](returned-evidence.md). For the [failing assertion comparison](returned-evidence.md#how-to-repeat-the-most-revealing-case), keep R18 live, check R17’s failure on line 24 and Ask from that line alone. The [two-PTY comparison](shared-context-verification.md#ask-about-one-kept-assertion) now exercises a direct 43-byte quote and the 182-byte Ask from the same selection. The [Control-T comparison](shared-context-verification.md#compare-transcript-scrolling-after-integration) recovered the line in eight Page Ups. Use Control-T again to return in the pinned client. The original answer remains in view with Check on this fixture. Check the next key, a second unsent draft and the exact last paste. Another session needs the old text explicitly. A local address alone conveys no evidence.
 
-The **Check result** screens used a disposable implementation and one approved test producer that associated a frozen result with the exact request. Do not infer that relationship from a printed ID, PTY, run name or current draft. Only revisit it in a controlled comparison with verified association. Keep the controls stationary when switching sources. When a producer supplies a run name, test **Check R17** and a preview-visible “Name the run.” separately. In two fresh sessions a label alone was omitted and the instruction worked in both retests. Leave the general prompt unchanged.
+The [earlier screens](returned-evidence.md) used a cooperating producer. They show why a claim should remain legible beside the saved text and why the controls should stay still. The follow-up below obtained recorded command results without changing the tool.
+
+### Check a real Codex command
+
+Read [the independent trial](codex-runs.md) and the [combined native three-turn test](shared-context-verification.md#reopen-three-repeated-turns-in-a-paired-test-window). The latter passed in Debug and optimized Experimental with a real Codex TUI and scripted replies. The two passes were byte-identical. Checking 3, 1, 2 and 1 reached the right observation each time. The next key stayed in the shell and the newer draft remained local. These experiments supersede the cooperating command for further research. No result transport is in the app.
+
+- Keep the normal CLI, manual review, separate Return, **Last paste** and the original selection. Compare with direct quotes, Control-T and Keep. A local label or PTY output cannot identify an execution. Never scan a shared daemon or attach to a running user session.
+- For a controlled trial, pin one fresh thread before drafting. Require a unique completed boundary with its known predecessor. Read only the pinned turn on an explicit Check. Revalidate the recipient, pair lifetime and approved bytes. Identify each execution by item ID within that pair, thread and turn. No match, changed text, extra turns and stale deliveries must leave the existing draft and both PTYs alone.
+- Resolve what turn-wide access means to the user before considering a product feature. Investigate how to detect completion without the fixture’s cue, what happens when an identical message is independently submitted, session replacement, resource costs and byte limits. Compare keyboard and VoiceOver operation in a compact split. Do not switch to API submission.
+
+### When an answer cites several commands
+
+In [15 independent investigations](multiple-commands.md) only 19 of 51 target locations occurred in the final command. A reverse item request would have crossed 10 of 12 executions if joined by array position. Test the whole bounded page sequence. With incomplete, silent or deferred output, keep the recorded command and raw status available where possible. Withhold an automatic jump if uniqueness is unknown. Keep zero-command follow-ups separate.
+
+For a complete, eligible result set, trial the first uniquely quoted location in answer order. Keep **Your lines** and **Done** stationary. Show two named choices for a repeated line. Retest repeats on later pages, mixed unique and ambiguous claims, distant matches in one command and visible context below the selection. Keep this comparison in disposable builds. The current single-command lab deliberately refuses multiple commands.
+
+### When an answer compares several runs
+
+Start with [the native rerun trial](check-reruns.md) and [two inert replays](fixtures/check-reruns.json). A recap can execute nothing. Keep the answering turn separate from the original passage and the specific approved earlier turns. A run name helps choose among those sources and cannot grant access. A literal row may appear in several runs. Following the newest would have opened the wrong run for 12 of 36 quoted observations. Twelve more observations had no usable quote.
+
+- Require a unique, exact match inside the authorized source. Skip intervening unreviewed items. Keep **Your lines** accessible. Check by turn and item ID, never by the order of a response or a numbered list. Test lazy access on first visit, stale grants, unrelated close events and repeats across pages.
+- Verify both sides of the wrapped traceback, the next shell key and the zero-command recap. Keep the command available for local inspection. An exact `sfo2` result still answered the wrong question about `sfo`. Try **Ask About Selection** on that row and keep the rest private.
 
 ### Ask → Check follow-ups from live Codex
 
@@ -80,6 +101,7 @@ For the upload version, select `upload stopped after 2 attempts` and `HTTP 429  
 ### Boundary cases
 
 - In a 40-column pane render `MR3FF8FAA2:20-` followed by a hard break, two spaces and `27`. Also exercise `(MRE0C31B1E:12, MRE0C31B1E:30-32).` Substitute current IDs. For each part start in the other pane with unfinished input. A failed check must leave focus there. Verify the next key on both PTYs. Selecting a complete printed reference must still offer Show lines. Keep ordinary Copy literal.
+- `4fb68aa` also [keeps the next wrapped assertion legible](shared-context-verification.md#a-short-citation-can-leave-out-the-decisive-line). At 720 × 482, check 16–17 twice with 27 in between. Verify both codes on line 18 are legible but outside the selected range.
 - At 720 × 482, cite lines 16–18 of a 30-line test run, then 27, then 16–18 again. Put `got 401, expected 403` on line 18 and `got 500` in the next run. Repeat at 900 and 1220 points wide and return to 720. In the frozen reading use TextKit 2’s `enumerateTextSegments` and the scroll view’s `documentVisibleRect`. Reading `layoutManager` can change the measured layout. Verify the first and last glyphs, the answer and the next key. A larger range needs a visible start and a way to reach its end.
 - At 1220 × 760, cite lines 16–18 of a 30-line test run, then 27, then 16–18 again. Repeat in reverse order. With `got 500` in the new run, `got 401, expected 403` must remain legible on line 18. [The foreground regression](../Tests/TerminalDraftRangeTests.swift) checks the outer glyphs and reply. Query the saved reading through TextKit 2. Accessing `layoutManager` switched engines and reproduced the missing 401 during measurement. The oversized range and whole excerpt now show their starts and remain scrollable to their ends.
 - A [Swift probe](shared-context-research.md#what-the-local-policy-actually-did) found that a 220,000-byte sample became 1,099,049 bytes after formatting. The [limit tests](shared-context-verification.md#count-the-entire-paste-before-offering-it) now cover one byte either side and a question edit that crosses it. Preserve the optimized prefix-only update.
@@ -117,6 +139,8 @@ Use one row per person, with a fresh split per task. Each route gets every sampl
 **Facilitator key in seconds.** Line 17 requests 25 for A/B, 30 for C/D and 18 for E/F. Line 24 records 7, 25, 30, 12, 18 and 6 respectively. The second claim is wrong for A, C and F. All six line addresses point to the correct passage. Score locating it and judging it separately. Time a correct decision from the appearance of the reply, recording failures as failures. [Fixture checks](shared-context-verification.md#separate-a-valid-reference-from-a-supported-claim) cover delivery and navigation. Human results are still open.
 
 ## One optional agent experiment
+
+**Deferred.** [A request for one fact](shared-context-verification.md#answer-the-request-for-one-fact) already works with plain text. A separate [command-history experiment](#check-a-real-codex-command) addresses the different problem of checking what the agent ran.
 
 **Hypothesis.** An agent that can identify the exact missing fact will need fewer follow-ups and less private output. First test a normal CLI answer requesting only the timeout line. If a gap remains, compare an in-memory fake client on identical tasks. The experiment adds no controls to the shipping app. No service, account, network integration or additional panel.
 

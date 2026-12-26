@@ -57,6 +57,8 @@ In a paired pane, show a compact check in the existing reading. Put the highligh
 
 Choose the side of the compact check from the explicit citation's position in the paired terminal. When the bar is collapsed and the token is high, [place the proof below the reply](shared-context-verification.md#keep-the-claim-and-proof-in-view). Clip the native view to whole rows while preserving the live grid. Restore the full view before the terminal takes focus. For lower citations keep the panel above the reply. Never search the answer for a claim, move live scrollback or freeze the job. If the saved range is taller than the reading, reveal its start and leave the selection intact for scrolling.
 
+If the citation fits but the explanation wraps onto the next line, [use the remaining space for a whole paragraph](shared-context-verification.md#a-short-citation-can-leave-out-the-decisive-line). Keep the selection exact. Neighboring lines were already in the frozen reading and remain unhighlighted.
+
 ### What the simpler layout keeps
 
 - Put the count beside the excerpt. Show **2 lines** while preserving **2 selected lines** for assistive technology. In a split, the selection menu holds Copy Reference, source, Find, wrap and close. This leaves room for the question and one primary action. In a standalone reading the toolbar remains available.
@@ -109,6 +111,10 @@ Require a concrete gain in accuracy, time, recovery or access scope. Prefer an e
 **Measure correct decisions.** A working link can point straight to evidence that contradicts the answer. The [controlled comparison](shared-context-handoff.md#can-a-person-catch-a-false-claim) tests ordinary paste, a saved passage and a single cited line with the same claims. Keep the case where the original is still visible. Separate recovery after scrolling from deciding whether the answer is true.
 
 Plain text already carries a request for one missing fact through both [loopback clients](shared-context-verification.md#hold-a-real-clients-answer-across-a-rerun). Keep the [structured request experiment](shared-context-handoff.md#one-optional-agent-experiment) deferred. The [live Codex trials](shared-context-verification.md#live-codex-retest) twice resolved the missing interval with just `12 seconds`. Test comprehension with people and citation precision with independent answers before adding instructions. A transport, background capture, remote service or general computer-control API would require separate evidence.
+
+**When the agent runs a command.** The [repeated-turn test](shared-context-verification.md#reopen-three-repeated-turns-in-a-paired-test-window) recovered an earlier failure between two identical passes. A turn is a separate source from the selected passage. The ordinary app still works entirely from the person’s selection. Keep [Codex history access](codex-runs.md) in an isolated trial. A matching paste cannot prove which action submitted it, and a turn can disclose other content. [A command's position](multiple-commands.md) cannot establish which claim it supports.
+
+**When the same failure returns.** In the [rerun study](check-reruns.md) two identical failures came from different turns. A recap can refer back to either, even when it executes nothing. Use the run name only to navigate among already authorized sources. Leave ambiguous claims unresolved. A selected row can challenge a conclusion, including a genuine measurement for the wrong region.
 
 ## Design evidence
 
