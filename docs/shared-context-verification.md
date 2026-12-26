@@ -2,7 +2,7 @@
 
 Use the [handoff](shared-context-handoff.md) for the next check and [decision record](shared-context.md) for the intended experience. The comparison menu is at `29347ad`. The integration branch is `codex/shared-context-implementation`, descended directly from `codex/shared-context-prototype` at `e97befe`.
 
-**Recent checks.** [A claim beside the frozen lines](#keep-the-claim-and-proof-in-view) · [Disclosure and the exact paste](#limit-the-draft-and-inspect-the-last-paste) · [What the prompt comparison measured](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line)
+**Recent checks.** [Pair and hard-break gestures](#keep-the-next-key-in-the-typing-pane) · [Wrapped assertions at 40 columns](#check-the-expected-and-received-status-together) · [A claim beside the frozen lines](#keep-the-claim-and-proof-in-view) · [Disclosure and the exact paste](#limit-the-draft-and-inspect-the-last-paste) · [What the prompt comparison measured](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line)
 
 All checks below use disposable synthetic inputs on Apple silicon, macOS 27.3.1 (26C91), Xcode 27.3 (27C47). The pinned CI version is 26.6 (17F113). The desktop was locked for the initial tests. Injecting the key window for AppKit dispatch allows real controls and processes to run. It cannot verify physical activation, speech or the foreground accessibility audit. Times include test setup unless specified. The repeatable client tests use temporary profiles and scripted loopback replies. The [independent Codex trials](#independent-upload-answer) used synthetic input in a blank directory and signed-in access. No existing user sessions were sampled.
 
@@ -46,13 +46,13 @@ The MoonRabbitAccessibility scheme passed five foreground XCUITests in 74.304 s.
 
 ## Compare the actual split at the same size
 
-AppKit rendered the same three synthetic lines, pending Git command and two live children at `6034d9e` and `438b3da`. The linked revised views are the same fixtures rerun at `5d0f904` with the shorter labels and updated draft hint. The first revision remains in Git. Set `TEST_RUNNER_MOON_RABBIT_DRAFT_RENDERS` to an existing absolute directory when running `pairedControlsRetainContrastAndVisibleHitTargets()`. The test writes images of the native window and checks hit testing, accessible names and rendered button contrast.
+AppKit rendered the same three synthetic lines, pending Git command and two live children at `6034d9e` and `438b3da`. The linked revised views are the same fixtures rerun at `28ae72b` with the revised question typography and draft hint. The first revision remains in Git. Set `TEST_RUNNER_MOON_RABBIT_DRAFT_RENDERS` to an existing absolute directory when running `pairedControlsRetainContrastAndVisibleHitTargets()`. The test writes images of the native window and checks hit testing, accessible names and rendered button contrast.
 
 | Appearance | Before | Revised | Observed |
 | --- | --- | --- | --- |
 | Light, 1060 × 772 pt | [Original](images/shared-context/before-light.png) | [Simplified](images/shared-context/paired-light.png) | The selection count and destination share one row. The paired editor uses 306 instead of 402 points. |
 | Dark, 1060 × 772 pt | [Original](images/shared-context/before-dark.png) | [Simplified](images/shared-context/paired-dark.png) | One filled Review button. Secondary actions moved into the selection and destination menus. The question appears above the fold. |
-| Light, 712 × 450 pt | [Original](images/shared-context/before-narrow.png) | [Simplified](images/shared-context/paired-narrow.png) | The question wraps, with both lines visible. The live receiving prompt remains on screen. |
+| Light, 712 × 450 pt | [Original](images/shared-context/before-narrow.png) | [Simplified](images/shared-context/paired-narrow.png) | The sample question fits on one line. There is room for two more. The live receiving prompt remains on screen. |
 
 The first revision passed 25 Debug checks but the narrow render still hid the recipient. The 450-point frame left 418 below the title bar. Reserving 112 points for the live job instead of 144 kept at least five rows at the fixture font. The native test now checks the actual terminal rows, visible view and prompt. Thirteen focused checks passed in 7.952 s, including selection actions, wrap shortcut isolation, a menu retained across a recipient change and paired review in both directions.
 
@@ -223,3 +223,33 @@ The [last-paste test](../Tests/TerminalDraftReviewTests.swift) checks a single b
 [Editing the visible question](../Tests/TerminalSharingPreviewTests.swift) still updates only the prefix. In optimized Experimental, set `TEST_RUNNER_MOON_RABBIT_MEASURE_PREVIEW=1`. Each sample alternates full rebuild and incremental order, discards three warm-up pairs, takes the median of 15 pairs and checks byte identity after each edit. In the 30-test run the rebuild and incremental times were 0.728 and 0.604 ms at three lines, 2.175 and 0.933 ms at 1,000, and 8.193 and 1.139 ms at 10,000. These include layout in the test host. They do not measure a key-to-display latency.
 
 **Results.** All 30 focused tests passed in Debug (25.341 s) and optimized Experimental (23.388 s), including the claim, both citation orders, real child input, pairing, editing and keyboard return. All 25 hosted accessibility checks and 169 policy tests passed. Lint passed. The [on-device wording experiment](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line) is separate from client tests and from the human evaluation.
+
+## Check the expected and received status together
+
+The [independent 40-column retest](shared-context-research.md#compact-windows-with-real-replies) used TextKit 2 throughout. It confirmed a real miss at 720 × 482, separate from the earlier wide-window measurement. Lines 16–18 of a 30-line build wrapped to six rows. The checking panel opened on the first selected line. The last line ended in `expected 403` below the clip. A newer run at left said 500. The long question also showed only two complete lines while editing and an ellipsis during review.
+
+| Synthetic AppKit capture | Before | `28ae72b` |
+| --- | --- | --- |
+| Question and review | [84 points needed in 48](images/shared-context/compact-confirmation-before.png) | [Editing](images/shared-context/compact-question.png) and [confirmation](images/shared-context/compact-confirmation.png) both show the complete question in three lines. |
+| Saved assertion | [116 points needed in 102](images/shared-context/compact-16-18-before.png) | [Six rows in 100 of 108 points](images/shared-context/compact-16-18.png), [line 27](images/shared-context/compact-27.png), then the full assertion again. The answer stayed visible throughout. |
+
+- The [native check](../Tests/TerminalDraftCompactTests.swift) measures the field's cell in the available width. It requires the complete question while editing and after Return, before any write. A 15-point semibold field holds three 19-point rows. For longer questions the field can still truncate at rest. **Exact prompt** remains available.
+- Separate original log lines with two points. Leave a wrapped continuation adjacent to its source line. The first adjustment alone still clipped a glyph by one point on a repeat visit. Reducing the top and bottom margins recovered another six points at unchanged Check height. We kept the same space for the live client.
+- The 31-test Debug run passed in 25.724 s. The 40-column test measures both ends immediately and again after pending callbacks, then verifies the focus destination and next key. One subsequent run reported an unexpected byte in its child recording. Track byte admission separately from glyph visibility.
+- [Two fresh signed-in Codex sessions](shared-context-research.md#compact-windows-with-real-replies) checked this revision independently. All seven visits fit, including the 720 → 900 → 1220 → 720 width sweep. The 119-character question was visible at confirmation. The 157-character question needed full prompt inspection.
+
+## Keep the next key in the typing pane
+
+In the [independent compact comparison](shared-context-research.md#compact-windows-with-real-replies) 15 of 18 distinct addresses opened and kept the entire answer visible. Three misses put the caret in the receiving pane. In a controlled replay the next `z` (122) went to the raw recipient. No test key was sent to the live Codex session.
+
+`cd65e68` handles two extra printed forms only during an explicit ⌘-click. The existing single-selection path stays separate. The [policy](../Sources/Policy/SharedReferenceClick.swift) decides whether the print form needs an adjacent word. [Prism's view adapter](../Sources/SwiftTerm/PrismReferenceClick.swift) requires the literal separator and an unclipped neighbor. The application resolves addresses against open readings. No scan of a reply or guess about the most recent run.
+
+| Trigger | Expected result in the [native test](../Tests/TerminalCitationClickTests.swift) |
+| --- | --- |
+| Range ending in a hyphen, then LF, two spaces and digits | Clicking either half leaves the shell focused. No portion navigates. Explicitly selecting both offers **Show lines**. The printed whitespace survives selection and ordinary Copy. |
+| `(MR7A31BFC0:1, MR7A31BFC0:1-2).` with the fixture's ID | Require both addresses to resolve, open only the clicked member and return to the earlier pane on Escape. Reject either invalid neighbor. |
+| Second address replaced by another valid address before display | The first still looks identical. Cancel the entire gesture. An unrelated update with the same pair still works. |
+
+Before the change, all eight initial focus and pair cases failed, and changing the partner alone later exposed the same focus bug. The final targeted Debug selection passed all eight test functions in 5.396 s, including both pending-frame cases and the synthetic shell's next character. The independent reviewer replayed the two actual Codex print forms at 720 × 482 with disposable recipients. Both half-clicks left the shell focused. Each printed address in the pair opened, and `z` landed in the shell only. A simultaneous stress run in the implementation checkout was interrupted and excluded. Use the isolated native regressions for counts.
+
+**Transport.** On this layout, four consecutive trials per pinned real client passed against the scripted loopback. Claude Code 2.1.337 took 3.705, 3.402, 3.262 and 3.368 s. The two Codex 0.173.0 tests took 3.747, 4.028, 3.535 and 3.497 s per pair. These exercise the [delayed-answer flow](#hold-a-real-clients-answer-across-a-rerun). No credentials, model comparison or independent Claude response were involved.

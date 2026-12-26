@@ -12,6 +12,8 @@
 
 ### Ask → Check follow-ups from live Codex
 
+**[Compact retest](shared-context-research.md#compact-windows-with-real-replies).** `28ae72b` keeps the [119-character question and six-row assertion](shared-context-verification.md#check-the-expected-and-received-status-together) visible. `cd65e68` protects the [next key after a failed Command-click](shared-context-verification.md#keep-the-next-key-in-the-typing-pane). Test both fragments of a client-split range and both references in one pair. Keep a bare “line 17” inert. The active draft may belong to another run.
+
 **[Live comparison with ordinary paste](shared-context-research.md#does-ask-beat-ordinary-paste).** Preserve the ordinary terminal path. At 1220 × 760 Codex already showed the evidence above all five pasted answers. Test the case where that stops working. Shrink to 1220 × 448 after 120 newer lines. The latest upload says 5 s. The old one requested 25 s on line 17 and retried after 7 s on line 24. Verify both links from the unfinished shell, Escape and the next key. Keep an unqualified “line 17” as plain text. The active draft may be a different run.
 
 These decisions are recorded on `codex/shared-context-implementation`. Keep the cases below in the regression set.
@@ -51,6 +53,8 @@ For the upload version, select `upload stopped after 2 attempts` and `HTTP 429  
 
 ### Boundary cases
 
+- In a 40-column pane render `MR3FF8FAA2:20-` followed by a hard break, two spaces and `27`. Also exercise `(MRE0C31B1E:12, MRE0C31B1E:30-32).` Substitute current IDs. For each part start in the other pane with unfinished input. A failed check must leave focus there. Verify the next key on both PTYs. Selecting a complete printed reference must still offer Show lines. Keep ordinary Copy literal.
+- At 720 × 482, cite lines 16–18 of a 30-line test run, then 27, then 16–18 again. Put `got 401, expected 403` on line 18 and `got 500` in the next run. Repeat at 900 and 1220 points wide and return to 720. In the frozen reading use TextKit 2’s `enumerateTextSegments` and the scroll view’s `documentVisibleRect`. Reading `layoutManager` can change the measured layout. Verify the first and last glyphs, the answer and the next key. A larger range needs a visible start and a way to reach its end.
 - At 1220 × 760, cite lines 16–18 of a 30-line test run, then 27, then 16–18 again. Repeat in reverse order. With `got 500` in the new run, `got 401, expected 403` must remain legible on line 18. [The foreground regression](../Tests/TerminalDraftRangeTests.swift) checks the outer glyphs and reply. Query the saved reading through TextKit 2. Accessing `layoutManager` switched engines and reproduced the missing 401 during measurement. The oversized range and whole excerpt now show their starts and remain scrollable to their ends.
 - A [Swift probe](shared-context-research.md#what-the-local-policy-actually-did) found that a 220,000-byte sample became 1,099,049 bytes after formatting. The [limit tests](shared-context-verification.md#count-the-entire-paste-before-offering-it) now cover one byte either side and a question edit that crosses it. Preserve the optimized prefix-only update.
 - An empty final line resolves to a zero-length range. Re-deriving the citation from that range alone loses the line number. The native Reveal → Copy Reference test preserves the explicitly revealed `:4` until a genuine selection change. The announcement sink received the right line. Verify the spoken line number with VoiceOver.
