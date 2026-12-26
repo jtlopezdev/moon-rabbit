@@ -2,12 +2,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func aQueuedKeyCannotReachTheFixtureBeforeChoiceOrReturn() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(
+            plan: try SharingSplit.shell(in: home), expectedQueuedKeys: 2)
+        defer { fixture.close() }
+        let split = try inputSplit(fixture, home: home)
+        let pane = split.recipient.terminal
+        try await waitFor("an isolated raw terminal") { pane.string.contains("input-ready") }
+        let event = try fixture.app.keyEvent(
+            "q", keyCode: UInt16(kVK_ANSI_Q), in: split.window, modifiers: [])
+        try #require(split.window.firstResponder === pane)
+        NSApp.postEvent(event, atStart: true)
+        try await waitFor("the first queued key") { fixture.keyboard.rejected == 1 }
+        try split.checkUndisclosed()
+        try await split.pair()
+        let draft = try split.ask()
+        let insert = try split.review()
+        try #require(insert.accessibilityPerformPress())
+        let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
+        try #require(split.window.firstResponder === pane)
+        NSApp.postEvent(event, atStart: true)
+        try await waitFor("the queued key after Insert") { fixture.keyboard.rejected == 2 }
+        try await verifyReviewedPaste(expected, in: split, writes: 1)
+        try fixture.app.type("q", keyCode: UInt16(kVK_ANSI_Q), in: pane)
+        try await verifyPastedBytes(expected + Data([113]), at: split.bytes)
+    }
+
     @Test(arguments: [false, true])
     func recipientCompositionExpiresApprovalEvenAfterCancel(cancel: Bool) async throws {
         let home = try makeLoginHistoryHome()
@@ -65,12 +95,15 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let split = try inputSplit(fixture, home: home)
         try await split.begin()
+        try split.checkUndisclosed()
         let reader = try fixture.open("Ask About Selection…")
         let draft = try #require(reader.sharing)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        try split.checkUndisclosed()
         let menu = try split.menu(for: "Choose Pane")
         let right = try #require(menu.item(withTitle: "Right pane"))
         try checkMarkedQuestion(draft, editor: editor)
+        try split.checkUndisclosed()
         menu.performActionForItem(at: menu.index(of: right))
         try #require(editor.hasMarkedText() && split.window.firstResponder === editor)
         try #require(reader.sidebar?.recipient == nil && reader.sidebar?.panel == nil)

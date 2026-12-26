@@ -13,9 +13,10 @@ struct SelectionFixture {
     let activity: TerminalCopyActivity
     let app: AppFixture
     let board = NSPasteboard.withUniqueName()
+    let keyboard: SelectionKeyboard
     var edit: NSMenu { app.application.mainMenu?.item(withTitle: "Edit")?.submenu ?? NSMenu() }
 
-    init(plan: ShellLaunchPlan? = nil) {
+    init(plan: ShellLaunchPlan? = nil, expectedQueuedKeys: Int = 0) {
         let script = #"""
             /bin/stty raw -echo || exit 1
             printf 'private\r\nCafé 🐇\r\nretry later\r\nprivate'
@@ -36,6 +37,7 @@ struct SelectionFixture {
         delegate.windowSelection = {
             TerminalWindowSelection(key: window, main: window, ordered: [window].compactMap { $0 })
         }
+        keyboard = SelectionKeyboard(in: window, expected: expectedQueuedKeys)
     }
 
     func ready(_ value: String = "Café 🐇\nretry later") async throws -> PrismSession {
@@ -68,9 +70,46 @@ struct SelectionFixture {
         return reader
     }
 
-    func close() {
+    func close(sourceLocation: SourceLocation = #_sourceLocation) {
+        keyboard.finish(sourceLocation: sourceLocation)
         app.close()
         board.releaseGlobally()
         defaults.removePersistentDomain(forName: suite)
+    }
+}
+
+/// This fixture sends key downs to a specific window or menu. An extra key
+/// down from the application queue must never reach a disposable terminal.
+/// Report the count on the test task. An AppKit callback can run outside it.
+@MainActor
+final class SelectionKeyboard {
+    private let expected: Int
+    private var monitor: Any?
+    private(set) var rejected = 0
+
+    init(in window: NSWindow?, expected: Int) {
+        self.expected = expected
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+            [weak self, weak window] event in
+            guard let self, let window, (event.window ?? NSApp.keyWindow) === window else {
+                return event
+            }
+            rejected += 1
+            return nil
+        }
+    }
+
+    func check(sourceLocation: SourceLocation = #_sourceLocation) throws {
+        try #require(
+            rejected <= expected, "Unexpected application key event. Check desktop isolation.",
+            sourceLocation: sourceLocation)
+    }
+
+    func finish(sourceLocation: SourceLocation) {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        #expect(
+            rejected == expected, "Unexpected application key count. Check desktop isolation.",
+            sourceLocation: sourceLocation)
     }
 }

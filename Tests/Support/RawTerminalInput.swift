@@ -38,10 +38,10 @@ extension TerminalWindowTests {
         let recorded = try Data(contentsOf: bytes)
         if recorded != expected {
             let offset = zip(recorded, expected).prefix { $0 == $1 }.count
-            let value = recorded.dropFirst(offset).first.map(String.init) ?? "end"
             try #require(
                 recorded == expected,
-                "First difference at byte \(offset), received \(value). Stop before further input.")
+                "First difference at byte \(offset) of \(recorded.count). Stop before further input."
+            )
         }
     }
 }

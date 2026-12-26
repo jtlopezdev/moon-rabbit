@@ -84,11 +84,14 @@ extension TerminalWindowTests {
             pane.string.contains(suite.output)
                 && split.recipient.terminal.string.contains("input-ready")
         }
+        try split.checkUndisclosed()
         try #require(split.window.makeFirstResponder(pane))
         pane.setSelectedRange((pane.string as NSString).range(of: suite.output))
+        try split.checkUndisclosed()
         try split.fixture.app.pressSelectionButton("Ask", in: split.window)
         let draft = try #require(split.window.sharingSidebar?.current?.sharing)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        try split.checkUndisclosed()
         editor.insertText(suite.question, replacementRange: editor.selectedRange())
         try chooseFromDraft(in: split, draft: draft, direction: .right)
         try #require(draft.excerpt.text == suite.output && draft.excerpt.lineCount == 30)
@@ -122,9 +125,27 @@ extension TerminalWindowTests {
         try await waitFor("the approved write to complete before the independent Return") {
             process.total >= bytes.count
         }
-        try #require(process.sendCount == writes && process.total == bytes.count)
+        try checkCompletedPaste(bytes, in: split, writes: writes)
         try await verifyPastedBytes(bytes, at: split.bytes)
-        try #require(process.sendCount == writes && process.total == bytes.count)
+        try checkCompletedPaste(bytes, in: split, writes: writes)
+    }
+
+    private func checkCompletedPaste(
+        _ bytes: Data, in split: SharingSplit, writes: Int,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        try split.fixture.keyboard.check(sourceLocation: sourceLocation)
+        let sent = split.recipient.process.sendCount
+        let total = split.recipient.process.total
+        guard sent != writes || total != bytes.count else { return }
+        let recorded = try Data(contentsOf: split.bytes)
+        let offset = zip(recorded, bytes).prefix { $0 == $1 }.count
+        try #require(
+            sent == writes && total == bytes.count,
+            """
+            Before Return, \(sent)/\(writes) writes and \(total)/\(bytes.count) completed bytes.
+            The child recorded \(recorded.count) bytes with a matching prefix of \(offset).
+            """, sourceLocation: sourceLocation)
     }
 
     func rerunLog(_ suite: LongDraft, reply: String, in split: SharingSplit)

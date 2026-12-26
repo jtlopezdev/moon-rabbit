@@ -87,6 +87,7 @@ struct SharingSplit {
                 && recipient.terminal.string.contains(ready)
         }
         try #require(human.process.shellPid != recipient.process.shellPid)
+        if ready == "input-ready" { try checkUndisclosed() }
         try fixture.app.pressFocusPaneShortcut(in: window)
         try #require(controller.focusedCommandSession === human)
         try #require(human.send(Array(Self.command.utf8)))
@@ -127,9 +128,17 @@ struct SharingSplit {
         try #require(try Data(contentsOf: input) == Data((Self.command + "xx\r").utf8))
     }
 
-    func checkUndisclosed() throws {
-        try #require(recipient.process.sendCount == 0)
-        try #require(try Data(contentsOf: bytes).isEmpty)
-        try #require(fixture.board.changeCount == changes)
+    func checkUndisclosed(sourceLocation: SourceLocation = #_sourceLocation) throws {
+        try fixture.keyboard.check(sourceLocation: sourceLocation)
+        let recorded = try Data(contentsOf: bytes)
+        let sends = recipient.process.sendCount
+        let total = recipient.process.total
+        try #require(
+            sends == 0,
+            "Before insertion, \(sends) writes, \(total) completed bytes, \(recorded.count) recorded",
+            sourceLocation: sourceLocation)
+        try #require(total == 0, sourceLocation: sourceLocation)
+        try #require(recorded.isEmpty, sourceLocation: sourceLocation)
+        try #require(fixture.board.changeCount == changes, sourceLocation: sourceLocation)
     }
 }

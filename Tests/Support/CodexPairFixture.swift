@@ -150,6 +150,7 @@ final class CodexPairFixture {
     }
 
     func verifyInput() async throws {
+        try fixture.keyboard.check()
         let cli = try #require(client)
         let bytes = home.appending(path: "bytes")
         try await waitFor("all approved bytes") {
