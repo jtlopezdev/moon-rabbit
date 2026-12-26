@@ -8,23 +8,6 @@ import Testing
 
 struct DraftPaneLayoutTests {
     @Test
-    func useTwoPartialEdgesForOneCompleteParagraph() {
-        let visible = CGRect(x: 0, y: 20, width: 300, height: 100)
-        let first = CGRect(x: 0, y: 0, width: 300, height: 40)
-        let last = first.offsetBy(dx: 0, dy: 100)
-        func top(_ a: CGRect, _ b: CGRect) -> CGFloat? {
-            DraftPaneLayout.readingTop(visible: visible, first: a, last: b)
-        }
-        #expect(top(first, last) == 40)
-        #expect(top(first, last.offsetBy(dx: 0, dy: -4)) == 38)
-        #expect(top(first, last.insetBy(dx: 0, dy: -2)) == -1)
-        #expect(top(first, CGRect(x: 0, y: 100, width: 300, height: 41)) == 0)
-        #expect(top(first, last.offsetBy(dx: 0, dy: 1)) == nil)
-        #expect(top(first.offsetBy(dx: 0, dy: 20), last) == nil)
-        #expect(top(first, last.offsetBy(dx: 0, dy: -20)) == nil)
-    }
-
-    @Test
     func holdOnlyAnExplicitVisibleReferenceInTheUpperHalf() {
         let bounds = CGRect(x: 0, y: 12, width: 350, height: 384)
         let reference = CGRect(x: 6, y: bounds.midY - 8, width: 100, height: 16)

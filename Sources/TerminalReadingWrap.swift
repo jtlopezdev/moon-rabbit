@@ -67,23 +67,35 @@ extension TerminalReading {
     }
 }
 
-// TextKit can split the spare space above and below a citation between
-// two incomplete paragraphs. Inspect just those two layout fragments.
+// Measure just the two ends of each candidate in the frozen reading.
+// Reuse laid-out fragments, leaving long passages at their cited start.
 extension KeptTextView {
-    func completeVisibleContext(around selection: NSRange) {
-        guard selection.length > 0, let manager = textLayoutManager,
-            let visible = enclosingScrollView?.documentVisibleRect
-        else { return }
-        let rect = visible.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+    func completeVisibleContext(_ passages: [NSRange]) {
+        guard !passages.isEmpty, let manager = textLayoutManager else { return }
+        manager.textViewportLayoutController.layoutViewport()
+        guard let visible = enclosingScrollView?.documentVisibleRect else { return }
+        for range in passages {
+            guard let span = passageBounds(range, in: manager), span.height <= visible.height
+            else { continue }
+            if span.minY < visible.minY || span.maxY > visible.maxY {
+                scroll(NSPoint(x: visible.minX, y: span.midY - visible.height / 2))
+            }
+            return
+        }
+    }
+
+    private func passageBounds(_ range: NSRange, in manager: NSTextLayoutManager) -> CGRect? {
         let start = manager.documentRange.location
-        guard let first = manager.textLayoutFragment(for: CGPoint(x: rect.midX, y: rect.minY + 1)),
-            let last = manager.textLayoutFragment(for: CGPoint(x: rect.midX, y: rect.maxY - 1)),
-            first.state == .layoutAvailable, last.state == .layoutAvailable,
-            manager.offset(from: start, to: first.rangeInElement.endLocation) <= selection.location,
-            manager.offset(from: start, to: last.rangeInElement.location) >= NSMaxRange(selection),
-            let top = DraftPaneLayout.readingTop(
-                visible: rect, first: first.layoutFragmentFrame, last: last.layoutFragmentFrame)
-        else { return }
-        scroll(NSPoint(x: visible.minX, y: top + textContainerOrigin.y))
+        func fragment(at position: Int) -> CGRect? {
+            guard let location = manager.location(start, offsetBy: position),
+                let fragment = manager.textLayoutFragment(for: location),
+                fragment.state == .layoutAvailable
+            else { return nil }
+            return fragment.layoutFragmentFrame
+        }
+        guard let first = fragment(at: range.location),
+            let last = fragment(at: NSMaxRange(range) - 1)
+        else { return nil }
+        return first.union(last).offsetBy(dx: 0, dy: textContainerOrigin.y)
     }
 }

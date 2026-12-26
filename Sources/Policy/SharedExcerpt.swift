@@ -128,10 +128,8 @@ struct SharedExcerpt {
         guard let first = lineNumber(lines[0]), let last = lineNumber(lines[lines.count - 1]),
             first <= last
         else { return nil }
-        let start = starts[first - 1]
-        let end = last == lineCount ? length : starts[last] - 1
         return SharedCitation(
-            token: token, range: NSRange(location: start, length: end - start), lines: first...last)
+            token: token, range: passage(from: first, through: last), lines: first...last)
     }
 
     private func lineNumber(_ digits: Substring) -> Int? {
@@ -163,5 +161,39 @@ struct SharedExcerpt {
             }
         }
         return low
+    }
+}
+
+extension SharedExcerpt {
+    /// Try one line on each side, then up to two on the same side.
+    /// An empty line ends the block. Only the citation is selected.
+    func nearbyPassages(for citation: SharedCitation) -> [NSRange] {
+        guard let lines = citation.lines, citation.range.length > 0,
+            resolve(citation.token) == citation
+        else { return [] }
+        let first = lines.lowerBound
+        let last = lines.upperBound
+        let above = neighbors(from: first, step: -1)
+        let below = neighbors(from: last, step: 1)
+        let choices = [(1, 1), (0, 2), (2, 0), (0, 1), (1, 0)]
+        return choices.compactMap { before, after in
+            guard before <= above, after <= below else { return nil }
+            return passage(from: first - before, through: last + after)
+        }
+    }
+
+    private func neighbors(from line: Int, step: Int) -> Int {
+        for distance in 1...2 {
+            let index = line + distance * step
+            guard (1...lineCount).contains(index), passage(from: index, through: index).length > 0
+            else { return distance - 1 }
+        }
+        return 2
+    }
+
+    private func passage(from first: Int, through last: Int) -> NSRange {
+        let start = starts[first - 1]
+        let end = last == lineCount ? length : starts[last] - 1
+        return NSRange(location: start, length: end - start)
     }
 }

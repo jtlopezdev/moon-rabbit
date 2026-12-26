@@ -55,18 +55,3 @@ struct DraftPaneLayout {
         document = CGSize(width: max(350, size.width), height: max(height, preferred))
     }
 }
-
-extension DraftPaneLayout {
-    /// Only move two clipped edges. Prefer finishing the following paragraph
-    /// and never displace a whole one to do so.
-    static func readingTop(visible: CGRect, first: CGRect, last: CGRect) -> CGFloat? {
-        guard first.minY < visible.minY, last.maxY > visible.maxY else { return nil }
-        if last.maxY - first.maxY <= visible.height {
-            return (first.maxY + last.maxY - visible.height) / 2
-        }
-        if last.minY - first.minY <= visible.height {
-            return (first.minY + last.minY - visible.height) / 2
-        }
-        return nil
-    }
-}

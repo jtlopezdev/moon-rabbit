@@ -177,3 +177,25 @@ extension SharedExcerptTests {
         }
     }
 }
+
+extension SharedExcerptTests {
+    @Test
+    func candidatePassagesStayInsideTheirOriginalBlock() throws {
+        let log = SharedExcerpt(id: id, text: "🪐\nabc\nx\ny\nz\n\nnext\nlast\n")
+        func choices(_ suffix: String) throws -> [String] {
+            let citation = try #require(log.resolve(id + suffix))
+            return log.nearbyPassages(for: citation).map { log.citation(for: $0) }
+        }
+        #expect(try choices(":3") == ["2-4", "3-5", "1-3", "3-4", "2-3"].map { id + ":" + $0 })
+        #expect(try choices(":1") == [id + ":1-3", id + ":1-2"])
+        #expect(try choices(":4-5") == [id + ":2-5", id + ":3-5"])
+        #expect(try choices(":7") == [id + ":7-8"])
+        #expect(try choices(":8") == [id + ":7-8"])
+        #expect(try choices(":6").isEmpty)
+        #expect(try choices(":9").isEmpty)
+        #expect(try choices("").isEmpty)
+        let other = SharedExcerpt(id: "MRABCDEF00", text: "first\nsecond")
+        let foreign = try #require(other.resolve(other.id + ":2"))
+        #expect(log.nearbyPassages(for: foreign).isEmpty)
+    }
+}
