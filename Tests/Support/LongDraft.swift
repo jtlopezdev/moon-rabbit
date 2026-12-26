@@ -128,6 +128,11 @@ extension TerminalWindowTests {
         try checkCompletedPaste(bytes, in: split, writes: writes)
         try await verifyPastedBytes(bytes, at: split.bytes)
         try checkCompletedPaste(bytes, in: split, writes: writes)
+        // Publish counts only after comparing every byte and checking the
+        // writer again. A later Return must not mask a stray first write.
+        print(
+            "REVIEWED_INPUT writes=\(process.sendCount) completed=\(process.total) verified=\(bytes.count)"
+        )
     }
 
     private func checkCompletedPaste(
