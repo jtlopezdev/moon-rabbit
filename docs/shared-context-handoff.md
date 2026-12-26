@@ -10,6 +10,18 @@
 
 **Next decision.** Keep this in Experimental while evaluating [first-use comprehension and answer quality](#recommendation-test). The ordinary prompt already carries one missing-fact request through both clients. Only revisit [a structured exchange](#one-optional-agent-experiment) if a concrete failure survives simpler fixes.
 
+## Trust the selection first
+
+Read the [product thesis](shared-evidence.md) and [independent failure cases](shared-context-research.md#where-a-correct-link-can-start-with-the-wrong-text). See the [integrated checks](shared-context-verification.md#follow-a-selection-through-find-copy-keep-and-ask) before changing the prompt or adding a control.
+
+- [x] **One passage.** `1647d22` rejects separated ranges in Ask and Share. Preserve native multi-range Copy. A kept block with unknown gaps cannot become a numbered passage.
+- [x] **Clipped alternate pages (MP-10).** `7c3f216` applies the visible row correction in Moon Prism. After hiding a right-aligned status, Find Next and Previous both need `ID17` at location 10 through Keep and Ask. Widen again to recover the hidden text.
+- [ ] **Pending output (MP-08).** A new line accepted before Find selected `PASS` for `FAIL`. Validate scroll and present one observation. Check retries and useful successes during real output.
+- [ ] **Baseline after integration.** `dbef8e6` includes #242 through #247. Recheck the real CLI wheel and independent delayed replies. Leave the old five-page scroll count historical.
+- [ ] **Ask from Keep.** After the selection checks, compare one selected passage with Copy from Keep in isolation. Preserve private neighbors, search position, next key and independent closure. Decline a design that adds a window or obscures omissions.
+
+**Watch one unresolved recording.** [One extra byte](shared-context-verification.md#stop-at-the-first-unexpected-byte) preceded the simulated Return on an earlier synthetic long paste. Keep `7c5a8fe`’s pre-Return assertion. Stop at any new mismatch and capture its first offset before continuing.
+
 ### Ask → Check follow-ups from live Codex
 
 **[Compact retest](shared-context-research.md#compact-windows-with-real-replies).** `28ae72b` keeps the [119-character question and six-row assertion](shared-context-verification.md#check-the-expected-and-received-status-together) visible. `cd65e68` protects the [next key after a failed Command-click](shared-context-verification.md#keep-the-next-key-in-the-typing-pane). Test both fragments of a client-split range and both references in one pair. Keep a bare “line 17” inert. The active draft may belong to another run.
@@ -62,7 +74,7 @@ For the upload version, select `upload stopped after 2 attempts` and `HTTP 429  
 
 ## Recommendation test
 
-Compare [ordinary paste and scrollback, reopening the whole excerpt and checking a cited range](shared-context-research.md#a-test-that-could-change-the-decision) with first-time users in counterbalanced order. Give everyone equivalent short examples and similar 30-line runs. Hold the answers constant, including one valid citation beside the false claim that the client waited as long as the server requested. Include a similar wrong destination and a collapsed paste. Ask which lines will leave, where they will go and whether the client will submit them. Then ask the person to verify A after B and finish the unrelated command. Count who catches the unsupported claim, which run they inspect and where their next keystroke lands.
+Compare Copy from Keep and [ordinary paste and scrollback, reopening the whole excerpt and checking a cited range](shared-context-research.md#a-test-that-could-change-the-decision) with first-time users in counterbalanced order. Give everyone equivalent short examples and similar 30-line runs. Hold the answers constant, including one valid citation beside the false claim that the client waited as long as the server requested. Include a similar wrong destination and a collapsed paste. Ask which lines will leave, where they will go and whether the client will submit them. Then ask the person to verify A after B and finish the unrelated command. Count who catches the unsupported claim, which run they inspect and where their next keystroke lands.
 
 Record first-attempt success, prediction accuracy, time to verified evidence, focus changes, requests for help and wrong-target attempts. Keep counts and timing only. Report sample size and failures. **Any unintended byte, automatic submission, incorrect citation or lost input blocks adoption.** Prefer pairing as a default only if it reduces effort without weakening comprehension or recovery. Include both split directions, small windows, full screen, native tabs, keyboard and VoiceOver. Check an ordinary terminal session with no sharing for regressions.
 

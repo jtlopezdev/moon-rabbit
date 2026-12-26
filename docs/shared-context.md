@@ -1,6 +1,6 @@
 # Shared context in Experimental Moon Rabbit
 
-**Decision record · 25 December 2026** · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
+**Decision record · 25 December 2026** · [Product thesis](shared-evidence.md) · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
 
 **Ask → Check.** Select a few lines, ask a question and follow a claim in the reply back to the exact lines that support it. The first run remains verifiable after the second one scrolls by. Someone who never uses an agent should get the same fast shell, keyboard behavior and working space. Someone who does should be able to use their existing CLI without configuring Moon Rabbit.
 
@@ -8,13 +8,15 @@
 
 *Native AppKit views with synthetic jobs.* [Dark](images/shared-context/paired-dark.png) · [Narrow](images/shared-context/paired-narrow.png) · [Checking a delayed 429 after a successful rerun](images/shared-context/checking-first-upload.png) · [Original prototype](images/shared-context-light.png)
 
+**The selection comes first.** Find, the visible highlight, accessibility, Copy, Keep and the Ask draft must agree about the chosen run. A citation can name the wrong passage perfectly. [Check the whole route](shared-context-handoff.md#trust-the-selection-first) after a resize, during output and with separate selections.
+
 ## The default experience
 
 | Moment | Show | Leave alone |
 | --- | --- | --- |
 | Launch or ordinary typing | The user's terminal, full width. | No new persistent controls, setup, provider choice or background agent. |
 | Select output | **Ask** in the title bar, also available with ⇧⌘A. | Selecting changes neither the clipboard nor any agent's context. |
-| Ask | The exact lines, one optional question and one primary action. Keep the full prompt under a disclosure. | Only the selection supplies terminal output. The draft adds a local reference, numbering and short instructions. |
+| Ask | The exact lines, one optional question and one primary action. Keep the full prompt under a disclosure. | Only the selection supplies terminal output. Moon Rabbit adds a local reference, numbering and short instructions. The CLI retains its own permissions. |
 | Work in parallel | Escape returns to the live shell. ⌥⌘A returns to the draft. | Preserve the original PTY, half-typed command and cursor. Later selections leave this draft frozen. |
 | Check the answer | Select a citation and click **Show line 2**, or ⌘-click it. **Show in Terminal** is available while the source is current. | Incoming output cannot move focus. Closing a draft retires its local references. |
 
@@ -77,7 +79,7 @@ A useful answer would be “The miss is visible at MR7A31BFC0:1. I can't tell wh
 | Owner | Decision |
 | --- | --- |
 | Moon Prism and AppKit | Moon Prism owns the terminal. AppKit keeps the original live view mounted and routes input to one responder. SwiftTerm stays at the process and PTY boundary. Keep decisions pure in `Sources/Policy/`. |
-| Reading | Freeze the selected plain text in memory at Ask. The saved excerpt survives source redraw or closure. A weak source location is valid only for the original pane and revision. Never search newer output for a lookalike. |
+| Reading | Freeze one continuous passage in memory at Ask or Share. Decline separate ranges before numbering. Normal Copy still joins them with a newline. The saved excerpt survives source redraw or closure. A weak source location is valid only for the original pane and revision. Never search newer output for a lookalike. |
 | Citation | Use `MR` plus eight uppercase hex digits unique among open drafts. Count LF-delimited lines from 1, including the final empty line. Ranges are inclusive. A bare ID means the whole excerpt. Reject unknown and invalid ranges. **Copy Reference** changes with the selected range. Copy for Agent includes the entire draft. |
 | Window controller | Own the optional weak recipient for one tab and observed job generation. A pane label is a hint. Explicitly disconnect or invalidate on job replacement. |
 | Review and writer | Bind a single-use approval to immutable draft bytes, revision, pane, generation, input target and operation. Check focus, live viewport, sheets, marked text, paste policy, bracketed mode, idle writer and total size again at admission. Never retry, redirect, silently shorten or add Return. |

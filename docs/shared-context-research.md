@@ -1,6 +1,6 @@
 # What to borrow from other terminals
 
-**25 December 2026** · [Product decisions](shared-context.md) · [Implementation handoff](shared-context-handoff.md)
+**25 December 2026** · [Product thesis](shared-evidence.md) · [Product decisions](shared-context.md) · [Implementation handoff](shared-context-handoff.md)
 
 **The case for Moon Rabbit is strongest on the second run.** A person asks about a failed upload, runs it again and sees success. The agent's reply to the failure arrives late. Can the person check what that reply actually rests on, answer one question and continue the command they were typing? The [three follow-ups](shared-context-handoff.md#ask--check-follow-ups-from-live-codex) target the remaining friction.
 
@@ -67,6 +67,8 @@ All four replies included usable links. The change added 69 bytes. All nine link
 
 Prioritize showing the entire cited range when it fits, especially the last line. Keep the reply and unfinished command in place. [The handoff](shared-context-handoff.md#boundary-cases) records the native regression case.
 
+**Baseline caveat.** The experimental branch for this comparison lacked [mainline #242](https://github.com/jtlopezdev/moon-rabbit/pull/242), which added wheel reporting for Codex and Command-click web links. The five-page count above is historical. Compare Check with the updated transcript, shell history and the clipboard on one integrated build before claiming a navigation advantage.
+
 ### Compact windows with real replies
 
 **The claim stayed readable when Check opened. Failed clicks could redirect typing.** The reviewer ran 11 fresh signed-in Codex CLI sessions on the optimized Experimental sources matching `203ce85`. Ten used a 720 × 482 window and one used 900 × 518 for the first check. The 20-line case ran entirely at 720. For 30- and 40-line cases the reviewer froze the selection at 1220 × 760, then resized before entering the question. The real shell printed 20 to 120 newer synthetic lines during each reply. All 11 messages matched exactly, the private pasteboard stayed unchanged and checking added no user input to Codex.
@@ -106,6 +108,35 @@ xcrun swiftc -parse-as-library -O -swift-version 6 -warnings-as-errors \
     scripts/quality/SharedPromptProbe.swift -o .build/shared-prompt-probe
 .build/shared-prompt-probe > .build/shared-prompt-probe.jsonl
 ```
+
+### Where a correct link can start with the wrong text
+
+**25 December · independent native checks before the fixes.** The earlier long-log trials selected known text after output settled. Here I started at Find or set a native selection, then invoked the actual Ask control in a temporary test host with controlled shells and private pasteboards. The cases below reproduced on `cd65e68`. No prompt was submitted. These constructed cases tell us what can fail. Their frequency in ordinary use is unknown.
+
+I repeated all four rows with the implementation agent's in-progress integration of `7c5a8fe` and mainline through `0e884f9` in a separate test host. All outcomes matched, including both passing controls. The drag guard, reflow and link changes were present. The two Find failures occurred before any agent interaction.
+
+| Test | Expected | Observed |
+| --- | --- | --- |
+| Quiet alternate screen, 71 → 53 columns, Find Next `ID17` | `ID17` at UTF-16 offset 10 | Offset 54, `ID42` in accessibility, Copy, captured selection and Ask |
+| One new line accepted before Find, presentation pending | `FAIL` or a clear refusal | `PASS` immediately, after the draw, in Copy and in Ask |
+| Same search without that line, or with the draw first | `FAIL` | `FAIL` in both controls |
+| Select two separated ranges from different runs | Gap remains apparent or Ask declines | Same prompt as two adjacent lines after replacing just the random ID |
+
+**Visible row lengths (MP-10).** On a clear alternate page, put `Build log` at row 1 column 1 and `RUNNING` at column 65. On row 2 put `ID17  compile assets` at column 1 and `ID42  test` at column 45. Stop drawing. Find works wide. Narrowing hides the status. [LiveRowGrid.textRow](../Packages/MoonPrism/Sources/MoonPrism/LiveRowGrid.swift) counts 44 unwritten cells after the title that the view omits. Both selection ranges are in bounds.
+
+In a disposable copy of the focus candidate, the MP-10 research change omitted only the unwritten suffix of the clipped slice. The same native interaction gave `ID17` throughout. Preserve printed spaces, interior gaps, masked widths and wide glyphs. Widening must recover hidden cells. A string trim would lose evidence.
+
+I also rebuilt the separate Moon Prism research probes (`interaction-value/Captured.swift` and `Explore.swift`, optimized Swift 6 with whole-module optimization). The recorded 100 → 80 → 100 column table yielded `ID17 → ID42 → ID17` at both `28ae72b` and `bc5496f`. Of 2,801 generated alternate-page prefixes per build, 180 placed the match outside the reading and 187 selected its neighbor. The trial changed those counts to zero. The 2,801 primary-page controls passed throughout. [Mainline #247](https://github.com/jtlopezdev/moon-rabbit/pull/247) guards a drag across a redraw. The package and Find document were unchanged between `bc5496f` and that merge.
+
+**One search, one observation (MP-08).** At 26 rows, print `FAIL one`, `PASS two` and 25 lines of `busy`, joined by CRLF without a final newline. With the child quiet, deliver CRLF and `tick` through the intake callback and invoke Find Next before yielding for the draw. [Find](../Sources/SwiftTerm/PrismFind.swift) uses a scroll distance from the last presentation. The [session](../Sources/SwiftTerm/PrismSession.swift) applies it to a newer document. Both the range and the selected text can look valid. Bind search, movement and presentation to the same observation. A revision check alone cannot fix MP-10.
+
+**Missing boundaries.** Compare selecting all of `run A\nexit 0` with using the accessibility setter to select only `run A` and `exit 0` in `run A\nexit 1\nPRIVATE_482\nrun B\nexit 0`. Both prompts numbered these 1 and 2. Both references resolved as one range. Neither touched the clipboard or recipient. The omitted text stayed private, but the agent cannot tell which run exited successfully. Check omissions before [joining the ranges](../Sources/SwiftTerm/PrismViewReading.swift). Keep normal Copy intact.
+
+**Keep first, Ask later.** Keep Visible Text preserved `ID42  retry after 25s` between private markers. After the alternate screen changed to 5 s, the old line was gone from live export. Reader Find and Copy recovered it. Ask was disabled. A disposable prototype enabled the existing menu action on one selected passage. Only the old line entered the draft. The reference still resolved after the original reader closed and expired with the draft. Zero recipient writes, clipboard unchanged. It cost another window. Test reuse of the existing reader before adopting this.
+
+**Focus retest.** On the focus candidate based on `28ae72b`, I replayed two previously captured Codex replies at 720 × 482 with fresh local references and a dummy recipient. Both halves of a broken range kept shell focus. Selecting the complete reference opened the correct lines. Each member of the printed pair opened a reader. The next `z` reached the shell in both trials. The dummy terminals received no bytes. No new model calls were involved.
+
+See [integrated verification](shared-context-verification.md#follow-a-selection-through-find-copy-keep-and-ask) for the new baseline and the corrective work.
 
 ### A test that could change the decision
 
