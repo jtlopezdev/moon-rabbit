@@ -286,6 +286,19 @@ On December 26, `aa668dd` tightened this check again. [The raw reader](../Tests/
 
 For each reader, request the resize after 0 to 4,800 µs in 200 µs steps, twice per delay. These are requested delays on the main actor. The actual arrival of a resize relative to a kernel write was unmeasured. Every attempt had one 1,926-byte framed write, then two totaling 1,927 with the final CR, matching the raw file at each check. This scratch run used `c47872f` plus the first separator fix, before the final attributed-run change in `28ab876`. It leaves the unexplained byte open. The foreground mouse sequence was absent.
 
+### Hold the recipient at the writer limit
+
+**What can the old recording establish?** The original Debug result at 22:07:08 CST on December 25 contains only counts and no media. The neighboring independent test traces end at 22:03:44 and start at 22:10:50. They give us no evidence of simultaneous automation at the failure. Preserve the first mismatch, including its offset, before giving the recipient another key.
+
+**`9e32730`, December 26.** [The controlled split](../Tests/TerminalDraftLimitTests.swift) holds a real raw reader behind a file gate after enabling bracketed paste. Start a partial command in the other zsh. Activate the native Review and Insert controls. Wait for pending callbacks. Check that the recipient has one submission in progress, zero completed bytes and no second insertion available. Reusing the button must fail. Finish the shell command with `xx` and Return before releasing the reader.
+
+| Input admitted before the reader started | Raw recording required before the recipient’s Return |
+| --- | --- |
+| 1,048,576 bytes including both brackets | One submission identical to the entire reviewed paste |
+| 1,048,574 bytes followed by two separate `y` key events | One paste followed by both keys in one pending write, totaling 1,048,576 bytes |
+
+Then switch back, enter `zz`, check the raw file again, and only then type the recipient’s own Return. Its last byte must be 13. Verify the other shell’s input and private pasteboard again. The first Debug run and six fresh Debug hosts passed both cases each. The optimized Experimental host passed both cases in 0.842 s. These checks exercise backpressure and ordering with a test-selected window. They leave the earlier unexplained byte open. At the exact limit the recipient’s own keys are tested after drain, when the writer can accept input again.
+
 ## Follow a selection through Find, Copy, Keep and Ask
 
 On December 25, `dbef8e6` combined the experiment and mainline through `0e884f9`. In the [two-PTY fixture](../Tests/Support/EvidenceSplit.swift) a raw controlled child emits the page, and a second child records every incoming byte in its private working directory. Find and Copy use separate private pasteboards. Read the selection immediately and after queued callbacks. Require agreement from the visible row and range, accessibility, Copy, reading capture, actual Keep Selection and title-bar Ask. Opening any of these must write zero recipient bytes.
