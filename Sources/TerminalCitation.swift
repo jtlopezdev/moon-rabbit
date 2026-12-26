@@ -146,6 +146,9 @@ extension TerminalReading {
         // visible too. Only the frozen reading scrolls.
         textView.scrollRangeToVisible(citation.range)
         textView.scrollRangeToVisible(NSRange(location: citation.range.location, length: 0))
+        if sidebar?.panel?.mode == .checking {
+            textView.completeVisibleContext(around: citation.range)
+        }
         return true
     }
 }

@@ -66,3 +66,24 @@ extension TerminalReading {
         textView.scroll(NSPoint(x: textView.visibleRect.minX, y: line.minY))
     }
 }
+
+// TextKit can split the spare space above and below a citation between
+// two incomplete paragraphs. Inspect just those two layout fragments.
+extension KeptTextView {
+    func completeVisibleContext(around selection: NSRange) {
+        guard selection.length > 0, let manager = textLayoutManager,
+            let visible = enclosingScrollView?.documentVisibleRect
+        else { return }
+        let rect = visible.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        let start = manager.documentRange.location
+        guard let first = manager.textLayoutFragment(for: CGPoint(x: rect.midX, y: rect.minY + 1)),
+            let last = manager.textLayoutFragment(for: CGPoint(x: rect.midX, y: rect.maxY - 1)),
+            first.state == .layoutAvailable, last.state == .layoutAvailable,
+            manager.offset(from: start, to: first.rangeInElement.endLocation) <= selection.location,
+            manager.offset(from: start, to: last.rangeInElement.location) >= NSMaxRange(selection),
+            let top = DraftPaneLayout.readingTop(
+                visible: rect, first: first.layoutFragmentFrame, last: last.layoutFragmentFrame)
+        else { return }
+        scroll(NSPoint(x: visible.minX, y: top + textContainerOrigin.y))
+    }
+}

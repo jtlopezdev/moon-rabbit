@@ -26,7 +26,7 @@ extension TerminalWindowTests {
             try inspectTestQuestion(in: split, draft: draft, editing: false)
         }
         try await presentTestResult(in: split, draft: draft)
-        for suffix in ["16-18", "27", "16-18"] {
+        for suffix in ["16-17", "27", "16-17", "16-18", "27", "16-18"] {
             try await checkWrappedAssertion(suffix, in: split, draft: draft)
             try await verifyPastedBytes(bytes, at: split.bytes)
         }
@@ -69,6 +69,7 @@ extension TerminalWindowTests {
         let id = draft.excerpt.id
         let answer =
             "testDenied failed.\r\nExpected 403, received 401\r\n(\(id):16-18). 9 tests ran\r\n(\(id):27)."
+            + "\r\n(\(id):16-17)."
         let screen = "\u{1b}[2J\u{1b}[14;1H\(answer)\u{1b}[22;1HFollow-up> "
         try await split.recipient.presentUpdate(screen)
         try #require(split.window.firstResponder === pane)
@@ -91,6 +92,10 @@ extension TerminalWindowTests {
         let saved = (draft.excerpt.text as NSString).substring(with: address.range)
         try #require(text.accessibilitySelectedText() == saved)
         try assertVisibleGlyphs(address.range, in: text)
+        if suffix == "16-17" {
+            #expect(!saved.contains("expected 403"))
+            _ = try visibleText(LongDraft.suite.lines[17], in: text)
+        }
         _ = try visibleText("Expected 403, received 401", in: pane)
         _ = try visibleText(token, in: pane)
         try split.fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: text)
