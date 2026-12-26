@@ -114,12 +114,7 @@ extension PrismSession {
 
     func connectView() {
         terminal.fileSession = self
-        terminal.findDocument = { [weak self] in
-            guard let self, !isClosed else { return nil }
-            return PrismFindDocument(
-                rows: machine.textRows(), first: machine.historyCount - machine.scrolledBack,
-                height: machine.rows)
-        }
+        terminal.findSource = { [weak self] in self?.findSource() }
         terminal.canCopy = { [weak self] in self?.isClosed == false }
         terminal.onResize = { [weak self] in self?.resize(columns: $0, rows: $1) }
         terminal.onScroll = { [weak self] in self?.scroll(by: $0) }

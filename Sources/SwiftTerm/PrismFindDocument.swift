@@ -9,10 +9,14 @@ struct PrismFindDocument {
     typealias Row = (text: String, unused: Int, joined: Bool, startsWide: Bool)
     private let first: Int
     private let height: Int
+    private let rows: [Row]
+    let alternate: Bool
     private let text: String
     private let offsets: [(logical: Int, physical: Int, end: Int)]
 
-    init(rows: [Row], first: Int, height: Int) {
+    init(rows: [Row], first: Int, height: Int, alternate: Bool = false) {
+        self.rows = rows
+        self.alternate = alternate
         self.first = first
         self.height = height
         var value = ""
@@ -38,6 +42,11 @@ struct PrismFindDocument {
         }
         text = value
         offsets = starts
+    }
+
+    func viewport(scroll: Int = 0) -> ArraySlice<Row> {
+        let start = first - scroll
+        return rows[start..<(start + height)]
     }
 
     struct Hit: Equatable {

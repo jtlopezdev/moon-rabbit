@@ -75,7 +75,7 @@ extension TerminalWindowTests {
         let prefix = literal ? "C " : "C"
         view.show(
             [prismLine(prefix), prismLine("A")], cursor: nil, joins: [false, true])
-        view.findDocument = {
+        view.useFindDocument {
             PrismFindDocument(
                 rows: [(prefix, literal ? 0 : 1, false, false), ("A", 1, true, false)],
                 first: 0, height: 2)
@@ -116,7 +116,7 @@ extension TerminalWindowTests {
         let text = "one one"
         view.show([prismLine(text)], cursor: nil)
         var history = ["longer than the occurrence"]
-        view.findDocument = {
+        view.useFindDocument {
             PrismFindDocument(
                 rows: (history + [text]).map { ($0, 0, false, false) }, first: history.count,
                 height: 1)
@@ -174,7 +174,7 @@ extension TerminalWindowTests {
         window.contentView = view
         try #require(window.makeFirstResponder(view))
         view.show([prismLine("one TWO one")], cursor: nil)
-        view.findDocument = {
+        view.useFindDocument {
             PrismFindDocument(rows: [("one TWO one", 0, false, false)], first: 0, height: 1)
         }
         view.onInput = { _ in Issue.record("Find reached the child") }

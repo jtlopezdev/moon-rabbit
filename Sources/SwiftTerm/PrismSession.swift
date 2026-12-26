@@ -14,7 +14,7 @@ import enum SwiftTerm.LocalProcessError
 @MainActor
 final class PrismSession: TerminalSession {
     let terminal: PrismTerminalView
-    // Find, hit testing and reading use the last presented value.
+    // Hit testing and reading use the last presented value. Find samples intake.
     private(set) var machine: LiveSession
     private nonisolated let live: Mutex<PrismState>
     private(set) var outputDrainTimedOut = false
@@ -137,15 +137,15 @@ extension PrismSession {
 
     func render(viewportMoved: Bool = false) {
         guard !isClosed else { return }
+        present(live.withLock { $0.frame() }, viewportMoved: viewportMoved)
+    }
+
+    private func present(_ frame: PrismFrame, viewportMoved: Bool) {
         if viewportMoved { terminal.selectedReferenceWatch = nil }
-        let revision: UInt64
-        (machine, revision) = live.withLock { state in
-            state.revision &+= 1
-            return (state.machine, state.revision)
-        }
+        machine = frame.machine
         terminal.show(
             machine.viewport().map { $0.map(PrismViewCell.init) }, cursor: machine.cursor,
-            joins: machine.viewportJoins, revision: revision)
+            joins: machine.viewportJoins, revision: frame.revision)
     }
 
     func scroll(by lines: Int, wheel: (column: Int, row: Int)? = nil) {
@@ -170,6 +170,26 @@ extension PrismSession {
     func clearScrollback() {
         live.withLock { $0.machine.clearHistory() }
         render(viewportMoved: true)
+    }
+}
+
+extension PrismSession {
+    func sampleForFind() -> (LiveSession, UInt64) {
+        live.withLock { ($0.machine, $0.mutation) }
+    }
+
+    func commitFind(_ sampled: UInt64, scroll: Int, retrying: Bool)
+        -> TerminalFindAdmission?
+    {
+        guard !isClosed else { return nil }
+        let displayed = terminal.displayedRevision
+        let (decision, frame) = live.withLock {
+            $0.acceptFind(sampled, scroll: scroll, retrying: retrying, displayed: displayed)
+        }
+        guard let frame else { return decision }
+        // Do not resample. A later PTY read owns its own pending draw.
+        present(frame, viewportMoved: scroll != 0)
+        return terminal.displayedRevision == frame.revision && !isClosed ? decision : nil
     }
 }
 
@@ -211,37 +231,19 @@ extension LiveSize {
     }
 }
 
+typealias PrismFrame = (machine: LiveSession, revision: UInt64)
+
 /// Every input, resize and output step has one linearization point. No call
 /// to AppKit, waiting for space or submission to the PTY inside this lock.
-private struct PrismState {
-    var machine: LiveSession
+struct PrismState {
+    // Paints also advance revision. Search needs to distinguish a fresh
+    // paint of the same value from any mutation, even a nonprinting byte.
+    private(set) var mutation: UInt64 = 0
+    var machine: LiveSession {
+        didSet { mutation &+= 1 }
+    }
     var writer: PrismWriter?
     var revision: UInt64 = 0
-
-    mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
-        if let bracketed, bracketed != machine.bracketedPaste { return false }
-        guard !idleOnly || machine.scrolledBack == 0 else { return false }
-        let bytes = input.encoded(application: machine.applicationCursor)
-        guard machine.phase == .running, let writer else { return false }
-        guard writer.admit(bytes, idleOnly: idleOnly) else { return false }
-        _ = machine.input(bytes)
-        return true
-    }
-
-    mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
-        revision &+= 1
-        var rang = false
-        return machine.receive(bytes).compactMap { effect in
-            if case .reply(let bytes) = effect {
-                return writer?.admit(bytes) == true ? nil : .event(.refused)
-            }
-            if case .bell = effect {
-                guard !rang else { return nil }
-                rang = true
-            }
-            return PrismRecord(effect, origin: origin)
-        }
-    }
 }
 
 typealias PrismEffect = LiveEffect

@@ -8,7 +8,7 @@ import AppKit
 @MainActor
 final class PrismFind {
     private let bar: TerminalFindControls
-    private var hit: PrismFindDocument.Hit?
+    private var position: PrismFindPosition?
 
     init(view: PrismTerminalView) {
         bar = TerminalFindControls(log: view.copyActivity?.runtime)
@@ -32,7 +32,7 @@ final class PrismFind {
         }
     }
 
-    private func present(in view: PrismTerminalView) {
+    private func install(in view: PrismTerminalView) {
         if bar.superview == nil {
             bar.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(bar)
@@ -42,11 +42,15 @@ final class PrismFind {
                 bar.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor),
             ])
         }
+        bar.isHidden = false
+    }
+
+    private func present(in view: PrismTerminalView) {
         if bar.isHidden || view.window?.firstResponder === view {
             bar.searchText =
                 view.selectedPlainText ?? view.findPasteboard.string(forType: .string) ?? ""
         }
-        bar.isHidden = false
+        install(in: view)
         bar.focusSearchField()
         if !bar.searchText.isEmpty { select(in: view, forward: true, after: nil) }
     }
@@ -74,33 +78,48 @@ final class PrismFind {
         if bar.superview == nil || bar.isHidden {
             let query = view.findPasteboard.string(forType: .string) ?? ""
             if !query.utf8.elementsEqual(bar.searchText.utf8) {
-                hit = nil
+                position = nil
                 bar.searchText = query
             }
         }
         guard !bar.searchText.isEmpty else { return present(in: view) }
-        let current = hit?.selection == view.selectedRange() ? hit?.occurrence : nil
+        let current = position?.hit.selection == view.selectedRange() ? position : nil
         select(in: view, forward: forward, after: current)
     }
 
-    private func select(in view: PrismTerminalView, forward: Bool, after: NSRange?) {
-        hit = nil
-        guard let document = view.findDocument() else { return }
-        do {
-            hit = try document.find(
-                bar.searchText, settings: bar.settings, forward: forward, after: after)
-        } catch {
-            clear(in: view, feedback: .message("Invalid regular expression"))
+    private func select(in view: PrismTerminalView, forward: Bool, after: PrismFindPosition?) {
+        let request = PrismFindRequest(
+            text: bar.searchText, settings: bar.settings, forward: forward, previous: after)
+        position = nil
+        for retrying in [false, true] {
+            guard let source = view.findSource() else { return }
+            let result = request.search(in: source.document())
+            let admission = source.commit(result.scroll, retrying)
+            if admission == .retry { continue }
+            if admission == .apply { return show(result, in: view) }
+            if admission == .busy {
+                install(in: view)
+                clear(in: view, feedback: .changed)
+            }
             return
         }
-        guard let hit else {
+    }
+
+    private func show(_ result: PrismFindResult, in view: PrismTerminalView) {
+        switch result {
+        case .found(let match):
+            let range = match.hit.selection
+            guard NSMaxRange(range) <= view.string.utf16.count else {
+                return clear(in: view, feedback: .changed)
+            }
+            position = match
+            view.setSelectedRange(range)
+            bar.showFeedback(.clear)
+        case .missing:
             clear(in: view, feedback: bar.searchText.isEmpty ? .clear : .notFound)
-            return
+        case .invalid:
+            clear(in: view, feedback: .message("Invalid regular expression"))
         }
-        if hit.scroll != 0 { view.onScroll?(hit.scroll) }
-        guard NSMaxRange(hit.selection) <= view.string.utf16.count else { return }
-        view.setSelectedRange(hit.selection)
-        bar.showFeedback(.clear)
     }
 
     private func clear(in view: PrismTerminalView, feedback: TerminalFindFeedback) {

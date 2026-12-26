@@ -21,7 +21,7 @@ final class PrismTerminalView: NSTextView {
     weak var fileSession: PrismSession?
     var findPasteboard = NSPasteboard(name: .find)
     private lazy var liveFind = PrismFind(view: self)
-    var findDocument: () -> PrismFindDocument? = { nil }
+    var findSource: () -> PrismFindSource? = { nil }
     private(set) var joins = [Bool]()
     private(set) var displayedRevision: UInt64?
     weak var selectedReferenceWatch: PrismSelectedReference?
