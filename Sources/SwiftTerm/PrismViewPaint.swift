@@ -164,10 +164,29 @@ struct PrismViewPaint {
     private func measured(_ glyph: PrismViewCell) -> NSAttributedString {
         var attributes = attributes(for: glyph)
         let text = glyph.displayText
+        if glyph.width == 1 { fitSymbol(text, attributes: &attributes) }
         let sample = NSAttributedString(string: text, attributes: attributes)
         let advance = CGFloat(glyph.width) * cell.width
         attributes[.kern] = advance - sample.size().width
         return NSAttributedString(string: text, attributes: attributes)
+    }
+
+    // TextKit may measure a single-cell symbol (e.g. ⏺) as text, then
+    // substitute a wider color glyph at draw time. Fit that same fallback
+    // before measuring. Leave explicit variants and the source bytes alone.
+    private func fitSymbol(_ text: String, attributes: inout [NSAttributedString.Key: Any]) {
+        guard text.unicodeScalars.count == 1, text.unicodeScalars.first?.properties.isEmoji == true,
+            let face = attributes[.font] as? NSFont
+        else { return }
+        let fallback = CTFontCreateForString(
+            face, text as CFString, CFRange(location: 0, length: text.utf16.count))
+        guard CTFontGetSymbolicTraits(fallback).contains(.traitColorGlyphs) else { return }
+        let width = (text as NSString).size(withAttributes: [.font: fallback]).width
+        guard width > cell.width else { return }
+        let size = CTFontGetSize(fallback) * cell.width / width
+        let fitted = CTFontCreateCopyWithAttributes(fallback, size, nil, nil)
+        attributes[.font] = fitted
+        attributes[.baselineOffset] = (face.capHeight - CTFontGetCapHeight(fitted)) / 2
     }
 
     private func attributes(for glyph: PrismViewCell) -> [NSAttributedString.Key: Any] {
