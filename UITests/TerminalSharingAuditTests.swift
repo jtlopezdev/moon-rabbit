@@ -6,6 +6,49 @@ import XCTest
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
+    func testAskFromKeptTextPreservesSearchAndTheNextKey() throws {
+        let (app, board) = try launchEngineFixture()
+        let before = board.changeCount
+        app.typeText("after")
+        app.typeKey("k", modifierFlags: [.command, .shift])
+        let kept = app.windows["Kept Visible Text"]
+        XCTAssertTrue(kept.waitForExistence(timeout: 5))
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("314159")
+        app.typeKey(.return, modifierFlags: [])
+        app.typeKey("a", modifierFlags: [.command, .shift])
+        let draft = app.windows.containing(.textView, identifier: "Shared selection").element
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.textViews["Shared selection"].value as? String, "314159")
+        app.typeText("Why?")
+        XCTAssertEqual(draft.textFields["Question for agent"].value as? String, "Why?")
+        XCTAssertEqual(board.changeCount, before)
+        try audit(app)
+        app.typeKey(.escape, modifierFlags: [])
+        try returnFromKeptText(in: app, draft: draft, kept: kept, board: board)
+    }
+
+    @MainActor
+    private func returnFromKeptText(
+        in app: XCUIApplication, draft: XCUIElement, kept: XCUIElement, board: NSPasteboard
+    ) throws {
+        let original = draft.buttons["Show in Kept Text"]
+        XCTAssertTrue(original.isHittable)
+        original.click()
+        XCTAssertEqual(kept.searchFields["Find in kept text"].value as? String, "314159")
+        let text = try XCTUnwrap(kept.textViews["Kept visible text"].value as? String)
+        XCTAssertTrue(text.contains("review target 314159"))
+        app.typeKey("c", modifierFlags: .command)
+        XCTAssertEqual(board.string(forType: .string), "314159")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(kept.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(draft.exists)
+        app.typeText(" reader\n")
+        expectTerminalOutput("fixture received after reader", in: app)
+        try expectReplies(["after reader"], in: draft.textViews["Terminal"])
+    }
+
+    @MainActor
     func testSharedSelectionQuestionCopyAndReveal() throws {
         let (app, board) = try launchEngineFixture()
         let before = board.changeCount

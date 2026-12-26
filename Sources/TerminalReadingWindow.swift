@@ -7,6 +7,7 @@ import AppKit
 @MainActor
 final class TerminalReadingWindow: NSWindow {
     let reading: TerminalReading
+    let origin: TerminalKeptOrigin?
 
     @discardableResult
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
@@ -15,8 +16,9 @@ final class TerminalReadingWindow: NSWindow {
         return true
     }
 
-    init(_ reading: TerminalReading) {
+    init(_ reading: TerminalReading, origin: TerminalKeptOrigin? = nil) {
         self.reading = reading
+        self.origin = origin
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 740, height: 440),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
@@ -45,8 +47,10 @@ final class TerminalReadingWindow: NSWindow {
 
     convenience init(
         text: String, log: TerminalRuntimeLog, pasteboard: NSPasteboard = .general,
-        title: String = "Kept Visible Text"
+        title: String = "Kept Visible Text", origin: TerminalKeptOrigin? = nil
     ) {
-        self.init(TerminalReading(.kept(text, title: title), log: log, pasteboard: pasteboard))
+        self.init(
+            TerminalReading(.kept(text, title: title), log: log, pasteboard: pasteboard),
+            origin: origin)
     }
 }

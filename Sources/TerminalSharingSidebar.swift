@@ -22,14 +22,25 @@ extension TerminalWindow {
         dockBesideTerminal(reader)
     }
 
-    private func dockBesideTerminal(_ reader: TerminalReading) {
+    var canDockKeptQuestion: Bool {
+        let pairing = (windowController as? TerminalWindowController)?.draftPairing
+        return sharingSidebar != nil || pairing?.recipient?.isCurrent == true
+            || sidebarGeometry != nil
+    }
+
+    private var sidebarGeometry: SharingWindowGeometry? {
         let geometry = SharingWindowGeometry(
             frame: frame, minimumSize: minSize,
             chromeHeight: frame.height - contentLayoutRect.height,
             available: styleMask.contains(.fullScreen) ? nil : screen?.visibleFrame)
         guard geometry.expanded.width >= geometry.minimum.width,
-            geometry.expanded.height >= geometry.minimum.height, let contentView
-        else {
+            geometry.expanded.height >= geometry.minimum.height
+        else { return nil }
+        return geometry
+    }
+
+    private func dockBesideTerminal(_ reader: TerminalReading) {
+        guard let geometry = sidebarGeometry, let contentView else {
             reader.owner?.detach(reader, activate: true)
             return
         }

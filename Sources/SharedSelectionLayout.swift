@@ -54,7 +54,7 @@ extension TerminalSelectionSharing {
         let find = icon(
             "magnifyingglass", label: "Find text or a reference", action: #selector(toggleFind))
         let source = icon(
-            "arrow.up.forward.square", label: "Show in Terminal", action: #selector(reveal))
+            "arrow.up.forward.square", label: sourceTitle, action: #selector(reveal))
         let close = icon("xmark", label: "Close Shared Selection", action: #selector(closeDraft))
         let wrap = reader.makeWrapButton()
         wrapButton = wrap

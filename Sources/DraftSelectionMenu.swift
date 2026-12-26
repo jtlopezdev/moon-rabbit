@@ -25,7 +25,7 @@ extension TerminalSelectionSharing: NSMenuDelegate {
         guard reader != nil else { return }
         let copy = add("Copy Reference", to: menu, action: #selector(copyReference))
         copy.toolTip = reference.title
-        add("Show in Terminal", to: menu, action: #selector(reveal))
+        add(sourceTitle, to: menu, action: #selector(reveal))
         add("Find text or a reference", to: menu, action: #selector(toggleFind))
         let wrap = add("Wrap lines", to: menu, action: #selector(toggleWrap))
         wrap.keyEquivalent = "l"

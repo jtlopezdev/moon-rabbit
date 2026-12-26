@@ -59,8 +59,9 @@ extension TerminalApplicationDelegate {
 
     func validateSharingCommand(_ item: NSMenuItem) -> Bool? {
         switch item.action {
-        case #selector(shareSelection(_:)), #selector(askAboutSelection(_:)),
-            #selector(revealEvidence(_:)):
+        case #selector(askAboutSelection(_:)):
+            return keptQuestionSource != nil || readingSource?.session.selectionIsActive == true
+        case #selector(shareSelection(_:)), #selector(revealEvidence(_:)):
             return readingSource?.session.selectionIsActive == true
         case #selector(insertSharedSelection(_:)):
             return canInsertShare(item)
@@ -70,7 +71,10 @@ extension TerminalApplicationDelegate {
     }
 
     @objc func shareSelection(_ sender: NSMenuItem) { shareSelection(ask: false) }
-    @objc func askAboutSelection(_ sender: NSMenuItem) { shareSelection(ask: true) }
+    @objc func askAboutSelection(_ sender: NSMenuItem) {
+        if windowSelection().key is TerminalReadingWindow { return askFromKeptText() }
+        shareSelection(ask: true)
+    }
 
     private func shareSelection(ask: Bool) {
         guard let activity = copyActivity, let source = readingSource,
@@ -80,17 +84,18 @@ extension TerminalApplicationDelegate {
         // Copy joins separate selections with a newline. Numbering that result
         // would make lines from different runs appear consecutive.
         if let view = source.session.view as? NSTextView, view.selectedRanges.count > 1 {
-            return explainSharingFailure(
-                "Select One Passage",
-                "Select one continuous passage for each draft. To copy separate selections, use Copy.",
-                in: source.window)
+            return explainSeparatePassages(in: source.window)
         }
         let capture = source.session.captureReading(.selection, byteLimit: 1_048_576)
         guard case .retained(let text) = capture else {
             return explainReadingFailure(
                 capture, scope: .selection, in: source.window, sharing: true)
         }
-        let reader = makeSharedReading(text, pane: pane, activity: activity)
+        let evidence = (pane.session as? any TerminalEvidenceSource)?.selectionEvidence()
+        let reader = makeSharedReading(text, activity: activity) {
+            [weak self, id = pane.notificationID] in
+            self?.showOriginal(id, evidence: evidence) == true
+        }
         readers.present(reader, beside: source.window as? TerminalWindow)
         if ask {
             reader.sharing?.question.selectText(nil)
@@ -99,17 +104,13 @@ extension TerminalApplicationDelegate {
         }
     }
 
-    private func makeSharedReading(
-        _ text: String, pane: TerminalPane, activity: TerminalCopyActivity
-    )
-        -> TerminalReading
-    {
-        let evidence = (pane.session as? any TerminalEvidenceSource)?.selectionEvidence()
+    func makeSharedReading(
+        _ text: String, activity: TerminalCopyActivity, sourceTitle: String = "Show in Terminal",
+        showSource: @escaping () -> Bool
+    ) -> TerminalReading {
         let sharing = TerminalSelectionSharing(
             excerpt: SharedExcerpt(id: nextShareID(), text: text),
-            showSource: { [weak self, id = pane.notificationID] in
-                self?.showOriginal(id, evidence: evidence) == true
-            },
+            sourceTitle: sourceTitle, showSource: showSource,
             copy: { [board = activity.pasteboard] prompt in
                 board.clearContents()
                 return board.setString(prompt, forType: .string)
@@ -154,6 +155,15 @@ extension TerminalApplicationDelegate {
             "Couldn’t Reveal Evidence",
             "Select a reference such as MR7A31BFC0:2-4. Keep its draft open.",
             in: source.window)
+    }
+
+    func explainSeparatePassages(in window: NSWindow, keptGaps: Bool = false) {
+        let advice =
+            keptGaps
+            ? "Keep one continuous passage before asking a question."
+            : "Select one continuous passage for each draft."
+        explainSharingFailure(
+            "Select One Passage", advice + " To copy separate selections, use Copy.", in: window)
     }
 
     func explainSharingFailure(_ title: String, _ reason: String, in window: NSWindow) {

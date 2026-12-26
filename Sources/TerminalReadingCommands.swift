@@ -71,25 +71,30 @@ extension TerminalApplicationDelegate {
 
     private func keep(_ scope: TerminalReadingScope) {
         guard let activity = copyActivity else { return }
-        let result: (NSWindow, TerminalReadingCapture)? = activity.runtime.measure(scope.action) {
-            guard let source = readingSource else { return (nil, .staleTarget) }
-            let value = source.session.captureReading(scope, byteLimit: 1_048_576)
-            return ((source.window, value), value.outcome(for: scope))
-        }
-        guard let (window, capture) = result else { return }
-        present(capture, scope: scope, from: window, activity: activity)
+        let result: (NSWindow, TerminalReadingCapture, TerminalKeptOrigin)? = activity.runtime
+            .measure(scope.action) {
+                guard let source = readingSource else { return (nil, .staleTarget) }
+                let origin = TerminalKeptOrigin(
+                    terminal: source.window as? TerminalWindow,
+                    continuous: scope == .viewport
+                        || (source.session.view as? NSTextView)?.selectedRanges.count == 1)
+                let value = source.session.captureReading(scope, byteLimit: 1_048_576)
+                return ((source.window, value, origin), value.outcome(for: scope))
+            }
+        guard let (window, capture, origin) = result else { return }
+        present(capture, scope: scope, from: window, origin: origin, activity: activity)
     }
 
     private func present(
         _ capture: TerminalReadingCapture, scope: TerminalReadingScope, from window: NSWindow,
-        activity: TerminalCopyActivity
+        origin: TerminalKeptOrigin, activity: TerminalCopyActivity
     ) {
         switch capture {
         case .retained(let text):
             readers.present(
                 TerminalReadingWindow(
                     text: text, log: activity.runtime, pasteboard: activity.pasteboard,
-                    title: scope.title))
+                    title: scope.title, origin: origin))
         case .empty, .unavailable, .exceedsLimit:
             explainReadingFailure(capture, scope: scope, in: window)
         }

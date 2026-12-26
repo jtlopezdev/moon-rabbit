@@ -35,7 +35,7 @@ extension TerminalWindowTests {
         try await finishUploadCommand(in: split)
     }
 
-    private func submitUpload(
+    func submitUpload(
         _ draft: TerminalSelectionSharing, in split: SharingSplit, bytes: inout Data
     ) async throws {
         let pane = split.recipient.terminal
@@ -53,7 +53,7 @@ extension TerminalWindowTests {
         try await verifyPastedBytes(bytes, at: split.bytes)
     }
 
-    private func verifyVisiblePrompt(_ draft: TerminalSelectionSharing) throws {
+    func verifyVisiblePrompt(_ draft: TerminalSelectionSharing) throws {
         let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
         try #require(!text.isHiddenOrHasHiddenAncestor)
         try #require(text.string.utf8.elementsEqual(draft.prompt.utf8))

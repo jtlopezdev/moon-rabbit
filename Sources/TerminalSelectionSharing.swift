@@ -24,12 +24,16 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     let disclosure = SharedPromptPreview()
     let actions = SharedDraftActions()
     let privacy = Style.label("This draft uses your question and selected output.")
+    let sourceTitle: String
     private let showSource: () -> Bool
     private let copyText: (String) -> Bool
 
-    init(excerpt: SharedExcerpt, showSource: @escaping () -> Bool, copy: @escaping (String) -> Bool)
-    {
+    init(
+        excerpt: SharedExcerpt, sourceTitle: String = "Show in Terminal",
+        showSource: @escaping () -> Bool, copy: @escaping (String) -> Bool
+    ) {
         self.excerpt = excerpt
+        self.sourceTitle = sourceTitle
         self.showSource = showSource
         copyText = copy
         super.init()
