@@ -19,9 +19,8 @@ final class CodexRequest {
         socket = try CodexSocket(endpoint)
         self.cancellation = cancellation
         let info = ["name": "moon-rabbit", "version": "1"]
-        let options = ["optOutNotificationMethods": Self.excludedNotifications]
         let _: Welcome = try call(
-            "initialize", ["clientInfo": info, "capabilities": options])
+            "initialize", ["clientInfo": info, "capabilities": Self.readOnlyCapabilities])
         try socket.send(Data(#"{"method":"initialized","params":{}}"#.utf8))
     }
 

@@ -5,7 +5,11 @@
 // schema. This connection only makes bounded read requests. Unexpected
 // messages close it without delivering anything to a reading.
 extension CodexRequest {
-    static let excludedNotifications = [
+    static var readOnlyCapabilities: [String: [String]] {
+        ["optOutNotificationMethods": excludedNotifications]
+    }
+
+    private static let excludedNotifications = [
         "account/gatewayOAuth/changed",
         "account/login/completed",
         "account/rateLimits/updated",

@@ -17,7 +17,12 @@ enum CodexStub {
         def serve(q):
             kind, p = q["method"], q.get("params", {})
             if kind == "initialize":
-                assert "item/started" in p["capabilities"]["optOutNotificationMethods"]
+                assert set(p["capabilities"]) == {"optOutNotificationMethods"}
+                excluded = p["capabilities"]["optOutNotificationMethods"]
+                assert len(excluded) == len(set(excluded)) == 88
+                assert {"item/started", "item/completed", "item/agentMessage/delta",
+                        "item/commandExecution/outputDelta", "turn/started", "turn/completed",
+                        "thread/closed", "thread/name/updated", "account/updated"} <= set(excluded)
                 return {"userAgent":"fake"}
             record(kind + " " + p.get("turnId",""))
             if kind == "thread/loaded/list":

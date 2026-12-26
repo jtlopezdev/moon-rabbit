@@ -10,6 +10,55 @@ All checks below use disposable synthetic inputs on Apple silicon, macOS 27.3.1 
 
 The [opt-in pairing](shared-context.md#check-a-command-result) lives in Experimental. It is separate from the earlier [three-turn test-only attachment](#reopen-three-repeated-turns-in-a-paired-test-window). Tests use the ordinary AppKit controls with a real zsh and two PTYs. A local test probe observes the receiving writer, ignoring complete cursor reports. It compares every other packet, checks both sides of Return and counts changes to a private pasteboard. Use a fresh synthetic project. Never attach to an existing conversation or inspect the user’s transcript.
 
+### Recreate the retry project
+
+For an offline comparison, start with the [recorded investigations](fixtures/reviewed-codex.json) and [native replays](../Tests/TerminalCodexReplayTests.swift). No agent, credentials or project setup are required. A live comparison needs an installed Codex CLI and an account approved for real requests. Keep it in a disposable directory. Existing Codex settings, history and tools still apply.
+
+Run this in a fresh Experimental shell on macOS. It writes two small Python files into a new temporary folder. It prints the command for entering that folder. It never launches Codex.
+
+```sh
+python3 -B - <<'PY'
+from pathlib import Path
+from tempfile import mkdtemp
+
+project = Path(mkdtemp(prefix="mrturn.", dir="/private/tmp")) / "suite"
+(project / "service").mkdir(parents=True)
+(project / "tests").mkdir()
+(project / "service/retry.py").write_text("""def next_delay(remaining, server_wait=None):
+    if remaining < 1:
+        return None
+    delay = 7
+    return min(45, delay)
+""")
+(project / "tests/test_retry.py").write_text("""import unittest
+from service.retry import next_delay
+
+
+class RetryPolicy(unittest.TestCase):
+    def test_default(self):
+        self.assertEqual(next_delay(2), 7)
+
+    def test_rate_limit(self):
+        self.assertEqual(next_delay(2, 25), 25)
+
+    def test_exhausted(self):
+        self.assertIsNone(next_delay(0, 30))
+
+    def test_cap(self):
+        self.assertLessEqual(next_delay(2, 60), 45)
+""")
+print("cd", project)
+PY
+```
+
+1. Use the printed `cd` command. Choose **Window → Pair with Codex…**. Confirm the folder and the limit on turn reads. In the working shell run `printf '%s\n' PRIVATE-BEFORE 'Retry-After: 25' 'The upload retried after 7 seconds.' PRIVATE-AFTER`. Select just the two middle lines.
+2. Follow [the workload](#live-responses-across-reruns). For the ordinary questions use the text between `Question` and the next blank line in `paired → ordinary-questions → turns` in [the fixture](fixtures/reviewed-codex.json). Moon Rabbit supplies the remaining text. Reuse the draft for questions 1–4. Insert exactly once each time and press Return separately.
+3. For the fix, edit only the last line of `service/retry.py` to read `    return min(45, server_wait if server_wait is not None else delay)`. Restore the original last line for the regression. Between the second and third review, enter “Please say only INTERVAL. No tools or commands.” directly in Codex. Give it no grant.
+4. After the recap, apply the fix again. Run `python3 -B -m unittest discover -s tests` in the working pane and leave `echo pending-` unsubmitted. Check in reading order, then Done and `z`. Reopen the earlier failure. If the answer quoted only the status, use ⌘F on `AssertionError: 7 != 25`. Choose **Ask** on just that row for question 5.
+5. Score the exact command, line, what the quote establishes, visible context, extra input and clipboard separately. Traceback paths and durations can vary. Keep the two failed runs distinct even if both are byte-identical. Close the disposable session after the trial.
+
+The recipe was checked locally with Python 3.15.2. Four successive runs exited 1, 0, 1, 0. After replacing only the temporary path, the failures matched both saved tracebacks and the passes matched the two local checks. The captured sizes were 565 and 102 bytes respectively.
+
 ### Live responses across reruns
 
 **Workload.** Use stock Codex CLI 0.179.0 with a new thread in a disposable directory. The signed-in trials used read-only mode with approvals set to never and optional integrations disabled. The test harness waited on turn headers for measurement. The shipping experiment has no reply watcher. Use a 720 × 482 point outer window and a 40-column TUI. Put private markers on either side of the two selected lines. The only selected text is `Retry-After: 25` followed by `The upload retried after 7 seconds.`
@@ -95,6 +144,8 @@ The first combined run timed out waiting for one turn ID. Six isolated repetitio
 **Search and sheet audit.** Two Xcode runs stopped before starting tests while the system required local Automation Mode authentication. On the next run, a random folder name had a five-pixel gap between glyphs in a single word. The screenshot measured 4.94∶1 in that line and contained 63 apparent words against 62 expected. The controlled project now uses “Upload Retry Service Integration Tests” in the test runner’s temporary folder. Create it exclusively. Exercise real spaces and wrapping. Preserve the exact folder comparison, all words and the unrounded 4.5∶1 limit.
 
 With an active Find editor, XCTest also reported the [temporary parent mismatch](#audit-an-edited-question). Check the field, its owner, value, actions and feedback during entry. Then click the displayed command and run the complete audit while that same query and “No matches” remain visible. Search the first and second rows, close Find and recheck the full tree. The extended native XCUI case passed in 34.107 s, then three consecutive runs of 34.178, 34.117 and 34.132 s. The measured minima were 11.67∶1 for the title and 6.33∶1 for the body. This audit used a scripted local peer.
+
+**Connection settings and coverage.** The run at `0d18e1b` completed all 43 Debug batches. Its coverage check then refused a missing file, `CodexOptOut.swift`. Xcode omitted the file containing only a stored list. Assemble the capabilities beside that list and have the scripted peer require the opt-out, 88 distinct entries and the specific item, command, turn, thread and account exclusions. In a temporary empty home, run `codex app-server generate-json-schema --out DIR` with and without `--experimental`. Both `ServerNotification.json` files from 0.179.0 contained exactly the same 88 method names as the app. No missing or additional names. The two native replays and wrong-peer checks passed together, with full coverage of the opt-out file. Repeat the schema comparison when testing another CLI version.
 
 ### Cost of the opt-in session
 
