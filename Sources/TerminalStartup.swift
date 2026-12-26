@@ -52,6 +52,9 @@ extension MoonRabbit {
             startupSession($0, copyActivity: activity)
         }
         delegate.copyActivity = activity
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            delegate.codexInstallation = auditCodex
+        #endif
         #if !MOON_RABBIT_EXPERIMENTAL
             delegate.updater = TerminalUpdater(
                 feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
@@ -76,6 +79,19 @@ extension MoonRabbit {
 }
 
 #if MOON_RABBIT_ACCESSIBILITY_TESTS
+    private var auditFolder: String? {
+        ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_CODEX_FOLDER"]
+    }
+
+    /// Accessibility fixtures may only pair with their disposable test peer.
+    private func auditCodex() -> CodexInstallation? {
+        guard let folder = auditFolder else { return nil }
+        return CodexInstallation(
+            executable: URL(fileURLWithPath: "/usr/bin/python3"),
+            arguments: ["-B", "-I", folder + "/peer.py"],
+            environment: ["HOME": folder, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"])
+    }
+
     @MainActor
     var auditClipboard: NSPasteboard? {
         ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_CLIPBOARD"].map {
@@ -91,7 +107,7 @@ func startupLaunchPlan() -> ShellLaunchPlan {
             ?? accessibilityShellScript
         return ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
-            directory: FileManager.default.temporaryDirectory.path)
+            directory: auditFolder ?? FileManager.default.temporaryDirectory.path)
     #else
         return LoginAccount.launchPlan()
     #endif

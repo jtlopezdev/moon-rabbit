@@ -114,7 +114,7 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    func auditQuestionThroughEscape(in app: XCUIApplication) throws {
+    func auditQuestionThroughEscape(in app: XCUIApplication, expected: String = "Why?") throws {
         // A plain AppKit text field also reports a transient parent mismatch
         // while the shared editor is attached. Check the field in its owning
         // window now, then audit the full tree with the same draft still open.
@@ -122,10 +122,10 @@ extension TerminalAccessibilityAuditTests {
         let fields = draft.textFields.matching(identifier: "Question for agent")
         XCTAssertEqual(fields.count, 1)
         XCTAssertTrue(fields.element.isHittable)
-        XCTAssertEqual(fields.element.value as? String, "Why?")
+        XCTAssertEqual(fields.element.value as? String, expected)
         try audit(app, for: .all.subtracting(.parentChild))
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertEqual(fields.element.value as? String, "Why?")
+        XCTAssertEqual(fields.element.value as? String, expected)
         try audit(app)
     }
 

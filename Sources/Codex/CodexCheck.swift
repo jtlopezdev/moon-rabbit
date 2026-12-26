@@ -82,11 +82,12 @@ extension CodexVisit {
         search = Style.row(controls, height: 32)
         search.isHidden = true
         let menu = menuButton()
-        let next = CodexActionButton(title: "Next", target: self, action: #selector(self.next))
+        let next = CodexActionButton(title: "Next", target: self, action: #selector(self.next(_:)))
         next.controlSize = .small
         next.toolTip = "Check the next quoted line"
         next.isHidden = !hasNext
-        let done = CodexActionButton(title: "Done", target: self, action: #selector(self.done))
+        let done = CodexActionButton(
+            title: "Done", target: self, action: #selector(self.finish(_:)))
         done.controlSize = .small
         done.toolTip = "Return to the invoking pane (Escape)"
         let row = Style.row([menu, NSView(), next, done], height: 36)

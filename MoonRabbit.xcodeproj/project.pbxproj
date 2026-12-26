@@ -30,6 +30,7 @@
 		};
 		100000000000000000000023 /* Tests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (100000000000000000000028);
 			path = Tests;
 			sourceTree = "<group>";
 		};
@@ -50,6 +51,11 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (SheetTextContrast.swift);
 			target = 100000000000000000000042;
+		};
+		100000000000000000000028 /* Controlled Codex peer in MoonRabbitUITests */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (Support/CodexStub.swift);
+			target = 100000000000000000000043;
 		};
 
 		100000000000000000000030 /* Application source phase */ = {

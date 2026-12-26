@@ -69,6 +69,7 @@ final class CodexPairFixture {
         let text = textValues(in: sheet).joined()
         try #require(text.contains(home.path))
         try #require(text.contains("128 KiB per turn"))
+        try #require(text.contains("before confirming it matches"))
         try #require(trace.isEmpty && controller.terminalPanes.count == 1)
         let accept = try #require(alertButton("Open and Pair", in: sheet))
         accept.performClick(nil)

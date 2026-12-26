@@ -56,6 +56,25 @@ struct CodexResultTests {
     }
 
     @Test
+    func frozenResultsRequireTheSameExecutionAndLiteralSpelling() throws {
+        let accent = "cafe\u{301}"
+        let task = variant(command, ["command": "café", "aggregatedOutput": "café"])
+        let answer = variant(final, ["text": "café"])
+        let frozen = try result([message, task, answer])
+        #expect(frozen == (try result([message, task, answer])))
+        let items: [Item] = [
+            ["id": "new"], ["command": accent], ["aggregatedOutput": accent],
+            ["status": "failed", "exitCode": 1],
+        ]
+        for change in items {
+            let changed = try result([message, variant(task, change), answer])
+            #expect(frozen != changed)
+        }
+        let changed = try result([message, task, variant(answer, ["text": accent])])
+        #expect(frozen != changed)
+    }
+
+    @Test
     func onlyCompleteLocalCommandsWithConsistentExitAndLiteralOutputCanBeRead() throws {
         for changed: Item in [
             ["type": "agentMessage"], ["type": "fileChange", "phase": "commentary"],

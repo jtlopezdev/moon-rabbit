@@ -29,7 +29,7 @@ extension TerminalDraftPanel {
             let session = target.pane?.session as? any TerminalSharedInsertion
         else { return }
         let draft = sharing.snapshot
-        guard draft.fitsForInsertion else { return reject(.tooLarge) }
+        if let issue = draft.sizeIssue { return reject(issue) }
         (window as? TerminalWindow)?.watchTabSelection()
         guard target.isCurrent else {
             sidebar.pairing?.refresh()

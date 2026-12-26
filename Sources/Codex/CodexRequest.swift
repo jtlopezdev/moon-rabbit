@@ -99,10 +99,11 @@ final class CodexRequest {
             "threadId": grant.binding.thread, "turnId": grant.turn, "limit": 4,
         ]
         for _ in 0..<8 {
+            guard remaining > 0 else { throw CodexIssue.limit }
             let (page, count): (CodexPage, Int) = try response(
                 "thread/items/list", params, budget: min(remaining, 65_536))
             remaining -= count
-            guard (1...4).contains(page.data.count) else { throw CodexIssue.mismatch }
+            try validate(page, for: grant, first: entries.isEmpty)
             entries.append(contentsOf: page.data)
             guard let cursor = page.nextCursor else {
                 return try CodexResult(grant: grant, entries: entries)
@@ -113,6 +114,13 @@ final class CodexRequest {
             params["cursor"] = cursor
         }
         throw CodexIssue.limit
+    }
+
+    private func validate(_ page: CodexPage, for grant: CodexGrant, first: Bool) throws {
+        // Stop before the next request if this page already rules out the candidate.
+        guard (1...4).contains(page.data.count), page.data.allSatisfy({ $0.turnId == grant.turn }),
+            !first || page.data.first?.item.matches(grant.approved) == true
+        else { throw CodexIssue.mismatch }
     }
 }
 

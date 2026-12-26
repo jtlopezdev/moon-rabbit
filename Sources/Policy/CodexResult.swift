@@ -8,12 +8,25 @@ struct CodexExecution: Equatable, Sendable {
     let command: String
     let exit: Int
     let output: String
+
+    // Reopening a frozen result must preserve literal text and UTF-16 row
+    // positions. String equality accepts canonically equivalent spellings.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item && lhs.exit == rhs.exit
+            && lhs.command.utf8.elementsEqual(rhs.command.utf8)
+            && lhs.output.utf8.elementsEqual(rhs.output.utf8)
+    }
 }
 
 struct CodexResult: Equatable, Sendable {
     let grant: CodexGrant
     let answer: String
     let executions: [CodexExecution]
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.grant == rhs.grant && lhs.answer.utf8.elementsEqual(rhs.answer.utf8)
+            && lhs.executions == rhs.executions
+    }
 
     init(grant: CodexGrant, entries: [CodexPage.Entry]) throws {
         try Self.checkIdentity(grant, entries)

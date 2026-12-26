@@ -41,6 +41,15 @@ Separately, try a four-line reading with an empty last line. Use its ID followed
 2. Use ⌘F, type `R17 FAIL` and press Return. Verify VoiceOver follows the selected words in the reading. Use **Edit → Ask About Selection…**. Check that focus goes to **Question for agent** in the original tab. Review **Exact prompt**. It should include `R17 FAIL` alone as line 1. Check that `before`, `after`, the unselected part of the line and the unfinished command are absent.
 3. Use **Show in Kept Text**. In a split, find it in the selected-line menu. Check the search field and selected words. Copy if using a disposable clipboard. Close the reader, return to the terminal and type `z`. Verify that the command now ends in `pending-z`. Cancel it with Control-C. Nothing should have been pasted or submitted from the draft.
 
+#### Inspect a command and ask about only one row
+
+Use an unsplit Experimental tab with a disposable project and a test account approved for real Codex requests. The [rerun workload](shared-context-verification.md#live-responses-across-reruns) describes the input. The [foreground audit](../UITests/TerminalCodexAuditTests.swift) uses a scripted peer and checks controls without evaluating speech.
+
+1. Choose **Window → Pair with Codex…**. Listen for the folder, what a turn read can contain and both buttons. Cancel. Verify there is still one usable shell. Repeat and accept.
+2. Review the draft, listen for the destination and Space instructions, then insert. Verify the unsubmitted text against **Last paste**, then return to Codex. Only a separate Return in Codex should submit. Repeat in the same draft and ask for the recap.
+3. Leave `echo pending-` in the left pane. Use **⌥⌘A** and Space. Verify VoiceOver speaks the matching run, exit, line and selected failure. Tab to **Source** and then **Next**. Listen for the passing result and the earlier failure in order. Verify **Next** leaves the tab order at the last location. Open **Source** and inspect the command and exit status. Dismiss the menu before using Escape to leave Check.
+4. Use **Done** and type `z`. Verify only the unfinished command changed. Reopen Check, select just the mismatch and activate **Ask About Selection**. Read **Shared selection** and **Exact prompt**. The assertion above the mismatch must be absent. Check that dictation or editing cannot insert until you review the new draft.
+
 ### Record results
 
 For a failed or blocked task, record the last successful action, the actual VoiceOver speech or caption, and where focus ended up. Include the input method and VoiceOver settings when they affect the result. A screenshot of the caption panel can help reproduce an announcement issue. For changes to Braille output, repeat the affected tasks with the Braille panel or a refreshable display and record the device used. [Selecting text with VoiceOver](https://support.apple.com/guide/voiceover/select-text-mchlp2741/mac)

@@ -177,7 +177,7 @@ extension SharedPromptPreview {
         guard !showingQueued, !scroll.isHidden, let draft = reader?.sharing?.snapshot else {
             return
         }
-        let prefix = SharedExcerpt.questionPrefix(draft.question) + draft.runPrefix
+        let prefix = draft.prefix
         text.textStorage?.replaceCharacters(
             in: NSRange(location: 0, length: prefixLength), with: prefix)
         prefixLength = prefix.utf16.count
@@ -187,8 +187,7 @@ extension SharedPromptPreview {
 extension SharedPromptPreview {
     private func display(_ draft: SharedDraft) {
         text.string = draft.prompt
-        prefixLength =
-            SharedExcerpt.questionPrefix(draft.question).utf16.count + draft.runPrefix.utf16.count
+        prefixLength = draft.prefix.utf16.count
         text.scrollToBeginningOfDocument(nil)
     }
 

@@ -37,6 +37,18 @@ struct CodexQuoteTests {
     }
 
     @Test
+    func aDelimitedResultLabelStillRequiresOneWholeAuthorizedRunName() {
+        let labels = ["Run 3 failure —", "Run 3 return —"]
+        let records = read([claim(labels[0], "Error"), claim(labels[1], "return 0")])
+        #expect(records.map(\.source) == ["Run 3", "Run 3"])
+        #expect(records.map(\.text) == ["Error", "return 0"])
+        for other in ["Run 4", "Run 3 or Run 2", "Run 31", "Run 3 —", "Run 3 failure"] {
+            #expect(read([claim(other + " failure —", "Error")]).isEmpty)
+        }
+        #expect(read([claim("Run 1 return", "Error"), claim("Run 2 or —", "OK")]).isEmpty)
+    }
+
+    @Test
     func missingOrAmbiguousSourceNamesDoNotGrantAuthority() {
         for heading in [
             "", "run 2", "run1", "Run 21", "Run 1 (2)", "Run 1 (Run 3)", "Run 3 ()",
@@ -92,18 +104,33 @@ struct CodexQuoteTests {
     func aQuoteOfTheApprovedInputNeedsItsExactAddressAndTheAnsweringTurn() {
         let selection = SharedExcerpt(id: "MRABCDEF12", text: "AssertionError: 7 != 25\nOK")
         let row = "AssertionError: 7 != 25"
-        func source(_ name: String, _ text: String, _ suffix: String) -> String? {
-            CodexQuote.citations(
-                in: claim(name, text) + " " + suffix, authorized: names, withoutCommands: selection
-            ).first?.source
+        func matches(_ name: String, _ text: String, _ suffix: String) -> [Int] {
+            let quote = CodexQuote.citations(
+                in: claim(name, text) + " " + suffix, authorized: names, input: selection
+            ).first
+            return quote?.inputRows(in: selection.text).map(\.number) ?? []
         }
-        #expect(source("Run 3", row, "(MRABCDEF12:1)") == "Your lines")
-        #expect(source("Run 3", "OK", "[MRABCDEF12:2]") == "Your lines")
-        #expect(source("Run 1", row, "[MRABCDEF12:1]") == "Run 1")
-        #expect(source("Run 3", "OK", "[MRABCDEF12:1]") == "Run 3")
-        for suffix in ["", "MRABCDEF12", "MRABCDEF12:1-2", "MR00000000:1", "MRABCDEF12:2"] {
-            #expect(source("Run 3", row, suffix) == "Run 3")
+        #expect(matches("Run 3", row, "(MRABCDEF12:1)") == [1])
+        #expect(matches("Run 3", "OK", "[MRABCDEF12:2]") == [2])
+        #expect(matches("Run 3", "OK", "[MRABCDEF12:1-2]") == [2])
+        #expect(matches("Run 1", row, "[MRABCDEF12:1]").isEmpty)
+        #expect(matches("Run 3", "OK", "[MRABCDEF12:1]").isEmpty)
+        #expect(matches("Run 3", " OK", "[MRABCDEF12:2]").isEmpty)
+        #expect(matches("Your lines", "OK", "") == [2])
+        for suffix in ["", "MRABCDEF12", "MRABCDEF12:1-3", "MR00000000:1", "MRABCDEF12:2"] {
+            #expect(matches("Run 3", row, suffix).isEmpty)
         }
         #expect(read([claim("Run 3", row) + " MRABCDEF12:1"]).first?.source == "Run 3")
+    }
+
+    @Test
+    func exactCitationsCanDistinguishTwoIdenticalRowsButARangeCanStillBeAmbiguous() {
+        let excerpt = SharedExcerpt(id: "MRABCDEF12", text: "OK\nOther\nOK")
+        let ok = claim("Run 3", "OK")
+        let claims = ["1", "3", "3", "1-3"].map { ok + " [MRABCDEF12:\($0)]" }
+        let quotes = CodexQuote.citations(
+            in: claims.joined(separator: "\n"), authorized: names, input: excerpt)
+        #expect(quotes.map { $0.inputRows(in: excerpt.text).map(\.number) } == [[1], [3], [1, 3]])
+        #expect(quotes.allSatisfy { $0.source == "Run 3" })
     }
 }

@@ -11,6 +11,7 @@ final class TerminalAskButton: NSButton {
     private weak var application: TerminalApplicationDelegate?
     private var citation: TerminalCitation?
     private var pressing = false
+    private var held: (view: NSTextView, ranges: [NSValue])?
 
     init(_ application: TerminalApplicationDelegate) {
         self.application = application
@@ -71,9 +72,12 @@ final class TerminalAskButton: NSButton {
     // AppKit may run a nested loop between press and release. Never change
     // the action under the pointer if the selection or reading disappears.
     override func mouseDown(with event: NSEvent) {
+        guard !pressing, let terminal else { return }
+        held = (terminal, terminal.selectedRanges)
         pressing = true
         super.mouseDown(with: event)
         pressing = false
+        held = nil
         refresh()
     }
 
@@ -95,6 +99,9 @@ final class TerminalAskButton: NSButton {
             application.readingSource?.session.view === terminal
                 || application.checkedQuestionSource?.selectedView === terminal
         else { return false }
+        if let held, held.view !== terminal || held.ranges != terminal.selectedRanges {
+            return false
+        }
         guard let citation else {
             application.askAboutSelection(NSMenuItem())
             return true

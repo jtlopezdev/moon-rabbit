@@ -5,13 +5,25 @@ import Foundation
 
 /// Source labels direct navigation only within the supplied review. They do
 /// not identify a pairing, confer access or name a terminal session.
-struct CodexQuote: Hashable, Sendable {
+struct CodexQuote: Sendable {
     static let selection = "Your lines"
     let source: String
     let text: String
+    private let citedInput: ClosedRange<Int>?
+
+    init(source: String, text: String, citedInput: ClosedRange<Int>? = nil) {
+        self.source = source
+        self.text = text
+        self.citedInput = citedInput
+    }
+
+    private var identity: Data {
+        let span = citedInput.map { "\($0.lowerBound)-\($0.upperBound)" } ?? ""
+        return Data((source + "\n" + span + "\n" + text).utf8)
+    }
 
     static func citations(
-        in answer: String, authorized names: [String], withoutCommands excerpt: SharedExcerpt? = nil
+        in answer: String, authorized names: [String], input: SharedExcerpt? = nil
     ) -> [Self] {
         let labels = names + [selection]
         var seen = Set<Data>()
@@ -23,9 +35,8 @@ struct CodexQuote: Hashable, Sendable {
                 (1...1024).contains(quote.text.utf8.count),
                 !quote.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { continue }
-            let cited = quote.directed(to: excerpt, answering: names.last, suffix: parts[2])
-            guard seen.insert(Data((cited.source + "\n" + cited.text).utf8)).inserted
-            else { continue }
+            let cited = quote.addressed(in: input, answering: names.last, suffix: parts[2])
+            guard seen.insert(cited.identity).inserted else { continue }
             result.append(cited)
             if result.count == 16 { return result }
         }
@@ -48,23 +59,39 @@ struct CodexQuote: Hashable, Sendable {
         return Self(source: name, text: parts[1])
     }
 
-    // An answer with no commands can explicitly quote the approved input
-    // under its own turn name. Require the exact printed single-line address
-    // and literal text. A bare run name or an earlier turn cannot redirect it.
-    private func directed(to excerpt: SharedExcerpt?, answering name: String?, suffix: String)
+    // A reply can cite both the approved input and command output under
+    // its own heading. Retain both candidates until the whole turn is read.
+    private func addressed(in input: SharedExcerpt?, answering name: String?, suffix: String)
         -> Self
     {
-        guard let excerpt, source == name,
-            let cited = excerpt.resolve(SharedCitation.proseToken(suffix)),
-            let lines = cited.lines, lines.lowerBound == lines.upperBound,
-            let range = Range(cited.range, in: excerpt.text),
-            excerpt.text[range].utf8.elementsEqual(text.utf8)
+        guard let input, source == name,
+            let lines = input.resolve(SharedCitation.proseToken(suffix))?.lines
         else { return self }
-        return Self(source: Self.selection, text: text)
+        return Self(source: source, text: text, citedInput: lines)
+    }
+
+    func inputRows(in input: String) -> [CodexRow] {
+        if source == Self.selection { return occurrences(in: input) }
+        guard let citedInput else { return [] }
+        return occurrences(in: input).filter { row in
+            citedInput.contains(row.number)
+                && (input as NSString).substring(with: row.range).utf8.elementsEqual(text.utf8)
+        }
     }
 
     private static func source(for prefix: String, in names: [String]) -> String? {
-        var heading = prefix.trimmingCharacters(in: CharacterSet(charactersIn: " -*:\t—"))
+        let label = prefix.trimmingCharacters(in: .whitespaces)
+        // A foreground response used these two labels in place of parentheses.
+        // Strip them only at the delimiter. Do not infer a command from either word.
+        for suffix in [" failure —", " return —"] where label.hasSuffix(suffix) {
+            let name = label.dropLast(suffix.count)
+            return names.first { name.utf8.elementsEqual($0.utf8) }
+        }
+        return qualifiedSource(label, in: names)
+    }
+
+    private static func qualifiedSource(_ label: String, in names: [String]) -> String? {
+        var heading = label.trimmingCharacters(in: CharacterSet(charactersIn: " -*:\t—"))
         // A real reply used “Run 1 (failure)” and “Run 1 (return)”.
         // Ignore one descriptive word, never a number or another run name.
         if heading.hasSuffix(")"), let start = heading.range(of: " (") {

@@ -71,6 +71,14 @@ Press **⌘W** with focus inside the draft to close it and retire its local refe
 
 Direct insertion requires a focused pane at the live viewport, a foreground process group separate from the launching shell and bracketed paste. Moon Rabbit checks the recipient again at insertion, applies the normal paste safety checks and sends no extra Return. It declines while an earlier write is queued or in progress. The complete paste must fit the 1 MiB input queue, including numbering and delimiters. A job can change after the write, and a running program controls how it interprets input. Verify the destination, especially inside a multiplexer or remote session. A declined insertion never falls back to the clipboard or an ordinary paste.
 
+#### Inspect the commands in a Codex reply
+
+In an unsplit **Experimental** tab, use **Window → Pair with Codex…** to open a new Codex pane. Moon Rabbit looks for `codex` in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in that order. The [live trial](shared-context-verification.md#resolve-the-two-command-quotes-and-keep-the-input-separate) used version 0.179.0.
+
+Read the folder and permissions on the sheet. The new TUI uses a private local server and your Codex account. It starts in read-only mode. Review and submission check turn identifiers. **Check** can read a whole candidate turn, including other messages and tool output, before confirming a match. A checked paste can be at most 16 KiB with framing. The pairing keeps up to 16 receipts and reads up to 128 KiB of item pages per requested turn. **Disconnect Drafts** ends access. The client keeps running until you close it. Pairing an existing pane for ordinary pastes never enables these reads.
+
+Ask, review, insert and press Return in Codex. For a rerun, edit the question in the same draft. Choose **Check** beside **Last paste** or focus it with **⌥⌘A** and press Space. Use **Next** for the next quoted line, the source menu for a named run or command, and **Done** or Escape to return. For a new question, select part of the command output and use **Ask**. Check **Exact prompt** before sharing. See the [access rules and limits](shared-context.md#check-a-command-result) and [native regression checks](shared-context-verification.md#native-regression-checks).
+
 See the [design decisions](shared-context.md), [verification log](shared-context-verification.md) and [implementation handoff](shared-context-handoff.md) for ownership, test evidence and next steps.
 
 #### Inspect the experiment
@@ -269,7 +277,7 @@ Keep visible integration tests for application shortcuts, menus, sheets, key-win
 
 The accessibility check runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, use `bash scripts/check --accessibility-only` or choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
 
-On macOS 27.3, XCTest flagged high-contrast text even in a standalone `NSAlert` sheet. For Rename Tab, local file confirmation, Nothing Copied and Copy Activity, [the sheet audit](../UITests/TerminalAccessibilityFixture.swift) can verify a reported static label against its rendered pixels. The expected text must match exactly one label inside the sheet at the reported frame. Other macOS versions use the standard audit for these labels.
+On macOS 27.3, XCTest flagged high-contrast text even in a standalone `NSAlert` sheet. For Rename Tab, local file confirmation, Nothing Copied, Copy Activity and the Codex consent sheet, [the sheet audit](../UITests/TerminalAccessibilityFixture.swift) can verify a reported static label against its rendered pixels. The expected text must match exactly one label inside the sheet at the reported frame. Other macOS versions use the standard audit for these labels.
 
 Both test targets compile the same [contrast measurement](../UITests/SheetTextContrast.swift). The [synthetic bitmap tests](../Tests/SheetTextContrastTests.swift) run with Swift Testing in MoonRabbitTests. The UI audits supply screenshots from the running app.
 

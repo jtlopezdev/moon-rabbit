@@ -28,6 +28,7 @@ enum CodexStub {
                 files = sorted(Path().glob("turn-*"), reverse=True)
                 seq = [dict(id=f.name, status="completed", itemsView="notLoaded", items=[])
                        for f in files]
+                if seq and Path("working").exists(): seq[0]["status"] = "inProgress"
             elif kind == "thread/items/list":
                 n = p["turnId"]
                 assert p["threadId"] == "thread"
@@ -80,7 +81,9 @@ enum CodexStub {
                         reply = dict(id=req["id"], error=dict(code=-32600, message=detail))
                     data = json.dumps(reply).encode()
                     n = len(data)
-                    length = bytes([n]) if n < 126 else b"\x7e" + n.to_bytes(2, "big")
+                    if n < 126: length = bytes([n])
+                    elif n < 65536: length = b"\x7e" + n.to_bytes(2, "big")
+                    else: length = b"\x7f" + n.to_bytes(8, "big")
                     sock.sendall(b"\x81" + length + data)
 
         def client():

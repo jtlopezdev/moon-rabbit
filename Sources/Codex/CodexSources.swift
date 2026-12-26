@@ -20,6 +20,7 @@ extension CodexVisit {
         picker.toolTip = displayed?.menuName ?? "Choose a reviewed source"
         picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         guard let menu = picker.menu else { return picker }
+        sourceMenu = menu
         if let passage = displayed, passage.command != nil {
             add("Command and exit status", to: menu, action: .details(passage))
             menu.addItem(.separator())
@@ -38,7 +39,9 @@ extension CodexVisit {
     }
 
     @objc private func choose(_ item: NSMenuItem) {
-        guard isCurrent, let action = item.representedObject as? CodexDestination else { return }
+        guard isCurrent, let sourceMenu, item.menu === sourceMenu,
+            let action = item.representedObject as? CodexDestination
+        else { return }
         switch action {
         case .passage(let passage): open(passage)
         case .source(let grant): browse(grant)

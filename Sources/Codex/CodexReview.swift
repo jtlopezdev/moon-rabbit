@@ -32,10 +32,9 @@ final class CodexReview {
 
     func prepare(_ draft: SharedDraft) async throws -> String? {
         guard isCurrent, draft.run == nextRun else { throw CodexIssue.changed }
-        guard pending == nil else { throw CodexIssue.unfinished }
-        guard receipts.count < 16, draft.pasteByteCount <= 16_384 else {
-            throw CodexIssue.limit
-        }
+        guard pending == nil else { throw capture == nil ? CodexIssue.unsubmitted : .unfinished }
+        guard receipts.count < 16 else { throw CodexIssue.full }
+        guard draft.fitsForInsertion else { throw CodexIssue.limit }
         return try await history.previous(allowing: loaded)
     }
 
@@ -46,6 +45,7 @@ final class CodexReview {
         receipts.append(receipt)
         pending = receipt
         source.disclosure.refreshDestination()
+        source.updateSizeWarning()
         session.afterDraft = { [weak self, weak receipt] submitted in
             guard let self, let receipt, pending === receipt else { return }
             guard submitted, isCurrent else { return endCapture() }

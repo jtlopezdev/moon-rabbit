@@ -67,7 +67,7 @@ final class CodexPairCommand: NSObject, NSMenuItemValidation {
 
         Codex uses your account, history and tools. It starts in read-only mode. You decide what to paste and press Return in Codex.
 
-        Moon Rabbit checks turn IDs at review and submission. Check can read entire matching turns for that draft, including replies, commands and other output (up to 128 KiB per turn). Disconnect Drafts ends access.
+        Moon Rabbit checks turn IDs at review and submission. Check can read a whole turn before confirming it matches this draft, including replies, commands and other output (up to 128 KiB per turn). Disconnect Drafts ends access.
         """
     }
 

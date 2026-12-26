@@ -17,6 +17,7 @@ final class CodexVisit: NSObject {
     private(set) var index = 0
     private var loading: Task<Void, Never>?
     var reader: TerminalReading?
+    weak var sourceMenu: NSMenu?
     var search = NSStackView()
     var displayed: CodexPassage?
     var choices: [CodexPassage] = []
@@ -49,7 +50,7 @@ final class CodexVisit: NSObject {
         load(grant) { visit, result in
             visit.quotes = CodexQuote.citations(
                 in: result.answer, authorized: visit.grants.map(\.name),
-                withoutCommands: result.executions.isEmpty ? visit.receipt.source?.excerpt : nil)
+                input: visit.receipt.source?.excerpt)
             visit.locate()
         }
     }
@@ -95,31 +96,30 @@ final class CodexVisit: NSObject {
             return message("No exact quote. Choose a source to read.")
         }
         let quote = quotes[index]
-        if quote.source == CodexQuote.selection { return locateSelection(quote) }
+        let input = quote.inputRows(in: selection).map {
+            CodexPassage(selection: selection, row: $0)
+        }
+        if quote.source == CodexQuote.selection { return reveal(input) }
         guard let grant = grants.first(where: { $0.name == quote.source }) else { return }
         load(grant) { visit, result in
-            guard !result.executions.isEmpty else {
+            guard !result.executions.isEmpty || !input.isEmpty else {
                 return visit.message("\(grant.name) recorded no commands. Choose a source to read.")
             }
             do {
                 let matches = try result.matches(quote)
                 visit.reveal(
-                    matches.map {
-                        CodexPassage(result: result, command: $0.command, row: $0.row)
-                    })
+                    input
+                        + matches.map {
+                            CodexPassage(result: result, command: $0.command, row: $0.row)
+                        })
             } catch {
                 visit.message(CodexIssue.limit.message)
             }
         }
     }
 
-    private func locateSelection(_ quote: CodexQuote) {
-        let matches = quote.occurrences(in: selection)
-        guard matches.count <= 16 else { return message(CodexIssue.limit.message) }
-        reveal(matches.map { CodexPassage(selection: selection, row: $0) })
-    }
-
     private func reveal(_ matches: [CodexPassage]) {
+        guard matches.count <= 16 else { return message(CodexIssue.limit.message) }
         if let only = matches.first, matches.count == 1 { return open(only) }
         if matches.isEmpty { return message("No matching line. Choose a source to read.") }
         message("More than one match. Choose a source.", choices: matches)
@@ -150,8 +150,8 @@ final class CodexVisit: NSObject {
         display(passage.output, as: passage.title)
     }
 
-    @objc func next() {
-        guard isCurrent, hasNext else { return }
+    @objc func next(_ sender: NSButton) {
+        guard isCurrent, hasNext, let reader, sender.isDescendant(of: reader.view) else { return }
         index += 1
         choices = []
         locate()
@@ -165,7 +165,12 @@ extension CodexVisit {
         if loading != nil { done() }
     }
 
-    @objc func done() {
+    @objc func finish(_ sender: NSButton) {
+        guard let reader, sender.isDescendant(of: reader.view) else { return }
+        done()
+    }
+
+    func done() {
         guard let panel, panel.visit === self else { return }
         panel.finishCheck()
         _ = restoreFocus()

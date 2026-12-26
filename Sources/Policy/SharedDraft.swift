@@ -9,7 +9,6 @@ struct SharedDraft {
     let excerpt: SharedExcerpt
     let question: String
     let revision: UInt64
-
     let run: Int?
 
     init(excerpt: SharedExcerpt, question: String, revision: UInt64, run: Int? = nil) {
@@ -19,22 +18,21 @@ struct SharedDraft {
         self.run = run
     }
 
-    var runPrefix: String {
-        guard let run else { return "" }
-        return
-            "Run \(run). For each result, start a line with its run name and quote one exact output line in backticks.\n"
-    }
+    var prefix: String { excerpt.prefix(question: question, run: run) }
+    var prompt: String { excerpt.prompt(question: question, run: run) }
 
-    var prompt: String { excerpt.prompt(question: question, runPrefix: runPrefix) }
-
-    /// Count the exact paste without numbering the frozen text again on
-    /// each edit. Admission still checks the actual bytes and control modes.
+    /// Avoid renumbering the frozen text on each edit. Admission still checks the actual bytes.
     var pasteByteCount: Int {
-        SharedExcerpt.questionPrefix(question).utf8.count + excerpt.evidenceByteCount
-            + runPrefix.utf8.count + TerminalPastePolicy.framingBytes
+        prefix.utf8.count + excerpt.numberedByteCount + TerminalPastePolicy.framingBytes
     }
 
-    var fitsForInsertion: Bool { pasteByteCount <= TerminalPastePolicy.inputByteLimit }
+    var sizeIssue: DraftInsertionIssue? {
+        let bytes = pasteByteCount
+        if run != nil && bytes > 16_384 { return .overCheckLimit }
+        return bytes > TerminalPastePolicy.inputByteLimit ? .tooLarge : nil
+    }
+
+    var fitsForInsertion: Bool { sizeIssue == nil }
 
     func matches(question: String, revision: UInt64) -> Bool {
         self.revision == revision && self.question.utf8.elementsEqual(question.utf8)
@@ -42,7 +40,8 @@ struct SharedDraft {
 }
 
 enum DraftInsertionIssue: Error, Equatable {
-    case disconnected, history, unbracketed, busy, unfocused, composing, tooLarge, unsafe
+    case disconnected, history, unbracketed, busy, unfocused, composing, tooLarge, overCheckLimit,
+        unsafe
 
     var shortMessage: String {
         switch self {
@@ -53,6 +52,7 @@ enum DraftInsertionIssue: Error, Equatable {
         case .unfocused: "Review again"
         case .composing: "Finish typing"
         case .tooLarge: "Over 1 MiB"
+        case .overCheckLimit: "Over 16 KiB"
         case .unsafe: "Unsafe paste"
         }
     }
@@ -66,6 +66,7 @@ enum DraftInsertionIssue: Error, Equatable {
         case .unfocused: "Focus the receiving pane and review again."
         case .composing: "Finish composing in the receiving pane."
         case .tooLarge: "Over 1 MiB. Shorten or Ask with fewer lines."
+        case .overCheckLimit: "Over 16 KiB for Check. Shorten or use Copy."
         case .unsafe: "Can’t paste this text safely."
         }
     }

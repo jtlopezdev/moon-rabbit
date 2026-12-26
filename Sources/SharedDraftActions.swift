@@ -14,11 +14,13 @@ extension TerminalSelectionSharing {
     }
 
     func updateSizeWarning(afterEdit: Bool = false) {
-        let fits = snapshot.fitsForInsertion
-        actions.update(fits: fits, inspecting: disclosure.showingQueued)
-        if !fits {
-            reader?.reportSharingStatus(DraftInsertionIssue.tooLarge.message)
-        } else if afterEdit {
+        let issue = snapshot.sizeIssue
+        actions.update(issue: issue, inspecting: disclosure.showingQueued)
+        if let issue {
+            reader?.reportSharingStatus(issue.message)
+        } else if afterEdit
+            || reader?.status.stringValue == DraftInsertionIssue.overCheckLimit.message
+        {
             reader?.reportSharingStatus("")
         }
     }
@@ -34,19 +36,20 @@ final class SharedDraftActions: NSObject {
     private weak var review: SharingButton?
     private weak var reviewSurface: NSBox?
 
-    func update(fits: Bool, inspecting: Bool) {
+    func update(issue: DraftInsertionIssue?, inspecting: Bool) {
         let title = inspecting ? "Copy Current" : "Copy for Agent"
         if copy.title != title {
             copy.title = title
             copy.attributedTitle = titleForButton(
                 copy, color: destination == nil ? Style.onAccent : Style.accent)
         }
-        review?.isEnabled = fits && !inspecting
+        let enabled = issue == nil && !inspecting
+        review?.isEnabled = enabled
         let hint =
             inspecting
             ? "Show the current prompt first" : "Review without pasting (Return in the question)"
-        review?.toolTip = fits ? hint : DraftInsertionIssue.tooLarge.message
-        reviewSurface?.fillColor = fits && !inspecting ? Style.accent : Style.muted
+        review?.toolTip = issue?.message ?? hint
+        reviewSurface?.fillColor = enabled ? Style.accent : Style.muted
     }
 
     func makeRow(_ draft: TerminalSelectionSharing) -> NSStackView {

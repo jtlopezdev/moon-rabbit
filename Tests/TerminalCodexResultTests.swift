@@ -20,7 +20,7 @@ extension TerminalWindowTests {
         let failure = "AssertionError: 7 != 25"
         try pair.reply(
             1, run.executions,
-            "Run 1 (return) \u{60}\(statement)\u{60}\nRun 1 (failure) \u{60}\(failure)\u{60}")
+            "Run 1 return — \u{60}\(statement)\u{60}\nRun 1 failure — \u{60}\(failure)\u{60}")
         try await pair.paste(draft, "Why does it fail?")
         try #require(draft.lastQueued?.prompt.contains("Run 1.") == true)
         try await pair.submit()
