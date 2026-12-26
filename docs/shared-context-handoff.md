@@ -22,6 +22,12 @@ Read the [product thesis](shared-evidence.md) and [independent failure cases](sh
 
 **Watch one unresolved recording.** [One extra byte](shared-context-verification.md#stop-at-the-first-unexpected-byte) preceded the simulated Return on an earlier synthetic long paste. Keep `7c5a8fe`’s pre-Return assertion. Stop at any new mismatch and capture its first offset before continuing.
 
+### Let the human challenge a result
+
+Start with the [40-reply independent trial and three native screens](returned-evidence.md). For the [failing assertion comparison](returned-evidence.md#how-to-repeat-the-most-revealing-case), keep R18 live, check R17’s failure on line 24 and Ask from that line alone. Compare direct quotation and Control-T followed by Keep. Check the next key, a second unsent draft and the exact last paste. Another session needs the old text explicitly. A local address alone conveys no evidence.
+
+The **Check result** screens used a disposable implementation and one approved test producer that associated a frozen result with the exact request. Do not infer that relationship from a printed ID, PTY, run name or current draft. Only revisit it in a controlled comparison with verified association. Keep the controls stationary when switching sources. When a producer supplies a run name, test **Check R17** and a preview-visible “Name the run.” separately. In two fresh sessions a label alone was omitted and the instruction worked in both retests. Leave the general prompt unchanged.
+
 ### Ask → Check follow-ups from live Codex
 
 **[Compact retest](shared-context-research.md#compact-windows-with-real-replies).** `28ae72b` keeps the [119-character question and six-row assertion](shared-context-verification.md#check-the-expected-and-received-status-together) visible. `cd65e68` protects the [next key after a failed Command-click](shared-context-verification.md#keep-the-next-key-in-the-typing-pane). Test both fragments of a client-split range and both references in one pair. Keep a bare “line 17” inert. The active draft may belong to another run.
