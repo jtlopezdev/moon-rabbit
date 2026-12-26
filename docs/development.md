@@ -77,6 +77,8 @@ Read the folder and permissions on the sheet. The new TUI uses a private local s
 
 Ask, review, insert and press Return in Codex. For a rerun, edit the question in the same draft. Choose **Check** beside **Last paste** or focus it with **⌥⌘A** and press Space. Use **Next** for the next quoted line, the source menu for a named run or command, and **Done** or Escape to return. For a new question, select part of the command output and use **Ask**. Check **Exact prompt** before sharing. See the [access rules and limits](shared-context.md#check-a-command-result) and [native regression checks](shared-context-verification.md#native-regression-checks).
 
+When a quote shows only status, use ⌘F within the selected command. Press Return on the match to see nearby lines. For a practice run without a model, try [the two offline release decisions](shared-context-handoff.md#can-a-person-catch-the-wrong-region). They use the dedicated test app, a scripted peer and private pasteboards.
+
 See the [design decisions](shared-context.md), [verification log](shared-context-verification.md) and [implementation handoff](shared-context-handoff.md) for ownership, test evidence and next steps.
 
 #### Inspect local activity

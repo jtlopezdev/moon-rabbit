@@ -20,6 +20,8 @@
 
 ## The default experience
 
+**One app.** Use [Moon Rabbit](development.md#run-moon-rabbit) with the existing workspace, settings and updater. Keep and Ask work without any CLI installed. Local recording and Copy totals start paused. Only an explicit Resume enables them. Sharing a selection and opening a new paired Codex session are separate decisions. Neither enables recording. Leave earlier prototype preferences, workspaces and readings alone. Run the sharing regression tests through the same Release configuration with an [isolated test identity](shared-context-verification.md#verify-one-moon-rabbit).
+
 | Moment | Show | Leave alone |
 | --- | --- | --- |
 | Launch or ordinary typing | The user's terminal, full width. | No new persistent controls, setup, provider choice or background agent. |
