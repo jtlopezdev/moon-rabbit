@@ -12,7 +12,7 @@ An upload fails. You keep the output, start a second upload and begin typing a c
 
 ## Where the app fits
 
-The [ordinary terminal](using-moon-rabbit.md) and the Experimental build share the first three responsibilities. Keep, Ask and Check are Experimental.
+Keep, Ask and Check belong in the [same terminal](using-moon-rabbit.md#ask-about-output-and-check-a-reply). Opening a shell requires no agent, account or pairing.
 
 | Need | Already aligned | Next decision |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ Prism's strongest contribution here is that we can [replay the same output with 
 ## Investment order
 
 1. **Make the first selection trustworthy.** Close the [resize and pending-draw failures](shared-context-research.md#where-a-correct-link-can-start-with-the-wrong-text) independently. Measure how often Find succeeds while output continues, including refusals and retries. A terminal that always declines under load also fails the promise. Protect typing and scrolling with matched Release tests while no reading is open. Avoid transcript scans or reference parsing on every frame.
-2. **Challenge one passage.** [The Experimental build](shared-context-verification.md#ask-about-one-kept-assertion) reuses Ask from Keep. It keeps the rest of the page private and leaves the search in place. Compare it with copying a short quote and using the client's own transcript. Measure wrong-run mistakes, first-use effort and where the next key goes.
+2. **Challenge one passage.** [Moon Rabbit](shared-context-verification.md#ask-about-one-kept-assertion) reuses Ask from Keep. It keeps the rest of the page private and leaves the search in place. Compare it with copying a short quote and using the client's own transcript. Measure wrong-run mistakes, first-use effort and where the next key goes.
 3. **Let either side question the result.** In the [native Codex trial](returned-evidence.md), selecting one failed assertion let the person challenge the diagnosis. Reuse Ask from a kept passage. In an ordinary CLI start with an exact quote, the transcript and Keep. The [isolated Codex trial](codex-runs.md) and [several-command comparison](multiple-commands.md) tested access to the actual recorded executions. A result belongs to a specific turn. Resolve the original or report that it is unavailable. Defer a general protocol, output recording and background access.
 
 The [acceptance test](shared-context-handoff.md#recommendation-test) should include a deliberately wrong claim with a working citation. Measure the time to a **correct decision**, disclosure of unrelated text and where the next keystroke lands. Count a well-founded “I need one more line” as success. A fast answer about the wrong run fails.

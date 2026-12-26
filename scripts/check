@@ -15,7 +15,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only | --experimental-build-only] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only] [--retain-debug-build]"
 }
 
 check_bundle_identifier() {
@@ -210,7 +210,6 @@ SWIFT
            -F "$products/Debug" "${host[@]}" "$results/HostFactory.swift")
     check_log "$results/host.log" xcrun swiftc "${flags[@]}"
     check_log "$results/host-debug.log" xcrun swiftc "${flags[@]}" -D DEBUG
-    check_log "$results/host-experimental.log" xcrun swiftc "${flags[@]}" -D MOON_RABBIT_EXPERIMENTAL
     check_log "$results/host-accessibility.log" xcrun swiftc "${flags[@]}" -D MOON_RABBIT_ACCESSIBILITY_TESTS
     printf 'func misplacedView() -> PrismTerminalView? { nil }\n' > "$results/BadHost.swift"
     if xcrun swiftc "${flags[@]}" "$results/BadHost.swift" > "$results/bad-host.log" 2>&1; then
@@ -335,10 +334,9 @@ test_accessibility() {
     python3 -B scripts/check_test_results.py --timings "$selection" "$audit_results" | tee "$results/accessibility-timings"
 }
 
-check_optimized_bundle() {
-    local app="$1" name="$2" configuration="$3" prefix
-    prefix="$results/$(printf '%s' "$configuration" | tr '[:upper:]' '[:lower:]')"
-    local expected_version="${4:-}" expected_build="${5:-}"
+check_release_bundle() {
+    local app="$1" name="Moon Rabbit" prefix="$results/release"
+    local expected_version="${2:-}" expected_build="${3:-}"
     local info="$app/Contents/Info.plist" executable="$app/Contents/MacOS/$name"
     local version build icon archs macos bundle_macos
     [[ "$(plutil -extract CFBundleDisplayName raw -expect string -o - "$info")" == "$name" &&
@@ -370,7 +368,7 @@ check_optimized_bundle() {
     archs="$(xcrun lipo -archs "$executable")"
     [[ "$archs" == arm64 ]] || fail "$name must contain only arm64. Found: $archs"
     bash scripts/check-release-coverage "$executable" "$prefix-executable.log"
-    bash scripts/check-prism-linkage "$executable" "$configuration" "$prefix-prism.log"
+    bash scripts/check-prism-linkage "$executable" Release "$prefix-prism.log"
     macos="$(xcrun vtool -show-build "$executable" | awk '$1 == "minos" { print $2 }')"
     [[ "$macos" == 15.0 ]] || fail "$name must target macOS 15.0. Found: $macos"
     bundle_macos="$(plutil -extract LSMinimumSystemVersion raw -expect string -o - "$info")" ||
@@ -381,49 +379,23 @@ check_optimized_bundle() {
         fail "Missing dSYM for $name."
 }
 
-build_experimental() {
-    local app="$products/Experimental/Experimental Moon Rabbit.app"
-    local info="$app/Contents/Info.plist"
-    echo '==> Experimental build and bundle'
-    check_log "$results/experimental.log" xcodebuild "${experimental_options[@]}" \
-        -destination 'generic/platform=macOS' ARCHS=arm64 build
-    check_bundle_identifier "$info" local.moonrabbit.experimental
-    check_optimized_bundle "$app" "Experimental Moon Rabbit" Experimental
-    python3 -B - "$info" <<'PYTHON'
-import plistlib
-import sys
-
-with open(sys.argv[1], "rb") as source:
-    keys = sorted(key for key in plistlib.load(source) if key.startswith("SU"))
-if keys:
-    sys.exit(f"error: Experimental must omit Sparkle settings: {keys}")
-PYTHON
-    # Move the daily app before the testable build reuses its products directory.
-    mv "$app" "$experimental_app"
-    mv "$app.dSYM" "$experimental_app.dSYM"
-    printf 'Experimental app: %s\nExperimental symbols: %s\n' "$experimental_app" "$experimental_app.dSYM"
-}
-
-test_optimized() {
-    local configuration="$1" name="$2" identity="$3"
-    shift 3
-    local app="$products/$configuration/$name.app" prefix identifier tests=()
-    prefix="$results/$(printf '%s' "$configuration" | tr '[:upper:]' '[:lower:]')"
+test_release() {
+    local app="$products/Release/Moon Rabbit.app" prefix="$results/release" identifier tests=()
+    local identity=local.moonrabbit.optimized-tests
     local options=(
-        "$@" "$identity"
+        "$@" "MOON_RABBIT_RELEASE_BUNDLE_ID=$identity"
         -destination 'platform=macOS,arch=arm64' ONLY_ACTIVE_ARCH=YES
         -parallel-testing-enabled NO -enableCodeCoverage NO
         ENABLE_TESTABILITY=YES
         # Copy the pre-signed XCTest runtime into the test host without stripping it.
         COPY_PHASE_STRIP=NO
     )
-    echo "==> Optimized $configuration tests"
+    echo "==> Optimized Release tests"
     check_log "$prefix-test-build.log" xcodebuild "${options[@]}" build-for-testing
-    check_bundle_identifier "$app/Contents/Info.plist" "${identity#*=}"
-    bash scripts/check-release-coverage "$app/Contents/MacOS/$name" "$prefix-test-executable.log"
-    bash scripts/check-prism-linkage "$app/Contents/MacOS/$name" "$configuration" "$prefix-test-prism.log"
-    # Verify the mainline session and pane behavior in both optimized hosts.
-    cat >> "$prefix-test-selection" <<'TESTS'
+    check_bundle_identifier "$app/Contents/Info.plist" "$identity"
+    bash scripts/check-release-coverage "$app/Contents/MacOS/Moon Rabbit" "$prefix-test-executable.log"
+    bash scripts/check-prism-linkage "$app/Contents/MacOS/Moon Rabbit" Release "$prefix-test-prism.log"
+    cat > "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/prismRepliesInOrderAndDrainsFinalOutput()
 MoonRabbitTests/TerminalWindowTests/prismTTYDeliveryThroughTheFirstResponder()
 MoonRabbitTests/TerminalWindowTests/prismFindReachesHistoryAndReturnsInputToTheSameChild()
@@ -481,75 +453,6 @@ MoonRabbitTests/TerminalWindowTests/exportJoinsOnlyScreenEdgeWraps(narrowMargin:
 MoonRabbitTests/TerminalWindowTests/exportPreservesBlankRowsWithoutCursorPadding(rows:)
 MoonRabbitTests/TerminalWindowTests/exportKeepsPrintedSpacesAndMaskedColumnsAfterExit()
 MoonRabbitTests/TerminalWindowTests/exportRetainsHistoryAndLiveRowsAcrossClear()
-TESTS
-    # Unfinished AppKit animations can exhaust the host's dispatch workers
-    # and stall PTY writes. Use the same fresh hosts as the Debug selection.
-    local batch report number
-    python3 -B scripts/partition_tests.py --selection "$prefix-test-selection" "$prefix-test-batches"
-    for batch in "$prefix-test-batches"/*; do
-        number="${batch##*-}"
-        report="$results/Tests-$configuration-$number.xcresult"
-        tests=()
-        while IFS= read -r identifier; do
-            tests+=("-only-testing:$identifier")
-        done < "$batch"
-        check_log "$prefix-tests-$number.log" xcodebuild "${options[@]}" "${tests[@]}" \
-            -resultBundlePath "$report" test-without-building
-        python3 -B scripts/check_test_results.py "$batch" "$report"
-    done
-}
-
-check_release() {
-    local release_app release_info activation_probe
-    local expected_version="${MOON_RABBIT_RELEASE_VERSION:-}"
-    local expected_build="${MOON_RABBIT_RELEASE_BUILD_NUMBER:-}"
-    local update_feed="${MOON_RABBIT_UPDATE_FEED_URL:-}"
-    # Override scheme coverage for both Release builds, including SwiftPM dependencies.
-    local release_options=(
-        "${xcode_options[@]}" -scheme MoonRabbit -configuration Release
-        ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO
-    )
-    if [[ -n "$expected_version" ]]; then
-        [[ "$expected_version" =~ $version_format ]] || fail "Expected a three-part release version."
-        release_options+=("MARKETING_VERSION=$expected_version")
-    fi
-    if [[ -n "$expected_build" ]]; then
-        [[ "$expected_build" =~ ^[1-9][0-9]*$ ]] || fail "Expected a positive integer release build number."
-        release_options+=("CURRENT_PROJECT_VERSION=$expected_build")
-    fi
-    release_options+=("MOON_RABBIT_UPDATE_FEED_URL=$update_feed")
-
-    echo '==> Release build and bundle'
-    # Apply the app's architecture to SwiftPM dependencies as well.
-    check_log "$results/release.log" xcodebuild "${release_options[@]}" \
-        -destination 'generic/platform=macOS' ARCHS=arm64 build
-    release_app="$products/Release/Moon Rabbit.app"
-    release_info="$release_app/Contents/Info.plist"
-    [[ "$(plutil -extract SUFeedURL raw -expect string -o - "$release_info")" == "$update_feed" ]] ||
-        fail "The Release update feed must match the requested URL."
-    check_bundle_identifier "$release_info" io.github.jtlopezdev.moonrabbit
-    check_optimized_bundle "$release_app" "Moon Rabbit" Release \
-        "$expected_version" "$expected_build"
-
-    if [[ "$phase" != release-build-only ]]; then
-        echo '==> Release and Experimental startup'
-        check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py \
-            "$release_app" "$experimental_app"
-
-        echo '==> Release and Experimental notification activation'
-        activation_probe="$results/notification-activation"
-        check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
-            -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
-            scripts/quality/NotificationActivation.swift -o "$activation_probe"
-        check_log "$results/notification-activation.log" "$activation_probe" "$release_info" \
-            "$experimental_app/Contents/Info.plist"
-    fi
-
-    mv "$release_app" "$checked_app"
-    mv "$release_app.dSYM" "$checked_symbols"
-    [[ "$phase" != release-build-only ]] || return 0
-
-    cat > "$results/release-test-selection" <<'TESTS'
 MoonRabbitTests/AccessibilityBundleTests/appDeclaresEnglishForItsInstructions()
 MoonRabbitTests/AccessibilityBundleTests/checkAppResourcesForMediaAndWebPages()
 MoonRabbitTests/TerminalWindowTests/startupRoutesBothTerminalsToTheApplicationCopyActivity()
@@ -560,12 +463,8 @@ MoonRabbitTests/TerminalWindowTests/readingClipboardCallbackKeepsStackDepthStabl
 MoonRabbitTests/TerminalWindowTests/replacingTheReceiverReleasesItOutsideTheParserLock()
 MoonRabbitTests/TerminalWindowTests/terminalRendersStyledTextAtMinimumContrast(_:dark:)
 MoonRabbitTests/TerminalWindowTests/titleAttentionUsesTheStatusCallbackAfterPublishingTheTitle()
-TESTS
-    test_optimized Release "Moon Rabbit" MOON_RABBIT_RELEASE_BUNDLE_ID=local.moonrabbit.optimized-tests \
-        "${release_options[@]}"
-
-    cat > "$results/experimental-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalCopyActivityTests/startupSelectsTheCorrectPreferencesAndControls()
+MoonRabbitTests/TerminalCopyActivityTests/startupPausesActivityUntilTheUserResumesIt()
 MoonRabbitTests/TerminalRuntimeLogTests/onlyTheFourAllowedFieldsSurviveRelaunch()
 MoonRabbitTests/TerminalRuntimeLogTests/retainsTheLatest256OutcomesAndContinuesAfterRelaunch()
 MoonRabbitTests/TerminalRuntimeLogTests/pausingAndClearingTakeEffectInsideAnAction()
@@ -577,7 +476,7 @@ MoonRabbitTests/TerminalActivityReportTests/exportHasOnlyOrderedMeasurementsAndR
 MoonRabbitTests/TerminalWindowTests/engineActivityCopiesOnlyTheOpenedSnapshot()
 MoonRabbitTests/TerminalWindowTests/engineActivityPausesClearsAndResumesWithoutAffectingCopyTotals()
 MoonRabbitTests/TerminalWindowTests/engineActivityAcceptsEscapeAndReturnWithoutChangingStoredEvents()
-MoonRabbitTests/TerminalWindowTests/onlyTrialMenusOfferEngineActivityAndKeptText()
+MoonRabbitTests/TerminalWindowTests/activityEnablesReadingAndSharingMenus()
 MoonRabbitTests/TerminalWindowTests/prismEvidenceRevealsTheOriginalDisjointRanges()
 MoonRabbitTests/TerminalWindowTests/prismEvidenceExpiresBeforeAndAfterAnIdenticalRepaint()
 MoonRabbitTests/TerminalWindowTests/prismEvidenceStaysExpiredAfterScrollAndResizeRoundTrips()
@@ -636,7 +535,7 @@ MoonRabbitTests/TerminalWindowTests/findKeepsEveryDirectionInOrder()
 MoonRabbitTests/TerminalWindowTests/editingFindReplacesObsoleteWorkAndNavigation()
 MoonRabbitTests/TerminalWindowTests/aLaterActionOwnsTheTerminalDuringFind(_:)
 MoonRabbitTests/TerminalWindowTests/aKeyDuringOrAfterDismissingFindStaysInTheChild(dismiss:)
-MoonRabbitTests/TerminalWindowTests/prismSelectionMenuRequiresTheActiveExperimentalSelection()
+MoonRabbitTests/TerminalWindowTests/prismSelectionMenuRequiresTheActiveSelection()
 MoonRabbitTests/TerminalWindowTests/prismSelectionMenuRejectsChangedSelectionsAndPanes()
 MoonRabbitTests/TerminalWindowTests/prismSelectionMenuOnlyRevealsAnOpenReference()
 MoonRabbitTests/TerminalWindowTests/selectionMenuChecksTheSameAddressWhenOnlyTheSpinnerChanged()
@@ -800,13 +699,76 @@ MoonRabbitTests/TerminalWindowTests/copyIncludesTheFullSelectionOutsideTheViewpo
 MoonRabbitTests/TerminalWindowTests/copyFollowsPaneFocusAfterMenuValidation()
 MoonRabbitTests/TerminalWindowTests/copyRemainsAvailableAfterShellExit()
 MoonRabbitTests/TerminalWindowTests/findEditorOwnsCopyWhileSearching()
-MoonRabbitTests/TerminalWindowTests/startupRoutesBothTerminalsToTheApplicationCopyActivity()
 MoonRabbitTests/TerminalWindowTests/copyCannotBorrowAnotherDocumentAfterClose()
 MoonRabbitTests/TerminalWindowTests/copyReportsSelectionLossBetweenValidationAndDispatch()
 MoonRabbitTests/TerminalWindowTests/rejectedCopyReportsFailureWithoutRetryOrRollback()
 TESTS
-    test_optimized Experimental "Experimental Moon Rabbit" \
-        MOON_RABBIT_EXPERIMENTAL_BUNDLE_ID=local.moonrabbit.experimental-tests "${experimental_options[@]}"
+    # Unfinished AppKit animations can exhaust the host's dispatch workers
+    # and stall PTY writes. Use the same fresh hosts as the Debug selection.
+    local batch report number
+    python3 -B scripts/partition_tests.py --selection "$prefix-test-selection" "$prefix-test-batches"
+    for batch in "$prefix-test-batches"/*; do
+        number="${batch##*-}"
+        report="$results/Tests-Release-$number.xcresult"
+        tests=()
+        while IFS= read -r identifier; do
+            tests+=("-only-testing:$identifier")
+        done < "$batch"
+        check_log "$prefix-tests-$number.log" xcodebuild "${options[@]}" "${tests[@]}" \
+            -resultBundlePath "$report" test-without-building
+        python3 -B scripts/check_test_results.py "$batch" "$report"
+    done
+}
+
+check_release() {
+    local release_app release_info activation_probe
+    local expected_version="${MOON_RABBIT_RELEASE_VERSION:-}"
+    local expected_build="${MOON_RABBIT_RELEASE_BUILD_NUMBER:-}"
+    local update_feed="${MOON_RABBIT_UPDATE_FEED_URL:-}"
+    # Override scheme coverage for both Release builds, including SwiftPM dependencies.
+    local release_options=(
+        "${xcode_options[@]}" -scheme MoonRabbit -configuration Release
+        ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO
+    )
+    if [[ -n "$expected_version" ]]; then
+        [[ "$expected_version" =~ $version_format ]] || fail "Expected a three-part release version."
+        release_options+=("MARKETING_VERSION=$expected_version")
+    fi
+    if [[ -n "$expected_build" ]]; then
+        [[ "$expected_build" =~ ^[1-9][0-9]*$ ]] || fail "Expected a positive integer release build number."
+        release_options+=("CURRENT_PROJECT_VERSION=$expected_build")
+    fi
+    release_options+=("MOON_RABBIT_UPDATE_FEED_URL=$update_feed")
+
+    echo '==> Release build and bundle'
+    # Apply the app's architecture to SwiftPM dependencies as well.
+    check_log "$results/release.log" xcodebuild "${release_options[@]}" \
+        -destination 'generic/platform=macOS' ARCHS=arm64 build
+    release_app="$products/Release/Moon Rabbit.app"
+    release_info="$release_app/Contents/Info.plist"
+    [[ "$(plutil -extract SUFeedURL raw -expect string -o - "$release_info")" == "$update_feed" ]] ||
+        fail "The Release update feed must match the requested URL."
+    check_bundle_identifier "$release_info" io.github.jtlopezdev.moonrabbit
+    check_release_bundle "$release_app" "$expected_version" "$expected_build"
+
+    if [[ "$phase" != release-build-only ]]; then
+        echo '==> Release startup'
+        check_log "$results/release-startup.log" python3 -B scripts/check_release_startup.py \
+            "$release_app"
+
+        echo '==> Release notification activation'
+        activation_probe="$results/notification-activation"
+        check_log "$results/notification-activation-build.log" xcrun swiftc -parse-as-library \
+            -swift-version 6 -warnings-as-errors -module-cache-path "$results/ActivationModuleCache" \
+            scripts/quality/NotificationActivation.swift -o "$activation_probe"
+        check_log "$results/notification-activation.log" "$activation_probe" "$release_info"
+    fi
+
+    mv "$release_app" "$checked_app"
+    mv "$release_app.dSYM" "$checked_symbols"
+    [[ "$phase" != release-build-only ]] || return 0
+
+    test_release "${release_options[@]}"
 }
 
 phase=all
@@ -814,7 +776,7 @@ audit_group=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only|--experimental-build-only)
+        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only)
             [[ "$phase" == all ]] || usage
             phase="${1#--}"
             ;;
@@ -903,16 +865,6 @@ if "$run_accessibility"; then
     if [[ "$phase" != accessibility-build ]]; then
         test_accessibility "$results/accessibility" "$audit_group"
     fi
-fi
-if [[ "$phase" == all || "$phase" == release-only || "$phase" == experimental-build-only ]]; then
-    experimental_app="$results/Experimental Moon Rabbit.app"
-    experimental_options=(
-        "${xcode_options[@]}" -scheme MoonRabbitExperimental -configuration Experimental
-        ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO
-        # A supplied release feed must never enable updates in the trial app.
-        MOON_RABBIT_UPDATE_FEED_URL=https://example.invalid/experimental.xml
-    )
-    build_experimental
 fi
 if "$run_release"; then
     check_release

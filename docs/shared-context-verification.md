@@ -6,15 +6,17 @@ Use the [handoff](shared-context-handoff.md) for the next check and [decision re
 
 All checks below use disposable synthetic inputs on Apple silicon, macOS 27.3.1 (26C91), Xcode 27.3 (27C47). The pinned CI version is 26.6 (17F113). The desktop was locked for the initial tests. Injecting the key window for AppKit dispatch allows real controls and processes to run. It cannot verify physical activation, speech or the foreground accessibility audit. Times include test setup unless specified. The repeatable client tests use temporary profiles and scripted loopback replies. The [independent Codex trials](#independent-upload-answer) used synthetic input in a blank directory and signed-in access. No existing user sessions were sampled.
 
+Older entries distinguish the optimized prototype from the Release app at the recorded revision. For current checks, [build Moon Rabbit](development.md#run-moon-rabbit) and run the combined Release selection.
+
 ## Check what Codex ran
 
-The [opt-in pairing](shared-context.md#check-a-command-result) lives in Experimental. It is separate from the earlier [three-turn test-only attachment](#reopen-three-repeated-turns-in-a-paired-test-window). Tests use the ordinary AppKit controls with a real zsh and two PTYs. A local test probe observes the receiving writer, ignoring complete cursor reports. It compares every other packet, checks both sides of Return and counts changes to a private pasteboard. Use a fresh synthetic project. Never attach to an existing conversation or inspect the user’s transcript.
+The [opt-in pairing](shared-context.md#check-a-command-result) is available from **Window → Pair with Codex…**. It is separate from the earlier [three-turn test-only attachment](#reopen-three-repeated-turns-in-a-paired-test-window). Tests use the ordinary AppKit controls with a real zsh and two PTYs. A local test probe observes the receiving writer, ignoring complete cursor reports. It compares every other packet, checks both sides of Return and counts changes to a private pasteboard. Use a fresh synthetic project. Never attach to an existing conversation or inspect the user’s transcript.
 
 ### Recreate the retry project
 
 For an offline comparison, start with the [recorded investigations](fixtures/reviewed-codex.json) and [native replays](../Tests/TerminalCodexReplayTests.swift). No agent, credentials or project setup are required. A live comparison needs an installed Codex CLI and an account approved for real requests. Keep it in a disposable directory. Existing Codex settings, history and tools still apply.
 
-Run this in a fresh Experimental shell on macOS. It writes two small Python files into a new temporary folder. It prints the command for entering that folder. It never launches Codex.
+Run this in a fresh Moon Rabbit shell on macOS. It writes two small Python files into a new temporary folder. It prints the command for entering that folder. It never launches Codex.
 
 ```sh
 python3 -B - <<'PY'
@@ -70,7 +72,7 @@ The recipe was checked locally with Python 3.15.2. Four successive runs exited 1
 
 **Development trials.** In the first six-reply foreground Debug run, the five reviewed previews were 469, 405, 409, 393 and 362 UTF-8 bytes. Both commands opened in reply order. Both failed assertions were identical. A timing line differed. A second trial added 15 bytes of prompt instructions. Both full failure outputs then matched, including timing, but Codex grouped the first two quotes below a standalone heading. The earlier reader declined to jump. Both recap checks independently reached 3 → 2 → 1 with zero wrong runs. Both final answers asked which value was expected. Both initially missed automatic return to the quoted input. The next build retained the shorter wording. Support the grouped form and a single exact selection citation on a no-command answer, each with [negative tests](../Tests/Policy/CodexQuoteTests.swift).
 
-**Optimized foreground trial.** In a fresh Experimental test host with native controls and real PTYs, all five reviewed prompts matched their new Codex user messages. The byte counts were 469 / 405 / 409 / 393 / 362. An ordinary 47-byte request sat between the second and third reviewed submissions. Every paste went out in exactly one bracketed packet (+12 bytes), followed by a separate one-byte Return. The probe found no other user input to Codex or clipboard changes. All six responses were model-generated. The window stayed key. The private server and directory were gone 54 ms after closing.
+**Optimized foreground trial.** In a fresh prototype test host with native controls and real PTYs, all five reviewed prompts matched their new Codex user messages. The byte counts were 469 / 405 / 409 / 393 / 362. An ordinary 47-byte request sat between the second and third reviewed submissions. Every paste went out in exactly one bracketed packet (+12 bytes), followed by a separate one-byte Return. The probe found no other user input to Codex or clipboard changes. All six responses were model-generated. The window stayed key. The private server and directory were gone 54 ms after closing.
 
 | Observation | Saved source and result |
 | --- | --- |
@@ -85,7 +87,7 @@ The recipe was checked locally with Python 3.15.2. Four successive runs exited 1
 
 **Prompt trial.** Two additional isolated Codex TUI runs used the same disposable workload. One changed the instruction to reserve the MR reference for the selected lines (+20 bytes for the two-line case). The other named *Your lines* directly (−1 byte). Each gave seven explicit command locations across the first three answers and the recap. Both asked a useful question about the missing fact. Only the first cited the supplied row in the last answer. Keep that wording for the opt-in path. These were single observations with questions that explicitly asked for quotes. They say little about an ordinary conversation.
 
-**New optimized foreground run.** Repeat the workload with the revised prompt and unmodified signed-in Codex CLI 0.179.0. Use the native AppKit controls and real PTYs in the Experimental Xcode test host at 720 × 482. Five approved prompts matched the five corresponding user messages at 489, 425, 429, 413 and 382 bytes. The additional ordinary message was 47 bytes. All six answers were model-generated. The receiving writer saw 501 / 437 / 59 / 441 / 425 / 394 byte bracketed pastes, each followed only by its own one-byte Return. No additional user input, adjacent markers or clipboard changes. The private server and temporary directory were gone after 48 ms.
+**New optimized foreground run.** Repeat the workload with the revised prompt and unmodified signed-in Codex CLI 0.179.0. Use the native AppKit controls and real PTYs in the prototype Xcode test host at 720 × 482. Five approved prompts matched the five corresponding user messages at 489, 425, 429, 413 and 382 bytes. The additional ordinary message was 47 bytes. All six answers were model-generated. The receiving writer saw 501 / 437 / 59 / 441 / 425 / 394 byte bracketed pastes, each followed only by its own one-byte Return. No additional user input, adjacent markers or clipboard changes. The private server and temporary directory were gone after 48 ms.
 
 | Actual visit | Expected source and observation |
 | --- | --- |
@@ -102,7 +104,7 @@ Seven intended visits, including the revisit and the supplied line, seven exact 
 
 **Controlled reproduction.** [The mixed-input test](../Tests/TerminalCodexInputQuoteTests.swift) repeats both address shapes and a command quote. A valid MR suffix on the answering run can now identify an exact full input row inside its range. Earlier run names cannot redirect to supplied lines. Keep all matches from the named turn. When a command also printed the row, the test requires a choice between the two named sources and verifies each one. Neither choice wrote into the receiving PTY or changed the private pasteboard.
 
-**Complete optimized trial at `d7ec17f`.** Use the same questions without any user request for quotes. The five reviewed requests measured 441 / 411 / 407 / 404 / 330 bytes. Each matched the corresponding message in a fresh signed-in Codex 0.179.0 conversation. An ordinary 47-byte request followed the second review. All six replies were model-generated. The real recipient in the native Experimental Xcode host received 453 / 423 / 59 / 419 / 416 / 342 byte bracketed pastes. Each required a separate one-byte Return. No other user bytes or private clipboard changes. The private server and directory were gone after 52 ms.
+**Complete optimized trial at `d7ec17f`.** Use the same questions without any user request for quotes. The five reviewed requests measured 441 / 411 / 407 / 404 / 330 bytes. Each matched the corresponding message in a fresh signed-in Codex 0.179.0 conversation. An ordinary 47-byte request followed the second review. All six replies were model-generated. The real recipient in the native prototype Xcode host received 453 / 423 / 59 / 419 / 416 / 342 byte bracketed pastes. Each required a separate one-byte Return. No other user bytes or private clipboard changes. The private server and directory were gone after 52 ms.
 
 - “What failed and why?” produced two references to the supplied lines, then three exact rows in the failed test command. Check opened **Your lines** 1, then 2, then Run 1 lines 3, 9 and 14. The second input reference covered lines 1–2. Its quote matched only line 2. The answer identified the hardcoded delay. The other command was available by name, with no quoted return row to jump to.
 - “How did those three test runs compare? Summarize them newest to oldest.” gave [a no-command recap](images/check-reruns/status-recap.png). Check opened Run 3 line 14, Run 2 line 5, Run 1 line 14. Two identical 565-byte failures, two different turn and execution IDs. The passing run said `OK`. All three claims, the newer shell pass and the unfinished command remained visible at 720 × 482. A literal probe for `7 != 25` missed because the visible text said “7 seconds instead of 25.”
@@ -123,7 +125,7 @@ The [updated view](images/check-reruns/after-find.png) reads “Line 9” visual
 
 Give the same five tasks through plain paste with manually supplied run names and the same two-line excerpt. No Check or model-side scoring control. Use the same separate Return, newer passing job, partial shell command, window size and CLI. Two early foreground trials lost key status and stopped. The completed Debug and optimized comparisons used directed AppKit events in a background test window. They do not establish keyboard focus under activation.
 
-In optimized Experimental the five plain messages were 238, 174, 47, 178 and 162 bytes. Codex gave a correct, fully visible three-line recap. One four-step upward wheel gesture on the live page and one inside Control-T left the view unchanged in this setup. Control-T then Page Up reached the actual Run 3 traceback on page one, Run 2’s test output on page three and Run 1’s traceback and `cat` output on page five. Both failed assertions included the wrapped expression. In the Debug comparison the start of that first expression needed page six. The probe continued through nine pages to measure the end. Its extra packets were exactly Control-T and nine Page Ups. The shell input and clipboard were unchanged. These counts describe this path through one transcript. They do not measure how fast a person can complete the task.
+In the optimized prototype the five plain messages were 238, 174, 47, 178 and 162 bytes. Codex gave a correct, fully visible three-line recap. One four-step upward wheel gesture on the live page and one inside Control-T left the view unchanged in this setup. Control-T then Page Up reached the actual Run 3 traceback on page one, Run 2’s test output on page three and Run 1’s traceback and `cat` output on page five. Both failed assertions included the wrapped expression. In the Debug comparison the start of that first expression needed page six. The probe continued through nine pages to measure the end. Its extra packets were exactly Control-T and nine Page Ups. The shell input and clipboard were unchanged. These counts describe this path through one transcript. They do not measure how fast a person can complete the task.
 
 ### Challenge a claim about the wrong region
 
@@ -180,11 +182,11 @@ An earlier scripted pagination probe read 7,296 bytes of headers. Cumulative ite
 
 The medium label passed 24 focused native tests and three fresh foreground repeats (40.341, 39.727 and 41.022 s, each crop 10.78∶1). A separate full run stopped when the drag fixture lost its key window before release. The complete 20-method batch passed three fresh repeats. Keep the key-window assertion.
 
-The next full `make check` passed on the unlocked desktop. Debug passed 1,034 methods plus the four expected client skips in 41 hosts. Coverage was 11,645 / 11,764 (98.99%) with all 1,374 policy lines covered. Both Moon Prism configurations passed with 99.41% line coverage. The 30 foreground tests took 449.550 s. Optimized Experimental passed 264 methods and ordinary Release 67. The Experimental bundle passed strict signature verification with matching symbols. The separate 25 hosted accessibility checks and 15 real-client methods across ten scripted hosts passed at `9225552`. The same earlier policy had 182 tests and 247 killed mutations. Local evidence is in `.build/shared-context-evidence-233739c.zip`. These totals precede the Codex result implementation.
+The next full `make check` passed on the unlocked desktop. Debug passed 1,034 methods plus the four expected client skips in 41 hosts. Coverage was 11,645 / 11,764 (98.99%) with all 1,374 policy lines covered. Both Moon Prism configurations passed with 99.41% line coverage. The 30 foreground tests took 449.550 s. The optimized prototype passed 264 methods and ordinary Release 67. The prototype bundle passed strict signature verification with matching symbols. The separate 25 hosted accessibility checks and 15 real-client methods across ten scripted hosts passed at `9225552`. The same earlier policy had 182 tests and 247 killed mutations. Local evidence is in `.build/shared-context-evidence-233739c.zip`. These totals precede the Codex result implementation.
 
 ### Earlier baseline
 
-**Unlocked desktop at `0f721b5`.** `make check` passed with Xcode 27.3. The Experimental app and dSYM have matching UUIDs. The app passed strict signature verification and has bundle ID `local.moonrabbit.experimental`, with no update feed. The ordinary Release build, both startup probes and notification activation passed. Neither app was installed. See [the input observations](#stop-at-the-first-unexpected-byte) for the two unresolved historical reports.
+**Unlocked desktop at `0f721b5`.** `make check` passed with Xcode 27.3. The prototype app and dSYM had matching UUIDs. That app passed strict signature verification with its own bundle ID and no update feed. The ordinary Release build, both startup probes and notification activation passed. Neither app was installed. See [the input observations](#stop-at-the-first-unexpected-byte) for the two unresolved historical reports.
 
 | Check | Outcome |
 | --- | --- |
@@ -192,7 +194,7 @@ The next full `make check` passed on the unlocked desktop. Debug passed 1,034 me
 | Moon Prism | 201 tests per configuration in Debug and Release. Line coverage was 2,508 / 2,523 (99.41%). |
 | Debug | 1,028 methods passed in 41 hosts. Four real-client methods used their normal skips. First-party coverage was 11,566 / 11,686 lines (98.97%), including all 1,345 policy lines. All 151 files met their minimums. |
 | Foreground | All 30 XCUITests passed in 443.241 seconds, including the [active editor check](#audit-an-edited-question). These used AppKit and macOS Accessibility. No VoiceOver speech was evaluated. |
-| Optimized | 260 Experimental methods in 12 hosts and 67 ordinary Release methods in three hosts passed. |
+| Optimized | 260 prototype methods in 12 hosts and 67 ordinary Release methods in three hosts passed. |
 | Separate policy and hosted checks | 180 policy tests and [241 of 241 mutations](#exercise-drag-cancellation-in-both-runners) passed with the same policy sources. All 25 hosted accessibility methods passed at `9e32730`. |
 | Separate loopback runs at `9e32730` | 15 methods passed in ten hosts. The nine [two-turn tests](#answer-the-request-for-one-fact) used real Codex 0.173.0 and Claude Code 2.1.337. The remaining six covered Codex and OpenCode 2.4.6 status. All replies were scripted. |
 
@@ -202,7 +204,7 @@ The next full `make check` passed on the unlocked desktop. Debug passed 1,034 me
 
 **How to count.** A parameterized method counts once. Builds exercise overlapping tests. Never sum the columns as distinct scenarios. Use `scripts/partition_tests.py` and check the selections against each Xcode result using `scripts/check_test_results.py`. Merge the Debug coverage archives with `xcrun xccov merge`, then check the exported JSON against the Git source list with `scripts/check_coverage.py`. Use the full run for foreground results. The pinned CI toolchain 26.6 and a human pass with speech and an IME candidate window remain separate checks.
 
-**Earlier offscreen comparison.** At `9e32730` while the desktop was locked, 1,011 Debug methods passed across 40 hosts with the same four skips and 98.83% line coverage (11,549 / 11,686). The optimized hosts passed 247 Experimental and 62 Release methods. That run omitted 16 Debug, 11 Experimental and three Release foreground methods and the entire UI suite. The unlocked run above included those methods. The [previous unlocked trial](#foreground-checks-after-unlocking) describes an older revision.
+**Earlier offscreen comparison.** At `9e32730` while the desktop was locked, 1,011 Debug methods passed across 40 hosts with the same four skips and 98.83% line coverage (11,549 / 11,686). The optimized hosts passed 247 prototype and 62 Release methods. That run omitted 16 Debug, 11 prototype and three Release foreground methods and the entire UI suite. The unlocked run above included those methods. The [previous unlocked trial](#foreground-checks-after-unlocking) describes an older revision.
 
 ### Keep closed references retired
 
@@ -250,7 +252,7 @@ The first foreground **Ask from Keep** journey at `bd33c5d` reported a parent-ch
 
 ![Turn 1 still shows the original assertion at line 11. The current shell and Codex comparison say both tests now pass.](images/codex-runs/repeated.png)
 
-*Optimized Experimental test host, 720 × 482 pt outer frame. Recorded after opening 3, 1, 2 and 1. The left shell retains `echo pending-`. Each test has an isolated home, a private pasteboard and two disposable PTYs.*
+*Optimized prototype test host, 720 × 482 pt outer frame. Recorded after opening 3, 1, 2 and 1. The left shell retains `echo pending-`. Each test has an isolated home, a private pasteboard and two disposable PTYs.*
 
 1. Start the real Codex 0.179.0 app server on a private user-owned Unix socket in a new directory. Use a fresh configuration, no real credentials, a loopback Responses fixture, read-only command execution and no notification helper. Disable server notifications on the separate observer connection. Verify zero loaded threads, launch the TUI against that socket, then bind the sole fresh thread before any draft. Never discover a user's existing sessions. In this CLI the new thread cannot list turns before the first user message. The first completed boundary must have just one turn and no older page.
 2. Select only `Cache duration should be 60 seconds.` and `Are both tests passing?`. Use [the same question three times](codex-runs.md#repeat-the-decisive-test), the same draft and the same reference. Each preview must match its own submitted user message and the previous one, byte for byte. The shell starts at 30. After the first failure, change it to 60, rerun independently on the left and leave a command unfinished. The two later commands in Codex pass.
@@ -258,7 +260,7 @@ The first foreground **Ask from Keep** journey at `bd33c5d` reported a parent-ch
 4. Open **Last paste**. Create a second, unsent question about the new `OK` and return to the left shell. Use a test-only AppKit menu action to choose turn 3, then 1, 2 and 1. On first access require a single complete bounded page for the chosen turn, one exact user message, one completed or failed command with consistent exit code and working directory, and a final reply. Recheck the pair, recipient, original draft and invoking view before displaying. Freeze by pair generation, thread, turn and command item ID. Select only a unique literal line in that result.
 5. Require the selected characters and both end glyphs, the latest live comparison and the independent shell result in view. Alternate Escape and **Done**. Require the pending question, unchanged pasteboard, no extra window or user writes, and `z` reaching the original shell. Delay one more visit across disconnect. Reject the late result and clear the cache.
 
-| Observation | Debug | Optimized Experimental |
+| Observation | Debug | Optimized prototype |
 | --- | ---: | ---: |
 | Three separately reviewed pastes and Returns | 3 × 302 bytes + 12 framing bytes each, then one CR each | Same |
 | Commands visited in order 3, 1, 2, 1 | Exit 0, 1, 0, 1 | Exit 0, 1, 0, 1 |
@@ -280,9 +282,9 @@ Both successful results were byte-identical in both trials. Each host made three
 | --- | --- | --- |
 | `bc82fa7` · Debug | 157 policy checks and 57 focused checks passed. Replacing a foreground job by exec, including a reused process group, expired the offer. Editing and reverting could not recover an earlier revision. | Keep a generation watch separate from a short-lived input target. Ordinary input between reviews must leave the chosen pane usable. |
 | `f8b1357` · Debug | 14 checks including native rendering and hosted tests passed in 6.817 s. Tests exercise right and lower splits, native menu routing, change, disconnect, pane retirement, resize, failure order and a consumed button. Claude Code 2.1.337 passed in 2.873 s and both Codex 0.173.0 tests passed in 2.794 s with loopback responses. | Keep the receiving CLI visible for confirmation. The initial narrow resize left focus in a hidden terminal. The panel now collapses before that can happen. A stale button never becomes a second send. |
-| `f8b1357` · optimized Experimental | 95 focused checks passed in three fresh hosts (46, 42, 7). Median rebuild vs prefix-only edit in ms was 0.415 vs 0.328 at 3 lines, 1.030 vs 0.417 at 1,000 and 3.904 vs 0.434 at 10,000. All preview bytes matched. | Keep the incremental edit. Expanding the preview to 168 points everywhere grew a standalone window by an unintended 58 points in a native test. Restrict the larger preferred height to pane review. |
+| `f8b1357` · optimized prototype | 95 focused checks passed in three fresh hosts (46, 42, 7). Median rebuild vs prefix-only edit in ms was 0.415 vs 0.328 at 3 lines, 1.030 vs 0.417 at 1,000 and 3.904 vs 0.434 at 10,000. All preview bytes matched. | Keep the incremental edit. Expanding the preview to 168 points everywhere grew a standalone window by an unintended 58 points in a native test. Restrict the larger preferred height to pane review. |
 
-Reproduce the prompt measurement by setting `TEST_RUNNER_MOON_RABBIT_MEASURE_PREVIEW=1` for `sharingExpandedPreviewTracksEditsInADockedDraft()` in an optimized Experimental test build. Alternate order, discard three warm-ups and take the median of 15 pairs. The timer includes text update and host layout. It excludes physical typing and display latency.
+Reproduce the prompt measurement by setting `TEST_RUNNER_MOON_RABBIT_MEASURE_PREVIEW=1` for `sharingExpandedPreviewTracksEditsInADockedDraft()` in an optimized Release test host. Alternate order, discard three warm-ups and take the median of 15 pairs. The timer includes text update and host layout. It excludes physical typing and display latency.
 
 ## Follow the claim
 
@@ -402,7 +404,7 @@ At `3333196` the foreground test created B with Find while A's answer was delaye
 
 ## Independent upload answer
 
-A separate reviewer ran signed-in Codex CLI 0.179.0 with real AppKit controls, a private pasteboard, zsh and Codex PTYs in the **optimized Experimental Xcode test host**. All inputs were synthetic, in disposable directories. The reviewer compared the resulting conversation user messages with the exact previews. This does not measure the provider's full network traffic. The reported trials used several production source snapshots. They are independent of the pinned, scripted smoke tests. Claude Code 2.1.337 had no active login. Independent Claude answer quality remains unverified.
+A separate reviewer ran signed-in Codex CLI 0.179.0 with real AppKit controls, a private pasteboard, zsh and Codex PTYs in the **optimized prototype Xcode test host**. All inputs were synthetic, in disposable directories. The reviewer compared the resulting conversation user messages with the exact previews. This does not measure the provider's full network traffic. The reported trials used several production source snapshots. They are independent of the pinned, scripted smoke tests. Claude Code 2.1.337 had no active login. Independent Claude answer quality remains unverified.
 
 **First series.** Seven explicit submissions matched their previews byte for byte (four at 237 bytes, then 236, 289 and 271). All seven replies used the saved ID. The first two trials used `e3e7724` with a work-in-progress glyph change. The final five used the sources at `1bad50d`. The four identical diagnosis questions asked why the upload stopped and whether it waited long enough. All four distinguished the requested delay from the unknown actual duration and asked for the missing interval. Two sessions ended while the CLI was waiting for an answer.
 
@@ -457,7 +459,7 @@ The [native choice test](../Tests/TerminalDraftChoiceTests.swift) first failed a
 
 ## First activation during a pending frame
 
-The live reviewer ran the same missing-interval scenario on two optimized Experimental snapshots. These were targeted presses while waiting for a real Codex reply, with the same native selection held across each retry. Each trial starts with one paste and one explicit Return. They measure activation under a specific timing condition, not how often it occurs.
+The live reviewer ran the same missing-interval scenario on two optimized prototype snapshots. These were targeted presses while waiting for a real Codex reply, with the same native selection held across each retry. Each trial starts with one paste and one explicit Return. They measure activation under a specific timing condition, not how often it occurs.
 
 | Sources and time (CST) | Shown / live at first press | Result | Settled control |
 | --- | --- | --- | --- |
@@ -512,9 +514,9 @@ The position comes from the first rectangle of the selected token or clicked wor
 
 The [last-paste test](../Tests/TerminalDraftReviewTests.swift) checks a single bracketed 250-byte body against a real child before and after inspection. No Return or surrounding marker was included. The test uses actual TextKit 2 segments and the clip view for the first and both numbered lines. Opening the disclosure and switching between a previous paste and the current draft now set the complete immutable text. Replacing only the prefix during a version switch had triggered `NSTextLayoutManagerBreakOnNilContentManager` in the keyboard test. Neither configuration logged it on the rerun.
 
-[Editing the visible question](../Tests/TerminalSharingPreviewTests.swift) still updates only the prefix. In optimized Experimental, set `TEST_RUNNER_MOON_RABBIT_MEASURE_PREVIEW=1`. Each sample alternates full rebuild and incremental order, discards three warm-up pairs, takes the median of 15 pairs and checks byte identity after each edit. In the 30-test run the rebuild and incremental times were 0.728 and 0.604 ms at three lines, 2.175 and 0.933 ms at 1,000, and 8.193 and 1.139 ms at 10,000. These include layout in the test host. They do not measure a key-to-display latency.
+[Editing the visible question](../Tests/TerminalSharingPreviewTests.swift) still updates only the prefix. In an optimized Release test host, set `TEST_RUNNER_MOON_RABBIT_MEASURE_PREVIEW=1`. Each sample alternates full rebuild and incremental order, discards three warm-up pairs, takes the median of 15 pairs and checks byte identity after each edit. In the 30-test run the rebuild and incremental times were 0.728 and 0.604 ms at three lines, 2.175 and 0.933 ms at 1,000, and 8.193 and 1.139 ms at 10,000. These include layout in the test host. They do not measure a key-to-display latency.
 
-**Results.** All 30 focused tests passed in Debug (25.341 s) and optimized Experimental (23.388 s), including the claim, both citation orders, real child input, pairing, editing and keyboard return. All 25 hosted accessibility checks and 169 policy tests passed. Lint passed. The [on-device wording experiment](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line) is separate from client tests and from the human evaluation.
+**Results.** All 30 focused tests passed in Debug (25.341 s) and optimized prototype (23.388 s), including the claim, both citation orders, real child input, pairing, editing and keyboard return. All 25 hosted accessibility checks and 169 policy tests passed. Lint passed. The [on-device wording experiment](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line) is separate from client tests and from the human evaluation.
 
 ## Check the expected and received status together
 
@@ -626,7 +628,7 @@ For each reader, request the resize after 0 to 4,800 µs in 200 µs steps, twice
 | 1,048,576 bytes including both brackets | One submission identical to the entire reviewed paste |
 | 1,048,574 bytes followed by two separate `y` key events | One paste followed by both keys in one pending write, totaling 1,048,576 bytes |
 
-Then switch back, enter `zz`, check the raw file again, and only then type the recipient’s own Return. Its last byte must be 13. Verify the other shell’s input and private pasteboard again. The first Debug run and six fresh Debug hosts passed both cases each. The optimized Experimental host passed both cases in 0.842 s. These checks exercise backpressure and ordering with a test-selected window. They leave the earlier unexplained byte open. At the exact limit the recipient’s own keys are tested after drain, when the writer can accept input again.
+Then switch back, enter `zz`, check the raw file again, and only then type the recipient’s own Return. Its last byte must be 13. Verify the other shell’s input and private pasteboard again. The first Debug run and six fresh Debug hosts passed both cases each. The optimized prototype host passed both cases in 0.842 s. These checks exercise backpressure and ordering with a test-selected window. They leave the earlier unexplained byte open. At the exact limit the recipient’s own keys are tested after drain, when the writer can accept input again.
 
 ## Follow a selection through Find, Copy, Keep and Ask
 
@@ -815,7 +817,7 @@ At `dc1e0db` two native [context-menu tests](../Tests/TerminalCitationMenuTests.
 
 Retire the old watch on an independent change of selection, loss of first responder or window change. TextKit's internal restoration during a verified draw preserves it. Validate **Reveal Evidence** against the same watched token as the title bar. Ask and Share still require the original presentation. A passive menu update never draws. If input arrives between validation and dispatch, an actual action checks the pending frame once and refuses a changed number.
 
-On December 26 CST, 17 focused Debug methods passed in 3.364 s in a test-selected AppKit window. They include both pending updates, both interrupted selections, delivering a held action directly to its native target and pressing a fresh title-bar button. The new tests check the first responder, exact text, open drafts, private clipboard and zero PTY writes through pending callbacks. Keep the three menu methods in `scripts/check`'s optimized Experimental selection.
+On December 26 CST, 17 focused Debug methods passed in 3.364 s in a test-selected AppKit window. They include both pending updates, both interrupted selections, delivering a held action directly to its native target and pressing a fresh title-bar button. The new tests check the first responder, exact text, open drafts, private clipboard and zero PTY writes through pending callbacks. Keep the three menu methods in the optimized Release selection in `scripts/check`.
 
 ## Try literal and question-free pastes
 

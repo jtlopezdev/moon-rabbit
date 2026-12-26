@@ -15,9 +15,9 @@ Run this pass when a change affects terminal text, focus, tab or pane controls, 
 | Return from Find to a waiting terminal | Enter `blocked`, press **⌘F**, and search for `314159`. Press **⌘⇧U**, type `reply`, and press **Return**. | VoiceOver focus follows keyboard focus back to the terminal. The Find query stays at `314159` and the fixture prints `fixture received reply` once. |
 | Find a pane | Enter `blocked`, split with **⌘D**, then press **⌘⇧P**. Use VoiceOver to inspect results. Search for `no fixture match`, then replace it with `Left pane`. Press **Return** and enter `idle`. Reopen the picker and press **Escape**. | The search field is named **Search panes**. The left pane exposes its title, folder, split position, and **Needs Input**. VoiceOver speaks **No matching panes** once. Return takes focus to the left terminal. Escape returns focus to the invoking control. |
 
-### Shared selections in Experimental Moon Rabbit
+### Shared selections in Moon Rabbit
 
-Use the **MoonRabbitExperimental** scheme for this pass. Run `printf 'before\ncache miss\nretry later\nafter\n'`. Find `retry later` with **⌘F** and dismiss Find with **Escape**. Locate **Ask About Selection** in the title bar. Activate it and verify focus moves to **Question for agent** in the same window. Type a question, press **Escape** and verify focus returns to the live terminal. Press **⌥⌘A** to return to the saved question. Inspect **Shared selection** and verify it contains only `retry later`.
+Use the **MoonRabbit** scheme for this pass. Run `printf 'before\ncache miss\nretry later\nafter\n'`. Find `retry later` with **⌘F** and dismiss Find with **Escape**. Locate **Ask About Selection** in the title bar. Activate it and verify focus moves to **Question for agent** in the same window. Type a question, press **Escape** and verify focus returns to the live terminal. Press **⌥⌘A** to return to the saved question. Inspect **Shared selection** and verify it contains only `retry later`.
 
 Activate **Exact prompt**. Verify the expanded state and read **Exact prompt for agent**. It should contain your question, the citation instructions and the single numbered line. Collapse it and verify the prompt leaves the navigation order. Use **⌘F** to find the text or a reference and **Escape** to return to the excerpt.
 
@@ -25,7 +25,7 @@ With room for the window to expand, activate **Show in Terminal**. Check that Vo
 
 #### Check a late answer beside an unsent question
 
-In a disposable Experimental window, open a right split with **⌘D**. In the right pane, from the checkout, run `/bin/zsh -f scripts/fixtures/shared-draft.zsh 60`. This [local reader](../scripts/fixtures/shared-draft.zsh) uses the zsh line editor and a fixed reply. It executes none of the pasted text. The last argument gives you 60 seconds to start B after you submit A. Increase it if needed. No service or sign-in is required.
+In a disposable Moon Rabbit window, open a right split with **⌘D**. In the right pane, from the checkout, run `/bin/zsh -f scripts/fixtures/shared-draft.zsh 60`. This [local reader](../scripts/fixtures/shared-draft.zsh) uses the zsh line editor and a fixed reply. It executes none of the pasted text. The last argument gives you 60 seconds to start B after you submit A. Increase it if needed. No service or sign-in is required.
 
 1. Switch to the left pane with **⌘⇧O**. Run `printf 'private A\ncache miss\nretry later\nprivate A\n'`. Select just `cache miss` and `retry later`, including the line break between them. In Find you can enable Regular Expression, use `cache miss\nretry later` and dismiss with Escape. Check the selection with VoiceOver. Turn off Regular Expression before the later literal search.
 2. Activate **Ask About Selection**. Enter `Why` and verify that **Copy for Agent** is available. Find **Draft destination**, initially **Choose Pane**, and pick **Right pane**. Without refocusing, type `?` and verify `Why?`. Read **Exact prompt** and confirm the two numbered lines. The private markers must be absent. Confirm the receiving prompt still says `Draft>`.
@@ -43,7 +43,7 @@ Separately, try a four-line reading with an empty last line. Use its ID followed
 
 #### Inspect a command and ask about only one row
 
-Use an unsplit Experimental tab with a disposable project and a test account approved for real Codex requests. The [rerun workload](shared-context-verification.md#live-responses-across-reruns) describes the input. The [foreground audit](../UITests/TerminalCodexAuditTests.swift) uses a scripted peer and checks controls without evaluating speech.
+Use an unsplit tab with a disposable project and a test account approved for real Codex requests. The [rerun workload](shared-context-verification.md#live-responses-across-reruns) describes the input. The [foreground audit](../UITests/TerminalCodexAuditTests.swift) uses a scripted peer and checks controls without evaluating speech.
 
 1. Choose **Window → Pair with Codex…**. Listen for the folder, what a turn read can contain and both buttons. Cancel. Verify there is still one usable shell. Repeat and accept.
 2. Review the draft, listen for the destination and Space instructions, then insert. Verify the unsubmitted text against **Last paste**, then return to Codex. Only a separate Return in Codex should submit. Repeat in the same draft and ask for the recap.

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 import subprocess
@@ -10,13 +10,13 @@ import unittest
 from unittest.mock import patch
 
 from check_release_startup import (
-    EXPERIMENT_CONFIRMED, SHELL_SOURCE, STARTUP_CONFIRMED, STARTUP_ISOLATED,
+    SHELL_SOURCE, STARTUP_CONFIRMED, STARTUP_ISOLATED,
     compile_fixture, exercise_startup, main,
 )
 
 
 class ReleaseStartupTests(unittest.TestCase):
-    def run_fixture(self, output="", returncode=0, *, experimental=False):
+    def run_fixture(self, output="", returncode=0):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary).resolve()
             executable = directory / "app-fixture"
@@ -24,41 +24,41 @@ class ReleaseStartupTests(unittest.TestCase):
             probe = directory / "fixture.dylib"
             process = subprocess.CompletedProcess([], returncode, stdout=output)
             with redirect_stdout(StringIO()), patch("subprocess.run", return_value=process) as run:
-                exercise_startup(executable, probe, shell, directory, experimental=experimental)
+                exercise_startup(executable, probe, shell, directory)
             return run.call_args
 
-    def test_experimental_startup_requires_its_own_confirmation_and_workspace(self):
-        for marker, experimental in ((STARTUP_CONFIRMED, True), (EXPERIMENT_CONFIRMED, False)):
-            with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
-                self.run_fixture(f"{marker}\n{STARTUP_ISOLATED}\n", experimental=experimental)
-        with self.assertRaisesRegex(RuntimeError, "workspace preferences stayed in memory"):
-            self.run_fixture(EXPERIMENT_CONFIRMED, experimental=True)
+    def test_only_one_app_can_be_checked(self):
+        with (
+            patch("sys.argv", ["startup", "First.app", "Second.app"]),
+            patch("check_release_startup.check_app") as check,
+            redirect_stderr(StringIO()),
+            self.assertRaises(SystemExit) as failure,
+        ):
+            main()
+        self.assertEqual(failure.exception.code, 2)
+        check.assert_not_called()
 
-    def test_optional_second_app_has_its_own_sandbox_and_fixture_shell(self):
+    def test_release_uses_the_packaged_executable_in_an_isolated_home(self):
         with TemporaryDirectory() as temporary:
-            paths = []
-            for name in ("Moon Rabbit", "Experimental Moon Rabbit"):
-                executable = Path(temporary).resolve() / (name + ".app") / "Contents/MacOS" / name
-                executable.parent.mkdir(parents=True)
-                executable.touch()
-                paths.append(executable)
-            results = [
-                subprocess.CompletedProcess([], 0, stdout=f"{marker}\n{STARTUP_ISOLATED}\n")
-                for marker in (STARTUP_CONFIRMED, EXPERIMENT_CONFIRMED)
-            ]
+            app = Path(temporary).resolve() / "Moon Rabbit.app"
+            executable = app / "Contents/MacOS/Moon Rabbit"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            output = f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n"
             with (
-                patch("sys.argv", ["startup", *(str(path.parents[2]) for path in paths)]),
+                patch("sys.argv", ["startup", str(app)]),
                 patch("check_release_startup.compile_fixture"),
-                patch("subprocess.run", side_effect=results) as run,
+                patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=output)) as run,
                 redirect_stdout(StringIO()),
             ):
                 main()
-            self.assertEqual([call.args[0][-2] for call in run.call_args_list], paths)
-            self.assertEqual(len({call.kwargs["env"]["HOME"] for call in run.call_args_list}), 2)
-            for call in run.call_args_list:
-                directory = call.kwargs["cwd"]
-                self.assertEqual(call.args[0][2], directory / "startup.sb")
-                self.assertEqual(call.args[0][3], directory / "fixture-shell")
+            run.assert_called_once()
+            call = run.call_args
+            self.assertEqual(call.args[0][-2], executable)
+            directory = call.kwargs["cwd"]
+            self.assertEqual(call.kwargs["env"]["HOME"], str(directory))
+            self.assertEqual(call.args[0][2], directory / "startup.sb")
+            self.assertEqual(call.args[0][3], directory / "fixture-shell")
 
     def test_launch_passes_an_isolated_home_and_requires_probe_confirmation(self):
         call = self.run_fixture(f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n")
@@ -81,13 +81,13 @@ class ReleaseStartupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
             self.run_fixture()
 
-    def test_earlier_probes_without_an_engine_observation_cannot_pass(self):
-        for marker, experimental in (
-            ("Release startup confirmed the app menu and terminal window.", False),
-            ("Experimental startup confirmed Copy Activity and isolated preferences.", True),
+    def test_earlier_probes_without_shared_context_cannot_pass(self):
+        for marker in (
+            "Release startup confirmed the app menu and terminal window.",
+            "Release startup confirmed the app menu and Moon Prism terminal window.",
         ):
             with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
-                self.run_fixture(f"{marker}\n{STARTUP_ISOLATED}\n", experimental=experimental)
+                self.run_fixture(f"{marker}\n{STARTUP_ISOLATED}\n")
 
     def test_a_confirmation_followed_by_failure_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):

@@ -2,7 +2,7 @@
 
 **Experimental trial · 26 December 2026** · [Replay data](fixtures/check-reruns.json) · [Multiple commands](multiple-commands.md) · [Implementation handoff](shared-context-handoff.md)
 
-> Independent research at `4f6d7cc` using signed-in Codex on disposable projects. The screens below show the research build. In Experimental, [explicit pairing](shared-context.md#check-a-command-result) now opens command results. See [the implementation trials](shared-context-verification.md#check-what-codex-ran) for current behavior. The ordinary terminal remains separate.
+> Independent research at `4f6d7cc` using signed-in Codex on disposable projects. The screens below show the research build. In Moon Rabbit, [explicit pairing](shared-context.md#check-a-command-result) now opens command results. See [the implementation trials](shared-context-verification.md#check-what-codex-ran) for current behavior. Ordinary pastes grant no access to Codex turns.
 
 **Keep Check attached to the answer. Let each observation lead back to its own source.** A recap can cite three runs without executing anything. A later pass must never replace an earlier failure. The person should be able to dispute a conclusion by selecting one row.
 
@@ -12,7 +12,7 @@
 
 ## One control, several moments
 
-In the 720 × 482 point Experimental window I asked Codex about a retry bug, changed the implementation, asked it to test again, restored the bug and asked again. Then I requested a recap in reverse order. While it remained visible, I fixed the working copy and ran the tests in the left shell. All four passed. I left `echo pending-` unfinished.
+In the 720 × 482 point prototype window I asked Codex about a retry bug, changed the implementation, asked it to test again, restored the bug and asked again. Then I requested a recap in reverse order. While it remained visible, I fixed the working copy and ran the tests in the left shell. All four passed. I left `echo pending-` unfinished.
 
 | Action | What opened | Original result |
 | --- | --- | --- |

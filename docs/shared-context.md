@@ -1,4 +1,4 @@
-# Shared context in Experimental Moon Rabbit
+# Shared context in Moon Rabbit
 
 **Decision record · 26 December 2026** · [Product thesis](shared-evidence.md) · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
 
@@ -68,7 +68,7 @@ If the citation fits but the explanation wraps onto the next line, [use the rema
 
 ## Check a command result
 
-In an unsplit Experimental tab, choose **Window → Pair with Codex…**. Confirm the folder and turn access before launching a new right pane. A pane already running any CLI can still receive ordinary reviewed drafts. It gives Moon Rabbit no access to command results. The ordinary terminal has no pairing command.
+In an unsplit tab, choose **Window → Pair with Codex…**. Confirm the folder and turn access before launching a new right pane. A pane already running any CLI can still receive ordinary reviewed drafts. It gives Moon Rabbit no access to command results. The ordinary terminal has no pairing command.
 
 1. Select one passage and choose **Ask**. **Exact prompt** includes a short run name and a request for a literal output line. **Review Draft** checks the destination. **Insert Draft** queues one bracketed paste. Finish with a separate Return in the TUI. Editing there retires the pending lookup. **Last paste** retains the exact local receipt.
 2. In the same draft, ask again after a fix or ask for a comparison. Each insertion gets its own name. An unrelated message typed in Codex stays outside the review. A new selection starts a new scope.
@@ -138,7 +138,7 @@ Require a concrete gain in accuracy, time, recovery or access scope. Prefer an e
 
 Plain text already carries a request for one missing fact through both [loopback clients](shared-context-verification.md#hold-a-real-clients-answer-across-a-rerun). Keep the [structured request experiment](shared-context-handoff.md#one-optional-agent-experiment) deferred. The [live Codex trials](shared-context-verification.md#live-codex-retest) twice resolved the missing interval with just `12 seconds`. Test comprehension with people and citation precision with independent answers before adding instructions. A transport, background capture, remote service or general computer-control API would require separate evidence.
 
-**When the agent runs a command.** Keep the default selection path available with any CLI. Offer [a separate, explicit Codex pairing](#check-a-command-result) in Experimental for work that spans reruns. An item’s [position in a turn](multiple-commands.md) cannot establish which claim it supports. Matching a reviewed paste cannot prove who submitted it.
+**When the agent runs a command.** Keep the default selection path available with any CLI. Offer [explicit Codex pairing](#check-a-command-result) for work that spans reruns. An item’s [position in a turn](multiple-commands.md) cannot establish which claim it supports. Matching a reviewed paste cannot prove who submitted it.
 
 **When the same failure returns.** In the [rerun study](check-reruns.md) two identical failures came from different turns. A recap can refer back to either, even when it executes nothing. Use the run name only to navigate among already authorized sources. Leave ambiguous claims unresolved. A selected row can challenge a conclusion, including a genuine measurement for the wrong region.
 

@@ -33,18 +33,12 @@ enum MoonRabbit {
 }
 
 extension MoonRabbit {
-    #if MOON_RABBIT_EXPERIMENTAL
-        static let displayName = "Experimental Moon Rabbit"
-    #else
-        static let displayName = "Moon Rabbit"
-    #endif
+    static let displayName = "Moon Rabbit"
 
     static func startupDelegate(
         defaults: UserDefaults = .standard, legacyDomain: String = "local.moonrabbit.app"
     ) -> TerminalApplicationDelegate {
-        #if !MOON_RABBIT_EXPERIMENTAL
-            TerminalThemePreference.migrateLegacySelection(in: defaults, from: legacyDomain)
-        #endif
+        TerminalThemePreference.migrateLegacySelection(in: defaults, from: legacyDomain)
         let activity = startupCopyActivity(in: defaults)
         let delegate = TerminalApplicationDelegate(
             launchPlan: startupLaunchPlan(), defaults: defaults
@@ -55,17 +49,13 @@ extension MoonRabbit {
         #if MOON_RABBIT_ACCESSIBILITY_TESTS
             delegate.codexInstallation = auditCodex
         #endif
-        #if !MOON_RABBIT_EXPERIMENTAL
-            delegate.updater = TerminalUpdater(
-                feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
-        #endif
+        delegate.updater = TerminalUpdater(
+            feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
         return delegate
     }
 
     private static func startupCopyActivity(in defaults: UserDefaults) -> TerminalCopyActivity? {
-        #if MOON_RABBIT_EXPERIMENTAL
-            return TerminalCopyActivity(defaults: defaults)
-        #elseif MOON_RABBIT_ACCESSIBILITY_TESTS
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
             guard
                 let suite = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"],
                 let id = UUID(uuidString: suite),
@@ -73,7 +63,7 @@ extension MoonRabbit {
             else { return nil }
             return TerminalCopyActivity(defaults: isolated, pasteboard: auditClipboard ?? .general)
         #else
-            return nil
+            return TerminalCopyActivity(defaults: defaults, initiallyPaused: true)
         #endif
     }
 }

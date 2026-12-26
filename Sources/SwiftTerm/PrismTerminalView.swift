@@ -78,7 +78,7 @@ final class PrismTerminalView: NSTextView {
         self.font = font
         backgroundColor = theme.backgroundColor
         // AppKit replaces the fill when focus moves to the inspector.
-        // Use a matching native ink in Experimental, including inactive selections.
+        // Match the native ink for inactive selections in the reader.
         selectedTextAttributes =
             copyActivity == nil
             ? [.foregroundColor: theme.backgroundColor, .backgroundColor: theme.foregroundColor]

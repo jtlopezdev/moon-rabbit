@@ -14,6 +14,9 @@ extension TerminalWindowTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let delegate = MoonRabbit.startupDelegate(
             defaults: defaults, legacyDomain: UUID().uuidString)
+        let activity = try #require(delegate.copyActivity)
+        #expect(activity.isPaused)
+        activity.isPaused = false
         let first = delegate.makeTerminalTab(nil)
         defer { first.window?.close() }
         let second = delegate.makeTerminalTab(nil)
@@ -29,18 +32,14 @@ extension TerminalWindowTests {
             view.copy(NSMenuItem())
             #expect(board.data(forType: .string) == Data("hello".utf8))
         }
-        #if MOON_RABBIT_EXPERIMENTAL
-            #expect(delegate.copyActivity?.count(.writeAccepted) == 2)
-        #else
-            #expect(delegate.copyActivity == nil)
-        #endif
+        #expect(activity.count(.writeAccepted) == 2)
     }
 }
 
 @MainActor
 struct TerminalCopyActivityTests {
     @Test
-    func startupSelectsTheCorrectPreferencesAndControls() throws {
+    func startupSelectsTheCorrectPreferencesAndControls() {
         let legacy = UUID().uuidString
         let suite = UUID().uuidString
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
@@ -50,21 +49,35 @@ struct TerminalCopyActivityTests {
         }
         defaults.setPersistentDomain(["terminalTheme": "mercuryMist"], forName: legacy)
         let delegate = MoonRabbit.startupDelegate(defaults: defaults, legacyDomain: legacy)
-        #if MOON_RABBIT_EXPERIMENTAL
-            #expect(delegate.themePreference.selected == .moonRabbit)
-            #expect(delegate.updater == nil)
-            let activity = try #require(delegate.copyActivity)
-            activity.record(.noSelection)
-            #expect(defaults.integer(forKey: "copyActivity.noSelection") == 1)
-        #else
-            #expect(delegate.themePreference.selected == .mercuryMist)
-            #expect(delegate.copyActivity == nil)
-        #endif
+        #expect(delegate.themePreference.selected == .mercuryMist)
+        #expect(delegate.copyActivity != nil)
         delegate.themePreference.select(.marsAfterglow)
         #expect(defaults.string(forKey: "terminalTheme") == "marsAfterglow")
         #expect(
             defaults.persistentDomain(forName: legacy)?["terminalTheme"] as? String == "mercuryMist"
         )
+    }
+
+    @Test
+    func startupPausesActivityUntilTheUserResumesIt() throws {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = UUID().uuidString
+        let delegate = MoonRabbit.startupDelegate(defaults: defaults, legacyDomain: legacy)
+        let activity = try #require(delegate.copyActivity)
+        #expect(activity.isPaused)
+        activity.record(.noSelection)
+        activity.runtime.record(.copy, outcome: .noSelection, duration: .zero)
+        #expect(activity.count(.noSelection) == 0)
+        #expect(activity.runtime.events.isEmpty)
+        #expect(defaults.object(forKey: "copyActivity.paused") == nil)
+        activity.isPaused = false
+        let reopened = MoonRabbit.startupDelegate(defaults: defaults, legacyDomain: legacy)
+        let resumed = try #require(reopened.copyActivity)
+        #expect(!resumed.isPaused)
+        resumed.record(.noSelection)
+        #expect(defaults.integer(forKey: "copyActivity.noSelection") == 1)
     }
 
     @Test
@@ -94,16 +107,16 @@ struct TerminalCopyActivityTests {
 
     @Test
     func resettingActivityPreservesPauseAndBothWorkspaces() {
-        let regular = UUID().uuidString
-        let trial = UUID().uuidString
-        let primary = AppFixture.isolatedDefaults(suiteName: regular)
-        let other = AppFixture.isolatedDefaults(suiteName: trial)
+        let primaryID = UUID().uuidString
+        let otherID = UUID().uuidString
+        let primary = AppFixture.isolatedDefaults(suiteName: primaryID)
+        let other = AppFixture.isolatedDefaults(suiteName: otherID)
         defer {
-            primary.removePersistentDomain(forName: regular)
-            other.removePersistentDomain(forName: trial)
+            primary.removePersistentDomain(forName: primaryID)
+            other.removePersistentDomain(forName: otherID)
         }
         saveLayout("/one", in: primary)
-        let original = primary.persistentDomain(forName: regular) as? NSDictionary
+        let original = primary.persistentDomain(forName: primaryID) as? NSDictionary
         #expect(TerminalWorkspaceStore(defaults: other).load() == nil)
         other.set(Data([0xFF]), forKey: "terminalWorkspace")
         #expect(TerminalWorkspaceStore(defaults: other).load() == nil)
@@ -116,7 +129,7 @@ struct TerminalCopyActivityTests {
         #expect(activity.isPaused)
         #expect(TerminalCopyActivity.Outcome.allCases.allSatisfy { activity.count($0) == 0 })
         #expect(TerminalWorkspaceStore(defaults: other).load()?.directoryCandidates == ["/two"])
-        #expect(primary.persistentDomain(forName: regular) as? NSDictionary == original)
+        #expect(primary.persistentDomain(forName: primaryID) as? NSDictionary == original)
     }
 
     private func saveLayout(_ path: String, in defaults: UserDefaults) {

@@ -3,7 +3,7 @@
 
 import AppKit
 
-/// Only the Experimental Window menu installs this command. A tracked item
+/// The Window menu installs this command. A tracked item
 /// captures the original tab, even while the permission sheet is pending.
 @MainActor
 final class CodexPairCommand: NSObject, NSMenuItemValidation {

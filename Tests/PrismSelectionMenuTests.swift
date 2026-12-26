@@ -37,7 +37,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func prismSelectionMenuRequiresTheActiveExperimentalSelection() async throws {
+    func prismSelectionMenuRequiresTheActiveSelection() async throws {
         try await checkRegularSelectionMenu()
         let fixture = SelectionFixture()
         defer { fixture.close() }

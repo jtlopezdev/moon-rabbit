@@ -17,9 +17,10 @@ final class TerminalCopyActivity {
     private let defaults: UserDefaults
     private weak var sheet: NSWindow?
 
-    init(defaults: UserDefaults, pasteboard: NSPasteboard = .general) {
+    init(defaults: UserDefaults, pasteboard: NSPasteboard = .general, initiallyPaused: Bool = false)
+    {
         self.pasteboard = pasteboard
-        runtime = TerminalRuntimeLog(defaults: defaults)
+        runtime = TerminalRuntimeLog(defaults: defaults, initiallyPaused: initiallyPaused)
         panel = TerminalActivityPanel(log: runtime, pasteboard: pasteboard)
         self.defaults = defaults
     }

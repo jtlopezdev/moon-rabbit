@@ -24,7 +24,7 @@ final class TerminalDraftRecipient {
     var isCurrent: Bool { pane != nil && current() }
 }
 
-/// Owned only by an Experimental tab. No draft can choose its own destination.
+/// Each tab owns its pairing. No draft can choose its own destination.
 @MainActor
 final class TerminalDraftPairing {
     weak var controller: TerminalWindowController?

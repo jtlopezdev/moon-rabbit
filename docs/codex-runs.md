@@ -2,7 +2,7 @@
 
 **26 December 2026 · Experimental design trial** · [Product thesis](shared-evidence.md) · [Earlier prototype](returned-evidence.md) · [Handoff](shared-context-handoff.md)
 
-> Independent research at `054a9f6` and `cf10deb`. These test builds used signed-in Codex on synthetic data. The [combined replay](shared-context-verification.md#reopen-three-repeated-turns-in-a-paired-test-window) used scripted replies. The regular app has no command lookup.
+> Independent research at `054a9f6` and `cf10deb`. These test builds used signed-in Codex on synthetic data. The [combined replay](shared-context-verification.md#reopen-three-repeated-turns-in-a-paired-test-window) used scripted replies. Moon Rabbit now offers command lookup through [explicit pairing](shared-context.md#check-a-command-result).
 
 **Let Codex identify the execution. Let the answer help locate a line within it.** An agent can keep writing ordinary answers. A person can keep using the shell. Neither needs to copy an ID, install a command wrapper or remember a new command.
 
@@ -10,7 +10,7 @@
 
 ![The current Python suite passes on the left. The original failure is selected above the Codex answer on the right.](images/codex-runs/check.png)
 
-*Real 720 × 482 point Experimental window, isolated test build.* [Before opening Check](images/codex-runs/before.png)
+*Real 720 × 482 point window in the isolated prototype.* [Before opening Check](images/codex-runs/before.png)
 
 I asked Codex to run `python3 -B -m unittest -v` once and quote the decisive assertion. The test expected 60 and the disposable project had 30. Codex said “No, `test_duration` failed with `AssertionError: 30 != 60`.” The CLI collapsed 15 lines of output. In the working shell I changed the value to 60, ran the same tests and left a half-typed command.
 

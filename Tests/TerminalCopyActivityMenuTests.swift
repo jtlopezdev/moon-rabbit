@@ -132,12 +132,7 @@ private struct ActivityFixture {
             fixture.close()
             throw error
         }
-        #if MOON_RABBIT_EXPERIMENTAL
-            #expect(Bundle.main.bundleIdentifier == "local.moonrabbit.experimental-tests")
-            #expect(menu.item(withTitle: "Quit Experimental Moon Rabbit") != nil)
-        #else
-            #expect(menu.item(withTitle: "Quit Moon Rabbit") != nil)
-        #endif
+        #expect(menu.item(withTitle: "Quit Moon Rabbit") != nil)
     }
 
     func close() {

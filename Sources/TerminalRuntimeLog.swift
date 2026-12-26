@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// One recorder for the entire experimental app. Sequence numbers describe completion order,
+/// One recorder for the application. Sequence numbers describe completion order,
 /// including when an AppKit action dispatches another action before it returns.
 @MainActor
 final class TerminalRuntimeLog {
@@ -32,17 +32,22 @@ final class TerminalRuntimeLog {
     private static let legacyKey = "engineActivity.v1"
     private static let pauseKey = "copyActivity.paused"
     private let defaults: UserDefaults
+    private let initiallyPaused: Bool
     private(set) var events: [Event]
     private var pauses: UInt = 0
     private var clears: UInt = 0
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, initiallyPaused: Bool = false) {
         self.defaults = defaults
+        self.initiallyPaused = initiallyPaused
         events = Self.restoredEvents(in: defaults)
     }
 
     var isPaused: Bool {
-        get { defaults.bool(forKey: Self.pauseKey) }
+        get {
+            guard defaults.object(forKey: Self.pauseKey) != nil else { return initiallyPaused }
+            return defaults.bool(forKey: Self.pauseKey)
+        }
         set {
             if newValue { pauses &+= 1 }
             defaults.set(newValue, forKey: Self.pauseKey)

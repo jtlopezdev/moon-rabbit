@@ -10,29 +10,27 @@ For fast feedback, run `make test-policy` to test the Swift policy directly. Run
 
 `make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. App builds in GitHub Actions use Xcode 26.6.
 
-You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The optimized hosts use `local.moonrabbit.optimized-tests` and `local.moonrabbit.experimental-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
+You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The optimized test host uses `local.moonrabbit.optimized-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
 
 `make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. Debug and optimized runs share the [partitioner](../scripts/partition_tests.py). A window test reserves at least two of the 48 slots in its host, since AppKit animations can outlast a method and exhaust the workers serving PTY writes. The check matches the recorded results against every selected test before merging coverage.
 
 Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
 
-After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session factory. The window and pane code and the process watch used by close confirmation must compile in all four configurations. A negative control checks that the compiler rejects an adapter-only view.
+After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session factory. The window and pane code and the process watch used by close confirmation must compile in Debug, Release and the accessibility fixture. A negative control checks that the compiler rejects an adapter-only view.
 
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
-The full check launches each optimized app in its own sandbox with in-memory preferences and a fixture shell. It verifies the menu, legacy theme behavior, workspace access and terminal title. Both bundles must have the correct identity, folder type, single-instance setting, category, icon, microphone purpose, architecture and minimum macOS version. Two disposable apps with distinct identities exercise explicit folder routing and reuse of the correct process when opening another copy. The probe does not request notification permission or change Finder's default handlers.
+The full check launches the Release app in a sandbox with in-memory preferences and a fixture shell. It verifies the update menu against the configured feed, legacy theme migration, workspace access, terminal title and shared selection commands. It checks the bundle identity, folder type, single-instance setting, category, icon, microphone purpose, architecture and minimum macOS version. A disposable test app exercises folder routing and verifies that opening another copy reuses the running process. The probe leaves notification permissions and Finder’s default handlers unchanged.
 
-### Experimental Moon Rabbit
+### Run Moon Rabbit
 
-Use the **MoonRabbitExperimental** scheme and press **⌘R**, or run `make experimental` after `make tools`. Open the exact app path it prints. Each build goes into a fresh directory. If an older experimental build is running, macOS can reuse it. Check **About Experimental Moon Rabbit** for the source revision. Let your commands finish before switching builds.
+After `make tools`, use the **MoonRabbit** scheme and press **⌘R** for Debug, or run `make build` for Release. Both include Keep, Ask and Check. The command prints the paths to **Moon Rabbit.app** and its dSYM. It runs the packaging checks. Run `make check` for the full test suite.
 
-The same application target builds both apps. The optimized Experimental configuration has its own bundle ID, `local.moonrabbit.experimental`, preferences, saved workspace and notification permissions. It skips legacy theme migration. The shared target links Sparkle, but the experimental app has no feed, updater or update menu. Only regular Release goes through packaging and signing.
-
-Keep the installed Moon Rabbit available for fresh sessions. Each process owns its sessions. Switching apps never transfers a shell, restarts a command or repeats a write. Both apps still use your Mac's files, shell configuration, system clipboard and Find pasteboard. Secure Keyboard Entry affects the system while active.
+The Release app uses the installed app’s identity, settings and saved workspace. Let your commands finish and quit Moon Rabbit before opening a new build, since macOS can reuse a running copy. Check **About Moon Rabbit** for the source revision. Restoring a layout starts fresh shells.
 
 With the terminal focused, **Edit > Copy** and **⌘C** read the current selection at dispatch, even after the shell exits. Copy preserves printed spaces, joins soft wraps and masks concealed cells. It does not use the reading size limit.
 
-Selecting only a layout separator at a wrap can yield no text. Experimental Moon Rabbit explains an empty selection with **Nothing Copied** and a rejected pasteboard write with **Copy Failed**. The app never retries or restores stale data over another writer.
+Selecting only a layout separator at a wrap can yield no text. Moon Rabbit explains an empty selection with **Nothing Copied** and a rejected pasteboard write with **Copy Failed**. The app never retries or restores stale data over another writer.
 
 #### Keep a reading while a command runs
 
@@ -73,7 +71,7 @@ Direct insertion requires a focused pane at the live viewport, a foreground proc
 
 #### Inspect the commands in a Codex reply
 
-In an unsplit **Experimental** tab, use **Window → Pair with Codex…** to open a new Codex pane. Moon Rabbit looks for `codex` in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in that order. The [live trial](shared-context-verification.md#resolve-the-two-command-quotes-and-keep-the-input-separate) used version 0.179.0.
+In an unsplit tab, use **Window → Pair with Codex…** to open a new Codex pane. Moon Rabbit looks for `codex` in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in that order. The [live trial](shared-context-verification.md#resolve-the-two-command-quotes-and-keep-the-input-separate) used version 0.179.0.
 
 Read the folder and permissions on the sheet. The new TUI uses a private local server and your Codex account. It starts in read-only mode. Review and submission check turn identifiers. **Check** can read a whole candidate turn, including other messages and tool output, before confirming a match. A checked paste can be at most 16 KiB with framing. The pairing keeps up to 16 receipts and reads up to 128 KiB of item pages per requested turn. **Disconnect Drafts** ends access. The client keeps running until you close it. Pairing an existing pane for ordinary pastes never enables these reads.
 
@@ -81,9 +79,9 @@ Ask, review, insert and press Return in Codex. For a rerun, edit the question in
 
 See the [design decisions](shared-context.md), [verification log](shared-context-verification.md) and [implementation handoff](shared-context-handoff.md) for ownership, test evidence and next steps.
 
-#### Inspect the experiment
+#### Inspect local activity
 
-**Experimental Moon Rabbit > Engine Activity…** shows a snapshot at opening. Recording starts enabled for a new experimental profile and honors the existing pause setting. This Mac keeps the latest 256 completed events in experimental preferences across launches. New events replace the oldest. Each event has exactly four fields, in completion order, with elapsed time measured on a monotonic clock and truncated to whole microseconds. The panel shows the count, median and 95th percentile per action in that window of events. Both percentiles use nearest rank. **Copy Events** replaces the system clipboard with the snapshot as tab-separated values, oldest first.
+**Moon Rabbit > Engine Activity…** shows a snapshot at opening. Recording and Copy totals start paused. Choose **Resume Recording** to enable both. Moon Rabbit remembers the setting and keeps the latest 256 completed events in local preferences across launches. New events replace the oldest. Each event has exactly four fields, in completion order, with elapsed time measured on a monotonic clock and truncated to whole microseconds. The panel shows the count, median and 95th percentile per action in that window of events. Both percentiles use nearest rank. **Copy Events** replaces the system clipboard with the snapshot as tab-separated values, oldest first.
 
 | Action | Meaning of duration and result |
 |---|---|
@@ -98,11 +96,11 @@ The recorder reads an existing v1 history and continues its sequence in v2 on th
 
 No input, terminal or clipboard text, search terms, paths, hashes, wall-clock timestamps, user or session identifiers enter the log. The app sends no usage data. Action patterns and durations can still reveal activity. Share an export only if comfortable with that information. The report excludes menu validation, logging overhead and time spent reading. It cannot establish user intent, a successful later paste or end-to-end latency.
 
-**Pause Recording** stops new events and Copy totals together. Commands still work. **Clear Events** removes the recent history and restarts ordering without changing the pause setting. **Experimental Moon Rabbit > Copy Activity…** separately shows four cumulative live Copy totals. A write counts as accepted when the pasteboard accepts it. A stale target counts under missing selections there. **Reset Counts** clears those four totals. Neither reset clears the other view, normal saved workspace directories or any report already copied to the system clipboard.
+**Pause Recording** stops new events and Copy totals together. Commands still work. **Clear Events** removes the recent history and restarts ordering without changing the pause setting. **Moon Rabbit > Copy Activity…** separately shows four cumulative live Copy totals. A write counts as accepted when the pasteboard accepts it. A stale target counts under missing selections there. **Reset Counts** clears those four totals. Neither reset clears the other view, normal saved workspace directories or any report already copied to the system clipboard.
 
-For a focused trial, keep a viewport immediately before a redraw. Find and copy the same passage in the reader after the shell advances. Compare outcomes separately from timings. Record the source revision from **About Experimental Moon Rabbit** alongside a report when comparing builds. The ring can span revisions, so clear it at the start of a controlled measurement.
+For a focused trial, keep a viewport immediately before a redraw. Find and copy the same passage in the reader after the shell advances. Compare outcomes separately from timings. Record the source revision from **About Moon Rabbit** alongside a report when comparing builds. The ring can span revisions, so clear it at the start of a controlled measurement.
 
-**⌘U** uses the Debug host. Run `bash scripts/check --release-only` to test both optimized configurations, including a deliberately supplied feed that must stay out of Experimental. The accessibility fixture uses disposable preferences for the same native controls.
+**⌘U** uses the Debug host. Run `bash scripts/check --release-only` for the optimized app, startup probes and Release tests. The accessibility fixture uses disposable preferences for the same native controls.
 
 ### Quality in GitHub Actions
 
@@ -119,11 +117,11 @@ Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux 
 
 Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On these runs, `quality` waits for the accessibility build and every UI test group. A preview runs the full app suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
-On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify both optimized configurations and their test hosts. A manual preview has 60 minutes for the combined checks and packaging.
+On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
 
 Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon `macos-15` job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
-Debug, Release and Experimental share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
+Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
 | Automated gate | Requirement |
 | --- | --- |
@@ -143,7 +141,7 @@ The two Moon Prism imports are [the Copy and reading adapter](../Sources/SwiftTe
 
 The [startup factory](../Sources/SwiftTerm/StartupSession.swift) always creates a Prism session. The previous SwiftTerm emulator adapter lives in [test fixtures](../Tests/Support/Legacy/) for regression comparisons. Some older AppKit tests still instantiate it directly. The native UI audits, real agent runs and live terminal checks exercise Moon Prism.
 
-[The linkage check](../scripts/check-prism-linkage) requires Moon Prism in the Debug, Accessibility, Release and Experimental hosts and rejects the old adapter. [Optimized startup](../scripts/quality/ReleaseStartupProbe.m) also verifies the first responder after the child sets the terminal title.
+[The linkage check](../scripts/check-prism-linkage) requires Moon Prism in the Debug, Accessibility and Release hosts and rejects the old adapter. [Optimized startup](../scripts/quality/ReleaseStartupProbe.m) also verifies the first responder after the child sets the terminal title.
 
 Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. It compares SwiftPM’s target file lists with the Swift files under `Sources/` and `Tests/`. This catches a test file omitted from both builds and a library file placed outside coverage. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
 
