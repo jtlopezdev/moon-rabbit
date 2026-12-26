@@ -28,7 +28,8 @@ struct CodexPassage {
         name = result.grant.name
         self.row = row
         output = command.output
-        let matches = result.executions.filter { $0.command == command.command }
+        let prefix = command.menuPrefix
+        let matches = result.executions.filter { $0.menuPrefix == prefix }
         occurrence = matches.count > 1 ? matches.firstIndex(of: command).map { $0 + 1 } : nil
     }
 
@@ -44,9 +45,9 @@ struct CodexPassage {
 
     var menuName: String {
         guard let command else { return title }
-        let raw = command.command.replacingOccurrences(of: "\n", with: " ")
-        let suffix = occurrence.map { " · Occurrence \($0)" } ?? ""
-        return "\(title) · \(raw)\(suffix)"
+        let prefix = occurrence.map { "Occurrence \($0) · " } ?? ""
+        let label = String(command.command.map { $0.isWhitespace ? " " : $0 })
+        return "\(prefix)\(title) · \(label)"
     }
 
     var details: String? {
@@ -65,5 +66,13 @@ struct CodexPassage {
         }
         text.completeVisibleContext(excerpt.nearbyPassages(for: location) + [range])
         return sourceTitle + " · " + location.description.capitalized
+    }
+}
+
+extension CodexExecution {
+    // Newlines fold into spaces in the menu. Keep the full label but mark
+    // similar beginnings before the system can truncate their distinguishing tails.
+    fileprivate var menuPrefix: String {
+        command.prefix(36).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

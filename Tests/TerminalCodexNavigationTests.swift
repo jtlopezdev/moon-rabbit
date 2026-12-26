@@ -86,6 +86,32 @@ extension TerminalWindowTests {
         try await pair.verifyLastPaste(of: draft)
     }
 
+    @Test(arguments: [false, true])
+    func commandsWithTheSameMenuPreviewRemainDistinguishable(long: Bool) async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let draft = try pair.ask()
+        let prefix = "./tests --suite upload --check retries --region "
+        let suffix = " --view detailed"
+        let first = long ? prefix + "sfo" + suffix : "./lint && ./tests"
+        let second = long ? prefix + "pdx" + suffix : "./lint &&\n./tests"
+        let jobs = [
+            CodexReply.Command(item: "left", command: first, output: "FAIL\nfirst", exit: 1),
+            CodexReply.Command(item: "right", command: second, output: "FAIL\nsecond", exit: 1),
+        ]
+        try pair.reply(1, jobs, "Run 1 \u{60}FAIL\u{60}")
+        try await pair.paste(draft, "Which failed?")
+        try await pair.submit()
+        try pair.press("Check")
+        try await waitFor("two choices before jumping to either job") {
+            pair.panel?.visit?.choices.count == 2
+        }
+        try pair.verifyNamedChoices(first: first, second: second)
+        try pair.press("Done")
+        try await pair.verifyInput()
+    }
+
     func makeCodexPair() throws -> CodexPairFixture {
         let home = try makeLoginHistoryHome()
         return try CodexPairFixture(home, plan: SharingSplit.shell(in: home))
@@ -165,12 +191,37 @@ extension CodexPairFixture {
         try await submit()
     }
 
+    func verifyNamedChoices(first: String, second: String) throws {
+        let visit = try #require(panel?.visit)
+        try #require(visit.displayed == nil && visit.selectedView == nil)
+        let items = try sourceMenu().items.filter { $0.title.contains("Line 1") }
+        let titles = items.map(\.title)
+        try #require(Set(titles).count == 2 && titles.count == 2)
+        let left = try #require(titles.first { $0.hasPrefix("Occurrence 1 · ") })
+        let right = try #require(titles.first { $0.hasPrefix("Occurrence 2 · ") })
+        #expect(left.hasSuffix(first))
+        #expect(right.hasSuffix(second.replacingOccurrences(of: "\n", with: " ")))
+        try chosen(right)
+        #expect(
+            visit.displayed?.command?.item == "right" && visit.displayed?.output == "FAIL\nsecond")
+        #expect(visit.selectedView?.string == "FAIL\nsecond")
+        try chosen(left)
+        #expect(
+            visit.displayed?.command?.item == "left" && visit.displayed?.command?.command == first)
+        #expect(visit.selectedView?.string == "FAIL\nfirst")
+        try chosen(right)
+        try chosen("Command and exit status")
+        #expect(visit.reader?.textView.string.hasPrefix(second + "\n\nFolder\n") == true)
+        #expect(requests == ["turn-01", "turn-01"])
+    }
+
     func chooseRepeatedLine(in menu: NSMenu) throws {
-        for name in ["Line 1 · ./tests · Occurrence 1", "Line 1 · ./tests · Occurrence 2"] {
-            #expect(menu.items.contains { $0.title.hasSuffix(name) })
+        for number in 1...2 {
+            let name = "Occurrence \(number) · Run 1 · Exit 1 · Line 1 · ./tests"
+            #expect(menu.item(withTitle: name) != nil)
         }
         let last = try #require(
-            menu.items.first { $0.title.hasSuffix("Line 3 · ./tests · Occurrence 2") })
+            menu.item(withTitle: "Occurrence 2 · Run 1 · Exit 1 · Line 3 · ./tests"))
         menu.performActionForItem(at: menu.index(of: last))
     }
 
