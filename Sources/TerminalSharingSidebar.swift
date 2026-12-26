@@ -4,10 +4,25 @@
 import AppKit
 
 extension TerminalWindow {
-    var workspaceFrame: NSRect { sharingSidebar?.geometry.withoutSidebar(frame) ?? frame }
+    var workspaceFrame: NSRect { sharingSidebar?.geometry?.withoutSidebar(frame) ?? frame }
 
     func dock(_ reader: TerminalReading) {
         if let sharingSidebar { return sharingSidebar.add(reader) }
+        let pairing = (windowController as? TerminalWindowController)?.draftPairing
+        pairing?.refresh()
+        if let pane = pairing?.recipient?.pane,
+            let chrome = pane.view.superview as? TerminalPaneChrome
+        {
+            let sidebar = TerminalSharingSidebar(geometry: nil, minimum: minSize)
+            sharingSidebar = sidebar
+            chrome.mountDrafts(sidebar)
+            sidebar.add(reader)
+            return
+        }
+        dockBesideTerminal(reader)
+    }
+
+    private func dockBesideTerminal(_ reader: TerminalReading) {
         let geometry = SharingWindowGeometry(
             frame: frame, minimumSize: minSize,
             chromeHeight: frame.height - contentLayoutRect.height,
@@ -35,13 +50,14 @@ extension TerminalWindow {
 @MainActor
 final class TerminalSharingSidebar: NSView {
     typealias Style = SharedSelectionStyle
-    let geometry: SharingWindowGeometry
+    let geometry: SharingWindowGeometry?
+    weak var panel: TerminalDraftPanel?
     private let originalMinimum: NSSize
     private var readings: [TerminalReading] = []
     private(set) var current: TerminalReading?
     private let heading = NSView()
 
-    init(geometry: SharingWindowGeometry, minimum: NSSize) {
+    init(geometry: SharingWindowGeometry?, minimum: NSSize) {
         self.geometry = geometry
         originalMinimum = minimum
         super.init(frame: .zero)
@@ -49,9 +65,24 @@ final class TerminalSharingSidebar: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    var pairing: TerminalDraftPairing? {
+        (window?.windowController as? TerminalWindowController)?.draftPairing
+    }
+
+    var recipient: TerminalDraftRecipient? { pairing?.recipient }
+
+    func destinationChanged(_ message: String) {
+        for reading in readings { reading.sharing?.invalidateInsertion() }
+        if let recipient, recipient.pane?.view.superview !== panel?.superview {
+            return remount(message: message)
+        }
+        panel?.updateDestination()
+        current?.reportSharingStatus(message)
+    }
+
     var focused: TerminalReading? {
         guard let responder = window?.firstResponder as? NSView else { return nil }
-        return responder.isDescendant(of: self) ? current : nil
+        return responder.isDescendant(of: panel ?? self) ? current : nil
     }
 
     func mount(in content: NSView) {
@@ -96,7 +127,7 @@ final class TerminalSharingSidebar: NSView {
         show(reader)
     }
 
-    func show(_ reader: TerminalReading) {
+    func show(_ reader: TerminalReading, expanding: Bool = true) {
         guard let draft = reader.sharing,
             let index = readings.firstIndex(of: reader)
         else { return }
@@ -107,6 +138,7 @@ final class TerminalSharingSidebar: NSView {
             current = reader
             pin(reader.view, to: self)
         }
+        if expanding { panel?.expand() }
         draft.choices.removeAllItems()
         draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
         draft.choices.selectItem(at: index)
@@ -134,7 +166,7 @@ final class TerminalSharingSidebar: NSView {
         reader.view.removeFromSuperview()
         if current === reader { current = nil }
         if let next = current ?? readings.last {
-            show(next)
+            show(next, expanding: current == nil)
         } else {
             unmount()
         }
@@ -143,6 +175,11 @@ final class TerminalSharingSidebar: NSView {
     private func unmount() {
         guard let host = window as? TerminalWindow else { return }
         host.sharingSidebar = nil
+        if let chrome = panel?.superview as? TerminalPaneChrome {
+            chrome.removeDrafts()
+            return
+        }
+        guard let geometry else { return }
         host.minSize = originalMinimum
         heading.removeFromSuperview()
         removeFromSuperview()
@@ -156,19 +193,41 @@ final class TerminalSharingSidebar: NSView {
 }
 
 extension TerminalSharingSidebar {
+    private func releaseReadings() -> [TerminalReading] {
+        let detached = readings
+        readings.removeAll()
+        current = nil
+        for reader in detached {
+            reader.sharing?.choices.removeAllItems()
+            reader.sharing?.disclosure.usePaneLayout(false)
+            reader.sharing?.configureDestination(nil)
+            reader.sharing?.invalidateInsertion()
+            reader.view.removeFromSuperview()
+            reader.sidebar = nil
+        }
+        return detached
+    }
+
+    func remount(message: String) {
+        guard let host = window as? TerminalWindow else { return }
+        let selected = current
+        if focused != nil { returnToTerminal() }
+        let detached = releaseReadings()
+        unmount()
+        for reader in detached { host.dock(reader) }
+        if let selected {
+            selected.sidebar?.show(selected)
+            selected.reportSharingStatus(message)
+        }
+    }
+
     func detachAll() {
         // Closing the last live pane must not discard a saved question or citation.
         let host = window as? TerminalWindow
         if focused != nil { host?.makeFirstResponder(nil) }
-        let detached = readings
-        readings.removeAll()
-        current = nil
+        let detached = releaseReadings()
         host?.sharingSidebar = nil
-        for reader in detached {
-            reader.sharing?.choices.removeAllItems()
-            reader.view.removeFromSuperview()
-            reader.sidebar = nil
-            reader.owner?.detach(reader, activate: false)
-        }
+        (panel?.superview as? TerminalPaneChrome)?.removeDrafts()
+        for reader in detached { reader.owner?.detach(reader, activate: false) }
     }
 }

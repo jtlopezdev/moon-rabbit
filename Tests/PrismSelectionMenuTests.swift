@@ -143,7 +143,7 @@ extension TerminalWindowTests {
         #expect(menu.item(withTitle: "Reveal Evidence") == nil)
     }
 
-    private func selectionContextMenu(
+    func selectionContextMenu(
         _ view: PrismTerminalView, at index: Int? = nil, trailing: Bool = false
     ) throws -> NSMenu {
         let window = try #require(view.window)

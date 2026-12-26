@@ -20,6 +20,18 @@ struct SharedDraft {
 enum DraftInsertionIssue: Error, Equatable {
     case disconnected, history, unbracketed, busy, unfocused, tooLarge, unsafe
 
+    var shortMessage: String {
+        switch self {
+        case .disconnected: "Job changed"
+        case .history: "Return to Live"
+        case .unbracketed: "No bracketed paste"
+        case .busy: "Input busy"
+        case .unfocused: "Review again"
+        case .tooLarge: "Over 1 MiB"
+        case .unsafe: "Unsafe paste"
+        }
+    }
+
     var message: String {
         switch self {
         case .disconnected: "Job changed. Choose a pane again."

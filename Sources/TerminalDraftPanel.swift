@@ -1,0 +1,141 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+private final class DraftDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// An alternate host for the same sidebar. The terminal remains mounted as
+/// its sibling. In compact review only the document participates in hit testing.
+@MainActor
+final class TerminalDraftPanel: NSScrollView {
+    let sidebar: TerminalSharingSidebar
+    weak var terminal: NSView?
+    private let document = DraftDocument()
+    private var bar: NSView?
+    private(set) var expanded = true
+    var approval: TerminalDraftApproval?
+    weak var insertButton: NSButton?
+
+    init(sidebar: TerminalSharingSidebar, terminal: NSView) {
+        self.sidebar = sidebar
+        self.terminal = terminal
+        super.init(frame: .zero)
+        sidebar.panel = self
+        backgroundColor = SharedSelectionStyle.panel
+        hasVerticalScroller = true
+        hasHorizontalScroller = true
+        autohidesScrollers = true
+        documentView = document
+        document.addSubview(sidebar)
+        _ = placement(in: terminal.superview?.bounds.size ?? terminal.frame.size)
+        setAccessibilityLabel("Draft review")
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private var terminalHasFocus: Bool {
+        guard let view = window?.firstResponder as? NSView, let terminal else { return false }
+        return view === terminal || view.isDescendant(of: terminal)
+    }
+
+    private func layoutForSize(_ size: NSSize) -> DraftPaneLayout {
+        let draft = sidebar.current?.sharing
+        return DraftPaneLayout(
+            size: size, expanded: expanded,
+            preview: draft?.disclosure.scroll.isHidden == false,
+            find: draft?.search.isHidden == false)
+    }
+
+    func placement(in size: NSSize) -> DraftPaneLayout {
+        var layout = layoutForSize(size)
+        if !layout.showsTerminal && terminalHasFocus {
+            // A resize must never leave a hidden PTY receiving keystrokes.
+            // We are already laying out the chrome, so install only the bar.
+            collapse(resize: false)
+            layout = layoutForSize(size)
+        }
+        let frame = NSRect(origin: .zero, size: layout.document)
+        let parts = frame.divided(atDistance: DraftPaneLayout.bar, from: .minYEdge)
+        if document.frame != frame { document.frame = frame }
+        bar?.frame = parts.slice
+        if expanded && sidebar.frame != parts.remainder { sidebar.frame = parts.remainder }
+        return layout
+    }
+
+    func resizeReview() {
+        guard let chrome = superview else { return }
+        // Size the document before AppKit updates the constraints of controls
+        // becoming visible, including the exact-prompt disclosure.
+        _ = placement(in: chrome.bounds.size)
+        chrome.needsLayout = true
+        chrome.layoutSubtreeIfNeeded()
+    }
+
+    func prepareFocus(_ responder: NSResponder?) {
+        guard let view = responder as? NSView, let terminal else { return }
+        if view !== terminal && view !== insertButton { cancelReview() }
+        if terminal.isHidden && (view === terminal || view.isDescendant(of: terminal)) {
+            collapse()
+        }
+    }
+
+    @objc func cancelReview() {
+        guard approval != nil else { return }
+        updateDestination()
+        sidebar.current?.reportSharingStatus("Review again before inserting.")
+    }
+
+    func expand() {
+        approval = nil
+        expanded = true
+        sidebar.isHidden = false
+        if terminalHasFocus { window?.makeFirstResponder(sidebar.current?.textView) }
+        updateDestination()
+    }
+
+    func updateDestination() {
+        approval = nil
+        sidebar.current?.sharing?.disclosure.usePaneLayout(true)
+        sidebar.current?.sharing?.configureDestination(sidebar.recipient)
+        guard expanded else { return collapse() }
+        showBar(editorBar())
+    }
+
+    func collapse(_ status: String? = nil, resize: Bool = true) {
+        approval = nil
+        expanded = false
+        sidebar.isHidden = true
+        let title = status ?? sidebar.recipient?.position ?? "Disconnected"
+        showBar(compactBar(title), resize: resize)
+    }
+
+    func showBar(_ view: NSView, resize: Bool = true) {
+        bar?.removeFromSuperview()
+        bar = view
+        view.frame = document.bounds.divided(atDistance: DraftPaneLayout.bar, from: .minYEdge).slice
+        document.addSubview(view)
+        if resize { resizeReview() }
+        contentView.scroll(to: .zero)
+    }
+
+    @objc func showTerminal() {
+        guard let terminal, let window else { return }
+        collapse()
+        window.makeFirstResponder(terminal)
+    }
+
+    @objc func showEvidence() {
+        guard let reader = sidebar.current else { return }
+        expand()
+        window?.makeFirstResponder(reader.textView)
+        reader.textView.scrollRangeToVisible(reader.textView.selectedRange())
+    }
+
+    @objc func disconnect() {
+        guard let pairing = sidebar.pairing, pairing.canAct else { return }
+        pairing.disconnect()
+    }
+}

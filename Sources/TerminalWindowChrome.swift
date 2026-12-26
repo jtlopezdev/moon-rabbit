@@ -106,6 +106,7 @@ final class TerminalPaneChrome: NSView {
     }
 
     private let terminal: NSView
+    private var drafts: TerminalDraftPanel?
 
     init(terminal: NSView) {
         self.terminal = terminal
@@ -138,12 +139,36 @@ final class TerminalPaneChrome: NSView {
         return terminal
     }
 
+    func mountDrafts(_ sidebar: TerminalSharingSidebar) {
+        let panel = TerminalDraftPanel(sidebar: sidebar, terminal: terminal)
+        drafts = panel
+        addSubview(panel)
+        needsLayout = true
+    }
+
+    func removeDrafts() {
+        drafts?.removeFromSuperview()
+        drafts = nil
+        terminal.isHidden = false
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
     override func layout() {
         super.layout()
+        var viewport = bounds
+        if let drafts {
+            let layout = drafts.placement(in: bounds.size)
+            let parts = bounds.divided(atDistance: layout.height, from: .maxYEdge)
+            if drafts.frame != parts.slice { drafts.frame = parts.slice }
+            terminal.isHidden = !layout.showsTerminal
+            guard layout.showsTerminal else { return }
+            viewport = parts.remainder
+        }
         // Give Find and one line of feedback room before adding padding.
-        let horizontalPadding = max(0, (bounds.width - Self.findViewport.width) / 2)
-        let verticalPadding = max(0, (bounds.height - Self.findViewport.height) / 2)
-        let frame = bounds.insetBy(
+        let horizontalPadding = max(0, (viewport.width - Self.findViewport.width) / 2)
+        let verticalPadding = max(0, (viewport.height - Self.findViewport.height) / 2)
+        let frame = viewport.insetBy(
             dx: min(Self.horizontalInset, horizontalPadding),
             dy: min(Self.verticalInset, verticalPadding))
         if terminal.frame != frame { terminal.frame = frame }

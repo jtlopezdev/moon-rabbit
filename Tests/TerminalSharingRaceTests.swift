@@ -76,7 +76,7 @@ extension TerminalWindowTests {
         #expect(split.human.process.sendCount == sends)
     }
 
-    private func checkAfterRecovery(_ change: SharingChange, split: SharingSplit) async throws {
+    func checkAfterRecovery(_ change: SharingChange, split: SharingSplit) async throws {
         if split.window.attachedSheet != nil {
             try await dismissReadingWarning(
                 split.window, message: "Couldn’t Insert Shared Selection")

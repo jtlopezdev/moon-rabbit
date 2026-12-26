@@ -35,9 +35,11 @@ private final class SharedInsertion {
 
 extension TerminalApplicationDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === NSApplication.shared.windowsMenu {
+            return TerminalDraftMenu.update(menu, pairing: activeController?.draftPairing)
+        }
         menu.removeAllItems()
-        let shares = readers.drafts.reversed()
-        guard !shares.isEmpty else {
+        guard !readers.drafts.isEmpty else {
             menu.addItem(withTitle: "Share a selection first", action: nil, keyEquivalent: "")
             return
         }
@@ -58,7 +60,7 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         to menu: NSMenu, destination: any TerminalSharedInsertion,
         insert: @escaping @MainActor (String) -> Bool
     ) {
-        for reader in readers.drafts.reversed() {
+        for reader in readers.drafts.reversed() where reader.sidebar?.recipient == nil {
             guard let sharing = reader.sharing else { continue }
             sharing.invalidateInsertion()
             let item = menu.addItem(
@@ -69,6 +71,9 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
             item.representedObject = SharedInsertion(
                 reader: reader, draft: sharing.snapshot, destination: destination, insert: insert)
         }
+        if menu.items.isEmpty {
+            menu.addItem(withTitle: "Review in the chosen pane", action: nil, keyEquivalent: "")
+        }
     }
 
     func canInsertShare(_ item: NSMenuItem) -> Bool {
@@ -76,6 +81,7 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
             let current = readingSource?.session, current === request.destination
         else { return false }
         return request.reader?.owner === readers
+            && request.reader?.sidebar?.recipient == nil
             && request.reader?.sharing?.matches(request.draft) == true
     }
 
@@ -83,7 +89,8 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         guard let source = readingSource,
             let request = sender.representedObject as? SharedInsertion,
             source.session === request.destination, let reader = request.reader,
-            reader.owner === readers, let sharing = reader.sharing, sharing.matches(request.draft)
+            reader.owner === readers, reader.sidebar?.recipient == nil,
+            let sharing = reader.sharing, sharing.matches(request.draft)
         else { return }
         guard request.insert(request.draft.prompt) else {
             return explainSharingFailure(

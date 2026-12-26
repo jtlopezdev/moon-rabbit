@@ -1,0 +1,95 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import Testing
+
+@testable import MoonRabbit
+@testable import SwiftTerm
+
+extension TerminalWindowTests {
+    @Test(arguments: [SplitDirection.right, .below])
+    func pairedReviewKeepsTheLiveGridAndInsertsOnlyOnce(direction: SplitDirection) async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
+        defer { fixture.close() }
+        let split = try SharingSplit(
+            fixture, home: home, direction: direction,
+            job: sharedForegroundReader(SharingSplit.reader(in: home)))
+        if direction == .right { split.window.setContentSize(NSSize(width: 1140, height: 780)) }
+        split.window.contentView?.layoutSubtreeIfNeeded()
+        try await split.pair()
+        let frame = split.window.frame
+        let humanGrid = split.human.machine.size
+        let divider = split.window.splitDividerFraction
+        let draft = try split.ask()
+        try split.checkUndisclosed()
+        try checkPairedLayout(in: split, compact: direction == .below)
+        try await split.complete()
+        try await pasteExactlyOnce(in: split, draft: draft)
+        try checkReceipt(in: split, draft: draft)
+        #expect(split.window.frame == frame && split.window.workspaceFrame == frame)
+        #expect(
+            split.window.splitDividerFraction == divider && split.window.splitDirection == direction
+        )
+        #expect(split.human.machine.size == humanGrid)
+    }
+
+    private func checkPairedLayout(in split: SharingSplit, compact: Bool) throws {
+        let window = split.window
+        window.contentView?.layoutSubtreeIfNeeded()
+        let panel = try #require(window.sharingSidebar?.panel)
+        try #require(panel.expanded && panel.superview === split.recipient.view.superview)
+        try #require(window.firstResponder === split.human.view)
+        try #require(try split.control("Copy for Agent").keyEquivalent == "\r")
+        try #require(try split.control("Disconnect").toolTip != nil)
+        #expect(split.recipient.view.isHidden == compact)
+        if !compact {
+            #expect(!panel.frame.intersects(split.recipient.view.frame))
+            #expect(split.recipient.terminal.rows > 4)
+        }
+    }
+
+    private func pasteExactlyOnce(in split: SharingSplit, draft: TerminalSelectionSharing)
+        async throws
+    {
+        let preview = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        let value = SharedExcerpt(id: draft.excerpt.id, text: SharingSplit.selected)
+        let prompt = value.prompt(question: "Why?")
+        try #require(preview.string.utf8.elementsEqual(prompt.utf8))
+        let humanSends = split.human.process.sendCount
+        let insert = try split.review()
+        try split.checkUndisclosed()
+        let menu = try split.fixture.insertionMenu()
+        try #require(menu.items.first?.title == "Review in the chosen pane")
+        try #require(menu.items.first?.isEnabled == false)
+        insert.performClick(nil)
+        try #require(split.recipient.process.sendCount == 1)
+        insert.performClick(nil)
+        try #require(split.recipient.process.sendCount == 1)
+        try #require(split.human.process.sendCount == humanSends)
+        try await verifyPastedBytes(Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8), at: split.bytes)
+        #expect(split.human.process.sendCount == humanSends)
+        #expect(split.fixture.board.changeCount == split.changes)
+        #expect(try Data(contentsOf: split.input) == Data((SharingSplit.command + "xx\r").utf8))
+    }
+
+    private func checkReceipt(in split: SharingSplit, draft: TerminalSelectionSharing) throws {
+        let panel = try #require(split.window.sharingSidebar?.panel)
+        try #require(!panel.expanded && panel.approval == nil)
+        #expect(panel.frame.height == DraftPaneLayout.bar)
+        #expect(split.window.firstResponder === split.recipient.terminal)
+        #expect(textValues(in: panel).contains("Paste queued"))
+        #expect(draft.stage.stringValue == "Paste queued")
+        #expect(draft.reader?.status.stringValue.contains("submit") == true)
+        let show = try split.control("Show Evidence")
+        show.performClick(nil)
+        try #require(panel.expanded && split.window.firstResponder === draft.reader?.textView)
+        #expect(draft.reader?.textView.string == SharingSplit.selected)
+        #expect(draft.question.stringValue == "Why?")
+        try split.control("Show Terminal").performClick(nil)
+        #expect(!panel.expanded && split.window.firstResponder === split.recipient.terminal)
+        #expect(split.recipient.process.sendCount == 1 && !split.controller.needsInput)
+    }
+}

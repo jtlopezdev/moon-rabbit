@@ -1,0 +1,90 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+extension TerminalSelectionSharing {
+    func configureDestination(_ recipient: TerminalDraftRecipient?) {
+        actions.configure(for: recipient)
+        hint.isHidden = recipient != nil || !disclosure.scroll.isHidden
+    }
+}
+
+@MainActor
+final class SharedDraftActions: NSObject {
+    typealias Style = SharedSelectionStyle
+    private let row = NSStackView()
+    private let copy = SharingButton()
+    private weak var draft: TerminalSelectionSharing?
+    private weak var destination: TerminalDraftRecipient?
+    private weak var review: SharingButton?
+    private weak var reviewSurface: NSBox?
+
+    func makeRow(_ draft: TerminalSelectionSharing) -> NSStackView {
+        self.draft = draft
+        copy.title = "Copy for Agent"
+        copy.target = draft
+        copy.action = #selector(TerminalSelectionSharing.copyForAgent)
+        copy.keyEquivalent = "\r"
+        copy.keyEquivalentModifierMask = .command
+        copy.toolTip = "Copy the question and numbered lines (⌘Return)"
+        configure(for: nil)
+        return row
+    }
+
+    func configure(for recipient: TerminalDraftRecipient?) {
+        for view in row.arrangedSubviews { view.removeFromSuperview() }
+        copy.removeFromSuperview()
+        destination = recipient
+        if let recipient {
+            let title = "Review in \(recipient.position.capitalized)"
+            let button = SharingButton(title: title, target: self, action: #selector(reviewDraft))
+            button.toolTip = "Focus the receiving pane without pasting"
+            review = button
+            let surface = primary(button, width: 178)
+            reviewSurface = surface
+            row.addArrangedSubview(surface)
+            copy.attributedTitle = titleForButton(copy, color: Style.accent)
+            row.addArrangedSubview(copy)
+        } else {
+            row.addArrangedSubview(primary(copy, width: 146))
+        }
+        row.addArrangedSubview(NSView())
+    }
+
+    func reviewing(in panel: TerminalDraftPanel) {
+        // Keep Copy and Insert away from where the user just clicked.
+        guard let review else { return }
+        reviewSurface?.fillColor = Style.paper
+        review.title = "Cancel Review"
+        review.attributedTitle = titleForButton(review, color: Style.accent)
+        review.target = panel
+        review.action = #selector(TerminalDraftPanel.cancelReview)
+        review.toolTip = "Keep editing without inserting this draft"
+    }
+
+    private func titleForButton(_ button: NSButton, color: NSColor) -> NSAttributedString {
+        NSAttributedString(
+            string: button.title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                .foregroundColor: color,
+            ])
+    }
+
+    private func primary(_ button: SharingButton, width: CGFloat) -> NSBox {
+        button.isBordered = false
+        button.attributedTitle = titleForButton(button, color: Style.onAccent)
+        let surface = Style.surface(Style.accent, containing: button, radius: 8)
+        surface.widthAnchor.constraint(equalToConstant: width).isActive = true
+        surface.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        return surface
+    }
+
+    @objc private func reviewDraft(_ sender: NSButton) {
+        guard sender === review, let destination, let sidebar = draft?.reader?.sidebar,
+            sidebar.recipient === destination, sidebar.current?.sharing === draft
+        else { return }
+        sidebar.panel?.review(in: destination)
+    }
+}

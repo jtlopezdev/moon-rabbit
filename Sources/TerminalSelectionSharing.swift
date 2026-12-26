@@ -19,6 +19,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     let reference = NSButton()
     let search = NSStackView()
     let disclosure = SharedPromptPreview()
+    let actions = SharedDraftActions()
     let privacy = Style.label("Only selected terminal text is included.")
     let stage = Style.label("Preview", weight: .medium)
     private let showSource: () -> Bool
@@ -103,6 +104,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     @objc func toggleFind() {
         guard let reader else { return }
         search.isHidden.toggle()
+        reader.sidebar?.panel?.resizeReview()
         if search.isHidden {
             reader.hostWindow?.makeFirstResponder(reader.textView)
         } else {
@@ -115,6 +117,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        reader?.sidebar?.panel?.cancelReview()
         invalidateInsertion()
         revision &+= 1
         stage.stringValue = "Preview"

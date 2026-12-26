@@ -1,0 +1,136 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+import Testing
+
+@testable import MoonRabbit
+
+extension TerminalWindowTests {
+    @Test
+    func pairedControlsRetainContrastAndVisibleHitTargets() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try demoShell(in: home))
+        defer { fixture.close() }
+        let split = try SharingSplit(
+            fixture, home: home, direction: .right, job: sharedForegroundReader(demoJob(in: home)))
+        let window = split.window
+        window.setContentSize(NSSize(width: 1060, height: 772))
+        window.setCustomTabTitle("moon-rabbit")
+        try await prepareReview(split)
+        let draft = try #require(window.sharingSidebar?.current?.sharing)
+        try checkReviewControls(split, appearance: .aqua)
+        try captureReview(window, name: "paired-light")
+        try split.control("Agent interface").performClick(nil)
+        try checkReviewControls(split, appearance: .darkAqua)
+        try captureReview(window, name: "paired-prompt")
+        try #require(!draft.disclosure.scroll.isHidden)
+        try split.checkUndisclosed()
+        try checkCompactControls(split, draft: draft)
+    }
+
+    private func demoShell(in home: URL) throws -> ShellLaunchPlan {
+        let plan = try SharingSplit.shell(in: home)
+        let script = #"""
+            bindkey -e
+            printf '\033[35;1mmoon-rabbit\033[0m  main\n'
+            printf '❯ make test-policy\nBuild complete\n\n'
+            printf '\033[31;1m× AttentionEpisodesTests\033[0m\n'
+            printf '  Two identical blocked reports\n  Expected 1 badge, got 2\n'
+            printf 'Test run failed\n\n'
+            PROMPT='%F{5}❯%f '
+            """#
+        try script.write(to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        return plan
+    }
+
+    private func demoJob(in home: URL) -> ShellLaunchPlan {
+        let script = #"""
+            /bin/stty raw -echo || exit 1
+            exec 3>bytes
+            printf '\033[?2004h\033[35;1mAgent session\033[0m\r\n'
+            printf 'Ready for a question\r\n\r\n› '
+            while IFS= read -r -k 1 byte; do printf '%s' "$byte" >&3; done
+            """#
+        return ShellLaunchPlan(
+            executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
+            directory: home.path)
+    }
+
+    private func prepareReview(_ split: SharingSplit) async throws {
+        let source = split.human.terminal
+        let evidence =
+            "× AttentionEpisodesTests\n  Two identical blocked reports\n  Expected 1 badge, got 2"
+        try await waitFor("both controlled jobs") {
+            source.string.contains(evidence)
+                && split.recipient.terminal.string.contains("Ready for")
+        }
+        try split.fixture.chooseRecipient()
+        split.controller.focusOtherPane()
+        let command = "git diff -- Sources/Policy/"
+        try #require(split.human.send(Array(command.utf8)))
+        try await waitFor("the partial command") { source.string.contains(command) }
+        source.setSelectedRange((source.string as NSString).range(of: evidence))
+        let reader = try split.fixture.open("Ask About Selection…")
+        let editor = try #require(reader.sharing?.question.currentEditor() as? NSTextView)
+        editor.insertText(
+            "Why did one event produce two badges?", replacementRange: editor.selectedRange())
+        try split.fixture.app.type("\u{1b}", keyCode: 53, in: editor)
+        try #require(reader.textView.string == evidence)
+    }
+
+    private func checkReviewControls(_ split: SharingSplit, appearance: NSAppearance.Name) throws {
+        let root = try #require(split.window.contentView)
+        split.window.appearance = NSAppearance(named: appearance)
+        root.layoutSubtreeIfNeeded()
+        root.displayIfNeeded()
+        for title in ["Review in Right Pane", "Copy for Agent", "Disconnect", "Show Terminal"] {
+            let control = try split.control(title)
+            try expectDraftTarget(control, in: root)
+        }
+        for title in ["Review in Right Pane", "Copy for Agent"] {
+            let control = try split.control(title)
+            try checkSharedInk(control.convert(control.bounds, to: root), in: root)
+        }
+    }
+
+    private func checkCompactControls(_ split: SharingSplit, draft: TerminalSelectionSharing) throws
+    {
+        let root = try #require(split.window.contentView)
+        let button = try split.review()
+        root.layoutSubtreeIfNeeded()
+        try expectDraftTarget(button, in: root)
+        try expectDraftTarget(split.control("Cancel Review"), in: root)
+        try checkSharedInk(button.convert(button.bounds, to: root), in: root)
+        try captureReview(split.window, name: "paired-confirm")
+        try split.checkUndisclosed()
+        button.performClick(nil)
+        root.layoutSubtreeIfNeeded()
+        try expectDraftTarget(split.control("Show Evidence"), in: root)
+        try #require(draft.stage.stringValue == "Paste queued")
+        try captureReview(split.window, name: "paired-receipt")
+    }
+
+    private func expectDraftTarget(_ button: NSButton, in root: NSView) throws {
+        let parent = try #require(root.superview)
+        let point = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+        let hit = root.hitTest(button.convert(point, to: parent))
+        #expect(hit === button)
+        #expect(button.visibleRect.contains(point))
+        #expect(
+            button.cell?.accessibilityLabel() == button.title
+                || button.accessibilityLabel() == button.title)
+    }
+
+    private func captureReview(_ window: NSWindow, name: String) throws {
+        guard let directory = ProcessInfo.processInfo.environment["MOON_RABBIT_DRAFT_RENDERS"]
+        else { return }
+        let root = try #require(window.contentView?.superview)
+        root.layoutSubtreeIfNeeded()
+        let image = try #require(root.bitmapImageRepForCachingDisplay(in: root.bounds))
+        root.cacheDisplay(in: root.bounds, to: image)
+        let png = try #require(image.representation(using: .png, properties: [:]))
+        try png.write(to: URL(filePath: directory).appending(path: name + ".png"))
+    }
+}

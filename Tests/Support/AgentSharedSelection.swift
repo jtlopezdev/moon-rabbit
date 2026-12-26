@@ -31,6 +31,8 @@ struct AgentSharedSelection {
         window = try #require(pane.window)
         let human = try #require(agent.terminalPanes.first?.view as? PrismTerminalView)
         try #require(human !== pane)
+        try Self.perform("Use This Pane for Drafts", in: window, app: app, menu: "Window")
+        try #require(agent.draftPairing?.recipient?.pane?.view === pane)
         try app.pressFocusPaneShortcut(in: window)
         try #require(window.firstResponder === human)
         human.sendText(#"printf '\033[2J\033[Hprivate-command-%s\n' "#)
@@ -47,8 +49,7 @@ struct AgentSharedSelection {
             human.string.contains("private-command-xx") && !human.string.contains("cache miss")
         }
         try #require(sharing.prompt.utf8.elementsEqual(frozen.utf8))
-        try app.pressFocusPaneShortcut(in: window)
-        try #require(window.firstResponder === pane)
+        try #require(window.firstResponder === human)
     }
 
     private static func ask(about source: PrismTerminalView, question: String, app: AppFixture)
@@ -82,7 +83,7 @@ struct AgentSharedSelection {
     func insert(in controller: TerminalWindowController, collapsedPreview: String? = nil)
         async throws
     {
-        try Self.perform("Insert Shared Selection", in: window, app: app)
+        try reviewAndInsert()
         try await waitForAgentSmoke("the shared selection in the agent composer", in: controller) {
             if let collapsedPreview { return pane.string.contains(collapsedPreview) }
             return pane.string.contains("\(id):1") && pane.string.contains("1 | cache miss")
@@ -108,25 +109,40 @@ struct AgentSharedSelection {
         if index != NSNotFound { #expect(!pane.smokeSession.links.follow(at: index)) }
     }
 
-    private static func perform(_ title: String, in window: NSWindow, app: AppFixture) throws {
+    private func reviewAndInsert() throws {
+        let selection = app.delegate.windowSelection
+        app.delegate.windowSelection = {
+            TerminalWindowSelection(key: window, main: window, ordered: [window])
+        }
+        defer { app.delegate.windowSelection = selection }
+        let panel = try #require(reader.sidebar?.panel)
+        let review = try #require(alertButton("Review in Right Pane", in: panel))
+        try #require(panel.expanded && !review.isHiddenOrHasHiddenAncestor)
+        try #require(!pane.isHidden && !pane.frame.intersects(panel.frame))
+        review.performClick(nil)
+        try #require(window.firstResponder === pane && panel.expanded)
+        let insert = try #require(alertButton("Insert Draft", in: panel))
+        try #require(!insert.isHiddenOrHasHiddenAncestor)
+        insert.performClick(nil)
+        try #require(reader.sharing?.stage.stringValue == "Paste queued")
+        try #require(alertButton("Show Evidence", in: panel) != nil)
+        try #require(window.firstResponder === pane && !pane.isHidden)
+    }
+
+    private static func perform(
+        _ title: String, in window: NSWindow, app: AppFixture, menu: String = "Edit"
+    ) throws {
         // A background test host may have no AppKit key window.
         let selection = app.delegate.windowSelection
         app.delegate.windowSelection = {
             TerminalWindowSelection(key: window, main: window, ordered: [window])
         }
         defer { app.delegate.windowSelection = selection }
-        let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
-        edit.update()
-        let item = try #require(edit.item(withTitle: title))
+        let root = try #require(app.application.mainMenu?.item(withTitle: menu)?.submenu)
+        root.delegate?.menuNeedsUpdate?(root)
+        root.update()
+        let item = try #require(root.item(withTitle: title))
         try #require(item.isEnabled)
-        if let choices = item.submenu {
-            try #require(choices.delegate?.menuNeedsUpdate?(choices) != nil)
-            choices.update()
-            let choice = try #require(choices.items.first)
-            try #require(choice.isEnabled)
-            choices.performActionForItem(at: choices.index(of: choice))
-        } else {
-            edit.performActionForItem(at: edit.index(of: item))
-        }
+        root.performActionForItem(at: root.index(of: item))
     }
 }

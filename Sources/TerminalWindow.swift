@@ -111,6 +111,7 @@ final class TerminalWindow: NSWindow {
 
     @discardableResult
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        sharingSidebar?.panel?.prepareFocus(responder)
         let accepted = super.makeFirstResponder(responder)
         if accepted {
             onFirstResponderChanged?(firstResponder)
@@ -119,7 +120,6 @@ final class TerminalWindow: NSWindow {
         }
         return accepted
     }
-
 }
 
 extension TerminalWindow {

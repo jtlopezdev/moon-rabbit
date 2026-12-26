@@ -13,12 +13,12 @@ final class SharedPromptPreview: NSObject {
     private let text = NSTextView(usingTextLayoutManager: true)
     private let disclosure = NSButton()
     private let height: CGFloat = 108
+    private lazy var preferred = scroll.heightAnchor.constraint(equalToConstant: height)
     private var prefixLength = 0
 
     override init() {
         super.init()
         scroll.isHidden = true
-        let preferred = scroll.heightAnchor.constraint(equalToConstant: height)
         preferred.priority = .defaultHigh
         preferred.isActive = true
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
@@ -75,7 +75,8 @@ final class SharedPromptPreview: NSObject {
             accessibilityDescription: nil)
         scroll.isHidden = !expanding
         if reader.sidebar != nil {
-            sharing.hint.isHidden = expanding
+            sharing.hint.isHidden = expanding || reader.sidebar?.recipient != nil
+            reader.sidebar?.panel?.resizeReview()
             return
         }
         resize(window, expanding: expanding)
@@ -91,6 +92,10 @@ final class SharedPromptPreview: NSObject {
     }
 
     var extraHeight: CGFloat { scroll.isHidden ? 0 : height }
+
+    func usePaneLayout(_ inPane: Bool) {
+        preferred.constant = inPane ? DraftPaneLayout.previewHeight : height
+    }
 
     func update(question: String) {
         guard !scroll.isHidden else { return }

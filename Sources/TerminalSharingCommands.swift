@@ -50,6 +50,7 @@ extension TerminalApplicationDelegate {
     @objc func switchSharingFocus(_ sender: NSMenuItem) {
         guard let sidebar = activeSharingSidebar else { return }
         if sidebar.focused == nil {
+            sidebar.panel?.expand()
             sidebar.current?.sharing?.question.selectText(nil)
         } else {
             sidebar.returnToTerminal()
@@ -126,6 +127,7 @@ extension TerminalApplicationDelegate {
     }
 
     func connectEvidence(to controller: TerminalWindowController) {
+        controller.draftPairing = TerminalDraftPairing(controller, application: self)
         controller.selectionMenuItems = selectionMenuItems
         controller.terminalWindow?.titlebar.enableSharing { [weak self] view in
             guard let self, readingSource?.session.view === view else { return }

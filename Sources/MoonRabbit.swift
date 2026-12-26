@@ -214,7 +214,10 @@ extension TerminalApplicationDelegate {
         controller.open(startup.launchPlan, restoring: startup.split.map { ($0, makeSession) })
         directoryTitlePolling.start { [weak self] in
             guard let self else { return }
-            for controller in controllers { controller.refreshVisibleDirectoryTitle() }
+            for controller in controllers {
+                controller.draftPairing?.refresh()
+                controller.refreshVisibleDirectoryTitle()
+            }
         }
     }
 

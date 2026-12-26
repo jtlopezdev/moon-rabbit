@@ -12,10 +12,14 @@ extension PrismTerminalView {
             let commands = controller.selectionMenuItems
         else { return super.menu(for: event) }
         let ranges = selectedRanges
-        guard clickedSelection(event, ranges: ranges) else { return super.menu(for: event) }
-        let items = commands(self)
+        let selected = clickedSelection(event, ranges: ranges)
+        var items = selected ? commands(self) : []
+        if let item = TerminalDraftMenu.contextualItem(controller.draftPairing) {
+            items.append(item)
+        }
         let standard = super.menu(for: event)
-        guard !items.isEmpty, selectedRanges == ranges, window.firstResponder === self else {
+        guard !items.isEmpty, !selected || selectedRanges == ranges, window.firstResponder === self
+        else {
             return standard
         }
         // Never install pane-specific actions on a shared AppKit menu.

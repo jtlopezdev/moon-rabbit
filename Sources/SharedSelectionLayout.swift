@@ -10,7 +10,7 @@ extension TerminalSelectionSharing {
         let excerptView = reading(reader.textView, scroll: scroll)
         let views = Style.column([
             header(), toolbar(reader), search, excerptView, composer(), footer(reader),
-            Style.line(), disclosure.header(), disclosure.scroll,
+            Style.line(), disclosure.header(), disclosure.scroll, Style.line(),
         ])
         return Style.surface(Style.panel, containing: views)
     }
@@ -135,7 +135,8 @@ extension TerminalSelectionSharing {
         hint.font = .systemFont(ofSize: 13)
         let fields = Style.column(
             [
-                Style.label("Your question"), question, Style.line(), hint, NSView(), actions(),
+                Style.label("Your question"), question, Style.line(), hint, NSView(),
+                actions.makeRow(self),
             ], spacing: 5)
         let container = NSView()
         fields.translatesAutoresizingMaskIntoConstraints = false
@@ -149,24 +150,6 @@ extension TerminalSelectionSharing {
         return container
     }
 
-    private func actions() -> NSView {
-        let copy = SharingButton(
-            title: "Copy for Agent", target: self, action: #selector(copyForAgent))
-        copy.keyEquivalent = "\r"
-        copy.keyEquivalentModifierMask = .command
-        copy.toolTip = "Copy the question and numbered lines (⌘Return)"
-        copy.isBordered = false
-        copy.attributedTitle = NSAttributedString(
-            string: copy.title,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-                .foregroundColor: Style.onAccent,
-            ])
-        let primary = Style.surface(Style.accent, containing: copy, radius: 8)
-        primary.widthAnchor.constraint(equalToConstant: 146).isActive = true
-        primary.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        return NSStackView(views: [primary, NSView()])
-    }
 }
 
 /// A docked control must not claim shortcuts addressed to a live pane.

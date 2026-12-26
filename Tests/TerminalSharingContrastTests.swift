@@ -51,7 +51,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func checkSharedInk(_ area: NSRect, in content: NSView) throws {
+    func checkSharedInk(_ area: NSRect, in content: NSView) throws {
         // Draw the actual control over its parent surface. Sample the backing
         // inside the left inset, clear of both the title and the rounded edge.
         let pixels = try #require(content.bitmapImageRepForCachingDisplay(in: area))

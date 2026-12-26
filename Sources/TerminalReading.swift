@@ -75,6 +75,7 @@ final class TerminalReading: NSObject {
     }
 
     func find(_ sender: NSMenuItem) {
+        defer { sidebar?.panel?.resizeReview() }
         switch sender.tag {
         case Int(NSFindPanelAction.next.rawValue): next()
         case Int(NSFindPanelAction.previous.rawValue): previous()
@@ -158,6 +159,7 @@ extension TerminalReading: NSSearchFieldDelegate {
         case #selector(NSResponder.cancelOperation(_:)):
             hostWindow?.makeFirstResponder(self.textView)
             sharing?.search.isHidden = true
+            sidebar?.panel?.resizeReview()
         case #selector(NSResponder.insertNewline(_:)):
             search(backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
         default: return false

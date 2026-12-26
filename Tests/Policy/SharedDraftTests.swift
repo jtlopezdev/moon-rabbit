@@ -29,6 +29,8 @@ struct SharedDraftTests {
         }
         let messages = (issues.compactMap { $0 } + [.tooLarge, .unsafe]).map(\.message)
         #expect(Set(messages).count == 7 && !messages.contains(""))
+        let labels = (issues.compactMap { $0 } + [.tooLarge, .unsafe]).map(\.shortMessage)
+        #expect(Set(labels).count == 7 && !labels.contains(""))
     }
 
     @Test

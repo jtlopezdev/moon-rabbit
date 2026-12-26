@@ -1,0 +1,111 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+extension TerminalDraftPanel: NSMenuDelegate {
+    typealias Style = SharedSelectionStyle
+
+    func editorBar() -> NSView {
+        let position = sidebar.recipient?.position ?? "No destination"
+        var items: [NSView] = [label(position), NSView(), changeButton()]
+        if sidebar.recipient != nil {
+            let disconnect = button("Disconnect", #selector(disconnect))
+            disconnect.toolTip = "Forget this destination. Keep the saved drafts."
+            items.append(disconnect)
+        }
+        let hide = button("Show Terminal", #selector(showTerminal))
+        hide.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: nil)
+        hide.imagePosition = .imageOnly
+        hide.toolTip = hide.title
+        hide.setAccessibilityLabel(hide.title)
+        hide.widthAnchor.constraint(equalToConstant: 25).isActive = true
+        items.append(hide)
+        return surface(items)
+    }
+
+    func compactBar(_ title: String, insert: NSButton? = nil) -> NSView {
+        let show = button("Show Evidence", #selector(showEvidence))
+        show.toolTip = "Reopen the saved excerpt and question"
+        var items: [NSView] = [label(title), NSView()]
+        if !expanded { items.append(show) }
+        if let insert {
+            insert.isBordered = false
+            insert.attributedTitle = NSAttributedString(
+                string: insert.title,
+                attributes: [
+                    .foregroundColor: Style.onAccent,
+                    .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                ])
+            let primary = Style.surface(Style.accent, containing: insert, radius: 7)
+            primary.widthAnchor.constraint(equalToConstant: 112).isActive = true
+            primary.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            items.append(primary)
+        }
+        return surface(items)
+    }
+
+    private func surface(_ items: [NSView]) -> NSView {
+        let row = Style.row(items, height: DraftPaneLayout.bar)
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+        return Style.surface(Style.paper, containing: row)
+    }
+
+    private func label(_ title: String) -> NSTextField {
+        let field = Style.label(title, size: 13, color: Style.ink, weight: .semibold)
+        field.lineBreakMode = .byTruncatingTail
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    private func button(_ title: String, _ action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.controlSize = .small
+        return button
+    }
+
+    private func changeButton() -> NSPopUpButton {
+        let control = NSPopUpButton(frame: .zero, pullsDown: true)
+        control.controlSize = .small
+        let title = sidebar.recipient == nil ? "Choose Pane" : "Change"
+        control.addItem(withTitle: title)
+        control.menu?.delegate = self
+        control.setAccessibilityLabel("Change draft destination")
+        control.toolTip = "Choose a running job in this split"
+        return control
+    }
+
+    private struct Change {
+        let destination: TerminalDraftRecipient
+        let generation: UInt64
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let pairing = sidebar.pairing, pairing.canAct, let owner = pairing.controller,
+            let direction = owner.terminalWindow?.splitDirection
+        else { return }
+        while menu.numberOfItems > 1 { menu.removeItem(at: 1) }
+        for (index, pane) in owner.terminalPanes.enumerated() {
+            let label = direction.panePositionLabel(isPrimary: index == 0)
+            let item = menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
+            if pane === pairing.recipient?.pane {
+                item.state = .on
+            } else if let target = TerminalDraftRecipient(pane: pane, position: label) {
+                item.representedObject = Change(destination: target, generation: pairing.generation)
+                item.action = #selector(change(_:))
+                item.target = self
+            } else {
+                item.title = label + " (no running job)"
+            }
+        }
+    }
+
+    @objc private func change(_ item: NSMenuItem) {
+        guard let pairing = sidebar.pairing, pairing.canAct,
+            let choice = item.representedObject as? Change, choice.generation == pairing.generation,
+            choice.destination.isCurrent, let pane = choice.destination.pane,
+            window?.makeFirstResponder(pane.view) == true
+        else { return }
+        pairing.choose(choice.destination)
+    }
+}
