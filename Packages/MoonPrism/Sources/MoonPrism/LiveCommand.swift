@@ -37,19 +37,27 @@ extension LiveTerminal {
     private mutating func set(mode: Int, on: Bool) {
         switch mode {
         case 1: applicationCursor = on
-        case 25: showCursor = on
         case 2004: bracketedPaste = on
-        case 47, 1047, 1049: selectAlternate(on, mode: mode)
-        default: setCursorMode(mode, on)
+        case 1000, 1002, 1003: mouseTracking = on
+        case 1006: sgrMouse = on
+        default: setDisplayMode(mode, on)
         }
     }
 
-    private mutating func setCursorMode(_ mode: Int, _ on: Bool) {
+    private mutating func setDisplayMode(_ mode: Int, _ on: Bool) {
         switch mode {
         case 6:
             origin = on
             page.move(row: home, column: 0)
         case 7: wrap = on
+        case 25: showCursor = on
+        default: setPageMode(mode, on)
+        }
+    }
+
+    private mutating func setPageMode(_ mode: Int, _ on: Bool) {
+        switch mode {
+        case 47, 1047, 1049: selectAlternate(on, mode: mode)
         case 1048: remember(saving: on)
         default: break
         }

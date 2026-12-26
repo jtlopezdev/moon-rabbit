@@ -59,8 +59,22 @@ extension PrismSession {
     }
 
     @discardableResult
+    func send(input: PrismInput, bracketed: Bool? = nil, idleOnly: Bool = false) -> Bool {
+        guard isRunning, process.shellPid > 0 else { return false }
+        guard admit(input, bracketed: bracketed, idleOnly: idleOnly) else {
+            NSSound.beep()
+            return false
+        }
+        writer.drain()
+        targets.invalidate()
+        attention.acknowledge()
+        if isScrolledBack && !isClosed { render() }
+        return true
+    }
+
+    @discardableResult
     func send(_ bytes: [UInt8], bracketed: Bool? = nil) -> Bool {
-        send(.bytes(bytes), bracketed: bracketed)
+        send(input: .bytes(bytes), bracketed: bracketed)
     }
 
     func paste(_ text: String) { clipboard.paste(text) }
@@ -76,17 +90,17 @@ extension PrismSession {
         case .status(let text, let job): attention.receive(status: text, job: job)
         case .clipboard(let text, let origin):
             clipboard.receive(text, origin: origin) { [weak self] bytes in self?.respond(bytes) }
-        case .event(let event): deliver(event)
+        case .event(let event): deliver(event: event)
         }
     }
 
-    private func deliver(_ event: PrismRecord.Event) {
+    private func deliver(event: PrismRecord.Event) {
         switch event {
         case .bell:
             sound()
             onEvent?(.bell)
         case .refused: NSSound.beep()
-        case .prompt: attention.clearActive()
+        case .attention(let boundary): attention.receive(boundary)
         case .notification(let code, let text):
             notifications.receive(code: code, payload: Array(text.utf8))
         case .kitty(let bytes): notifications.receive(code: 99, payload: bytes)
@@ -109,11 +123,12 @@ extension PrismSession {
         terminal.canCopy = { [weak self] in self?.isClosed == false }
         terminal.onResize = { [weak self] in self?.resize(columns: $0, rows: $1) }
         terminal.onScroll = { [weak self] in self?.scroll(by: $0) }
-        terminal.onInput = { [weak self] in self?.send($0) }
+        terminal.onInput = { [weak self] in self?.send(input: $0) }
         attention.changed = { [weak self] in self?.onEvent?(.programStatusesChanged) }
     }
 
     func disconnectView() {
+        terminal.cancelSelectionDrag()
         clipboard.deactivate()
         links.deactivate()
         terminal.filePromises.removeAll()

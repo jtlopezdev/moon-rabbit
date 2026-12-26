@@ -72,6 +72,10 @@ extension PrismViewCell {
             background: style.background.map(PrismViewColor.init),
             bold: style.bold, italic: style.italic, underline: style.underline,
             inverse: style.inverse)
+        if !style.concealed, let destination = style.hyperlink {
+            hyperlink = destination
+            underline = true
+        }
     }
 }
 
@@ -132,20 +136,6 @@ extension PrismSession: TerminalEvidenceSource {
 }
 
 extension PrismTerminalView {
-    override func copy(_ sender: Any?) {
-        if let copyActivity {
-            copyActivity.copySelection(
-                from: self, isOpen: canCopy, selection: { selectedPlainText }, write: write)
-        } else if canCopy(), let value = selectedPlainText, !value.isEmpty {
-            _ = write(value)
-        }
-    }
-
-    private func write(_ value: String) -> Bool {
-        clipboard.clearContents()
-        return clipboard.setString(value, forType: .string)
-    }
-
     private var acceptsTerminalPaste: Bool {
         guard onPaste != nil else { return false }
         guard let window else { return true }
@@ -173,7 +163,9 @@ extension PrismTerminalView {
         if item.action == #selector(paste(_:)) {
             return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
         }
-        if item.action == #selector(copy(_:)), !canCopy() { return false }
+        if item.action == #selector(copy(_:)), selectionDrag == .cancelled || !canCopy() {
+            return false
+        }
         return super.validateUserInterfaceItem(item)
     }
 }

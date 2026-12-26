@@ -37,6 +37,8 @@ final class PrismTerminalView: NSTextView {
     private var lines = [[PrismViewCell]]()
     private var cursor: (row: Int, column: Int)?
     private var retainedGridHeight: CGFloat?
+    var selectionDrag = TerminalSelectionDrag.idle
+    var linkPress: (link: PrismLink, dragged: Bool)?
     private var wheelRemainder: CGFloat = 0
     private var paint = PrismViewPaint(
         font: TerminalFontPreference.systemFont, theme: .moonRabbit, dark: false)
@@ -117,6 +119,7 @@ final class PrismTerminalView: NSTextView {
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
         let rewrapped = self.joins != joins
         if rewrapped {
+            cancelSelectionDrag()
             self.joins = joins
             selectedReferenceWatch = nil
             setSelectedRange(NSRange(location: 0, length: 0))
@@ -134,7 +137,9 @@ final class PrismTerminalView: NSTextView {
         let next = paint.text(
             lines, joins: copyActivity == nil ? [] : joins, wraps: &referenceWraps)
         let selected = selectedRanges
-        let preserve = string.utf8.elementsEqual(next.string.utf8) || keepsReference(in: next)
+        let sameText = string.utf8.elementsEqual(next.string.utf8)
+        selectionDrag = selectionDrag.invalidated(if: !sameText)
+        let preserve = sameText || (selectionDrag == .idle && keepsReference(in: next))
         textStorage?.setAttributedString(next)
         if preserve {
             selectedRanges = selected
@@ -166,11 +171,6 @@ final class PrismTerminalView: NSTextView {
         cursorRect.fill()
     }
 
-    override func resignFirstResponder() -> Bool {
-        composition.cancel()
-        return super.resignFirstResponder()
-    }
-
 }
 
 extension PrismTerminalView {
@@ -199,7 +199,16 @@ extension PrismTerminalView {
         wheelRemainder += event.scrollingDeltaY / step
         let lines = Int(wheelRemainder)
         wheelRemainder -= CGFloat(lines)
-        if lines != 0 { onScroll?(lines) }
+        guard lines != 0 else { return }
+        guard let session = fileSession, !event.modifierFlags.contains(.shift) else {
+            onScroll?(lines)
+            return
+        }
+        let location = event.locationInWindow
+        let local = event.window == nil ? window?.convertPoint(fromScreen: location) : location
+        let point = local.map { convert($0, from: nil) } ?? .zero
+        session.scroll(
+            by: lines, wheel: (Int(point.x / paint.cell.width), Int(point.y / paint.cell.height)))
     }
 }
 

@@ -49,7 +49,7 @@ extension PrismSession: TerminalSharedInsertion {
             else { return false }
             // The live decoder checks history, bracketed mode and writer
             // capacity again together, in the input admission critical section.
-            return send(.bytes(bytes), bracketed: true, idleOnly: true)
+            return send(input: .bytes(bytes), bracketed: true, idleOnly: true)
         }
     }
 

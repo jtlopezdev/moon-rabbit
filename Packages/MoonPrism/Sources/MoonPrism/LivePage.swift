@@ -139,14 +139,14 @@ struct LivePage: Sendable {
 
     mutating func scroll(_ lines: Int) {
         let keep = top == 0 && bottom == rows - 1
-        if keep && lines > 0 { retainDepartures(min(lines, rows)) }
+        if keep && lines > 0 { recordDepartures(min(lines, rows)) }
         shift(from: top, by: lines, keep: keep)
     }
 
-    private mutating func retainDepartures(_ amount: Int) {
+    private mutating func recordDepartures(_ amount: Int) {
+        scrollCount &+= UInt64(amount)
         guard retained.limit > 0 else { return }
         for line in lines.prefix(amount) { retained.append(line) }
-        scrollCount &+= UInt64(amount)
     }
 
     mutating func editLines(_ count: Int) {

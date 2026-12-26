@@ -29,8 +29,15 @@ final class PrismAttention {
         }
     }
 
-    func clearActive() {
-        update(state.clearingActiveStatuses())
+    enum Boundary: Sendable {
+        case prompt, reset
+    }
+
+    func receive(_ boundary: Boundary) {
+        switch boundary {
+        case .prompt: update(state.clearingActiveStatuses())
+        case .reset: update(state.clearingStatus(id: ""))
+        }
     }
 
     private static let states: [String: ProgramStatus.State] = [

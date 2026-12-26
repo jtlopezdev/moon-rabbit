@@ -33,7 +33,8 @@ Quit with **⌘Q** to keep your windows, named tabs, and splits for next time. M
 | Focus the other pane | ⌘⇧O |
 | Search all panes by name, folder, or status | ⌘⇧P |
 | Find text in the current pane | ⌘F |
-| Scroll through earlier output | ⇧Page Up or ⇧Page Down |
+| Scroll through earlier output | Trackpad, mouse wheel, ⇧Page Up or ⇧Page Down |
+| Open a web link | ⌘-click |
 | Close the active pane or tab | ⌘W |
 
 Try **⌘⇧P** and type part of a folder name. Press Return to switch to that pane. Right-click a tab and choose **Rename Tab…** to give it a name that stays put as you change folders.

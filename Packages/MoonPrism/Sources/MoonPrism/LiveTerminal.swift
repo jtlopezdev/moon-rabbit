@@ -9,6 +9,9 @@ struct LiveTerminal: Sendable {
     private let historyLimit: Int
     private(set) var viewportResets: UInt64 = 0
     private(set) var alternate = false
+    var mouseTracking = false
+    var sgrMouse = false
+    private var hyperlink: String?
     var applicationCursor = false
     var bracketedPaste = false
     var showCursor = true
@@ -36,9 +39,12 @@ struct LiveTerminal: Sendable {
     mutating func apply(_ token: LiveToken) -> LiveEffect? {
         switch token {
         case .print(let scalar):
-            page.print(scalar, style: style, wrap: wrap, insert: insert)
+            // OSC 8 is independent of SGR resets and saved cursor rendition.
+            var printed = style
+            printed.hyperlink = hyperlink
+            page.print(scalar, style: printed, wrap: wrap, insert: insert)
         case .control(let code): return control(code)
-        case .escape(let code): escape(code)
+        case .escape(let code): return escape(code)
         case .csi(let prefix, let parameters, let final):
             return command(LiveCommand(prefix: prefix, parameters: parameters, final: final))
         case .osc(let packet, let bell): return report(packet, bell: bell)
@@ -49,7 +55,17 @@ struct LiveTerminal: Sendable {
     private mutating func report(_ packet: LiveReport, bell: Bool) -> LiveEffect? {
         switch packet {
         case .text(0, let text), .text(2, let text): return .title(text)
+        case .text(8, let text):
+            let destination = text.firstIndex(of: ";").map { text[text.index(after: $0)...] }
+            hyperlink = destination.flatMap { $0.isEmpty ? nil : String($0) }
+            return nil
         case .text(133, let text): return promptBoundary(text)
+        default: return hostReport(packet, bell: bell)
+        }
+    }
+
+    private func hostReport(_ packet: LiveReport, bell: Bool) -> LiveEffect? {
+        switch packet {
         case .text(7501, "?"):
             return .reply(Array(("\u{1b}]7501;?" + (bell ? "\u{7}" : "\u{1b}\\")).utf8))
         case .text(9, _), .text(52, _), .text(777, _), .text(7501, _), .kittyNotification:
@@ -80,7 +96,7 @@ struct LiveTerminal: Sendable {
         return nil
     }
 
-    private mutating func escape(_ code: UInt8) {
+    private mutating func escape(_ code: UInt8) -> LiveEffect? {
         switch Unicode.Scalar(code) {
         case "7", "8": remember(saving: code == 55)
         case "D", "E":
@@ -88,17 +104,18 @@ struct LiveTerminal: Sendable {
             page.lineFeed()
             page.move(row: page.row, column: column)
         case "M": page.reverseIndex()
-        case "c": reset()
+        case "c": return reset()
         default: break
         }
+        return nil
     }
 
-    private mutating func reset() {
+    private mutating func reset() -> LiveEffect? {
+        guard let size = LiveSize(columns: page.columns, rows: page.rows) else { return nil }
         let generation = viewportResets
-        if let size = LiveSize(columns: page.columns, rows: page.rows) {
-            self = Self(size: size, historyLimit: historyLimit)
-            viewportResets = generation &+ 1
-        }
+        self = Self(size: size, historyLimit: historyLimit)
+        viewportResets = generation &+ 1
+        return .reset
     }
 
     mutating func eraseDisplay(_ mode: Int) {

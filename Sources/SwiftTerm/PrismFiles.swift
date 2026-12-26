@@ -46,13 +46,48 @@ extension PrismTerminalView {
         }
     }
 
+    // An insertion point on the right half of the last glyph belongs to the next character.
+    private func linkIndex(at point: NSPoint) -> Int? {
+        guard let layoutManager, let textContainer else { return nil }
+        let local = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        let glyph = layoutManager.glyphIndex(for: local, in: textContainer)
+        guard glyph < layoutManager.numberOfGlyphs else { return nil }
+        let range = NSRange(location: glyph, length: 1)
+        guard layoutManager.boundingRect(forGlyphRange: range, in: textContainer).contains(local)
+        else { return nil }
+        return layoutManager.characterIndexForGlyph(at: glyph)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        linkPress = nil
         if event.modifierFlags.contains(.command), let session = fileSession {
             let point = convert(event.locationInWindow, from: nil)
-            let index = characterIndexForInsertion(at: point)
-            if session.links.follow(at: index) { return }
+            if let index = linkIndex(at: point) {
+                if session.links.follow(at: index) { return }
+                if let token = session.links.link(at: index),
+                    window?.makeFirstResponder(self) == true
+                {
+                    linkPress = (token, false)
+                    return
+                }
+            }
         }
-        super.mouseDown(with: event)
+        trackSelection(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard linkPress != nil else { return super.mouseDragged(with: event) }
+        linkPress?.dragged = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let press = linkPress else { return super.mouseUp(with: event) }
+        linkPress = nil
+        guard !press.dragged, event.modifierFlags.contains(.command), let session = fileSession,
+            let index = linkIndex(at: convert(event.locationInWindow, from: nil)),
+            session.links.link(at: index) == press.link
+        else { return }
+        session.links.present(press.link, at: index)
     }
 }
 

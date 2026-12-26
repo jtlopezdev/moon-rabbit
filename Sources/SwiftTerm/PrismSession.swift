@@ -119,18 +119,8 @@ final class PrismSession: TerminalSession {
 }
 
 extension PrismSession {
-    @discardableResult
-    func send(_ input: PrismInput, bracketed: Bool? = nil, idleOnly: Bool = false) -> Bool {
-        guard isRunning, process.shellPid > 0 else { return false }
-        guard live.withLock({ $0.input(input, bracketed: bracketed, idleOnly: idleOnly) }) else {
-            NSSound.beep()
-            return false
-        }
-        writer.drain()
-        targets.invalidate()
-        attention.acknowledge()
-        if isScrolledBack && !isClosed { render() }
-        return true
+    func admit(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
+        live.withLock { $0.input(input, bracketed: bracketed, idleOnly: idleOnly) }
     }
 
     func resize(columns: Int, rows: Int) {
@@ -158,9 +148,23 @@ extension PrismSession {
             joins: machine.viewportJoins, revision: revision)
     }
 
-    func scroll(by lines: Int) {
-        live.withLock { $0.machine.scroll(by: lines) }
-        render(viewportMoved: true)
+    func scroll(by lines: Int, wheel: (column: Int, row: Int)? = nil) {
+        // Decide routing and admit input together, even if drawing trails the child.
+        let reported = live.withLock { state -> Bool? in
+            if let wheel,
+                let bytes = state.machine.wheelReport(
+                    lines: lines, column: wheel.column, row: wheel.row)
+            {
+                return state.input(.bytes(bytes), bracketed: nil, idleOnly: false)
+            }
+            state.machine.scroll(by: lines)
+            return nil
+        }
+        switch reported {
+        case nil: render(viewportMoved: true)
+        case true: writer.drain()
+        case false: NSSound.beep()
+        }
     }
 
     func clearScrollback() {
@@ -228,23 +232,17 @@ private struct PrismState {
         revision &+= 1
         var rang = false
         return machine.receive(bytes).compactMap { effect in
+            if case .reply(let bytes) = effect {
+                return writer?.admit(bytes) == true ? nil : .event(.refused)
+            }
             if case .bell = effect {
                 guard !rang else { return nil }
                 rang = true
             }
-            return hostEffect(effect, origin: origin)
-        }
-    }
-
-    private func hostEffect(_ effect: LiveEffect, origin: PrismOutput.Origin) -> PrismRecord? {
-        switch effect {
-        case .input: nil
-        case .reply(let bytes): writer?.admit(bytes) == true ? nil : .event(.refused)
-        case .bell: .event(.bell)
-        case .title(let title): .title(title, origin.job)
-        case .report(let packet): PrismRecord(packet, origin: origin)
+            return PrismRecord(effect, origin: origin)
         }
     }
 }
 
+typealias PrismEffect = LiveEffect
 typealias PrismReport = LiveReport

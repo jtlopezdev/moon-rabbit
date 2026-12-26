@@ -33,11 +33,19 @@ For actions on visible text, sample `viewportClips` with the cells and `viewport
 
 The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replacement, common C0 and ESC actions, cursor motion and addressing, region scrolling, insert/delete, erase, saved cursor, delayed wrap, basic SGR with indexed and RGB colors, alternate pages, application cursor keys and bracketed paste mode. It answers status, position, primary device attributes and text-area size queries. Titles, bells and selected notification and status reports become host proposals. OSC 52 produces a host proposal. The host validates clipboard requests and owns consent and delivery. Unsupported strings such as DCS are discarded. CSI accepts up to 512 parameter bytes and 64 values of at most 65,535 each. Text OSC commands are limited to 4,096 bytes. For Kitty notifications (OSC 99), the decoder forwards up to 5,122 raw bytes after the command delimiter. This covers 1,024 metadata bytes, the separator, 4,096 encoded bytes and one overflow byte. The host can then discard a corrupt assembly through its matching completion. Excessive string nesting discards input until cancellation or end of stream.
 
+Mouse tracking modes 1000, 1002 and 1003 with SGR mode 1006 enable `wheelReport(lines:column:row:)`. Pass zero-based cell coordinates. The proposal contains up to 500 wheel presses per event. A nil result leaves scrolling to the host. OSC 8 sets untrusted hyperlink metadata on subsequently printed cells until a closing OSC 8. The host chooses whether to offer a link. Reading and export contain only the displayed text.
+
 The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the OSC 7501 capability query, matching its BEL or ST terminator, and the OSC 133 prompt markers used to clear active attention. The host validates status fields and supplies the observed foreground group. Repaint detection uses row and scroll position. It does not track prompts through reflow or maintain a navigation index.
 
 The [width rules](Sources/MoonPrism/LiveGlyph.swift) use one or two columns per visible glyph and cap a cluster at 128 UTF-8 bytes. Ambiguous widths use one column. Font shaping and terminal-specific emoji widths are outside this contract. A presentation selector following a resize can narrow a glyph in place without undoing a prior wrap.
 
 The separate `Screen` experiments below keep strict rejection and original-write evidence. The live parser must recover from unsupported input and projects styled, variable-width cells. It shares height placement and reading logic with the experiments. Live readings preserve text without promising that the original writes survived. See [transport and lifecycle tests](Tests/MoonPrismTests/LiveSessionTests.swift) and [command tests](Tests/MoonPrismTests/LiveCommandTests.swift).
+
+### Full reset and source compatibility
+
+A full terminal reset (RIS, `ESC c`) emits one `LiveEffect.reset` when the `c` arrives. Deliver each reset in order with status reports, even when multiple resets arrive in one read. Moon Rabbit clears all program attention records at that point. A fresh prompt clears only working and blocked reports. An explicit OSC 7501 clear remains a status report. Erasing history and switching pages emit no reset.
+
+Adding `.reset` to the public `LiveEffect` enum requires clients with exhaustive switches to handle the new case.
 
 ### Predict an exchange and test it
 
@@ -59,6 +67,24 @@ let late = prefix.state.replay([finish, resize])
 Run `swift test --filter LiveReplayTests` here. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. Only admission returns a scrolled viewport to live output. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
 
 Swift string equality treats canonically equivalent spellings as equal. Compare UTF-8 bytes when the exact spelling matters. A prediction can check proposed replies. A separate controlled child must establish receipt.
+
+### Test which read produces a report
+
+Two identical reports can hide a timing error. The [prompt tests](Tests/MoonPrismTests/LiveParserReportTests.swift) move to column 1 of the bottom row and send `P X P P` without spaces. Each `P` is `OSC 133;A` terminated by BEL or ST. The first marker opens a prompt. After the printable `X`, the second marker scrolls the page and opens a new prompt even with zero scrollback. The third repaints that prompt and stays silent.
+
+1. Mark the byte offsets just after the first and second terminators in the input. Include any leading CRLF pairs in those offsets.
+2. Start a fresh session for each cut from zero through the full byte count. Expect one report in the first read for each marked offset at or before the cut. Expect the remaining reports in the second read. Compare each array separately, including repeats and empty arrays.
+3. Send `CSI 6n` after both reads. Expect the bottom row, column 1. This checks the cursor independently of the reports.
+
+For example, on a one-row page with BEL, put the first 17 bytes in the first read and the last 8 in the second. Expect two reports followed by none. To challenge the test in a disposable copy, compute the row in [`promptBoundary`](Sources/MoonPrism/LiveTerminal.swift) before the line feed. Each read now produces one report. The total still matches, but both assertions should fail. Restore the code and rerun `swift test --filter LiveParserReportTests`.
+
+### Test a single reflow pass
+
+Run `swift test --filter LiveReflowTests` from this package. The [session tests](Tests/MoonPrismTests/LiveReflowTests.swift) narrow 1,000 columns to 37. Predict the visible cells and the next `CSI 6n` reply independently for 1,000 ASCII letters and for 250 copies of `a界e` with U+0301 on the e. The wide glyph occupies two slots and the accent adds none. Keep the original session to check that resizing a copy leaves it unchanged.
+
+The [pass check](Tests/MoonPrismTests/LiveReflowPass.swift) records each index as the emitter reads a lazy sequence. Expect exactly `0..<1000` in order, including the continuation slots. For every emitted piece, try projecting each insertion position, including pending wrap at the end. Record every successful projection before the next piece can overwrite it. Expect exactly `0...1000` in order. A cut belongs to the following piece, even when a wide glyph leaves a gap.
+
+Challenge each assertion separately in a disposable copy of [the layout](Sources/MoonPrism/LivePageResize.swift). Read the first element once before the loop to duplicate a visit. Restore it, then change `target < source.upperBound` to `<=` to project a cut twice. The final cursor can still look right. Restore the control and rerun the tests. To check for scans in the caller too, wrap the row's cells in a collection that records each subscript before passing them to the emitter. Check the same index trace after the call.
 
 ## Keep and follow
 

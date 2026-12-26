@@ -11,18 +11,28 @@ enum PrismRecord: Sendable {
 
     /// These effects do not depend on the sampled foreground job.
     enum Event: Sendable {
-        case prompt
+        case attention(PrismAttention.Boundary)
         case notification(Int, String)
         case kitty([UInt8])
         case bell
         case refused
     }
 
+    init?(_ effect: PrismEffect, origin: PrismOutput.Origin) {
+        switch effect {
+        case .input, .reply: return nil
+        case .bell: self = .event(.bell)
+        case .reset: self = .event(.attention(.reset))
+        case .title(let title): self = .title(title, origin.job)
+        case .report(let packet): self.init(packet, origin: origin)
+        }
+    }
+
     init(_ report: PrismReport, origin: PrismOutput.Origin) {
         switch report {
         case .text(52, let text): self = .clipboard(text, origin)
         case .text(7501, let text): self = .status(text, origin.job)
-        case .text(133, _): self = .event(.prompt)
+        case .text(133, _): self = .event(.attention(.prompt))
         case .text(let code, let text): self = .event(.notification(code, text))
         case .kittyNotification(let bytes): self = .event(.kitty(bytes))
         }

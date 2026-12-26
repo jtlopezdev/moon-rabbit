@@ -12,6 +12,59 @@ struct LiveReplayTests {
     }
 
     @Test
+    func resizePreservesScrollbackAndModesWhileReplayKeepsBothBells() throws {
+        let original = try #require(LiveSize(columns: 4, rows: 2))
+        let narrow = try #require(LiveSize(columns: 3, rows: 2))
+        var start = LiveSession(size: original, historyLimit: 10)
+        try #require(start.start() == true)
+        let output = LiveObservation.output(Array("A\r\nB\r\nC\u{1b}[?1;2004h".utf8))
+        let bells = LiveObservation.output([7, 7])
+        let query = LiveObservation.output(Array("\u{1b}[6n".utf8))
+
+        let live = start.replay([output])
+        expectInitialOutput(live)
+        let parent = live.state.replay([.scroll(by: 1)])
+        #expect(parent.effects == [[]])
+        expectScrolled(parent.state, at: original)
+        let resized = parent.state.replay([.resize(narrow)])
+        #expect(resized.effects == [[]])
+        expectScrolled(resized.state, at: narrow)
+        let rang = resized.state.replay([bells])
+        #expect(rang.effects == [[.bell, .bell]])
+        let answer = rang.state.replay([query])
+        #expect(answer.effects == [[.reply(Array("\u{1b}[2;2R".utf8))]])
+        expectFinalPage(answer.state, at: narrow)
+        expectScrolled(parent.state, at: original)
+
+        let whole = start.replay([output, .scroll(by: 1), .resize(narrow), bells, query])
+        let steps = live.effects + parent.effects + resized.effects + rang.effects + answer.effects
+        #expect(whole.effects == steps)
+        expectFinalPage(whole.state, at: narrow)
+    }
+
+    private func expectInitialOutput(_ live: LiveReplay) {
+        #expect(live.effects == [[]])
+        #expect(live.state.historyCount == 1)
+        #expect(live.state.viewport().map { $0.map(\.text).joined() } == ["B", "C"])
+        #expect(live.state.applicationCursor)
+        #expect(live.state.bracketedPaste)
+    }
+
+    private func expectScrolled(_ session: LiveSession, at size: LiveSize) {
+        #expect(session.size == size)
+        #expect(session.scrolledBack == 1)
+        #expect(session.cursor == nil)
+        #expect(session.viewport().map { $0.map(\.text).joined() } == ["A", "B"])
+        #expect(session.applicationCursor)
+        #expect(session.bracketedPaste)
+    }
+
+    private func expectFinalPage(_ session: LiveSession, at size: LiveSize) {
+        expectScrolled(session, at: size)
+        #expect(session.export().utf8.elementsEqual("A\nB\nC\n".utf8))
+    }
+
+    @Test
     func resizeBeforeOrAfterTheLastByteChangesTheAnswer() throws {
         let root = try running()
         let prefix = root.replay([.output(Array("abc\u{1b}[18".utf8))])

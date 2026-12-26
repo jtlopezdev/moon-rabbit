@@ -19,6 +19,8 @@ public enum LiveEffect: Sendable, Equatable {
     case reply([UInt8])
     case title(String)
     case bell
+    /// A full terminal reset (RIS), in order with surrounding reports.
+    case reset
     case report(LiveReport)
 
     public static func report(code: Int, text: String) -> Self {
@@ -132,6 +134,18 @@ public struct LiveSession: Sendable {
         size = destination
         offset = min(offset, historyCount)
         return true
+    }
+
+    /// Propose SGR wheel presses at a zero-based cell. Otherwise the host
+    /// scrolls locally. Bound a single gesture even for extreme host deltas.
+    public func wheelReport(lines: Int, column: Int, row: Int) -> [UInt8]? {
+        guard phase == .running, offset == 0, lines != 0,
+            terminal.mouseTracking, terminal.sgrMouse
+        else { return nil }
+        let x = min(max(0, column), columns - 1) + 1
+        let y = min(max(0, row), rows - 1) + 1
+        let press = "\u{1b}[<\(lines > 0 ? 64 : 65);\(x);\(y)M"
+        return Array(String(repeating: press, count: Int(min(lines.magnitude, 500))).utf8)
     }
 
     public mutating func scroll(by lines: Int) {

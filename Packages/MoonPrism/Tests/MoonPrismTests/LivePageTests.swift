@@ -240,3 +240,11 @@ private func letters(_ page: LivePage, back: Int = 0) -> [String] {
     grid.editCells(-1)
     #expect(letters(grid) == ["B"])
 }
+
+@Test func wideWrapGapIsAbsentFromTheStoredRow() {
+    var grid = page(4, 2)
+    write("a界", &grid)
+    grid.resize(columns: 2, rows: 2)
+    #expect(grid.lines.map { $0.cells.count } == [1, 2])
+    #expect(grid.pending && grid.lastPrint?.column == 0 && grid.lastPrint?.row == 1)
+}

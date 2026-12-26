@@ -97,12 +97,7 @@ extension TerminalWindowTests {
     }
 
     private func clickFileLink(_ view: PrismTerminalView, in window: NSWindow) async throws {
-        let event = try #require(
-            NSEvent.mouseEvent(
-                with: .leftMouseDown, location: view.convert(NSPoint(x: 25, y: 8), to: nil),
-                modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
-        view.mouseDown(with: event)
+        try commandClick(view)
         try await waitFor("file confirmation") { window.attachedSheet != nil }
     }
 

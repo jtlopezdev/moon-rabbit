@@ -85,3 +85,18 @@ private func saved(_ state: StreamState) throws -> String {
     #expect(try saved(thin.state) == "D\n\n")
     #expect(try saved(narrow.state) == "D\n\n")
 }
+
+@Test func strictWidthChangeKeepsTheTrailingBlankRow() throws {
+    let screen = try Screen(rows: [[32, 32, 32], [32, 32, 32]])
+    let start = try screen.stream(scrollbackLimit: 0)
+    let wide = try screen.feed(Array("abc\u{1b}[6n".utf8), from: start)
+    let initial = StreamEvent.reply(Array("\u{1b}[1;3R".utf8))
+    #expect(wide.events == wide.edits.map(StreamEvent.edit) + [initial])
+    let narrow = try screen.resize(columns: 2, rows: 2, from: wide.state)
+    #expect(try saved(narrow.state) == "c\n\n")
+    let next = try screen.feed(Array("X\u{1b}[6n".utf8), from: narrow.state)
+    let reply = StreamEvent.reply(Array("\u{1b}[1;2R".utf8))
+    #expect(next.events == next.edits.map(StreamEvent.edit) + [reply])
+    #expect(try next.state.scrollbackExport(byteLimit: 100) == Array("cX\n\n".utf8))
+    #expect(try saved(wide.state) == "abc\n\n")
+}

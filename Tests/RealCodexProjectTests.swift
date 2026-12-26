@@ -31,13 +31,23 @@ extension TerminalWindowTests {
         // is now the left pane of the next split. Its citation must still work.
         try shared.closeSource()
         let draft = try await workflow.splitAndTypeDraft()
-        try await workflow.receiveQuestion(whileEditing: draft)
-        try await workflow.chooseStop(whileEditing: draft)
-        try await shared.checkReply(runs, withSource: false)
-        try draft.check()
+        try await workflow.checkAnswer(to: shared, runs: runs, whileEditing: draft)
         #expect(board.changeCount == changes)
         try await workflow.resumeLoginShell()
         try await workflow.finishDraft(draft)
+    }
+}
+
+extension CodexWindow {
+    fileprivate func checkAnswer(
+        to shared: AgentSharedSelection, runs: SharingRerun, whileEditing draft: SiblingDraft
+    ) async throws {
+        try await receiveQuestion(whileEditing: draft)
+        try await chooseStop(whileEditing: draft)
+        try await shared.checkReply(runs, withSource: false)
+        try draft.check()
+        try await left.verifyCodexScroll(in: controller)
+        try draft.check()
     }
 }
 

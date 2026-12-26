@@ -14,6 +14,28 @@ private final class StatusWitness: TerminalDelegate {
 @MainActor
 struct PrismAttentionTests {
     @Test
+    func resetForgetsActionTitlesAndStartsANewEpisode() throws {
+        let attention = PrismAttention()
+        attention.receive(status: "state=working:app=codex", job: nil)
+        attention.receive(title: "[ ! ] Action Required", job: nil)
+        let first = try #require(attention.episodes.current[.needsInput])
+        var changes = 0
+        attention.changed = { changes += 1 }
+        attention.receive(.reset)
+        #expect(attention.statuses.isEmpty)
+        #expect(attention.episodes.current.isEmpty)
+        #expect(changes == 1)
+        attention.receive(.reset)
+        attention.receive(status: "state=working:app=codex", job: nil)
+        #expect(attention.episodes.current.isEmpty)
+        #expect(changes == 1)
+        attention.receive(title: "[ ! ] Action Required", job: nil)
+        let next = try #require(attention.episodes.current[.needsInput])
+        #expect(next != first)
+        #expect(changes == 2)
+    }
+
+    @Test
     func invalidPathsCannotChangeOrClearTheRoot() {
         let attention = PrismAttention()
         attention.receive(status: "state=done", job: nil)
@@ -97,14 +119,14 @@ struct PrismAttentionTests {
         let ready = attention.episodes.current
         attention.receive(status: "state=blocked:id=jobs/test", job: nil)
         #expect(attention.episodes.current[.needsInput] != nil)
-        attention.clearActive()
+        attention.receive(.prompt)
         #expect(attention.episodes.current == ready)
-        attention.clearActive()
+        attention.receive(.prompt)
         #expect(changes == 3)
         attention.receive(status: "state=working:app=codex", job: nil)
         attention.receive(title: "[ ! ] Action Required", job: nil)
         #expect(attention.episodes.current[.needsInput] != nil)
-        attention.clearActive()
+        attention.receive(.prompt)
         #expect(attention.episodes.current.isEmpty)
         attention.receive(status: "state=working:app=codex", job: nil)
         #expect(attention.episodes.current.isEmpty)

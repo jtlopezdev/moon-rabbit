@@ -36,7 +36,7 @@ struct LiveParserPrompt {
 }
 
 /// One open prompt, without retaining command text or a navigation index.
-/// Match a repaint by its row, counting retained departures during scrolling.
+/// Match a repaint by its row, counting full-page departures even without scrollback.
 struct LivePromptGroup: Sendable {
     private var origin: UInt64?
     private var reusable = false
