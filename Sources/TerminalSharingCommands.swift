@@ -77,6 +77,14 @@ extension TerminalApplicationDelegate {
             let pane = (source.window.windowController as? TerminalWindowController)?.activePane,
             pane.session === source.session
         else { return }
+        // Copy joins separate selections with a newline. Numbering that result
+        // would make lines from different runs appear consecutive.
+        if let view = source.session.view as? NSTextView, view.selectedRanges.count > 1 {
+            return explainSharingFailure(
+                "Select One Passage",
+                "Select one continuous passage for each draft. To copy separate selections, use Copy.",
+                in: source.window)
+        }
         let capture = source.session.captureReading(.selection, byteLimit: 1_048_576)
         guard case .retained(let text) = capture else {
             return explainReadingFailure(
