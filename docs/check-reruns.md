@@ -2,7 +2,7 @@
 
 **Experimental trial · 26 December 2026** · [Replay data](fixtures/check-reruns.json) · [Multiple commands](multiple-commands.md) · [Implementation handoff](shared-context-handoff.md)
 
-> Independent research at `4f6d7cc` using signed-in Codex on disposable projects. The ordinary app can revisit selected text. Command lookup and the source menu below exist only in test builds.
+> Independent research at `4f6d7cc` using signed-in Codex on disposable projects. The screens below show the research build. In Experimental, [explicit pairing](shared-context.md#check-a-command-result) now opens command results. See [the implementation trials](shared-context-verification.md#check-what-codex-ran) for current behavior. The ordinary terminal remains separate.
 
 **Keep Check attached to the answer. Let each observation lead back to its own source.** A recap can cite three runs without executing anything. A later pass must never replace an earlier failure. The person should be able to dispute a conclusion by selecting one row.
 

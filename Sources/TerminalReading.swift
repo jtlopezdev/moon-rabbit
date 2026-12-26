@@ -102,11 +102,11 @@ final class TerminalReading: NSObject {
     @objc private func next() { search(backwards: false) }
     @objc private func previous() { search(backwards: true) }
 
-    private func search(backwards: Bool) {
-        log.measure(.readerFind) { ((), selectMatch(backwards: backwards)) }
+    private func search(backwards: Bool, returning: Bool = false) {
+        log.measure(.readerFind) { ((), selectMatch(backwards: backwards, returning: returning)) }
     }
 
-    private func selectMatch(backwards: Bool) -> TerminalRuntimeLog.Outcome {
+    private func selectMatch(backwards: Bool, returning: Bool) -> TerminalRuntimeLog.Outcome {
         showStatus("")
         guard !searchField.stringValue.isEmpty else {
             searchRow?.isHidden = false
@@ -125,8 +125,12 @@ final class TerminalReading: NSObject {
             return .noMatch
         }
         hostWindow?.makeFirstResponder(textView)
-        textView.setSelectedRange(match)
-        textView.scrollRangeToVisible(match)
+        if let visit, visit.displayed != nil {
+            visit.reveal(match, in: self, closingFind: returning)
+        } else {
+            textView.setSelectedRange(match)
+            textView.scrollRangeToVisible(match)
+        }
         return .found
     }
 
@@ -172,7 +176,9 @@ extension TerminalReading: NSSearchFieldDelegate {
             searchRow?.isHidden = true
             sidebar?.panel?.resizeReview()
         case #selector(NSResponder.insertNewline(_:)):
-            search(backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
+            search(
+                backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true,
+                returning: true)
         default: return false
         }
         return true

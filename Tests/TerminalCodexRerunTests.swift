@@ -52,9 +52,8 @@ extension CodexPairFixture {
         }
     }
 
-    func ordinaryRequest() async throws {
+    func ordinaryRequest(_ request: String = "private turn") async throws {
         let pane = try #require(client)
-        let request = "private turn"
         pane.paste(request)
         expected.append(Data("\u{1b}[200~\(request)\u{1b}[201~".utf8))
         writes += 1

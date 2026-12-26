@@ -68,7 +68,9 @@ extension CodexVisit {
         old?.view.removeFromSuperview()
         panel.resizeReview()
         next.view.layoutSubtreeIfNeeded()
-        displayed?.reveal(in: next.textView)
+        if let displayed, let row = displayed.row {
+            _ = displayed.reveal(row.range, in: next.textView)
+        }
         announceTerminalStatus(in: window, message: displayed?.title ?? title)
     }
 
@@ -78,9 +80,7 @@ extension CodexVisit {
         reading.textView.backgroundColor = Style.paper
         reading.textView.textColor = Style.ink
         scroll.backgroundColor = Style.paper
-        let controls = [reading.searchField, reading.previousButton, reading.nextButton]
-        search = Style.row(controls, height: 32)
-        search.isHidden = true
+        configureFind(in: reading)
         let menu = menuButton()
         let next = CodexActionButton(title: "Next", target: self, action: #selector(self.next(_:)))
         next.controlSize = .small
@@ -97,5 +97,37 @@ extension CodexVisit {
         if hasNext { next.nextKeyView = done }
         done.nextKeyView = reading.textView
         return Style.surface(Style.panel, containing: Style.column([search, scroll, row]))
+    }
+}
+
+extension CodexVisit {
+    private func configureFind(in reading: TerminalReading) {
+        reading.searchField.placeholderString = "Find in result"
+        reading.searchField.cell?.setAccessibilityLabel("Find in result")
+        reading.previousButton.title = "Find previous"
+        reading.nextButton.title = "Find next"
+        reading.useFindArrows()
+        reading.status.drawsBackground = false
+        reading.status.textColor = SharedSelectionStyle.ink
+        reading.status.font = SharedSelectionStyle.statusFont(checking: true)
+        search = SharedSelectionStyle.row(
+            [reading.searchField, reading.status, reading.previousButton, reading.nextButton],
+            height: 32)
+        search.isHidden = true
+    }
+
+    func reveal(_ range: NSRange, in reading: TerminalReading, closingFind: Bool = false) {
+        guard isCurrent, reader === reading, let displayed else { return }
+        if closingFind {
+            search.isHidden = true
+            panel?.resizeReview()
+        }
+        let title = displayed.reveal(range, in: reading.textView)
+        sourcePicker?.menu?.items.first?.title = title
+        sourcePicker?.synchronizeTitleAndSelectedItem()
+        sourcePicker?.setAccessibilityValue(title)
+        sourcePicker?.toolTip = displayed.command?.command ?? title
+        reading.textView.setAccessibilityLabel(
+            String(title.prefix(1)) + title.dropFirst().lowercased())
     }
 }

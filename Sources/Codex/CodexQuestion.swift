@@ -69,8 +69,7 @@ private struct CodexOrigin {
             source.output[indices].utf8.elementsEqual(text.utf8)
         else { return false }
         panel.check(visit, restoring: source)
-        visit.reader?.textView.setSelectedRange(range)
-        visit.reader?.textView.scrollRangeToVisible(range)
+        if let reading = visit.reader { visit.reveal(range, in: reading) }
         return visit.selectedView != nil
     }
 

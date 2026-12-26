@@ -32,11 +32,14 @@ struct CodexPassage {
         occurrence = matches.count > 1 ? matches.firstIndex(of: command).map { $0 + 1 } : nil
     }
 
+    var sourceTitle: String {
+        guard let command else { return name }
+        return "\(name) · Exit \(command.exit)"
+    }
+
     var title: String {
-        var text = name
-        if let command { text += " · Exit \(command.exit)" }
-        if let row { text += " · Line \(row.number)" }
-        return text
+        guard let row else { return sourceTitle }
+        return "\(sourceTitle) · Line \(row.number)"
     }
 
     var menuName: String {
@@ -51,14 +54,16 @@ struct CodexPassage {
         return "\(command.command)\n\nFolder\n\(grant.binding.directory)\n\nExit \(command.exit)"
     }
 
-    /// Selection is exact. Context affects only the local scroll position.
-    @MainActor func reveal(in text: KeptTextView) {
-        guard let row else { return }
-        text.setSelectedRange(row.range)
-        text.scrollRangeToVisible(row.range)
+    /// Match context changes only the local scroll position. A find result
+    /// and Show in Check should have as much context as a quoted row.
+    @MainActor func reveal(_ range: NSRange, in text: KeptTextView) -> String {
+        text.setSelectedRange(range)
+        text.scrollRangeToVisible(range)
         let excerpt = SharedExcerpt(id: "local", text: output)
-        if let citation = excerpt.resolve("local:\(row.number)") {
-            text.completeVisibleContext(excerpt.nearbyPassages(for: citation) + [row.range])
+        guard let location = excerpt.resolve(excerpt.citation(for: range)) else {
+            return sourceTitle
         }
+        text.completeVisibleContext(excerpt.nearbyPassages(for: location) + [range])
+        return sourceTitle + " · " + location.description.capitalized
     }
 }

@@ -41,7 +41,7 @@ SECONDS = {
     "testPairedDraftAfterRedrawReturnsToTheInvokingPane": 44,
     "testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI": 18,
     "testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts": 19,
-    "testCheckARecordedCommandAndAskAboutOneRow": 26,
+    "testCheckARecordedCommandAndAskAboutOneRow": 35,
 }
 DEFAULT_SECONDS = 12
 TARGET_SECONDS = 180

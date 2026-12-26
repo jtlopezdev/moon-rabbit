@@ -17,7 +17,7 @@ final class CodexVisit: NSObject {
     private(set) var index = 0
     private var loading: Task<Void, Never>?
     var reader: TerminalReading?
-    weak var sourceMenu: NSMenu?
+    weak var sourcePicker: NSPopUpButton?
     var search = NSStackView()
     var displayed: CodexPassage?
     var choices: [CodexPassage] = []

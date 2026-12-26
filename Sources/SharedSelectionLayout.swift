@@ -80,14 +80,7 @@ extension TerminalSelectionSharing {
         field.placeholderString = "Find text or a reference"
         field.cell?.setAccessibilityLabel("Find text or a reference")
         search.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 4, right: 16)
-        for button in [reader.previousButton, reader.nextButton] {
-            let icon = button === reader.previousButton ? "chevron.up" : "chevron.down"
-            button.setAccessibilityLabel(button.title)
-            button.toolTip = button.title
-            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-            button.imagePosition = .imageOnly
-            button.controlSize = .small
-        }
+        reader.useFindArrows()
         for view in [field, reader.previousButton, reader.nextButton] {
             search.addArrangedSubview(view)
         }
@@ -155,4 +148,17 @@ extension TerminalSelectionSharing {
         return container
     }
 
+}
+
+extension TerminalReading {
+    func useFindArrows() {
+        for button in [previousButton, nextButton] {
+            let icon = button === previousButton ? "chevron.up" : "chevron.down"
+            button.setAccessibilityLabel(button.title)
+            button.toolTip = button.title
+            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+            button.imagePosition = .imageOnly
+            button.controlSize = .small
+        }
+    }
 }

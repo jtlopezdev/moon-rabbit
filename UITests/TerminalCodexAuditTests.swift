@@ -7,7 +7,10 @@ import XCTest
 extension TerminalAccessibilityAuditTests {
     @MainActor
     func testCheckARecordedCommandAndAskAboutOneRow() throws {
-        let home = try temporaryFolder().resolvingSymlinksInPath()
+        // A UUID can have a word-sized gap between two glyphs. Exercise a
+        // reproducible wrapped project name with actual spaces on the sheet.
+        let home = try temporaryFolder(named: "Upload Retry Service Integration Tests")
+            .resolvingSymlinksInPath()
         try writeCodexPeer(in: home)
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
@@ -109,6 +112,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(app.buttons["Next"].isHittable && app.buttons["Done"].isHittable)
         XCTAssertTrue(app.descendants(matching: .any)["Source"].isHittable)
         try audit(app)
+        try findInCommand(in: app)
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(.space, modifierFlags: [])
@@ -136,6 +140,50 @@ extension TerminalAccessibilityAuditTests {
 }
 
 extension TerminalAccessibilityAuditTests {
+    @MainActor
+    private func findInCommand(in app: XCUIApplication) throws {
+        let field = app.searchFields["Find in result"]
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("missing")
+        app.buttons["Find previous"].click()
+        try checkMissingResult(in: app)
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("private detail")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 1"].exists)
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertEqual(field.value as? String, "private detail")
+        app.typeText("expected 25, got 7")
+        app.buttons["Find next"].click()
+        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 2"].exists)
+        app.typeKey("f", modifierFlags: .command)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        try audit(app)
+    }
+
+    @MainActor
+    private func checkMissingResult(in app: XCUIApplication) throws {
+        let feedback = app.staticTexts["No matches"]
+        XCTAssertTrue(feedback.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Find next"].isHittable && app.buttons["Next"].isHittable)
+        let result = app.textViews["Run 1 · exit 1 · line 2"]
+        let window = app.windows.containing(.textView, identifier: result.label).element
+        let fields = window.searchFields.matching(identifier: "Find in result")
+        XCTAssertEqual(fields.count, 1)
+        XCTAssertTrue(fields.element.isHittable)
+        XCTAssertEqual(fields.element.value as? String, "missing")
+        // AppKit shares a transient editor. Keep the query and status on
+        // screen while verifying the complete tree after the editor resigns.
+        try audit(app, for: .all.subtracting(.parentChild))
+        result.click()
+        XCTAssertTrue(feedback.exists)
+        XCTAssertEqual(fields.element.value as? String, "missing")
+        try audit(app)
+    }
+
     /// A path can span three separate lines of ink without containing a space.
     /// Predict its word and line counts from the actual text and width before
     /// comparing with the screenshot. Preserve all the path's original glyphs.

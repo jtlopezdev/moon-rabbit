@@ -20,9 +20,9 @@ enum TerminalFixtureMode {
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
-    func temporaryFolder() throws -> URL {
+    func temporaryFolder(named name: String = UUID().uuidString) throws -> URL {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
         return folder

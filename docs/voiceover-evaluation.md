@@ -48,7 +48,8 @@ Use an unsplit Experimental tab with a disposable project and a test account app
 1. Choose **Window → Pair with Codex…**. Listen for the folder, what a turn read can contain and both buttons. Cancel. Verify there is still one usable shell. Repeat and accept.
 2. Review the draft, listen for the destination and Space instructions, then insert. Verify the unsubmitted text against **Last paste**, then return to Codex. Only a separate Return in Codex should submit. Repeat in the same draft and ask for the recap.
 3. Leave `echo pending-` in the left pane. Use **⌥⌘A** and Space. Verify VoiceOver speaks the matching run, exit, line and selected failure. Tab to **Source** and then **Next**. Listen for the passing result and the earlier failure in order. Verify **Next** leaves the tab order at the last location. Open **Source** and inspect the command and exit status. Dismiss the menu before using Escape to leave Check.
-4. Use **Done** and type `z`. Verify only the unfinished command changed. Reopen Check, select just the mismatch and activate **Ask About Selection**. Read **Shared selection** and **Exact prompt**. The assertion above the mismatch must be absent. Check that dictation or editing cannot insert until you review the new draft.
+4. Press ⌘F and listen for **Find in result**. Search for an absent value. Verify “No matches” and distinguish **Find next** from **Next**. Find `AssertionError: 7 != 25` and press Return. Verify the run, line number, highlight and spoken text match the new location. Check that ⌘F retains the query and Escape returns to the reading.
+5. Use **Done** and type `z`. Verify only the unfinished command changed. Reopen Check, select just the mismatch and activate **Ask About Selection**. Read **Shared selection** and **Exact prompt**. The assertion above the mismatch must be absent. Check that dictation or editing cannot insert until you review the new draft.
 
 ### Record results
 
