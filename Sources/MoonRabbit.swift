@@ -3,31 +3,6 @@
 
 import AppKit
 
-@main
-@MainActor
-enum MoonRabbit {
-    static func main() {
-        let application = NSApplication.shared
-        NSWindow.allowsAutomaticWindowTabbing = false
-        if ProcessInfo.processInfo.environment["MOON_RABBIT_TEST_HOST"] == "1" {
-            application.run()
-            return
-        }
-        #if MOON_RABBIT_ACCESSIBILITY_TESTS
-            if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
-        #endif
-        let delegate = startupDelegate()
-        let notificationCenter = TerminalNotificationCenter()
-        delegate.installNotifications(using: notificationCenter)
-        delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
-        notificationCenter.registerForSystemResponses()
-        application.delegate = delegate
-        withExtendedLifetime(delegate) {
-            application.run()
-        }
-    }
-}
-
 @MainActor
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private enum Lifecycle {
@@ -148,6 +123,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         case .launching, .terminating: return
         }
         lifecycle = .terminating
+        readers.closeAll()
         secureKeyboard?.stop()
         workspace.save(snapshot)
         directoryTitlePolling.stop()

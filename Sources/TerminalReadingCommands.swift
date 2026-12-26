@@ -31,30 +31,11 @@ enum TerminalReadingCapture: Equatable {
     }
 }
 
-/// The reader's lifetime is independent of the pane, its job and its scrollback.
-@MainActor
-final class TerminalReadingWindows: NSObject, NSWindowDelegate {
-    private(set) var windows: [TerminalReadingWindow] = []
-
-    func present(_ reader: TerminalReadingWindow, beside terminal: TerminalWindow? = nil) {
-        windows.append(reader)
-        reader.delegate = self
-        if let terminal { return terminal.dock(reader) }
-        reader.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        guard let reader = notification.object as? TerminalReadingWindow else { return }
-        reader.sidebar?.remove(reader)
-        windows.removeAll { $0 === reader }
-    }
-}
-
 extension TerminalApplicationDelegate {
-    var focusedReader: TerminalReadingWindow? {
+    var focusedReader: TerminalReading? {
         guard let key = windowSelection().key, key.attachedSheet == nil else { return nil }
         if let terminal = key as? TerminalWindow { return terminal.sharingSidebar?.focused }
-        return key as? TerminalReadingWindow
+        return (key as? TerminalReadingWindow)?.reading
     }
 
     var readingSource: (window: NSWindow, session: any TerminalReadingSource)? {

@@ -11,17 +11,11 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedSharedSelectionAtMinimumSize() throws {
         let excerpt = SharedExcerpt(id: "MR12345678", text: "first\nsecond")
-        let reader = KeptTextFixture(excerpt.text, visible: false, title: "Shared Selection")
+        let reader = KeptTextFixture(sharing: excerpt.text)
         defer { reader.close() }
         let board = reader.board
         try #require(board.setString("sentinel", forType: .string))
         let before = board.changeCount
-        let copy: (String) -> Bool = { text in
-            board.clearContents()
-            return board.setString(text, forType: .string)
-        }
-        reader.window.installSharing(
-            TerminalSelectionSharing(excerpt: excerpt, showSource: { false }, copy: copy))
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
         try host.resize(to: reader.window.contentMinSize)
@@ -61,10 +55,8 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedSharedSelectionReportsCopyFailure() throws {
         let excerpt = SharedExcerpt(id: "MR12345678", text: "first")
-        let reader = KeptTextFixture(excerpt.text, visible: false, title: "Shared Selection")
+        let reader = KeptTextFixture(sharing: excerpt.text, rejectCopy: true)
         defer { reader.close() }
-        reader.window.installSharing(
-            TerminalSelectionSharing(excerpt: excerpt, showSource: { false }, copy: { _ in false }))
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
         try host.resize(to: reader.window.contentMinSize)
@@ -75,8 +67,8 @@ extension TerminalHostedAccessibilityTests {
         #expect(try host.staticText(failure).textLayout.fitsWithoutClipping)
         try host.byRole(.textField, name: "Question for agent").exactlyOne().focus()
         try host.typePrintableASCII("why")
-        #expect(reader.window.status.isHidden)
-        #expect(reader.window.status.stringValue.isEmpty)
+        #expect(reader.window.reading.status.isHidden)
+        #expect(reader.window.reading.status.stringValue.isEmpty)
         try reader.recorder.expectMessages([failure], in: host)
     }
 
@@ -120,7 +112,7 @@ extension TerminalHostedAccessibilityTests {
         try #require(try text.isFocused)
         #expect(try text.textSelection.text == "314159")
         #expect(reader.board.changeCount == before)
-        reader.window.textView.copy(nil)
+        reader.window.reading.textView.copy(nil)
         #expect(reader.board.string(forType: .string) == "314159")
         reader.find(.showFindPanel)
         try host.typePrintableASCII("absent")

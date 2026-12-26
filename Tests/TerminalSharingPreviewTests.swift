@@ -37,7 +37,7 @@ extension TerminalWindowTests {
 
 @MainActor
 private struct DockedPreview {
-    let reader: TerminalReadingWindow
+    let reader: TerminalReading
     let draft: TerminalSelectionSharing
     let text: NSTextView
     let content: NSView
@@ -45,13 +45,11 @@ private struct DockedPreview {
     init(count: Int, host: TerminalWindow, fixture: SelectionFixture) throws {
         let line = "cache miss, retry later"
         let input = Array(repeating: line, count: count).joined(separator: "\n")
-        reader = TerminalReadingWindow(
-            text: input, log: fixture.activity.runtime, pasteboard: fixture.board,
-            title: "Shared Selection")
         draft = TerminalSelectionSharing(
             excerpt: .init(id: "MR7A31BFC0", text: input), showSource: { false },
             copy: { _ in false })
-        reader.installSharing(draft)
+        reader = TerminalReading(
+            .shared(draft), log: fixture.activity.runtime, pasteboard: fixture.board)
         fixture.app.delegate.readers.present(reader, beside: host)
         content = try #require(host.contentView)
         let button = try #require(alertButton("Agent interface", in: content))

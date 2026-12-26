@@ -53,16 +53,16 @@ struct SelectionFixture {
         edit.performActionForItem(at: edit.index(of: item))
     }
 
-    func open(_ title: String) throws -> TerminalReadingWindow {
-        let count = app.delegate.readers.windows.count
+    func open(_ title: String) throws -> TerminalReading {
+        let count = app.delegate.readers.drafts.count
         try perform(title)
-        try #require(app.delegate.readers.windows.count == count + 1)
-        return try #require(app.delegate.readers.windows.last)
+        try #require(app.delegate.readers.drafts.count == count + 1)
+        return try #require(app.delegate.readers.drafts.last)
     }
 
-    func shareAndResume() throws -> TerminalReadingWindow {
+    func shareAndResume() throws -> TerminalReading {
         let reader = try open("Share Selection…")
-        try #require(reader.hostWindow.firstResponder === reader.textView)
+        try #require(reader.hostWindow?.firstResponder === reader.textView)
         try app.type("\u{1b}", keyCode: 53, in: reader.textView)
         try #require(app.delegate.readingSource != nil)
         return reader

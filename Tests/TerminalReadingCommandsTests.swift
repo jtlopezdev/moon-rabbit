@@ -42,18 +42,18 @@ extension TerminalWindowTests {
             let terminal = try await fixture.ready()
             let captured = fixture.board.changeCount
             let reader = try fixture.keep()
-            #expect(reader.textView.string == "visible 界")
+            #expect(reader.reading.textView.string == "visible 界")
             #expect(fixture.board.changeCount == captured)
             terminal.terminal.send(txt: "next\n")
             try await waitFor("the first and only input to reach the shell") {
                 !terminal.isRunning && terminal.terminal.accessibilityValue() as? String == "done"
             }
             let final = try fixture.keep()
-            #expect(final.textView.string == "done")
+            #expect(final.reading.textView.string == "done")
             terminal.view.window?.close()
             #expect(terminal.isClosed && fixture.app.delegate.readers.windows.count == 2)
             #expect(terminal.captureReading(.viewport, byteLimit: 1024) == .unavailable)
-            #expect(reader.textView.accessibilityValue() == "visible 界")
+            #expect(reader.reading.textView.accessibilityValue() == "visible 界")
             reader.close()
             #expect(fixture.app.delegate.readers.windows == [final])
             fixture.focus(final)
@@ -77,13 +77,13 @@ extension TerminalWindowTests {
             let next = try #require(menu.item(withTitle: "Find Next"))
             menu.update()
             #expect(!use.isEnabled && next.isEnabled)
-            reader.textView.setSelectedRange(NSRange(location: 8, length: 1))
+            reader.reading.textView.setSelectedRange(NSRange(location: 8, length: 1))
             menu.update()
             try #require(use.isEnabled)
             menu.performActionForItem(at: menu.index(of: use))
-            #expect(reader.searchField.stringValue == "界")
+            #expect(reader.reading.searchField.stringValue == "界")
             menu.performActionForItem(at: menu.index(of: next))
-            #expect(reader.firstResponder === reader.textView)
+            #expect(reader.firstResponder === reader.reading.textView)
             #expect(terminal.view.window?.firstResponder === terminal.view)
             #expect(fixture.app.findPasteboard.changeCount == before)
             #expect(fixture.activity.runtime.events.map(\.outcome) == [.retained, .found])
@@ -110,7 +110,7 @@ extension TerminalWindowTests {
             fixture.activity.isPaused = true
             try #require(session.view.window?.makeFirstResponder(session.view) == true)
             let reader = try fixture.keep()
-            #expect(reader.textView.string == "visible 界")
+            #expect(reader.reading.textView.string == "visible 界")
             #expect(fixture.activity.runtime.events.map(\.outcome) == [.staleTarget])
         }
     }

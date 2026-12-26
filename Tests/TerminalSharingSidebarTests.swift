@@ -50,7 +50,7 @@ extension TerminalWindowTests {
         try #require(session.send(Array("private-after-sharing\n".utf8)))
         try await waitFor("later private text") { view.string.contains("private-after-sharing") }
         view.setSelectedRange((view.string as NSString).range(of: "private-after-sharing"))
-        #expect(fixture.app.delegate.readers.windows.count == 1)
+        #expect(fixture.app.delegate.readers.drafts.count == 1)
     }
 
     @Test
@@ -74,7 +74,7 @@ extension TerminalWindowTests {
         try fixture.app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
         #expect(window.sharingSidebar?.current === second)
         try pressInspectorButton("Close Shared Selection", in: second)
-        #expect(fixture.app.delegate.readers.windows.isEmpty && window.sharingSidebar == nil)
+        #expect(fixture.app.delegate.readers.drafts.isEmpty && window.sharingSidebar == nil)
         #expect(window.firstResponder === session.view && window.frame == frame)
         #expect(session.isRunning && session.process.sendCount == 0)
     }
@@ -85,7 +85,7 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let session = try await fixture.ready()
         let reader = try fixture.open("Ask About Selection…")
-        let window = reader.hostWindow
+        let window = try #require(reader.hostWindow)
         window.setContentSize(window.contentMinSize)
         let frame = window.frame
         try pressInspectorButton("Agent interface", in: reader)
@@ -104,8 +104,8 @@ extension TerminalWindowTests {
         #expect(window.frame == frame && session.process.sendCount == 0)
     }
 
-    private func pressInspectorButton(_ title: String, in reader: TerminalReadingWindow) throws {
-        let view = try #require(reader.readingView)
+    private func pressInspectorButton(_ title: String, in reader: TerminalReading) throws {
+        let view = reader.view
         let button = try #require(alertButton(title, in: view))
         try #require(button.window === reader.hostWindow && button.isEnabled)
         button.performClick(nil)
@@ -132,7 +132,7 @@ extension TerminalWindowTests {
         try fixture.app.press("a", keyCode: UInt16(kVK_ANSI_A), in: key, modifiers: modifiers)
         #expect(key.firstResponder === session.view)
         #expect(reader.textView.string == original)
-        #expect(fixture.app.delegate.readers.windows.count == 1)
+        #expect(fixture.app.delegate.readers.drafts.count == 1)
         #expect(session.process.sendCount == 0 && fixture.board.changeCount == before)
     }
 
@@ -149,8 +149,9 @@ extension TerminalWindowTests {
         try pressInspectorButton("Agent interface", in: reader)
         let before = draft.prompt
         session.view.window?.close()
-        #expect(session.isClosed && first.isVisible && reader.isVisible)
-        #expect(reader.textView.window === reader && reader.sidebar == nil)
+        let detached = try #require(reader.hostWindow as? TerminalReadingWindow)
+        #expect(session.isClosed && first.hostWindow?.isVisible == true && detached.isVisible)
+        #expect(!detached.isRestorable && detached.reading === reader && reader.sidebar == nil)
         #expect(draft.choices.isHidden && !draft.disclosure.scroll.isHidden)
         try pressInspectorButton("Copy for Agent", in: reader)
         #expect(fixture.board.string(forType: .string) == before)
@@ -211,7 +212,7 @@ extension TerminalWindowTests {
         #expect(ask.isHidden && !ask.accessibilityPerformPress())
         session.terminal.selectedRanges = original
         try #require(window.makeFirstResponder(nil))
-        #expect(ask.isHidden && fixture.app.delegate.readers.windows.isEmpty)
+        #expect(ask.isHidden && fixture.app.delegate.readers.drafts.isEmpty)
         try #require(window.makeFirstResponder(session.view))
         try pressTitlebarAsk(ask, in: window)
         try #require(ask.isHidden)

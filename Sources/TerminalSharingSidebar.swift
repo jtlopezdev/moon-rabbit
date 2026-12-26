@@ -6,7 +6,7 @@ import AppKit
 extension TerminalWindow {
     var workspaceFrame: NSRect { sharingSidebar?.geometry.withoutSidebar(frame) ?? frame }
 
-    func dock(_ reader: TerminalReadingWindow) {
+    func dock(_ reader: TerminalReading) {
         if let sharingSidebar { return sharingSidebar.add(reader) }
         let geometry = SharingWindowGeometry(
             frame: frame, minimumSize: minSize,
@@ -14,7 +14,10 @@ extension TerminalWindow {
             available: styleMask.contains(.fullScreen) ? nil : screen?.visibleFrame)
         guard geometry.expanded.width >= geometry.minimum.width,
             geometry.expanded.height >= geometry.minimum.height, let contentView
-        else { return reader.makeKeyAndOrderFront(nil) }
+        else {
+            reader.owner?.detach(reader, activate: true)
+            return
+        }
         let sidebar = TerminalSharingSidebar(geometry: geometry, minimum: minSize)
         sharingSidebar = sidebar
         sidebar.mount(in: contentView)
@@ -34,8 +37,8 @@ final class TerminalSharingSidebar: NSView {
     typealias Style = SharedSelectionStyle
     let geometry: SharingWindowGeometry
     private let originalMinimum: NSSize
-    private var readings: [TerminalReadingWindow] = []
-    private(set) var current: TerminalReadingWindow?
+    private var readings: [TerminalReading] = []
+    private(set) var current: TerminalReading?
     private let heading = NSView()
 
     init(geometry: SharingWindowGeometry, minimum: NSSize) {
@@ -46,7 +49,7 @@ final class TerminalSharingSidebar: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    var focused: TerminalReadingWindow? {
+    var focused: TerminalReading? {
         guard let responder = window?.firstResponder as? NSView else { return nil }
         return responder.isDescendant(of: self) ? current : nil
     }
@@ -86,26 +89,23 @@ final class TerminalSharingSidebar: NSView {
         ])
     }
 
-    func add(_ reader: TerminalReadingWindow) {
-        guard let panel = reader.contentView else { return }
-        reader.makeFirstResponder(nil)
-        reader.initialFirstResponder = nil
-        reader.contentView = nil
-        reader.dockedView = panel
+    func add(_ reader: TerminalReading) {
+        guard reader.sidebar == nil else { return }
         reader.sidebar = self
         readings.append(reader)
         show(reader)
     }
 
-    func show(_ reader: TerminalReadingWindow) {
-        guard let view = reader.dockedView, let draft = reader.sharing,
+    func show(_ reader: TerminalReading) {
+        guard let draft = reader.sharing,
             let index = readings.firstIndex(of: reader)
         else { return }
         if current !== reader {
             if focused != nil { returnToTerminal() }
-            current?.dockedView?.removeFromSuperview()
+            current?.sharing?.choices.removeAllItems()
+            current?.view.removeFromSuperview()
             current = reader
-            pin(view, to: self)
+            pin(reader.view, to: self)
         }
         draft.choices.removeAllItems()
         draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
@@ -125,13 +125,13 @@ final class TerminalSharingSidebar: NSView {
         window?.makeFirstResponder(controller.terminalView)
     }
 
-    func remove(_ reader: TerminalReadingWindow) {
+    func remove(_ reader: TerminalReading) {
         guard let index = readings.firstIndex(of: reader) else { return }
         if current === reader, focused != nil { returnToTerminal() }
         readings.remove(at: index)
+        reader.sharing?.choices.removeAllItems()
         reader.sidebar = nil
-        reader.dockedView?.removeFromSuperview()
-        reader.dockedView = nil
+        reader.view.removeFromSuperview()
         if current === reader { current = nil }
         if let next = current ?? readings.last {
             show(next)
@@ -160,20 +160,15 @@ extension TerminalSharingSidebar {
         // Closing the last live pane must not discard a saved question or citation.
         let host = window as? TerminalWindow
         if focused != nil { host?.makeFirstResponder(nil) }
-        for reader in readings {
-            reader.sharing?.choices.isHidden = true
-            reader.sharing?.disclosure.prepareForDetachment()
-            let panel = reader.dockedView
-            panel?.removeFromSuperview()
-            reader.dockedView = nil
-            reader.sidebar = nil
-            panel?.translatesAutoresizingMaskIntoConstraints = true
-            reader.contentView = panel
-            reader.makeFirstResponder(reader.textView)
-            reader.orderFront(nil)
-        }
+        let detached = readings
         readings.removeAll()
         current = nil
         host?.sharingSidebar = nil
+        for reader in detached {
+            reader.sharing?.choices.removeAllItems()
+            reader.view.removeFromSuperview()
+            reader.sidebar = nil
+            reader.owner?.detach(reader, activate: false)
+        }
     }
 }

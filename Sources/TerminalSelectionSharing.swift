@@ -8,7 +8,7 @@ import AppKit
 final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     typealias Style = SharedSelectionStyle
     let excerpt: SharedExcerpt
-    weak var reader: TerminalReadingWindow?
+    weak var reader: TerminalReading?
     let choices = NSPopUpButton()
     let hint = NSTextField(
         wrappingLabelWithString:
@@ -63,9 +63,10 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     @objc func copyForAgent() {
+        guard let reader else { return }
         let copied = copyText(prompt)
         if copied { markAction("Copied") }
-        reader?.reportSharingStatus(copied ? "Prompt copied" : "Copy failed. Check the clipboard.")
+        reader.reportSharingStatus(copied ? "Prompt copied" : "Copy failed. Check the clipboard.")
     }
 
     func markAction(_ title: String) {
@@ -75,7 +76,11 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
 
     @objc func reveal() {
         guard let reader, !showSource() else { return }
-        if reader.isVisible && !reader.isKeyWindow { reader.makeKeyAndOrderFront(nil) }
+        if let window = reader.hostWindow as? TerminalReadingWindow, window.isVisible,
+            !window.isKeyWindow
+        {
+            window.makeKeyAndOrderFront(nil)
+        }
         reader.reportSharingStatus("Original unavailable. Showing saved text.")
     }
 
@@ -83,7 +88,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         guard let reader else { return }
         search.isHidden.toggle()
         if search.isHidden {
-            reader.hostWindow.makeFirstResponder(reader.textView)
+            reader.hostWindow?.makeFirstResponder(reader.textView)
         } else {
             reader.searchField.selectText(nil)
         }
@@ -110,7 +115,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
             sidebar.returnToTerminal()
             return true
         }
-        return reader.hostWindow.makeFirstResponder(reader.textView)
+        return reader.hostWindow?.makeFirstResponder(reader.textView) == true
     }
 }
 
@@ -140,34 +145,17 @@ extension TerminalSelectionSharing: NSTextViewDelegate {
     }
 
     @objc private func copyReference() {
+        guard let reader else { return }
         let copied = copyText(reference.title)
-        reader?.reportSharingStatus(
+        reader.reportSharingStatus(
             copied ? "Reference copied" : "Copy failed. Check the clipboard.")
     }
 }
 
-extension TerminalReadingWindow {
-    func installSharing(_ sharing: TerminalSelectionSharing) {
-        guard let scroll = textView.enclosingScrollView else { return }
-        self.sharing = sharing
-        sharing.reader = self
-        sharing.disclosure.reader = self
-        for view in [scroll, searchField, previousButton, nextButton, status] {
-            view.removeFromSuperview()
-        }
-        contentMinSize = NSSize(width: 360, height: SharingWindowGeometry.minimumHeight)
-        subtitle = sharing.label
-        titlebarAppearsTransparent = true
-        backgroundColor = SharedSelectionStyle.paper
-        contentView = sharing.layout(in: self, scroll: scroll)
-        setContentSize(NSSize(width: 410, height: 470))
-        center()
-        makeFirstResponder(textView)
-    }
-
+extension TerminalReading {
     func revealCitation(_ citation: String, range: NSRange) {
         sidebar?.show(self)
-        let host = hostWindow
+        guard let host = hostWindow, host.canRevealTerminalTab else { return }
         if host.isMiniaturized { host.deminiaturize(nil) }
         host.revealTerminalTab()
         host.makeFirstResponder(textView)

@@ -3,7 +3,7 @@
 
 import unittest
 
-from partition_tests import TESTS_PER_HOST, partition_tests
+from partition_tests import TESTS_PER_HOST, partition_tests, selected_tests
 
 
 def enumeration(identifiers):
@@ -14,6 +14,16 @@ def enumeration(identifiers):
 
 
 class TestBatches(unittest.TestCase):
+    def test_optimized_selection_uses_the_same_hosts_and_validation(self):
+        identifiers = [
+            f"MoonRabbitTests/TerminalWindowTests/test{index}(argument:)"
+            for index in range(TESTS_PER_HOST * 2)
+        ]
+        self.assertEqual(selected_tests("\n".join(identifiers) + "\n"), partition_tests(enumeration(identifiers)))
+        for text in ("", "test()\n\ntest2()", "test()\ntest()"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                selected_tests(text)
+
     def test_every_discovered_test_runs_once_in_order(self):
         identifiers = [
             f"MoonRabbitTests/TerminalWindowTests/test{index}()"

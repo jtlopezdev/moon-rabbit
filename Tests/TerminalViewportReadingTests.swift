@@ -43,7 +43,7 @@
             #expect(session.captureReading(.viewport, byteLimit: limit - 1) == .exceedsLimit)
             #expect(session.captureReading(.viewport, byteLimit: limit) == .retained(expected))
             let reader = try fixture.keep()
-            #expect(reader.textView.string.utf8.elementsEqual(expected.utf8))
+            #expect(reader.reading.textView.string.utf8.elementsEqual(expected.utf8))
             #expect(fixture.activity.runtime.events.map(\.outcome) == [.retained])
             pane.feed(text: "\u{1B}[?25l")
             #expect(session.captureReading(.viewport, byteLimit: limit) == .retained(expected))
@@ -59,7 +59,7 @@
             pane.feed(text: "\u{1B}[2J\u{1B}[H\u{1B}[3J12345678AB\r\nnext\r\nlive")
             pane.scroll(toPosition: 0)
             let reader = try fixture.keep()
-            #expect(reader.textView.string == "12345678AB\nnext")
+            #expect(reader.reading.textView.string == "12345678AB\nnext")
             pane.scroll(toPosition: 1)
             #expect(session.captureReading(.viewport, byteLimit: 64) == .retained("AB\nnext\nlive"))
         }

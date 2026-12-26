@@ -4,7 +4,7 @@
 import AppKit
 
 extension TerminalSelectionSharing {
-    func layout(in reader: TerminalReadingWindow, scroll: NSScrollView) -> NSView {
+    func layout(in reader: TerminalReading, scroll: NSScrollView) -> NSView {
         configureSearch(reader)
         configureReference(for: reader.textView)
         let excerptView = reading(reader.textView, scroll: scroll)
@@ -43,7 +43,7 @@ extension TerminalSelectionSharing {
         return button
     }
 
-    private func toolbar(_ reader: TerminalReadingWindow) -> NSView {
+    private func toolbar(_ reader: TerminalReading) -> NSView {
         let find = icon(
             "magnifyingglass", label: "Find text or a reference", action: #selector(toggleFind))
         let source = icon(
@@ -68,7 +68,7 @@ extension TerminalSelectionSharing {
             ], height: 30)
     }
 
-    private func configureSearch(_ reader: TerminalReadingWindow) {
+    private func configureSearch(_ reader: TerminalReading) {
         let field = reader.searchField
         field.placeholderString = "Find text or a reference"
         field.cell?.setAccessibilityLabel("Find text or a reference")
@@ -122,7 +122,7 @@ extension TerminalSelectionSharing {
 }
 
 extension TerminalSelectionSharing {
-    private func footer(_ reader: TerminalReadingWindow) -> NSView {
+    private func footer(_ reader: TerminalReading) -> NSView {
         reader.status.font = .systemFont(ofSize: 12)
         reader.status.textColor = Style.ink
         reader.status.backgroundColor = Style.panel

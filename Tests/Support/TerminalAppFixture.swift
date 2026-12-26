@@ -141,7 +141,7 @@ struct AppFixture {
     }
 
     func close() {
-        for reader in delegate.readers.windows { reader.close() }
+        delegate.readers.closeAll()
         for controller in delegate.controllers { controller.window?.close() }
         findPasteboard.releaseGlobally()
         application.mainMenu = previousMenu

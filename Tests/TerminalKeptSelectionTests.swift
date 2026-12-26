@@ -21,9 +21,9 @@
             try fixture.app.performHistoryItem("Return to Live")
             let excerpt = try fixture.keep("Keep Selection")
             let viewport = try fixture.keep()
-            #expect(excerpt.textView.string == "visible")
-            #expect(viewport.textView.string.contains("newer"))
-            #expect(!viewport.textView.string.contains("visible"))
+            #expect(excerpt.reading.textView.string == "visible")
+            #expect(viewport.reading.textView.string.contains("newer"))
+            #expect(!viewport.reading.textView.string.contains("visible"))
         }
 
         @Test
@@ -64,7 +64,7 @@
             pane.setSelectionRange(start: Position(col: 7, row: 0), end: Position(col: 8, row: 0))
             fixture.app.delegate.keepSelection(item)
             let reader = try #require(fixture.app.delegate.readers.windows.first)
-            #expect(reader.textView.string.utf8.elementsEqual(" ".utf8))
+            #expect(reader.reading.textView.string.utf8.elementsEqual(" ".utf8))
             #expect(fixture.activity.runtime.events.map(\.action) == [.keepSelection])
             fixture.focus(reader)
             fixture.edit.update()
@@ -122,18 +122,18 @@
             pane.setSelectionRange(start: Position(col: 7, row: 0), end: Position(col: 10, row: 0))
             try #require(pane.getSelection() == " 界")
             let viewport = try fixture.keep()
-            #expect(viewport.textView.string == "visible 界")
+            #expect(viewport.reading.textView.string == "visible 界")
             let excerpt = try fixture.keep("Keep Selection")
             #expect(excerpt.title == "Kept Selection")
-            #expect(excerpt.textView.string == " 界")
+            #expect(excerpt.reading.textView.string == " 界")
             pane.send(txt: "next\n")
             try await waitFor("the program to replace the document and exit") {
                 !session.isRunning && pane.accessibilityValue() as? String == "done"
             }
             pane.window?.close()
             #expect(session.isClosed)
-            #expect(viewport.textView.string == "visible 界")
-            #expect(excerpt.textView.string == " 界")
+            #expect(viewport.reading.textView.string == "visible 界")
+            #expect(excerpt.reading.textView.string == " 界")
             #expect(fixture.board.changeCount == before)
             #expect(fixture.activity.count(.writeAccepted) == 0)
             let log = fixture.activity.runtime.events

@@ -86,19 +86,16 @@ extension TerminalApplicationDelegate {
         if ask {
             reader.sharing?.question.selectText(nil)
         } else {
-            reader.hostWindow.makeFirstResponder(reader.textView)
+            reader.hostWindow?.makeFirstResponder(reader.textView)
         }
     }
 
     private func makeSharedReading(
         _ text: String, pane: TerminalPane, activity: TerminalCopyActivity
     )
-        -> TerminalReadingWindow
+        -> TerminalReading
     {
         let evidence = (pane.session as? any TerminalEvidenceSource)?.selectionEvidence()
-        let reader = TerminalReadingWindow(
-            text: text, log: activity.runtime, pasteboard: activity.pasteboard,
-            title: "Shared Selection")
         let sharing = TerminalSelectionSharing(
             excerpt: SharedExcerpt(id: nextShareID(), text: text),
             showSource: { [weak self, id = pane.notificationID] in
@@ -108,12 +105,12 @@ extension TerminalApplicationDelegate {
                 board.clearContents()
                 return board.setString(prompt, forType: .string)
             })
-        reader.installSharing(sharing)
-        return reader
+        return TerminalReading(
+            .shared(sharing), log: activity.runtime, pasteboard: activity.pasteboard)
     }
 
     private func nextShareID() -> String {
-        let open = Set(readers.windows.compactMap { $0.sharing?.excerpt.id })
+        let open = Set(readers.drafts.compactMap { $0.sharing?.excerpt.id })
         var id: String
         repeat { id = "MR" + UUID().uuidString.prefix(8) } while open.contains(id)
         return id
@@ -141,7 +138,7 @@ extension TerminalApplicationDelegate {
     }
 
     private func revealCitation(_ citation: String) -> Bool {
-        for reader in readers.windows {
+        for reader in readers.drafts {
             if let range = reader.sharing?.excerpt.range(for: citation) {
                 reader.revealCitation(citation, range: range)
                 return true

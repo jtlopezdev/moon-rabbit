@@ -8,7 +8,7 @@ import AppKit
 @MainActor
 final class SharedPromptPreview: NSObject {
     typealias Style = SharedSelectionStyle
-    weak var reader: TerminalReadingWindow?
+    weak var reader: TerminalReading?
     let scroll = NSScrollView()
     private let text = NSTextView(usingTextLayoutManager: true)
     private let disclosure = NSButton()
@@ -90,13 +90,7 @@ final class SharedPromptPreview: NSObject {
         window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
     }
 
-    func prepareForDetachment() {
-        guard !scroll.isHidden, let reader else { return }
-        reader.sharing?.hint.isHidden = false
-        reader.contentMinSize.height += height
-        reader.setContentSize(
-            NSSize(width: reader.contentMinSize.width, height: reader.contentMinSize.height))
-    }
+    var extraHeight: CGFloat { scroll.isHidden ? 0 : height }
 
     func update(question: String) {
         guard !scroll.isHidden else { return }

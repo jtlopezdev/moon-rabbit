@@ -3,7 +3,7 @@
 
 import AppKit
 
-extension TerminalReadingWindow {
+extension TerminalReading {
     func makeReadingOptions() -> NSStackView {
         NSStackView(views: [status, NSView(), makeWrapButton()])
     }
@@ -40,7 +40,7 @@ extension TerminalReadingWindow {
 
     private func readingAnchor() -> NSRange {
         // A retained selection can be many pages away from the current reading position.
-        if hasTextSelection {
+        if hasTextSelection, let hostWindow {
             let range = textView.selectedRange()
             let bounds = textView.firstRect(forCharacterRange: range, actualRange: nil)
             let match = textView.convert(hostWindow.convertFromScreen(bounds), from: nil)
@@ -61,7 +61,7 @@ extension TerminalReadingWindow {
         // Realign it to avoid walking up the document on successive toggles.
         guard anchor.length == 0, anchor.location > 0 else { return }
         let caret = textView.firstRect(forCharacterRange: anchor, actualRange: nil)
-        guard caret.height > 0 else { return }
+        guard caret.height > 0, let hostWindow else { return }
         let line = textView.convert(hostWindow.convertFromScreen(caret), from: nil)
         textView.scroll(NSPoint(x: textView.visibleRect.minX, y: line.minY))
     }

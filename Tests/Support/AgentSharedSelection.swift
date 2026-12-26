@@ -12,7 +12,7 @@ struct AgentSharedSelection {
     private let app: AppFixture
     private let pane: PrismTerminalView
     private let window: NSWindow
-    private let reader: TerminalReadingWindow
+    private let reader: TerminalReading
     private let id: String
 
     static func split(_ controller: TerminalWindowController, app: AppFixture) throws {
@@ -52,14 +52,14 @@ struct AgentSharedSelection {
     }
 
     private static func ask(about source: PrismTerminalView, question: String, app: AppFixture)
-        throws -> TerminalReadingWindow
+        throws -> TerminalReading
     {
         let window = try #require(source.window)
         let selection = SharingSplit.selected
         try #require(source.string.contains("private-sentinel\n\(selection)\nprivate-sentinel"))
         source.setSelectedRange((source.string as NSString).range(of: selection))
         try Self.perform("Ask About Selection…", in: window, app: app)
-        let reader = try #require(app.delegate.readers.windows.last)
+        let reader = try #require(app.delegate.readers.drafts.last)
         let sharing = try #require(reader.sharing)
         try #require(sharing.excerpt.text == selection)
         let editor = try #require(sharing.question.currentEditor() as? NSTextView)
@@ -101,7 +101,7 @@ struct AgentSharedSelection {
         try #require(reader.textView.selectedRange() == expected)
         try #require(reader.textView.accessibilitySelectedText() == "retry later")
         reader.close()
-        try #require(app.delegate.readers.windows.isEmpty)
+        try #require(app.delegate.readers.drafts.isEmpty)
         window.makeKeyAndOrderFront(nil)
         try #require(window.makeFirstResponder(pane))
         let index = (pane.string as NSString).range(of: "\(id):2").location

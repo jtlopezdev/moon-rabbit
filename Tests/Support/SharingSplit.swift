@@ -93,11 +93,11 @@ struct SharingSplit {
     func ask() throws -> TerminalSelectionSharing {
         let button = try #require(window.titlebar.ask)
         try #require(button.accessibilityPerformPress())
-        let reader = try #require(fixture.app.delegate.readers.windows.last)
+        let reader = try #require(fixture.app.delegate.readers.drafts.last)
         let sharing = try #require(reader.sharing)
         let editor = try #require(sharing.question.currentEditor() as? NSTextView)
         editor.insertText("Why?", replacementRange: editor.selectedRange())
-        let panel = try #require(reader.readingView)
+        let panel = reader.view
         let preview = try #require(alertButton("Agent interface", in: panel))
         preview.performClick(nil)
         try #require(sharing.excerpt.text == Self.selected)

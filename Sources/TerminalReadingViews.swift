@@ -5,7 +5,7 @@ import AppKit
 
 @MainActor
 final class KeptTextView: NSTextView {
-    weak var reader: TerminalReadingWindow?
+    weak var reader: TerminalReading?
 
     override func drawBackground(in rect: NSRect) {
         guard reader?.sharing != nil, let textLayoutManager else {

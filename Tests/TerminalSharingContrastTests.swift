@@ -10,13 +10,10 @@ extension TerminalWindowTests {
     @Test
     func sharingPreviewRetainsContrast() throws {
         let source = "The quick brown fox jumps over 1234"
-        let fixture = KeptTextFixture(source, visible: false, title: "Shared Selection")
+        let fixture = KeptTextFixture(sharing: source)
         defer { fixture.close() }
         let reader = fixture.window
-        let draft = TerminalSelectionSharing(
-            excerpt: .init(id: "MR7A31BFC0", text: source),
-            showSource: { false }, copy: { _ in true })
-        reader.installSharing(draft)
+        let draft = try #require(reader.reading.sharing)
         draft.question.stringValue = "Why does the test fail?"
         let content = try #require(reader.contentView)
         let button = try #require(alertButton("Copy for Agent", in: content))
@@ -25,8 +22,8 @@ extension TerminalWindowTests {
             reader.appearance = appearance
             content.layoutSubtreeIfNeeded()
             content.displayIfNeeded()
-            let line = NSRect(x: 0, y: 0, width: reader.textView.bounds.width, height: 35)
-            try checkSharedInk(reader.textView.convert(line, to: content), in: content)
+            let line = NSRect(x: 0, y: 0, width: reader.reading.textView.bounds.width, height: 35)
+            try checkSharedInk(reader.reading.textView.convert(line, to: content), in: content)
             try checkSharedInk(
                 draft.question.convert(draft.question.bounds, to: content), in: content)
             try checkSharedInk(button.convert(button.bounds, to: content), in: content)
@@ -41,7 +38,7 @@ extension TerminalWindowTests {
         let session = try await fixture.ready(sample)
         let view = session.terminal
         let reader = try fixture.open("Ask About Selection…")
-        let window = reader.hostWindow
+        let window = try #require(reader.hostWindow)
         let content = try #require(window.contentView)
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             window.appearance = NSAppearance(named: name)

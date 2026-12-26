@@ -106,6 +106,7 @@ extension TerminalApplicationDelegate {
     }
 
     private enum CloseMenuTarget {
+        case reading(TerminalReading)
         case pane(TerminalWindowController)
         case window(NSWindow)
     }
@@ -120,7 +121,7 @@ extension TerminalApplicationDelegate {
         if let reader = (window as? TerminalWindow)?.sharingSidebar?.focused,
             window.attachedSheet == nil
         {
-            return .window(reader)
+            return .reading(reader)
         }
         if let controller = window.windowController as? TerminalWindowController {
             return controller.canCloseFocusedPane ? .pane(controller) : nil
@@ -133,6 +134,7 @@ extension TerminalApplicationDelegate {
 
     @objc func closeFromMenu(_ sender: Any?) {
         switch closeMenuTarget {
+        case .reading(let reader): reader.close()
         case .pane(let controller): controller.closeFocusedPane()
         case .window(let window): window.performClose(sender)
         case nil: break

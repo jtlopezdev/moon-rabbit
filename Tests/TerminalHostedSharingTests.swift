@@ -10,10 +10,10 @@ import Testing
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedPromptPreviewTracksOnlyTheDraft() throws {
-        let fixture = KeptTextFixture("first\nCafé 🐇", visible: false, title: "Shared Selection")
+        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇")
         defer { fixture.close() }
         let reader = fixture.window
-        let draft = shareForPreview(fixture)
+        let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: reader)
         defer { host.close() }
         let before = fixture.board.changeCount
@@ -32,19 +32,7 @@ extension TerminalHostedAccessibilityTests {
         try host.button("Agent interface").press(requiringCenterHit: true)
         #expect(draft.disclosure.scroll.isHidden)
         #expect(reader.frame.size == initial)
-        #expect(reader.textView.string == draft.excerpt.text)
-    }
-
-    private func shareForPreview(_ fixture: KeptTextFixture) -> TerminalSelectionSharing {
-        let excerpt = SharedExcerpt(id: "MR12345678", text: fixture.window.textView.string)
-        let draft = TerminalSelectionSharing(
-            excerpt: excerpt, showSource: { false },
-            copy: { [board = fixture.board] text in
-                board.clearContents()
-                return board.setString(text, forType: .string)
-            })
-        fixture.window.installSharing(draft)
-        return draft
+        #expect(reader.reading.textView.string == draft.excerpt.text)
     }
 
     private func editQuestion(in host: AppKitHost, draft: TerminalSelectionSharing) throws {
@@ -60,10 +48,9 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedCopyReferenceFollowsTheSelectedLines() throws {
-        let fixture = KeptTextFixture(
-            "first\nCafé 🐇\nlast", visible: false, title: "Shared Selection")
+        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇\nlast")
         defer { fixture.close() }
-        let draft = shareForPreview(fixture)
+        let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: fixture.window)
         defer { host.close() }
         try host.resize(to: fixture.window.contentMinSize)
@@ -71,7 +58,7 @@ extension TerminalHostedAccessibilityTests {
         try host.button("Copy Reference").press(requiringCenterHit: true)
         #expect(fixture.board.string(forType: .string) == draft.excerpt.id)
         let before = fixture.board.changeCount
-        fixture.window.textView.setSelectedRange(NSRange(location: 6, length: 10))
+        fixture.window.reading.textView.setSelectedRange(NSRange(location: 6, length: 10))
         #expect(draft.reference.title == "MR12345678:2-3")
         #expect(fixture.board.changeCount == before)
         try host.button("Copy Reference").press(requiringCenterHit: true)
@@ -83,9 +70,9 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedLongQuestionStaysIntactInThePreviewAndClipboard() throws {
-        let fixture = KeptTextFixture("🐇", visible: false, title: "Shared Selection")
+        let fixture = KeptTextFixture(sharing: "🐇")
         defer { fixture.close() }
-        let draft = shareForPreview(fixture)
+        let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: fixture.window)
         defer { host.close() }
         try host.resize(to: fixture.window.contentMinSize)
@@ -106,11 +93,10 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedSharedFindUsesTheSourceWithoutChangingThePrompt() throws {
-        let fixture = KeptTextFixture(
-            "first\nsecond\nfirst", visible: false, title: "Shared Selection")
+        let fixture = KeptTextFixture(sharing: "first\nsecond\nfirst")
         defer { fixture.close() }
         let reader = fixture.window
-        let draft = shareForPreview(fixture)
+        let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: reader)
         defer { host.close() }
         try host.resize(to: reader.contentMinSize)

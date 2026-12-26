@@ -19,7 +19,7 @@ extension TerminalApplicationDelegate {
 private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     private weak var application: TerminalApplicationDelegate?
     private weak var view: NSTextView?
-    private weak var reference: TerminalReadingWindow?
+    private weak var reference: TerminalReading?
     private let evidence: TerminalSelectionEvidence
     private let ranges: [NSValue]
 
@@ -31,7 +31,7 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
         self.view = view
         self.evidence = evidence
         ranges = view.selectedRanges
-        let readers = application.readers.windows
+        let readers = application.readers.drafts
         if !readers.isEmpty,
             case .retained(let token) = session.captureReading(.selection, byteLimit: 128)
         {
@@ -60,7 +60,7 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
             view.selectedRanges == ranges, evidence.isCurrent
         else { return false }
         if item.action == #selector(reveal(_:)) {
-            return application.readers.windows.contains { $0 === reference }
+            return application.readers.drafts.contains { $0 === reference }
         }
         return true
     }

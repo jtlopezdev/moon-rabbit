@@ -20,17 +20,17 @@ extension TerminalWindowTests {
         #expect(menu.item(withTitle: "Reveal Evidence") == nil)
         let item = try #require(menu.item(withTitle: title))
         try #require(item.isEnabled)
-        try #require(fixture.app.delegate.readers.windows.isEmpty)
+        try #require(fixture.app.delegate.readers.drafts.isEmpty)
         menu.performActionForItem(at: menu.index(of: item))
-        let reader = try #require(fixture.app.delegate.readers.windows.first)
+        let reader = try #require(fixture.app.delegate.readers.drafts.first)
         let sharing = try #require(reader.sharing)
         #expect(reader.textView.string == "Café 🐇\nretry later")
         #expect(reader.textView.window === session.terminal.window)
         if title == "Ask About Selection…" {
             let editor = try #require(sharing.question.currentEditor())
-            #expect(reader.hostWindow.firstResponder === editor)
+            #expect(reader.hostWindow?.firstResponder === editor)
         } else {
-            #expect(reader.hostWindow.firstResponder === reader.textView)
+            #expect(reader.hostWindow?.firstResponder === reader.textView)
         }
         #expect(fixture.board.changeCount == before)
         #expect(session.process.sendCount == sends)
@@ -59,7 +59,7 @@ extension TerminalWindowTests {
         try expectNoSharing(in: selectionContextMenu(view, at: 0))
         view.setSelectedRange(NSRange(location: 0, length: 0))
         try expectNoSharing(in: selectionContextMenu(view, at: 0))
-        #expect(fixture.app.delegate.readers.windows.isEmpty)
+        #expect(fixture.app.delegate.readers.drafts.isEmpty)
     }
 
     private func checkRegularSelectionMenu() async throws {
@@ -134,7 +134,7 @@ extension TerminalWindowTests {
         #expect(!target.validateMenuItem(item))
         let action = try #require(item.action)
         try #require(fixture.app.application.sendAction(action, to: item.target, from: item))
-        #expect(fixture.app.delegate.readers.windows.isEmpty)
+        #expect(fixture.app.delegate.readers.drafts.isEmpty)
     }
 
     private func expectNoSharing(in menu: NSMenu) {

@@ -13,12 +13,12 @@ protocol TerminalSharedInsertion: TerminalSession {
 /// A menu may outlive both the draft and its intended foreground job.
 @MainActor
 private final class SharedInsertion {
-    weak var reader: TerminalReadingWindow?
+    weak var reader: TerminalReading?
     weak var destination: (any TerminalSession)?
     let insert: @MainActor (String) -> Bool
 
     init(
-        reader: TerminalReadingWindow, destination: any TerminalSession,
+        reader: TerminalReading, destination: any TerminalSession,
         insert: @escaping @MainActor (String) -> Bool
     ) {
         self.reader = reader
@@ -30,7 +30,7 @@ private final class SharedInsertion {
 extension TerminalApplicationDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let shares = readers.windows.reversed().filter { $0.sharing != nil }
+        let shares = readers.drafts.reversed()
         guard !shares.isEmpty else {
             menu.addItem(withTitle: "Share a selection first", action: nil, keyEquivalent: "")
             return
@@ -60,14 +60,14 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         guard let request = item.representedObject as? SharedInsertion,
             let current = readingSource?.session, current === request.destination
         else { return false }
-        return readers.windows.contains { $0 === request.reader }
+        return readers.drafts.contains { $0 === request.reader }
     }
 
     @objc func insertSharedSelection(_ sender: NSMenuItem) {
         guard let source = readingSource,
             let request = sender.representedObject as? SharedInsertion,
             source.session === request.destination, let reader = request.reader,
-            readers.windows.contains(where: { $0 === reader }), let sharing = reader.sharing
+            readers.drafts.contains(where: { $0 === reader }), let sharing = reader.sharing
         else { return }
         guard request.insert(sharing.prompt) else {
             return explainSharingFailure(

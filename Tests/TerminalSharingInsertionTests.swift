@@ -36,7 +36,7 @@ extension TerminalWindowTests {
         let first = try fixture.open("Ask About Selection…")
         let sharing = try #require(first.sharing)
         sharing.question.stringValue = "Is it ready?"
-        try #require(first.hostWindow.makeFirstResponder(session.view))
+        try #require(first.hostWindow?.makeFirstResponder(session.view) == true)
         let second = try fixture.shareAndResume()
         let menu = try fixture.insertionMenu()
         try checkDraftChoices(menu, first: sharing, second: second)
@@ -53,7 +53,7 @@ extension TerminalWindowTests {
     }
 
     private func checkDraftChoices(
-        _ menu: NSMenu, first: TerminalSelectionSharing, second: TerminalReadingWindow
+        _ menu: NSMenu, first: TerminalSelectionSharing, second: TerminalReading
     ) throws {
         let labels = [second.sharing?.menuLabel, first.menuLabel].compactMap { $0 }
         #expect(labels.last?.contains("Is it ready?") == true)
@@ -146,7 +146,7 @@ extension TerminalWindowTests {
         try appendingMarker(in: fixture, session: agent)
         let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~x".utf8)
         try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
-        let content = try #require(reader.readingView)
+        let content = reader.view
         let show = try #require(alertButton("Show in Terminal", in: content))
         show.performClick(nil)
         try #require(controller.focusedCommandSession === human)

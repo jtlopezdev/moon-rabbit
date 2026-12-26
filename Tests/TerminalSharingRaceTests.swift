@@ -11,7 +11,7 @@ enum SharingChange: CaseIterable {
     case replacement, focus, closedDraft, history, unbracketed, busy
 
     @MainActor
-    func apply(to split: SharingSplit, reader: TerminalReadingWindow) async throws {
+    func apply(to split: SharingSplit, reader: TerminalReading) async throws {
         let agent = split.recipient
         switch self {
         case .replacement:

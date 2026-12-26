@@ -465,13 +465,21 @@ MoonRabbitTests/TerminalWindowTests/exportPreservesBlankRowsWithoutCursorPadding
 MoonRabbitTests/TerminalWindowTests/exportKeepsPrintedSpacesAndMaskedColumnsAfterExit()
 MoonRabbitTests/TerminalWindowTests/exportRetainsHistoryAndLiveRowsAcrossClear()
 TESTS
-    while IFS= read -r identifier; do
-        tests+=("-only-testing:$identifier")
-    done < "$prefix-test-selection"
-    local report="$results/Tests-$configuration.xcresult"
-    check_log "$prefix-tests.log" xcodebuild "${options[@]}" "${tests[@]}" \
-        -resultBundlePath "$report" test-without-building
-    python3 -B scripts/check_test_results.py "$prefix-test-selection" "$report"
+    # Unfinished AppKit animations can exhaust the host's dispatch workers
+    # and stall PTY writes. Use the same fresh hosts as the Debug selection.
+    local batch report number
+    python3 -B scripts/partition_tests.py --selection "$prefix-test-selection" "$prefix-test-batches"
+    for batch in "$prefix-test-batches"/*; do
+        number="${batch##*-}"
+        report="$results/Tests-$configuration-$number.xcresult"
+        tests=()
+        while IFS= read -r identifier; do
+            tests+=("-only-testing:$identifier")
+        done < "$batch"
+        check_log "$prefix-tests-$number.log" xcodebuild "${options[@]}" "${tests[@]}" \
+            -resultBundlePath "$report" test-without-building
+        python3 -B scripts/check_test_results.py "$batch" "$report"
+    done
 }
 
 check_release() {
@@ -582,6 +590,8 @@ MoonRabbitTests/TerminalWindowTests/sharingSwitchAndClosePreserveTheShellAndOthe
 MoonRabbitTests/TerminalWindowTests/sharingFindAndPreviewStayInTheInspectorAtMinimumSize()
 MoonRabbitTests/TerminalWindowTests/sharingFocusShortcutReusesTheDraftWithoutResampling()
 MoonRabbitTests/TerminalWindowTests/sharingClosingTheSourceDetachesTheExactDraftAndPreview()
+MoonRabbitTests/TerminalWindowTests/sharingDraftOutlivesItsSourceWithoutAnOffscreenWindow()
+MoonRabbitTests/TerminalWindowTests/sharingRetiresHiddenAndVisibleDraftsOnce()
 MoonRabbitTests/TerminalWindowTests/prismSharedInsertionRefusesSheetAndClosedSession()
 MoonRabbitTests/TerminalWindowTests/prismSharedInsertionRejectsReplacedJob()
 MoonRabbitTests/TerminalWindowTests/sharingFindAcceptsAnExternalCitationAndLiteralText()
