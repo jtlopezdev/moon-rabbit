@@ -8,9 +8,11 @@ import AppKit
 @MainActor
 final class SharedPromptPreview: NSObject {
     typealias Style = SharedSelectionStyle
-    weak var reader: TerminalReading?
+    weak var reader: TerminalReading? {
+        didSet { text.excerpt = reader?.textView }
+    }
     let scroll = NSScrollView()
-    private let text = NSTextView(usingTextLayoutManager: true)
+    private let text = SharedPromptText(usingTextLayoutManager: true)
     private let disclosure = SharingButton()
     private let history = SharingButton()
     var buttons: [NSButton] { [disclosure, history] }

@@ -41,6 +41,7 @@ final class TerminalReadingWindows: NSObject, NSWindowDelegate {
         reader.owner = nil
         drafts.removeAll { $0 === reader }
         reader.sharing?.retire()
+        reader.textView.returnFromCitation = nil
         reader.textView.reader = nil
         reader.sidebar?.remove(reader)
         windows.first { $0.reading === reader }?.close()

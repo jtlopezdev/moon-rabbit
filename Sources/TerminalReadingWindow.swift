@@ -8,6 +8,13 @@ import AppKit
 final class TerminalReadingWindow: NSWindow {
     let reading: TerminalReading
 
+    @discardableResult
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        guard super.makeFirstResponder(responder) else { return false }
+        reading.trackCitationFocus(firstResponder)
+        return true
+    }
+
     init(_ reading: TerminalReading) {
         self.reading = reading
         super.init(

@@ -123,6 +123,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidBeginEditing(_ notification: Notification) {
+        reader?.textView.returnFromCitation = nil
         (question.currentEditor() as? NSTextView)?.enabledTextCheckingTypes = 0
     }
 

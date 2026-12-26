@@ -8,8 +8,8 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test
-    func citationFromAnotherWindowReturnsToItsOwnPaneAfterSourceClose() async throws {
+    @Test(arguments: [false, true])
+    func citationFromAnotherWindowReturnsToItsOwnPaneAfterSourceClose(inspect: Bool) async throws {
         let fixture = SelectionFixture()
         defer { fixture.close() }
         let source = try await fixture.ready()
@@ -25,16 +25,40 @@ extension TerminalWindowTests {
         }
         source.view.window?.close()
         try #require(reader.hostWindow is TerminalReadingWindow)
+        try await selectReference(id, in: agent)
+        try #require(window.titlebar.ask?.accessibilityPerformPress() == true)
+        try #require(reader.textView.accessibilitySelectedText() == "retry later")
+        try #require(window.makeFirstResponder(nil))
+        let focused =
+            try inspect ? inspectDetachedPrompt(in: reader, app: fixture.app) : reader.textView
+        try fixture.app.type("\u{1b}", keyCode: 53, in: focused)
+        #expect(window.firstResponder === agent.terminal && agent.process.sendCount == 1)
+        #expect(reader.textView.returnFromCitation == nil)
+    }
+
+    private func selectReference(_ id: String, in agent: PrismSession) async throws {
         try await waitFor("the other window") { agent.terminal.string.contains("Café") }
         try #require(agent.send(Array("go\n\(id):2\n".utf8)))
         try await waitFor("the cross-window reference") { agent.terminal.string.contains(id) }
         agent.terminal.setSelectedRange((agent.terminal.string as NSString).range(of: id + ":2"))
-        try #require(window.titlebar.ask?.accessibilityPerformPress() == true)
-        try #require(reader.textView.accessibilitySelectedText() == "retry later")
-        try #require(window.makeFirstResponder(nil))
-        try fixture.app.type("\u{1b}", keyCode: 53, in: reader.textView)
-        #expect(window.firstResponder === agent.terminal && agent.process.sendCount == 1)
-        #expect(reader.textView.returnFromCitation == nil)
+    }
+
+    private func inspectDetachedPrompt(in reader: TerminalReading, app: AppFixture)
+        throws -> NSTextView
+    {
+        let draft = try #require(reader.sharing)
+        let host = try #require(reader.hostWindow)
+        let button = try #require(alertButton("Exact prompt", in: reader.view))
+        try app.type("\t", keyCode: 48, in: reader.textView)
+        let copy = try #require(alertButton("Copy for Agent", in: reader.view))
+        try app.type("\t", keyCode: 48, in: copy)
+        try #require(host.firstResponder === button)
+        try #require(button.accessibilityPerformPress())
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(text.string == draft.prompt && host.makeFirstResponder(text))
+        text.selectAll(nil)
+        try #require(text.accessibilitySelectedText() == draft.prompt)
+        return text
     }
 
     @Test

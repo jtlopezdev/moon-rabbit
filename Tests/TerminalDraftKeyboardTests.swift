@@ -144,4 +144,30 @@ extension TerminalWindowTests {
         #expect(draft.question.stringValue == "Why?")
         try split.checkUndisclosed()
     }
+
+    @Test
+    func inspectingTheQueuedTextWithTheKeyboardReturnsToTheCLI() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
+        defer { fixture.close() }
+        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
+        try await split.pair()
+        let draft = try split.ask()
+        try split.review().performClick(nil)
+        let paste = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
+        try await verifyPastedBytes(paste, at: split.bytes)
+        try #require(try split.control("Last queued").accessibilityPerformPress())
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(text.string == draft.prompt && !text.isHiddenOrHasHiddenAncestor)
+        try #require(split.window.makeFirstResponder(text))
+        text.selectAll(nil)
+        try #require(text.accessibilitySelectedText() == draft.prompt)
+        try fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: text)
+        try #require(split.window.firstResponder === split.recipient.terminal)
+        try #require(split.window.sharingSidebar?.panel?.mode == .collapsed)
+        try await verifyPastedBytes(paste, at: split.bytes)
+        #expect(fixture.board.changeCount == split.changes)
+    }
 }

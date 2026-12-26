@@ -8,12 +8,6 @@ final class KeptTextView: NSTextView {
     weak var reader: TerminalReading?
     var returnFromCitation: (() -> Bool)?
 
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned && reader?.sidebar?.panel?.mode != .checking { returnFromCitation = nil }
-        return resigned
-    }
-
     override func drawBackground(in rect: NSRect) {
         guard reader?.sharing != nil, let textLayoutManager else {
             return super.drawBackground(in: rect)
@@ -52,6 +46,25 @@ final class KeptTextView: NSTextView {
     override func performFindPanelAction(_ sender: Any?) {
         guard let item = sender as? NSMenuItem else { return }
         reader?.find(item)
+    }
+}
+
+extension TerminalReading {
+    // Keep the invoking pane while inspecting another part of this same
+    // reading, including a prompt selected in a detached window.
+    func trackCitationFocus(_ responder: NSResponder?) {
+        guard textView.returnFromCitation != nil else { return }
+        if let focused = responder as? NSView, focused.isDescendant(of: view) { return }
+        textView.returnFromCitation = nil
+    }
+}
+
+final class SharedPromptText: NSTextView {
+    weak var excerpt: KeptTextView?
+
+    override func cancelOperation(_ sender: Any?) {
+        guard let excerpt else { return super.cancelOperation(sender) }
+        excerpt.cancelOperation(sender)
     }
 }
 

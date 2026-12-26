@@ -72,6 +72,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private func observeFocus(in window: TerminalWindow) {
         window.onFirstResponderChanged = { [weak self] responder in
             guard let self else { return }
+            terminalWindow?.sharingSidebar?.current?.trackCitationFocus(responder)
             if let view = responder as? NSView { responderFocused(view) }
             onKeyboardFocusChanged?(nil)
         }
