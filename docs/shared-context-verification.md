@@ -2,7 +2,7 @@
 
 Use the [handoff](shared-context-handoff.md) for the next check and [decision record](shared-context.md) for the intended experience. The comparison menu is at `29347ad`. The integration branch is `codex/shared-context-implementation`, descended directly from `codex/shared-context-prototype` at `e97befe`.
 
-All checks below use disposable synthetic inputs on Apple silicon, macOS 27.3.1 (26C91), Xcode 27.3 (27C47). The pinned CI version is 26.6 (17F113). The desktop was locked. Injecting the key window for AppKit dispatch allows real controls and processes to run. It cannot verify physical activation, speech or the foreground accessibility audit. Times include test setup unless specified. No user sessions or live models were sampled.
+All checks below use disposable synthetic inputs on Apple silicon, macOS 27.3.1 (26C91), Xcode 27.3 (27C47). The pinned CI version is 26.6 (17F113). The desktop was locked for the initial tests. Injecting the key window for AppKit dispatch allows real controls and processes to run. It cannot verify physical activation, speech or the foreground accessibility audit. Times include test setup unless specified. No user sessions or live models were sampled.
 
 ## Choose and verify the recipient
 
@@ -29,3 +29,29 @@ At `00e4b06`, 13 focused Debug tests passed in 2.658 s. On the same two-line fix
 - Debug passed 163 policy checks, 19 focused tests and 221 Python tooling tests. The AppKit field editor crossed the limit and moved back one byte. Both paired Review and the manual menu withheld oversized insertion. Explicit Copy retained every byte. The policy suite checks both sides and equality with the actual paste implementation, including a multi-byte question, blank lines and trailing spaces.
 - Claude Code accepted the inert `!` question in a collapsed eight-line paste. Codex accepted the `/` question while the explicit Plan command was already present. The loopback models required the exact evidence. This covers two client versions in these modes, without inferring handling of other punctuation by other programs.
 - The first Codex reply test observed an empty range. Polling first for a current presentation, then checking the token and evidence revision before acting, passed. One additional early run failed before separate logs were retained. Four consecutive fresh runs then passed both tests (2.688, 2.703, 2.699, 2.640 s). The cause of that extra failure is unresolved. Keep each run's log separate. A controlled identical redraw now proves an ineligible Show action cannot create a draft during a pending presentation.
+
+## Inspect the submitted version after a rerun
+
+- At `901b55e`, 114 focused Debug checks passed in three fresh hosts (46 in 9.123 s, 42 in 20.698 s, 26 in 2.120 s). With room for a sidecar the unpaired 720 × 482 point window expanded to 1108 × 482. Removing the extra heading preserved the grid and live revision. A hosted accessibility check caught the system symbol name “Forward” on the disclosure. A specific **Exact prompt** label fixed it. The 24 focused interface checks passed.
+- The second deliberate insertion can repeat the first one byte for byte. Two identical typed keys in an occupied composer survived. Changes of native tab, a sheet and even a cancelled composition expired earlier review. **Last queued** stayed byte-identical across a later edit. Showing history disabled review. Copy continued to refer to the current draft.
+- At `6034d9e`, the gated foreground reader recorded exactly one framed paste and only then a separately typed Return. Run B replaced the output while A's reply was held. Arrival left B's field editor focused. Following A's line 2 highlighted “retry later” and left B's “retry succeeded” local. Both split directions passed. The first run logged an AppKit constraint conflict restoring A's open preview in B's smaller frame. Reserving space before attaching A cleared the warning. The rerun passed all seven focused checks in 3.304 s.
+
+## Foreground checks after unlocking
+
+At `6034d9e` on the unlocked desktop, all four selected Debug checks passed in 2.052 s. `approvedQuitReopensTwoTabGroupsAndOneStandaloneWindow()`, previously blocked on a key window, passed in 1.030 s. The secure keyboard entry test observed the actual key window across native tabs. The other two exercised focus shortcuts and invalidation on a round trip to a different tab. No application timeout or window rule changed.
+
+The MoonRabbitAccessibility scheme passed five foreground XCUITests in 74.304 s. These exercised Ask, disclosure, Copy, Show line, Escape and keyboard reveal (21.891 s), Find and return to live (16.772 s), Needs Input (7.925 s), Switch Pane (16.715 s) and a terminal before and after splitting (11.001 s). These are automated audits of synthetic windows. A person using VoiceOver still needs to check spoken order, clarity and recovery.
+
+## Compare the actual split at the same size
+
+AppKit rendered the same three synthetic lines, pending Git command and two live children at `6034d9e` and `438b3da`. Set `TEST_RUNNER_MOON_RABBIT_DRAFT_RENDERS` to an existing absolute directory when running `pairedControlsRetainContrastAndVisibleHitTargets()`. The test writes images of the native window and checks hit testing, accessible names and rendered button contrast.
+
+| Appearance | Before | Revised | Observed |
+| --- | --- | --- | --- |
+| Light, 1060 × 772 pt | [Original](images/shared-context/before-light.png) | [Simplified](images/shared-context/paired-light.png) | The selection count and destination share one row. The paired editor uses 306 instead of 402 points. |
+| Dark, 1060 × 772 pt | [Original](images/shared-context/before-dark.png) | [Simplified](images/shared-context/paired-dark.png) | One filled Review button. Secondary actions moved into the selection and destination menus. The question appears above the fold. |
+| Light, 712 × 450 pt | [Original](images/shared-context/before-narrow.png) | [Simplified](images/shared-context/paired-narrow.png) | The question wraps, with both lines visible. The live receiving prompt remains on screen. |
+
+The first revision passed 25 Debug checks but the narrow render still hid the recipient. The 450-point frame left 418 below the title bar. Reserving 112 points for the live job instead of 144 kept at least five rows at the fixture font. The native test now checks the actual terminal rows, visible view and prompt. Thirteen focused checks passed in 7.952 s, including selection actions, wrap shortcut isolation, a menu retained across a recipient change and paired review in both directions.
+
+The new foreground `testPairedDraftAfterRedrawReturnsToTheInvokingPane` dragged across exactly two lines and selected the receiving job via Window. A raw foreground reader independently validated the entire bracketed paste, then waited for a separately typed Return. After run B, clicking **Show line 2** reopened A. **Last queued** matched the inspected prompt despite an edit. Escape and further typing completed two distinct partial commands. The isolated pasteboard stayed unchanged. Three accessibility audits passed. The first 32.275 s run also reported three Auto Layout conflicts closing **Exact prompt**. Updating the stack's constraints before shrinking the pane resolved them on the 31.906 s rerun. No warnings were waived.
