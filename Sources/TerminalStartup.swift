@@ -16,15 +16,19 @@ enum MoonRabbit {
         #if MOON_RABBIT_ACCESSIBILITY_TESTS
             if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
         #endif
-        let delegate = startupDelegate()
+        run(application, with: startupDelegate(), eventLoop: application.run)
+    }
+
+    static func run(
+        _ application: NSApplication, with delegate: TerminalApplicationDelegate,
+        eventLoop: () -> Void
+    ) {
         let notificationCenter = TerminalNotificationCenter()
         delegate.installNotifications(using: notificationCenter)
         delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
         notificationCenter.registerForSystemResponses()
         application.delegate = delegate
-        withExtendedLifetime(delegate) {
-            application.run()
-        }
+        withExtendedLifetime(delegate, eventLoop)
     }
 }
 
