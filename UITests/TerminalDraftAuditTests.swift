@@ -123,6 +123,11 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(app.staticTexts["Showing line 2"].waitForExistence(timeout: 5))
         XCTAssertEqual(
             app.textViews["Shared selection"].value as? String, "cache miss\nretry later")
+        XCTAssertTrue(app.buttons["Edit Draft"].isHittable)
+        XCTAssertTrue(app.buttons["Done"].isHittable)
+        XCTAssertFalse(app.buttons["Review Draft in Right Pane"].exists)
+        XCTAssertFalse(app.textFields["Question for agent"].exists)
+        expectTerminalOutput("timeout line", in: app)
         let history = app.buttons["Last queued"]
         XCTAssertTrue(history.isHittable)
         history.click()

@@ -15,7 +15,8 @@ final class TerminalDraftPanel: NSScrollView {
     weak var terminal: NSView?
     private let document = DraftDocument()
     private var bar: NSView?
-    private(set) var expanded = true
+    private(set) var mode = DraftPaneLayout.Mode.editing
+    var expanded: Bool { mode != .collapsed }
     var approval: TerminalDraftApproval?
     weak var insertButton: NSButton?
 
@@ -44,7 +45,7 @@ final class TerminalDraftPanel: NSScrollView {
     private func layoutForSize(_ size: NSSize, opening: Bool = false) -> DraftPaneLayout {
         let draft = sidebar.current?.sharing
         return DraftPaneLayout(
-            size: size, expanded: opening || expanded,
+            size: size, mode: opening ? .editing : mode,
             preview: draft?.disclosure.scroll.isHidden == false,
             find: draft?.search.isHidden == false, multiple: sidebar.hasMultipleReadings)
     }
@@ -68,7 +69,7 @@ final class TerminalDraftPanel: NSScrollView {
             layout = layoutForSize(size)
         }
         let frame = NSRect(origin: .zero, size: layout.document)
-        let parts = frame.divided(atDistance: DraftPaneLayout.bar, from: .minYEdge)
+        let parts = frame.divided(atDistance: mode.barHeight, from: .minYEdge)
         if document.frame != frame { document.frame = frame }
         bar?.frame = parts.slice
         if expanded && sidebar.frame != parts.remainder { sidebar.frame = parts.remainder }
@@ -79,7 +80,8 @@ final class TerminalDraftPanel: NSScrollView {
         guard let chrome = superview else { return }
         // NSStackView detaches hidden rows on its next constraints pass.
         // Release their minimum heights before the document shrinks.
-        if layoutForSize(chrome.bounds.size).document.height < document.frame.height {
+        let nextHeight = layoutForSize(chrome.bounds.size).document.height - mode.barHeight
+        if expanded && nextHeight < sidebar.frame.height {
             sidebar.updateConstraintsForSubtreeIfNeeded()
         }
         _ = placement(in: chrome.bounds.size)
@@ -127,7 +129,9 @@ final class TerminalDraftPanel: NSScrollView {
 
     func expand() {
         retireReview()
-        expanded = true
+        mode = .editing
+        prepareToMount()
+        sidebar.current?.sharing?.displayCheck(false)
         sidebar.isHidden = false
         if terminalHasFocus { window?.makeFirstResponder(sidebar.current?.textView) }
         updateDestination()
@@ -138,25 +142,40 @@ final class TerminalDraftPanel: NSScrollView {
         sidebar.current?.sharing?.disclosure.usePaneLayout(true)
         sidebar.current?.sharing?.configureDestination(sidebar.recipient)
         guard expanded else { return collapse() }
-        showBar(editorBar())
+        if mode == .editing { showBar(editorBar()) }
     }
 
     func collapse(_ status: String? = nil, resize: Bool = true) {
         retireReview()
-        expanded = false
+        mode = .collapsed
         sidebar.isHidden = true
         showBar(compactBar(status ?? collapsedTitle), resize: resize)
     }
 
-    func showBar(_ view: NSView, resize: Bool = true) {
+    func checkCitation() {
+        retireReview()
+        sidebar.isHidden = false
+        if terminalHasFocus { window?.makeFirstResponder(sidebar.current?.textView) }
+        sidebar.current?.sharing?.displayCheck(true)
+        mode = .checking
+        showBar(nil)
+    }
+
+    func showBar(_ view: NSView?, resize: Bool = true) {
         bar?.removeFromSuperview()
         bar = view
-        view.frame = document.bounds.divided(atDistance: DraftPaneLayout.bar, from: .minYEdge).slice
-        document.addSubview(view)
+        if let view {
+            view.frame =
+                document.bounds.divided(atDistance: DraftPaneLayout.bar, from: .minYEdge).slice
+            document.addSubview(view)
+        }
         if resize { resizeReview() }
         contentView.scroll(to: .zero)
     }
 
+}
+
+extension TerminalDraftPanel {
     @objc func showTerminal() {
         guard let terminal, let window else { return }
         collapse()

@@ -14,6 +14,8 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     private(set) var lastQueued: SharedDraft?
     let question = NSTextField()
     let reference = NSButton()
+    weak var composerView: NSView?
+    let checkControls = NSStackView()
     weak var standaloneTools: NSView?
     weak var wrapButton: NSButton?
     private var revealed: SharedCitation?

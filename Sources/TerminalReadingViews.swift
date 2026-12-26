@@ -10,7 +10,7 @@ final class KeptTextView: NSTextView {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { returnFromCitation = nil }
+        if resigned && reader?.sidebar?.panel?.mode != .checking { returnFromCitation = nil }
         return resigned
     }
 
@@ -29,6 +29,7 @@ final class KeptTextView: NSTextView {
     override func cancelOperation(_ sender: Any?) {
         let restore = returnFromCitation
         returnFromCitation = nil
+        if let panel = reader?.sidebar?.panel, panel.mode == .checking { panel.collapse() }
         if restore?() == true { return }
         guard let sidebar = reader?.sidebar else { return super.cancelOperation(sender) }
         sidebar.returnToTerminal()

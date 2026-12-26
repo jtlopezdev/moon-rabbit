@@ -18,9 +18,15 @@ extension SharingSplit {
 
     func control(_ title: String) throws -> NSButton {
         let panel = try #require(window.sharingSidebar?.panel)
-        let button = try #require(alertButton(title, in: panel))
+        let button = try #require(visibleButton(title, in: panel))
         try #require(button.isEnabled && !button.isHiddenOrHasHiddenAncestor)
         return button
+    }
+
+    private func visibleButton(_ title: String, in view: NSView) -> NSButton? {
+        if view.isHidden { return nil }
+        if let button = view as? NSButton, button.title == title { return button }
+        return view.subviews.lazy.compactMap { visibleButton(title, in: $0) }.first
     }
 
     func menu(for title: String) throws -> NSMenu {

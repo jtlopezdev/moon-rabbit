@@ -31,7 +31,12 @@ extension TerminalDraftPanel: NSMenuDelegate {
         let show = button("Show Draft", #selector(showDraft))
         show.toolTip = "Reopen the current draft"
         var items: [NSView] = [label(title), NSView()]
-        if !expanded { items.append(show) }
+        if !expanded {
+            if insert == nil, sidebar.current?.sharing?.lastQueued != nil {
+                items.append(button("Last queued", #selector(inspectLastQueued(_:))))
+            }
+            items.append(show)
+        }
         if let insert {
             insert.isBordered = false
             insert.attributedTitle = NSAttributedString(

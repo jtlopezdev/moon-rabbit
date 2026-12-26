@@ -80,7 +80,7 @@ extension TerminalReading {
     @discardableResult
     func revealCitation(_ citation: SharedCitation) -> Bool {
         guard let host = hostWindow, host.canRevealTerminalTab else { return false }
-        sidebar?.show(self)
+        sidebar?.show(self, checking: true)
         if host.isMiniaturized { host.deminiaturize(nil) }
         host.revealTerminalTab()
         guard host.makeFirstResponder(textView) else { return false }

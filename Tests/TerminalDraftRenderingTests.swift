@@ -144,7 +144,7 @@ extension TerminalWindowTests {
         #expect(button.cell?.accessibilityLabel() == label || button.accessibilityLabel() == label)
     }
 
-    private func captureReview(_ window: NSWindow, name: String) throws {
+    func captureReview(_ window: NSWindow, name: String) throws {
         guard let directory = ProcessInfo.processInfo.environment["MOON_RABBIT_DRAFT_RENDERS"]
         else { return }
         let root = try #require(window.contentView?.superview)

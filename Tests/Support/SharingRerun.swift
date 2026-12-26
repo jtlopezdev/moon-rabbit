@@ -11,6 +11,7 @@ import Testing
 /// uses a different reading, even though both runs begin with the same line.
 @MainActor
 struct SharingRerun {
+    static let partial = "echo still-"
     static let lines = "cache miss\nretry succeeded"
     static let command =
         #"printf '\033[2J\033[Hprivate-B\ncache miss\nretry succeeded\nprivate-B\n'"# + "\r"
@@ -25,17 +26,7 @@ struct SharingRerun {
         let draft = try #require(first.sharing)
         queued = try #require(draft.lastQueued)
         let host = try #require(source.window as? TerminalWindow)
-        try #require(host.makeFirstResponder(source))
-        for _ in 0..<2 { try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: source) }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: source)
-        try await waitFor("the completed private command") {
-            source.string.contains("\nprivate-xx")
-        }
-        source.sendText(Self.command)
-        try await waitFor("a distinct second run in the original zsh") {
-            source.string.contains("private-B\n\(Self.lines)\nprivate-B")
-                && !source.string.contains("retry later")
-        }
+        try await Self.runAgain(in: source, host: host, app: app)
         try Self.editAndInspect(draft, first: first, queued: queued)
         try #require(host.makeFirstResponder(source))
         source.setSelectedRange((source.string as NSString).range(of: Self.lines))
@@ -44,6 +35,41 @@ struct SharingRerun {
         let editor = try #require(later.sharing?.question.currentEditor() as? NSTextView)
         editor.insertText("Did it recover?", replacementRange: editor.selectedRange())
         try verifyReadings()
+    }
+
+    private static func runAgain(
+        in source: PrismTerminalView, host: TerminalWindow, app: AppFixture
+    ) async throws {
+        try Self.completeLine(source, app: app, host: host)
+        try await waitFor("the completed private command") {
+            source.string.contains("\nprivate-xx")
+        }
+        source.sendText(Self.command)
+        try await waitFor("a distinct second run in the original zsh") {
+            source.string.contains("private-B\n\(Self.lines)\nprivate-B")
+                && !source.string.contains("retry later")
+        }
+        source.sendText(Self.partial)
+        try await waitFor("an unfinished command beside run B") {
+            source.string.contains(Self.partial)
+        }
+    }
+
+    private static func completeLine(
+        _ source: PrismTerminalView, app: AppFixture, host: TerminalWindow
+    ) throws {
+        try #require(host.makeFirstResponder(source))
+        for _ in 0..<2 { try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: source) }
+        try app.type("\r", keyCode: UInt16(kVK_Return), in: source)
+    }
+
+    func finishCommand(in source: PrismTerminalView) async throws {
+        let host = try #require(source.window as? TerminalWindow)
+        try #require(source.string.contains(Self.partial))
+        try Self.completeLine(source, app: app, host: host)
+        try await waitFor("the rest of the same shell command") {
+            source.string.contains("\nstill-xx")
+        }
     }
 
     private static func editAndInspect(
@@ -82,6 +108,9 @@ struct SharingRerun {
         try #require(first.textView.string == SharingSplit.selected)
     }
 
+}
+
+extension SharingRerun {
     func showCurrentDraft(beside pane: PrismTerminalView) throws {
         let panel = try #require(later.sidebar?.panel)
         try #require(panel.sidebar.current === later)
@@ -100,6 +129,26 @@ struct SharingRerun {
         try #require(!panel.expanded && pane.window?.firstResponder === pane)
     }
 
+    private func inspectQueued(beside pane: PrismTerminalView) throws {
+        let draft = try #require(first.sharing)
+        if let panel = first.sidebar?.panel {
+            try #require(panel.mode == .checking && !pane.isHiddenOrHasHiddenAncestor)
+            try #require(draft.question.isHiddenOrHasHiddenAncestor)
+            try #require(draft.disclosure.scroll.isHidden && draft.choices.isHidden)
+            try #require(panel.approval == nil)
+            try #require(
+                alertButton("Review Draft", in: panel)?.isHiddenOrHasHiddenAncestor != false)
+            try #require(alertButton("Edit Draft", in: panel)?.isHiddenOrHasHiddenAncestor == false)
+        }
+        let history = try #require(alertButton("Last queued", in: first.view))
+        try #require(!history.isHiddenOrHasHiddenAncestor)
+        history.performClick(nil)
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(!text.isHiddenOrHasHiddenAncestor && draft.disclosure.showingQueued)
+        try #require(text.string.utf8.elementsEqual(queued.prompt.utf8))
+        try #require(first.textView.accessibilitySelectedText() == "retry later")
+    }
+
     func followReply(in pane: PrismTerminalView) async throws {
         let id = queued.excerpt.id
         let window = try #require(pane.window as? TerminalWindow)
@@ -116,6 +165,7 @@ struct SharingRerun {
         try #require(first.textView.accessibilitySelectedText() == "retry later")
         try #require(first.status.stringValue == "Showing line 2")
         try verifyReadings()
+        try inspectQueued(beside: pane)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
         try #require(window.firstResponder === pane)
         first.close()

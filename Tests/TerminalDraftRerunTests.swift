@@ -19,7 +19,7 @@ extension TerminalWindowTests {
         let split = try SharingSplit(
             fixture, home: home, direction: direction,
             job: sharedForegroundReader(delayedAnswer(in: home)))
-        if direction == .right { split.window.setContentSize(NSSize(width: 1200, height: 780)) }
+        split.window.setContentSize(NSSize(width: 720, height: 482))
         try await split.pair()
         let draft = try split.ask()
         let reader = try #require(draft.reader)
@@ -30,13 +30,15 @@ extension TerminalWindowTests {
         try runs.showCurrentDraft(beside: split.recipient.terminal)
         try await runs.followReply(in: split.recipient.terminal)
         try await verifyPastedBytes(submitted, at: split.bytes)
-        let human = SharingSplit.command + "xx\r" + SharingRerun.command
-        #expect(try Data(contentsOf: split.input) == Data(human.utf8))
+        let human = SharingSplit.command + "xx\r" + SharingRerun.command + SharingRerun.partial
+        try #require(try Data(contentsOf: split.input) == Data(human.utf8))
+        try await runs.finishCommand(in: split.human.terminal)
+        #expect(try Data(contentsOf: split.input) == Data((human + "xx\r").utf8))
         #expect(
             fixture.board.changeCount == split.changes && fixture.activity.runtime.events.isEmpty)
     }
 
-    private func delayedAnswer(in home: URL) -> ShellLaunchPlan {
+    func delayedAnswer(in home: URL) -> ShellLaunchPlan {
         let script = #"""
             /bin/stty raw -echo || exit 1
             exec 3>bytes

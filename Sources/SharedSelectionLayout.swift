@@ -122,13 +122,14 @@ extension TerminalSelectionSharing {
         reader.status.font = .systemFont(ofSize: 12)
         reader.status.textColor = Style.ink
         reader.status.backgroundColor = Style.panel
-        return Style.row(
-            [privacy, reader.status, NSView()], height: 34)
+        configureCheckControls()
+        return Style.row([privacy, reader.status, NSView(), checkControls], height: 34)
     }
 
     private func composer() -> NSView {
         let fields = Style.column([question, Style.line(), actions.makeRow(self)], spacing: 5)
         let container = NSView()
+        composerView = container
         fields.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(fields)
         NSLayoutConstraint.activate([

@@ -68,7 +68,13 @@ final class SharedPromptPreview: NSObject {
         setExpanded(scroll.isHidden)
     }
 
-    private func setExpanded(_ expanding: Bool) {
+    func collapseForCheck() {
+        guard !scroll.isHidden else { return }
+        if showingQueued { selectVersion(queued: false) }
+        setExpanded(false, resizeHost: false)
+    }
+
+    private func setExpanded(_ expanding: Bool, resizeHost: Bool = true) {
         guard let window = disclosure.window, let reader, let sharing = reader.sharing else {
             return
         }
@@ -87,6 +93,7 @@ final class SharedPromptPreview: NSObject {
             systemSymbolName: expanding ? "chevron.down" : "chevron.right",
             accessibilityDescription: nil)
         scroll.isHidden = !expanding
+        guard resizeHost else { return }
         if reader.sidebar != nil {
             reader.sidebar?.panel?.resizeReview()
             return
@@ -125,6 +132,15 @@ final class SharedPromptPreview: NSObject {
 }
 
 extension SharedPromptPreview {
+    func inspectQueued() {
+        // The current text is already exact if no edit intervened.
+        if history.isHidden {
+            setExpanded(true)
+        } else {
+            switchVersion()
+        }
+    }
+
     func refreshHistory() {
         guard let draft = reader?.sharing, let previous = draft.lastQueued else {
             history.isHidden = true
@@ -157,7 +173,9 @@ extension SharedPromptPreview {
         history.toolTip =
             queued ? "Return to this draft" : "Inspect the last paste queued from this draft"
         text.setAccessibilityLabel(queued ? "Last queued prompt" : "Exact prompt for agent")
-        reader?.reportSharingStatus(queued ? "Last paste. Copy uses the current draft." : "")
+        if reader?.sidebar?.panel?.mode != .checking {
+            reader?.reportSharingStatus(queued ? "Last paste. Copy uses the current draft." : "")
+        }
         reader?.sharing?.updateSizeWarning()
     }
 

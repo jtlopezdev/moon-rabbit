@@ -83,6 +83,7 @@ extension TerminalWindowTests {
         #expect(textValues(in: panel).contains("Paste queued"))
         #expect(draft.lastQueued?.prompt == draft.prompt)
         #expect(draft.reader?.status.stringValue.contains("submit") == true)
+        try inspectCompactReceipt(in: split, draft: draft)
         let show = try split.control("Show Draft")
         show.performClick(nil)
         try #require(panel.expanded && split.window.firstResponder === draft.reader?.textView)
@@ -91,5 +92,20 @@ extension TerminalWindowTests {
         try split.control("Show Terminal").performClick(nil)
         #expect(!panel.expanded && split.window.firstResponder === split.recipient.terminal)
         #expect(split.recipient.process.sendCount == 1 && !split.controller.needsInput)
+    }
+
+    private func inspectCompactReceipt(in split: SharingSplit, draft: TerminalSelectionSharing)
+        throws
+    {
+        let panel = try #require(split.window.sharingSidebar?.panel)
+        try split.control("Last queued").performClick(nil)
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(panel.mode == .checking && !text.isHiddenOrHasHiddenAncestor)
+        try #require(text.string.utf8.elementsEqual(draft.prompt.utf8))
+        try #require(draft.reader?.status.stringValue == "Last queued prompt")
+        try #require(draft.question.isHiddenOrHasHiddenAncestor)
+        try split.control("Done").performClick(nil)
+        try #require(!panel.expanded && split.window.firstResponder === split.recipient.terminal)
+        #expect(split.recipient.process.sendCount == 1)
     }
 }

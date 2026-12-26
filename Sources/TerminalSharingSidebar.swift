@@ -114,7 +114,7 @@ final class TerminalSharingSidebar: NSView {
         show(reader)
     }
 
-    func show(_ reader: TerminalReading, expanding: Bool = true) {
+    func show(_ reader: TerminalReading, expanding: Bool = true, checking: Bool = false) {
         guard let draft = reader.sharing,
             let index = readings.firstIndex(of: reader)
         else { return }
@@ -127,11 +127,15 @@ final class TerminalSharingSidebar: NSView {
             panel?.prepareToMount()
             pin(reader.view, to: self)
         }
-        if expanding { panel?.expand() }
+        if checking {
+            panel?.checkCitation()
+        } else if expanding {
+            panel?.expand()
+        }
         draft.choices.removeAllItems()
         draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
         draft.choices.selectItem(at: index)
-        draft.choices.isHidden = !hasMultipleReadings
+        draft.choices.isHidden = !hasMultipleReadings || panel?.mode == .checking
         window?.contentView?.layoutSubtreeIfNeeded()
     }
 
@@ -188,6 +192,7 @@ extension TerminalSharingSidebar {
         for reader in detached {
             reader.sharing?.choices.removeAllItems()
             reader.view.removeFromSuperview()
+            reader.sharing?.displayCheck(false)
             reader.sharing?.standaloneTools?.isHidden = false
             reader.sharing?.disclosure.usePaneLayout(false)
             reader.sharing?.configureDestination(nil)
