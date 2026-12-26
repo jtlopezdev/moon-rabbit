@@ -19,6 +19,7 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
         let split = try SharingSplit(fixture, home: home, direction: direction, job: job)
+        try await activateTestWindow(split.window)
         try await split.pair()
         let reader = try fixture.open("Ask About Selection…")
         let draft = try #require(reader.sharing)
@@ -26,6 +27,8 @@ extension TerminalWindowTests {
         editor.insertText("Why?", replacementRange: editor.selectedRange())
         try checkKeyboardCancellation(in: split, draft: draft, editor: editor)
         let insert = try focusReviewThenConfirm(in: split, draft: draft)
+        await drainTerminalCallbacks()
+        try split.checkUndisclosed()
         try #require(insert.accessibilityPerformPress())
         try #require(split.window.firstResponder === split.recipient.terminal)
         let paste = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
@@ -66,25 +69,26 @@ extension TerminalWindowTests {
         try #require(review.accessibilityPerformPress())
         let insert = try split.control("Insert Draft")
         try #require(split.window.firstResponder === insert)
-        try holdSpaceAcrossReview(in: split)
+        try holdSpaceAcrossReview(on: insert, app: split.fixture.app)
         try split.checkUndisclosed()
+        try #require(split.window.sharingSidebar?.panel?.insertButton === insert)
         return insert
     }
 
-    private func holdSpaceAcrossReview(in split: SharingSplit) throws {
-        let window = split.window
+    func holdSpaceAcrossReview(on insert: NSButton, app: AppFixture) throws {
+        let window = try #require(insert.window)
+        try #require(NSApp.isActive && window.isKeyWindow && window.firstResponder === insert)
         let key = UInt16(kVK_Space)
         let repeatDown = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: " ",
                 charactersIgnoringModifiers: " ", isARepeat: true, keyCode: key))
-        let up = try split.fixture.app.keyEvent(
+        let up = try app.keyEvent(
             " ", keyCode: key, in: window, modifiers: [], eventType: .keyUp)
-        split.fixture.app.application.postEvent(up, atStart: true)
+        app.application.postEvent(up, atStart: true)
         window.sendEvent(repeatDown)
-        try #require(split.recipient.process.sendCount == 0)
-        try #require(window.firstResponder === window.sharingSidebar?.panel?.insertButton)
+        #expect(window.firstResponder === insert)
     }
 
     @Test

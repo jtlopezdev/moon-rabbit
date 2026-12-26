@@ -35,7 +35,7 @@
 
 **With a paired pane**, a single destination menu shows the position and offers change and disconnect. **Review Draft** brings the recipient into view. It queues no draft bytes. **Insert Draft** queues one reviewed bracketed paste without Return. The person verifies the CLI's composer and submits there. The app cannot know whether that composer is empty.
 
-Return in a paired question starts review. It never confirms. A focused Insert button takes Space to confirm and Escape to edit. A mouse review keeps the terminal focused. Tab reaches the primary action, Copy and the prompt controls. ⌘Return in the draft copies. Marked input stays with the input method. These are local control actions. No terminal key binding changes.
+Return in a paired question starts review. It never confirms. A focused Insert button takes a fresh Space press to confirm and Escape to edit. Ignore [repeated Space events](shared-context-verification.md#require-a-fresh-press-to-insert) arriving from the preceding control. A mouse review keeps the terminal focused. Tab reaches the primary action, Copy and the prompt controls. ⌘Return in the draft copies. Marked input stays with the input method. These are local control actions. No terminal key binding changes.
 
 Keep the live recipient visible at confirmation. **Show Terminal** uncovers it at any point without discarding a draft. Reserve space inside the paired pane, then collapse to a receipt. At small sizes, switch between the draft and destination in place. Keep the separate reading window as a fallback. Choosing a pane once removes repeated destination searches. Never route by last use, title or CLI detection.
 

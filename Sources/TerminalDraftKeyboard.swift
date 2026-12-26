@@ -26,7 +26,9 @@ final class DraftInsertButton: DraftButton {
     weak var panel: TerminalDraftPanel?
 
     override func keyDown(with event: NSEvent) {
-        // Holding the key used to start review must not advance the operation.
+        // Space can have started the review on another control. Require
+        // a new press here before AppKit begins tracking the confirmation.
+        if event.keyCode == kVK_Space && event.isARepeat { return }
         if event.charactersIgnoringModifiers == "\r" { return }
         if event.keyCode == kVK_Escape { return cancelOperation(nil) }
         super.keyDown(with: event)

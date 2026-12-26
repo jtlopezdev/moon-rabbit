@@ -10,6 +10,31 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func codexReviewRequiresAFreshSpaceAfterTheTurnCheck() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await activateTestWindow(pair.window)
+        try await pair.pair()
+        let draft = try pair.ask()
+        let insert = try await pair.review(draft, "What failed?")
+        try await pair.verifyInput()
+        try holdSpaceAcrossReview(on: insert, app: pair.app)
+        try #require(pair.client?.process.sendCount == 0 && draft.lastQueued == nil)
+        await drainTerminalCallbacks()
+        try await pair.verifyInput()
+        try #require(pair.panel?.insertButton === insert && pair.panel?.checkedPaste == nil)
+        let prompt = draft.prompt
+        try pair.pressSpace(insert)
+        pair.expected = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
+        pair.writes = 1
+        try await pair.verifyInput()
+        try #require(pair.panel?.checkedPaste?.button?.isEnabled == false)
+        try #require(pair.window.firstResponder === pair.client?.terminal)
+        try await pair.submit()
+        try #require(pair.requests.isEmpty)
+    }
+
+    @Test
     func theExistingSharingShortcutReachesCheckSourcesNextAndDone() async throws {
         let pair = try makeCodexPair()
         defer { pair.close() }

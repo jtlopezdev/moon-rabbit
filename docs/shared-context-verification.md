@@ -353,6 +353,14 @@ At `7535187`, the foreground MoonRabbitAccessibility suite passed the four draft
 
 The four foreground journeys also included choosing from inside an unpaired draft (16.113 s) and the delayed answer with real mouse selection and Escape (33.510 s). Eleven focused Debug tests passed in 7.289 s, including both split directions. The native field editor kept marked text through attempted review or copy. A cancelled marked composition in the receiving terminal still expired approval. These tests exercise input clients and accessible controls. Spoken VoiceOver output and physical IME candidate selection still need a person.
 
+### Require a fresh press to insert
+
+At `2384d09` the full Debug suite caught a write from a repeated Space event in both split directions. The same [test](../Tests/TerminalDraftKeyboardTests.swift) had passed before. A background window can ignore the simulated key. Activate the test application, require the window to be key and verify that **Insert Draft** is the actual first responder. Post the matching key-up for AppKit and deliver a Space key-down with `isARepeat` set. Check the writer before any deliberate confirmation.
+
+On that build, both controlled recipients went from zero writes to one. In each case all 177 recorded bytes exactly matched the framed draft without Return. Focus had already returned to the recipient. This is distinct from the [earlier one-byte observation](#stop-at-the-first-unexpected-byte). No live agent or account was involved.
+
+Consume a repeating Space at the focused Insert button before AppKit can track a confirmation. With the same probes the writer reported zero bytes and focus stayed on Insert in both directions. Check the raw file, clipboard and writer again after pending callbacks. The [Codex regression](../Tests/TerminalCodexNavigationTests.swift) also requires the asynchronous turn check to finish, zero pastes on repeat, exactly one on a fresh Space and a separate CLI Return before a turn can be checked. Five repetitions each of both tests, ordinary unpaired typing and **Next** during the delayed read passed together in 20.092 s. Keep both confirmation paths in the optimized selection.
+
 ## Hold a real client's answer across a rerun
 
 At `e3e7724`, [both clients](../Tests/Support/AgentSharedSelection.swift) used a real split, a synthetic zsh, **Ask**, **Exact prompt**, **Review Draft** and one confirmed paste. The user question begins with `!` for Claude and `/` for Codex to exercise the neutral heading. Each shared body was 186 UTF-8 bytes, 198 with delimiters. The exact body equals the displayed preview in each case. The surrounding client interactions differ. The captures used temporary profiles, private pasteboards and loopback services.
