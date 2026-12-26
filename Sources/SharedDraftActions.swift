@@ -7,6 +7,17 @@ extension TerminalSelectionSharing {
     func configureDestination(_ recipient: TerminalDraftRecipient?) {
         actions.configure(for: recipient)
         hint.isHidden = recipient != nil || !disclosure.scroll.isHidden
+        updateSizeWarning()
+    }
+
+    func updateSizeWarning(afterEdit: Bool = false) {
+        let fits = snapshot.fitsForInsertion
+        actions.allowInsertion(fits)
+        if !fits {
+            reader?.reportSharingStatus(DraftInsertionIssue.tooLarge.message)
+        } else if afterEdit {
+            reader?.reportSharingStatus("")
+        }
     }
 }
 
@@ -19,6 +30,14 @@ final class SharedDraftActions: NSObject {
     private weak var destination: TerminalDraftRecipient?
     private weak var review: SharingButton?
     private weak var reviewSurface: NSBox?
+
+    func allowInsertion(_ fits: Bool) {
+        review?.isEnabled = fits
+        review?.toolTip =
+            fits
+            ? "Focus the receiving pane without pasting" : DraftInsertionIssue.tooLarge.message
+        reviewSurface?.fillColor = fits ? Style.accent : Style.muted
+    }
 
     func makeRow(_ draft: TerminalSelectionSharing) -> NSStackView {
         self.draft = draft

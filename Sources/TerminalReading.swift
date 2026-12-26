@@ -48,6 +48,7 @@ final class TerminalReading: NSObject {
         sharing?.reader = self
         sharing?.disclosure.reader = self
         view = makeContent(text)
+        sharing?.updateSizeWarning()
     }
 
     func close() { owner?.close(self) }

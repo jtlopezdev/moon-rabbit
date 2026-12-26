@@ -136,6 +136,29 @@ extension TerminalWindowTests {
         #expect(!offer.follow(in: fixture.app.delegate))
         #expect(!reader.hasTextSelection && view.window?.firstResponder === view)
     }
+
+    @Test
+    func citationDuringAnIdenticalPendingRedrawNeverCreatesADraft() async throws {
+        let fixture = SelectionFixture()
+        defer { fixture.close() }
+        let session = try await fixture.ready()
+        let reader = try fixture.shareAndResume()
+        let id = try #require(reader.sharing?.excerpt.id)
+        let view = session.terminal
+        try #require(session.send(Array("go\n\(id):2\n".utf8)))
+        try await waitFor("a citation to select") { view.string.contains(id) }
+        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        let range = (view.string as NSString).range(of: id + ":2")
+        session.dataReceived(slice: Array("\r\(id):2".utf8)[...])
+        try #require(session.liveRevision != view.displayedRevision)
+        view.setSelectedRange(range)
+        try #require(button.title == "Show line 2")
+        try #require(button.accessibilityPerformPress())
+        #expect(!reader.hasTextSelection && view.window?.firstResponder === view)
+        try await waitFor("the identical redraw") { session.liveRevision == view.displayedRevision }
+        #expect(fixture.app.delegate.readers.drafts == [reader])
+        #expect(!reader.hasTextSelection && session.process.sendCount == 1)
+    }
 }
 
 extension TerminalWindowTests {

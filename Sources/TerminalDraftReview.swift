@@ -27,11 +27,12 @@ extension TerminalDraftPanel {
             let session = target.pane?.session as? any TerminalSharedInsertion
         else { return }
         let draft = sharing.snapshot
+        guard draft.fitsForInsertion else { return reject(.tooLarge) }
         guard target.isCurrent else {
             sidebar.pairing?.refresh()
             return
         }
-        if session.view.isHidden { collapse() }
+        // TerminalWindow exposes a compact recipient before assigning focus.
         guard window?.makeFirstResponder(session.view) == true else { return reject(.unfocused) }
         if let issue = session.draftIssue(for: draft.prompt) { return reject(issue) }
         offerInsertion(draft, in: reading, target: target, session: session)

@@ -24,8 +24,8 @@ extension TerminalWindowTests {
         let window = try #require(claude.window)
 
         let shared = try await launchClaude(launcher, in: claude, app: app)
-        // Claude collapses a seven-line paste. The fixture validates its expanded contents.
-        try await shared.insert(in: claude, collapsedPreview: "[Pasted text #1 +6 lines]")
+        // Claude collapses an eight-line paste. The fixture validates its expanded contents.
+        try await shared.insert(in: claude, collapsedPreview: "[Pasted text #1 +7 lines]")
         try #require(board.changeCount == changes)
         try await requestClaudeQuestion(
             in: claude, switchingTo: other, directory: directory, app: app)
@@ -58,7 +58,7 @@ extension TerminalWindowTests {
         }
         #expect(claude.window?.tab.accessoryView == nil)
         return try await AgentSharedSelection(
-            app: app, agent: claude, question: "Please ask the fixture color question.")
+            app: app, agent: claude, question: "!Why did the cache retry?")
     }
 
     private func requestClaudeQuestion(

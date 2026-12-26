@@ -63,7 +63,7 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     private func sharedCitation(on board: NSPasteboard) throws -> String {
         let prompt = try XCTUnwrap(board.string(forType: .string))
-        XCTAssertTrue(prompt.hasPrefix("Why?\n\n"))
+        XCTAssertTrue(prompt.hasPrefix("Question\nWhy?\n\n"))
         XCTAssertTrue(prompt.hasSuffix("\n\n1 | 314159"))
         XCTAssertFalse(prompt.contains("review target"))
         let range = try XCTUnwrap(

@@ -10,7 +10,7 @@ import class SwiftTerm.LocalProcess
 /// A synchronous transport completion may enqueue again. Neither the session nor
 /// the writer holds a lock during submission, completion notification or a beep.
 final class PrismWriter: Sendable {
-    static let byteLimit = 1_048_576
+    static let byteLimit = TerminalPastePolicy.inputByteLimit
     typealias Submit = @Sendable ([UInt8], @escaping @Sendable (Bool) -> Void) -> Void
 
     private final class Submission: Sendable {

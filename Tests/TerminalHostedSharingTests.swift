@@ -83,7 +83,7 @@ extension TerminalHostedAccessibilityTests {
         let question = String(repeating: "How does this affect Café 🐇? ", count: 20)
         editor.insertText(question, replacementRange: editor.selectedRange())
         #expect(try host.textArea("Exact prompt for agent").atLookup.value == draft.prompt)
-        #expect(draft.prompt.hasPrefix(question + "\n\n"))
+        #expect(draft.prompt.hasPrefix("Question\n" + question + "\n\n"))
         try host.pressKey(.escape)
         let copy = try host.button("Copy for Agent")
         #expect(try !copy.overlaps(field))

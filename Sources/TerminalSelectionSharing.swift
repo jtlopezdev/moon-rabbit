@@ -123,7 +123,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         revision &+= 1
         stage.stringValue = "Preview"
         stage.textColor = Style.muted
-        reader?.reportSharingStatus("")
+        updateSizeWarning(afterEdit: true)
         disclosure.update(question: question.stringValue)
     }
 

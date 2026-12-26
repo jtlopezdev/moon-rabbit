@@ -63,13 +63,19 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         for reader in readers.drafts.reversed() where reader.sidebar?.recipient == nil {
             guard let sharing = reader.sharing else { continue }
             sharing.invalidateInsertion()
+            let draft = sharing.snapshot
+            guard draft.fitsForInsertion else {
+                let label = "\(sharing.menuLabel) — \(DraftInsertionIssue.tooLarge.message)"
+                menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
+                continue
+            }
             let item = menu.addItem(
                 withTitle: sharing.menuLabel, action: #selector(insertSharedSelection(_:)),
                 keyEquivalent: "")
             item.target = self
             sharing.insertionItem = item
             item.representedObject = SharedInsertion(
-                reader: reader, draft: sharing.snapshot, destination: destination, insert: insert)
+                reader: reader, draft: draft, destination: destination, insert: insert)
         }
         if menu.items.isEmpty {
             menu.addItem(withTitle: "Review in the chosen pane", action: nil, keyEquivalent: "")
@@ -92,6 +98,7 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
             reader.owner === readers, reader.sidebar?.recipient == nil,
             let sharing = reader.sharing, sharing.matches(request.draft)
         else { return }
+        sharing.invalidateInsertion()
         guard request.insert(request.draft.prompt) else {
             return explainSharingFailure(
                 "Couldn’t Insert Shared Selection",

@@ -4,6 +4,11 @@
 import Foundation
 
 enum TerminalPastePolicy {
+    static let inputByteLimit = 1_048_576
+    private static let opening = "\u{1b}[200~"
+    private static let closing = "\u{1b}[201~"
+    static let framingBytes = opening.utf8.count + closing.utf8.count
+
     static func additionalApproval(for text: String) -> (bracketed: Bool, unbracketed: Bool) {
         (bracketed: false, unbracketed: text.utf8.contains(0x0d))
     }
@@ -21,7 +26,7 @@ enum TerminalPastePolicy {
                 .replacingOccurrences(of: "\n", with: "\r")
         guard controls.isDisjoint(with: payload.utf8) else { return nil }
         if bracketed {
-            return (Array(("\u{1b}[200~" + payload + "\u{1b}[201~").utf8), false)
+            return (Array((opening + payload + closing).utf8), false)
         }
         return (Array(payload.utf8), additionalApproval(for: payload).unbracketed)
     }

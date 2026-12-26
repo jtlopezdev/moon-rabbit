@@ -83,7 +83,7 @@ private struct CodexWindow {
         try type("/plan ", in: left)
         try await waitFor("plan input") { left.shows("/plan") }
         return try await AgentSharedSelection(
-            app: app, agent: controller, question: "Why did this fail?")
+            app: app, agent: controller, question: "/Why did the cache retry?")
     }
 
     func submitPrompt() async throws {

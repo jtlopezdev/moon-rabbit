@@ -12,6 +12,15 @@ struct SharedDraft {
 
     var prompt: String { excerpt.prompt(question: question) }
 
+    /// Count the exact paste without numbering the frozen text again on
+    /// each edit. Admission still checks the actual bytes and control modes.
+    var pasteByteCount: Int {
+        SharedExcerpt.questionPrefix(question).utf8.count + excerpt.evidenceByteCount
+            + TerminalPastePolicy.framingBytes
+    }
+
+    var fitsForInsertion: Bool { pasteByteCount <= TerminalPastePolicy.inputByteLimit }
+
     func matches(question: String, revision: UInt64) -> Bool {
         self.revision == revision && self.question.utf8.elementsEqual(question.utf8)
     }
@@ -39,7 +48,7 @@ enum DraftInsertionIssue: Error, Equatable {
         case .unbracketed: "This job needs bracketed paste."
         case .busy: "Wait for input to finish. Review again."
         case .unfocused: "Focus the receiving pane and review again."
-        case .tooLarge: "Over 1 MiB. Shorten the draft."
+        case .tooLarge: "Over 1 MiB. Shorten or Ask with fewer lines."
         case .unsafe: "Can’t paste this text safely."
         }
     }

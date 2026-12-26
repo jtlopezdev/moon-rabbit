@@ -93,11 +93,18 @@ struct AgentSharedSelection {
     }
 
     func reveal() async throws {
-        try await waitFor("the citation in the agent reply") { pane.string.contains("\(id):2") }
+        try await waitFor("the current presentation of the reply") {
+            pane.string.contains("\(id):2")
+                && pane.displayedRevision == pane.smokeSession.liveRevision
+        }
         let citation = (pane.string as NSString).range(of: "\(id):2")
         try #require(citation.location != NSNotFound)
         pane.setSelectedRange(citation)
+        try #require(pane.smokeSession.selectedReference() == "\(id):2")
+        try #require(pane.smokeSession.selectionEvidence()?.isCurrent == true)
+        try #require(reader.hostWindow?.canRevealTerminalTab == true)
         try Self.perform("Reveal Evidence", in: window, app: app)
+        try #require(window.attachedSheet == nil)
         let expected = (reader.textView.string as NSString).range(of: "retry later")
         try #require(reader.textView.selectedRange() == expected)
         try #require(reader.textView.accessibilitySelectedText() == "retry later")
