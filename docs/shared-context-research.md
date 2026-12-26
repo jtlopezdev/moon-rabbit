@@ -65,6 +65,35 @@ All four replies included usable links. The change added 69 bytes. All nine link
 
 Prioritize showing the entire cited range when it fits, especially the last line. Keep the reply and unfinished command in place. [The handoff](shared-context-handoff.md#boundary-cases) records the native regression case.
 
+### Which instruction helps an agent cite the right line?
+
+**Keep the short instruction for now.** The signed-in Codex comparison above makes a stronger format worth retesting on long excerpts. Its effect did not carry over to a small local model. Even a correct reference can point to the wrong evidence. Keep checking which frozen lines actually support the claim.
+
+The [standalone probe](../scripts/quality/SharedPromptProbe.swift) uses Apple's on-device `SystemLanguageModel.default`, separate from either CLI. On macOS 27.3.1, each first answer had a fresh session with no tools, greedy decoding and a 224-token output cap. All variants used the production formatter, literal numbered input and the same missing-fact instruction. Four upload tasks and three build tasks ran with three different IDs apiece. Each used five instructions, rotating order across IDs. A second pass reproduced all 105 first replies and 15 continuations exactly. Count the repeat once. These are variations on seven synthetic tasks.
+
+| Instruction | Added bytes / local tokens | First replies with an in-range reference | What the number misses |
+| --- | ---: | ---: | --- |
+| Existing numeric examples | 0 / 0 | 3 of 21 | All three referenced lines 1 or 1–2 of a 30-line build. Neither line described the failure. |
+| Cite the smallest supporting range | 35 / 6 | 8 of 21 | All three optional-question replies gave a range alone. |
+| Use the excerpt. Ask before looking elsewhere. | 47 / 10 | 6 of 12 | Uploads only. No tools were available to test what the model would access. |
+| Replace example numbers with `line` and `first-last` | 13 / 1 | 3 of 9 | Builds only. All three cited the test name. None cited the decisive 401 vs 403 on line 18. |
+| Full `N` and `N-M` instruction above | 69 / 14 | 2 of 21 | 19 repeated a literal placeholder. |
+| Short `N` and `N-M` instruction | 31 / 7 | 0 of 21 | 18 repeated a literal placeholder. |
+
+Count each first answer once if it includes the supplied ID followed by a colon and an in-bounds positive line or ascending range. Count a literal `:N` separately. Check support by reading the answer against the fixture. The byte and token differences in the table were constant within each variant. Token counts are specific to this model.
+
+**The deciding questions.** With either the existing examples or the smallest-range request, 3 of 3 answers gave the requested 30 seconds and 3 of 3 reported both attempts and HTTP 429. Neither instruction produced the required line 2 or lines 1–2 for those questions. When asked for actual elapsed time, both versions inferred 30 seconds in all three runs. None asked for the missing interval or accepted the supplied 12 seconds correctly. In contrast, [two independent Codex conversations](shared-context-verification.md#live-codex-retest) distinguished the supplied delay from the requested delay. The local experiment gives no estimate of Claude or Codex accuracy.
+
+To repeat on a Mac with the system model available, run the probe outside the app. It takes no user input. Check `item`, `variant` and `id` together when comparing output. Different OS or model versions may change the result.
+
+```sh
+mkdir -p .build
+xcrun swiftc -parse-as-library -O -swift-version 6 -warnings-as-errors \
+    -strict-concurrency=complete Sources/Policy/SharedExcerpt.swift \
+    scripts/quality/SharedPromptProbe.swift -o .build/shared-prompt-probe
+.build/shared-prompt-probe > .build/shared-prompt-probe.jsonl
+```
+
 ### A test that could change the decision
 
 A [workplace study of 11 developers](https://arxiv.org/abs/2610.33588) observed substantial time spent prompting and checking responses. A [question-answering experiment](https://arxiv.org/abs/2501.01303) found that even random citations increased reported trust. Neither study tested this terminal. Count unsupported claims people catch, alongside the time and effort to check them.
