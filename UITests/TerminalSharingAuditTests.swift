@@ -51,7 +51,7 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func selectSharedText(_ value: String, in app: XCUIApplication) {
+    func selectSharedText(_ value: String, in app: XCUIApplication) {
         let field = openFind(in: app)
         app.typeKey("a", modifierFlags: .command)
         app.typeText(value)

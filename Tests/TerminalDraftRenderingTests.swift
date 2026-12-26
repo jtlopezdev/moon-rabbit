@@ -37,6 +37,10 @@ extension TerminalWindowTests {
         try captureReview(window, name: "paired-dark")
         window.setContentSize(NSSize(width: 712, height: 450))
         try checkReviewControls(split, appearance: .aqua)
+        let agent = split.recipient.terminal
+        try #require(!agent.isHiddenOrHasHiddenAncestor && agent.rows >= 5)
+        try #require(agent.string.contains("Ready for a question"))
+        try #require(try split.control("Exact prompt").visibleRect.height > 0)
         try captureReview(window, name: "paired-narrow")
         window.setContentSize(NSSize(width: 1060, height: 772))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -97,11 +101,13 @@ extension TerminalWindowTests {
         split.window.appearance = NSAppearance(named: appearance)
         root.layoutSubtreeIfNeeded()
         root.displayIfNeeded()
-        for title in ["Review in Right Pane", "Copy for Agent", "Disconnect", "Show Terminal"] {
+        for title in [
+            "Review Draft", "Copy for Agent", "Right pane", "3 selected lines", "Show Terminal",
+        ] {
             let control = try split.control(title)
             try expectDraftTarget(control, in: root)
         }
-        for title in ["Review in Right Pane", "Copy for Agent"] {
+        for title in ["Review Draft", "Copy for Agent"] {
             let control = try split.control(title)
             try checkSharedInk(control.convert(control.bounds, to: root), in: root)
         }
@@ -130,9 +136,12 @@ extension TerminalWindowTests {
         let hit = root.hitTest(button.convert(point, to: parent))
         #expect(hit === button)
         #expect(button.visibleRect.contains(point))
-        #expect(
-            button.cell?.accessibilityLabel() == button.title
-                || button.accessibilityLabel() == button.title)
+        let labels = [
+            "Right pane": "Draft destination", "3 selected lines": "Selection actions",
+            "Review Draft": "Review Draft in Right Pane",
+        ]
+        let label = labels[button.title] ?? button.title
+        #expect(button.cell?.accessibilityLabel() == label || button.accessibilityLabel() == label)
     }
 
     private func captureReview(_ window: NSWindow, name: String) throws {

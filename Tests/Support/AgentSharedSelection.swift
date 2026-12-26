@@ -123,7 +123,7 @@ struct AgentSharedSelection {
         }
         defer { app.delegate.windowSelection = selection }
         let panel = try #require(reader.sidebar?.panel)
-        let review = try #require(alertButton("Review in Right Pane", in: panel))
+        let review = try #require(alertButton("Review Draft", in: panel))
         try #require(panel.expanded && !review.isHiddenOrHasHiddenAncestor)
         try #require(!pane.isHidden && !pane.frame.intersects(panel.frame))
         review.performClick(nil)

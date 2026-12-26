@@ -46,7 +46,7 @@ final class TerminalDraftPanel: NSScrollView {
         return DraftPaneLayout(
             size: size, expanded: opening || expanded,
             preview: draft?.disclosure.scroll.isHidden == false,
-            find: draft?.search.isHidden == false)
+            find: draft?.search.isHidden == false, multiple: sidebar.hasMultipleReadings)
     }
 
     func prepareToMount() {
@@ -77,11 +77,25 @@ final class TerminalDraftPanel: NSScrollView {
 
     func resizeReview() {
         guard let chrome = superview else { return }
-        // Size the document before AppKit updates the constraints of controls
-        // becoming visible, including the exact-prompt disclosure.
+        // NSStackView detaches hidden rows on its next constraints pass.
+        // Release their minimum heights before the document shrinks.
+        if layoutForSize(chrome.bounds.size).document.height < document.frame.height {
+            sidebar.updateConstraintsForSubtreeIfNeeded()
+        }
         _ = placement(in: chrome.bounds.size)
         chrome.needsLayout = true
         chrome.layoutSubtreeIfNeeded()
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if expanded, modifiers == [.command, .option], event.charactersIgnoringModifiers == "l",
+            let wrap = sidebar.focused?.sharing?.wrapButton
+        {
+            wrap.performClick(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     func prepareFocus(_ responder: NSResponder?) {
@@ -144,8 +158,4 @@ final class TerminalDraftPanel: NSScrollView {
         reader.textView.scrollRangeToVisible(reader.textView.selectedRange())
     }
 
-    @objc func disconnect() {
-        guard let pairing = sidebar.pairing, pairing.canAct else { return }
-        pairing.disconnect()
-    }
 }

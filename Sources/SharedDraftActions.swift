@@ -62,11 +62,11 @@ final class SharedDraftActions: NSObject {
         copy.removeFromSuperview()
         destination = recipient
         if let recipient {
-            let title = "Review in \(recipient.position.capitalized)"
+            let title = "Review Draft"
             let button = SharingButton(title: title, target: self, action: #selector(reviewDraft))
-            button.toolTip = "Focus the receiving pane without pasting"
+            button.setAccessibilityLabel("Review Draft in \(recipient.position.capitalized)")
             review = button
-            let surface = primary(button, width: 178)
+            let surface = primary(button, width: 136)
             reviewSurface = surface
             row.addArrangedSubview(surface)
             copy.attributedTitle = titleForButton(copy, color: Style.accent)
@@ -82,6 +82,7 @@ final class SharedDraftActions: NSObject {
         guard let review else { return }
         reviewSurface?.fillColor = Style.paper
         review.title = "Cancel Review"
+        review.setAccessibilityLabel(review.title)
         review.attributedTitle = titleForButton(review, color: Style.accent)
         review.target = panel
         review.action = #selector(TerminalDraftPanel.cancelReview)

@@ -54,8 +54,7 @@ extension TerminalWindowTests {
         #expect(reader.sharing === draft && draft.question.stringValue == "Question")
         #expect(reader.textView.string == "source")
         try split.checkUndisclosed()
-        let disconnect = try split.control("Disconnect")
-        disconnect.performClick(nil)
+        try split.disconnect()
         try #require(reader.sidebar?.recipient == nil)
         try #require(try split.control("Copy for Agent").isEnabled)
         try split.checkUndisclosed()
@@ -64,14 +63,13 @@ extension TerminalWindowTests {
     private func changeToLeft(in split: SharingSplit) throws {
         let panel = try #require(split.window.sharingSidebar?.panel)
         if !panel.expanded { try split.control("Show Evidence").performClick(nil) }
-        let popUp = try #require(alertButton("Change", in: panel) as? NSPopUpButton)
-        let menu = try #require(popUp.menu)
-        try #require(menu.delegate?.menuNeedsUpdate?(menu) != nil)
-        menu.update()
-        try #require(menu.item(withTitle: "Right pane")?.state == .on)
+        let menu = try split.destinationMenu()
+        try #require(menu.items.dropFirst().first { $0.title == "Right pane" }?.state == .on)
         let left = try #require(menu.item(withTitle: "Left pane"))
         try #require(left.isEnabled)
+        let stale = try #require(menu.item(withTitle: "Disconnect"))
         menu.performActionForItem(at: menu.index(of: left))
+        menu.performActionForItem(at: menu.index(of: stale))
     }
 
     @Test
@@ -95,7 +93,7 @@ extension TerminalWindowTests {
         #expect(reader.view.window === host && reader.sidebar == nil)
         #expect(reader.sharing === draft && draft.question.stringValue == "Why?")
         #expect(!draft.disclosure.scroll.isHidden)
-        #expect(alertButton("Review in Right Pane", in: reader.view) == nil)
+        #expect(alertButton("Review Draft", in: reader.view) == nil)
         #expect(alertButton("Copy for Agent", in: reader.view) != nil)
         host.close()
         #expect(fixture.app.delegate.readers.drafts.isEmpty)

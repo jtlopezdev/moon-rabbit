@@ -43,7 +43,7 @@ extension TerminalWindowTests {
         try #require(panel.expanded && panel.superview === split.recipient.view.superview)
         try #require(window.firstResponder === split.human.view)
         try #require(try split.control("Copy for Agent").keyEquivalent == "\r")
-        try #require(try split.control("Disconnect").toolTip != nil)
+        try #require(try split.destinationMenu().item(withTitle: "Disconnect")?.isEnabled == true)
         #expect(split.recipient.view.isHidden == compact)
         if !compact {
             #expect(!panel.frame.intersects(split.recipient.view.frame))

@@ -14,6 +14,8 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     private(set) var lastQueued: SharedDraft?
     let question = NSTextField()
     let reference = NSButton()
+    weak var standaloneTools: NSView?
+    weak var wrapButton: NSButton?
     private var revealed: SharedCitation?
     let search = NSStackView()
     let disclosure = SharedPromptPreview()
@@ -53,7 +55,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     private func configureQuestion() {
-        question.placeholderString = "Ask about this selection…"
+        question.placeholderString = "Ask a question (optional)"
         question.cell?.setAccessibilityLabel("Question for agent")
         question.font = .systemFont(ofSize: 18, weight: .semibold)
         question.textColor = Style.ink
@@ -178,7 +180,7 @@ extension TerminalSelectionSharing: NSTextViewDelegate {
         reference.setAccessibilityValue(reference.title)
     }
 
-    @objc private func copyReference() {
+    @objc func copyReference() {
         guard let reader else { return }
         let copied = copyText(reference.title)
         reader.reportSharingStatus(

@@ -41,6 +41,13 @@ final class TerminalDraftMenu: NSObject, NSMenuItemValidation {
         set(disconnect, command: pairing.map { TerminalDraftMenu($0, choice: nil) })
     }
 
+    static func addDisconnect(to menu: NSMenu, pairing: TerminalDraftPairing) {
+        guard pairing.recipient != nil else { return }
+        menu.addItem(.separator())
+        let item = menu.addItem(withTitle: "Disconnect", action: nil, keyEquivalent: "")
+        set(item, command: TerminalDraftMenu(pairing, choice: nil))
+    }
+
     static func contextualItem(_ pairing: TerminalDraftPairing?) -> NSMenuItem? {
         guard let pairing, let choice = pairing.candidate() else { return nil }
         pairing.refresh()

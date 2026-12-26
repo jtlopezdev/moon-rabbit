@@ -7,13 +7,9 @@ extension TerminalDraftPanel: NSMenuDelegate {
     typealias Style = SharedSelectionStyle
 
     func editorBar() -> NSView {
-        let position = sidebar.recipient?.position ?? "No destination"
-        var items: [NSView] = [label(position), NSView(), changeButton()]
-        if sidebar.recipient != nil {
-            let disconnect = button("Disconnect", #selector(disconnect))
-            disconnect.toolTip = "Forget this destination. Keep the saved drafts."
-            items.append(disconnect)
-        }
+        var items = [NSView]()
+        if let draft = sidebar.current?.sharing { items.append(draft.selectionMenu()) }
+        items.append(contentsOf: [NSView(), destinationMenu()])
         let hide = button("Show Terminal", #selector(showTerminal))
         hide.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: nil)
         hide.imagePosition = .imageOnly
@@ -64,14 +60,15 @@ extension TerminalDraftPanel: NSMenuDelegate {
         return button
     }
 
-    private func changeButton() -> NSPopUpButton {
+    private func destinationMenu() -> NSPopUpButton {
         let control = NSPopUpButton(frame: .zero, pullsDown: true)
         control.controlSize = .small
-        let title = sidebar.recipient == nil ? "Choose Pane" : "Change"
+        let title = sidebar.recipient?.position ?? "Choose Pane"
         control.addItem(withTitle: title)
         control.menu?.delegate = self
-        control.setAccessibilityLabel("Change draft destination")
-        control.toolTip = "Choose a running job in this split"
+        control.setAccessibilityLabel("Draft destination")
+        control.setAccessibilityValue(title)
+        control.toolTip = "Change or disconnect the receiving pane"
         return control
     }
 
@@ -98,6 +95,7 @@ extension TerminalDraftPanel: NSMenuDelegate {
                 item.title = label + " (no running job)"
             }
         }
+        TerminalDraftMenu.addDisconnect(to: menu, pairing: pairing)
     }
 
     @objc private func change(_ item: NSMenuItem) {

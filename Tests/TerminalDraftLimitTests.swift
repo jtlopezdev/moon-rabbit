@@ -20,7 +20,7 @@ extension TerminalWindowTests {
         let draft = try presentLimitSample(in: split)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
         editor.insertText("x", replacementRange: editor.selectedRange())
-        let review = try split.control("Review in Right Pane")
+        let review = try split.control("Review Draft")
         #expect(draft.snapshot.pasteByteCount == PrismWriter.byteLimit)
         editor.insertText("x", replacementRange: editor.selectedRange())
         try #require(!review.isEnabled)
@@ -55,7 +55,7 @@ extension TerminalWindowTests {
     private func checkTooLargeForMenu(in split: SharingSplit, draft: TerminalSelectionSharing)
         throws
     {
-        try split.control("Disconnect").performClick(nil)
+        try split.disconnect()
         try #require(split.window.makeFirstResponder(split.recipient.view))
         let menu = try split.fixture.insertionMenu()
         let item = try #require(menu.items.first)

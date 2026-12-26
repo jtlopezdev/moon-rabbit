@@ -54,6 +54,7 @@ final class TerminalSharingSidebar: NSView {
     private let originalMinimum: NSSize
     private var readings: [TerminalReading] = []
     private(set) var current: TerminalReading?
+    var hasMultipleReadings: Bool { readings.count > 1 }
 
     init(geometry: SharingWindowGeometry?, minimum: NSSize) {
         self.geometry = geometry
@@ -122,6 +123,7 @@ final class TerminalSharingSidebar: NSView {
             current?.sharing?.choices.removeAllItems()
             current?.view.removeFromSuperview()
             current = reader
+            draft.standaloneTools?.isHidden = panel != nil
             panel?.prepareToMount()
             pin(reader.view, to: self)
         }
@@ -129,7 +131,7 @@ final class TerminalSharingSidebar: NSView {
         draft.choices.removeAllItems()
         draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
         draft.choices.selectItem(at: index)
-        draft.choices.isHidden = readings.count < 2
+        draft.choices.isHidden = !hasMultipleReadings
         window?.contentView?.layoutSubtreeIfNeeded()
     }
 
@@ -185,10 +187,11 @@ extension TerminalSharingSidebar {
         current = nil
         for reader in detached {
             reader.sharing?.choices.removeAllItems()
+            reader.view.removeFromSuperview()
+            reader.sharing?.standaloneTools?.isHidden = false
             reader.sharing?.disclosure.usePaneLayout(false)
             reader.sharing?.configureDestination(nil)
             reader.sharing?.invalidateInsertion()
-            reader.view.removeFromSuperview()
             reader.sidebar = nil
         }
         return detached

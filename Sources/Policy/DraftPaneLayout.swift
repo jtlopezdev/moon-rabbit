@@ -12,11 +12,12 @@ struct DraftPaneLayout {
     let document: CGSize
     let showsTerminal: Bool
 
-    init(size: CGSize, expanded: Bool, preview: Bool, find: Bool) {
+    init(size: CGSize, expanded: Bool, preview: Bool, find: Bool, multiple: Bool = false) {
         let extra: CGFloat = (preview ? Self.previewHeight : 0) + (find ? 32 : 0)
-        let preferred: CGFloat = expanded ? 402 + extra : Self.bar
+        let preferred: CGFloat = expanded ? 306 + extra + (multiple ? 24 : 0) : Self.bar
         let remaining = size.height - preferred
-        showsTerminal = !expanded || remaining >= 144
+        // Leave five rows plus insets for the receiving prompt at the default font.
+        showsTerminal = !expanded || remaining >= 112
         if expanded {
             height = showsTerminal ? preferred : size.height
         } else {

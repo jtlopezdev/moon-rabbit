@@ -9,8 +9,10 @@ extension TerminalSelectionSharing {
         configureSearch(reader)
         configureReference(for: reader.textView)
         let excerptView = reading(reader.textView, scroll: scroll)
+        let tools = toolbar(reader)
+        standaloneTools = tools
         let views = Style.column([
-            choices, toolbar(reader), search, excerptView, composer(), footer(reader),
+            choices, tools, search, excerptView, composer(), footer(reader),
             Style.line(), disclosure.header(), disclosure.scroll, Style.line(),
         ])
         return Style.surface(Style.panel, containing: views)
@@ -44,6 +46,7 @@ extension TerminalSelectionSharing {
             "arrow.up.forward.square", label: "Show in Terminal", action: #selector(reveal))
         let close = icon("xmark", label: "Close Shared Selection", action: #selector(closeDraft))
         let wrap = reader.makeWrapButton()
+        wrapButton = wrap
         wrap.setAccessibilityLabel("Wrap lines")
         wrap.toolTip = "Wrap lines"
         wrap.image = NSImage(
@@ -124,11 +127,7 @@ extension TerminalSelectionSharing {
     }
 
     private func composer() -> NSView {
-        let fields = Style.column(
-            [
-                Style.label("Question (optional)"), question, Style.line(), NSView(),
-                actions.makeRow(self),
-            ], spacing: 5)
+        let fields = Style.column([question, Style.line(), actions.makeRow(self)], spacing: 5)
         let container = NSView()
         fields.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(fields)

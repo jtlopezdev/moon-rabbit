@@ -63,9 +63,7 @@ struct SharingRerun {
         let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
         try #require(draft.disclosure.showingQueued && !text.isHiddenOrHasHiddenAncestor)
         try #require(text.string.utf8.elementsEqual(queued.prompt.utf8))
-        let target = try #require(first.sidebar?.recipient)
-        let review = try #require(
-            alertButton("Review in \(target.position.capitalized)", in: panel))
+        let review = try #require(alertButton("Review Draft", in: panel))
         try #require(!review.isEnabled && panel.approval == nil)
         let current = try #require(alertButton("Show current", in: first.view))
         current.performClick(nil)

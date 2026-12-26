@@ -51,7 +51,7 @@ extension TerminalWindowTests {
             replacementRange: NSRange(location: NSNotFound, length: 0))
         try #require(draft.isComposing)
         try split.control("Copy for Agent").performClick(nil)
-        try split.control("Review in Right Pane").performClick(nil)
+        try split.control("Review Draft").performClick(nil)
         try split.checkUndisclosed()
         #expect(editor.hasMarkedText() && split.window.firstResponder === editor)
         #expect(reader.sidebar?.panel?.approval == nil)
