@@ -59,8 +59,7 @@ final class CodexVisit: NSObject {
         _ grant: CodexGrant, then show: @escaping @MainActor (CodexVisit, CodexResult) -> Void
     ) {
         guard isCurrent, let review, grants.contains(grant) else { return }
-        loading?.cancel()
-        loading = nil
+        cancelRead()
         if let result = results[grant.turn] { return show(self, result) }
         message("Opening \(grant.name)…")
         loading = Task { [weak self, history = review.history, known = review.loaded] in
@@ -144,14 +143,16 @@ final class CodexVisit: NSObject {
 
     func open(_ passage: CodexPassage) {
         guard isCurrent else { return }
-        loading?.cancel()
-        loading = nil
+        cancelRead()
         displayed = passage
         display(passage.output, as: passage.title)
     }
 
     @objc func next(_ sender: NSButton) {
         guard isCurrent, hasNext, let reader, sender.isDescendant(of: reader.view) else { return }
+        // A missing or ambiguous quote in Your lines needs no new read.
+        // The previous page must stop even when there is no request to replace it.
+        cancelRead()
         index += 1
         choices = []
         locate()
@@ -161,6 +162,11 @@ final class CodexVisit: NSObject {
 }
 
 extension CodexVisit {
+    private func cancelRead() {
+        loading?.cancel()
+        loading = nil
+    }
+
     func interruptRead() {
         if loading != nil { done() }
     }
@@ -184,7 +190,7 @@ extension CodexVisit {
     }
 
     func retire() {
-        loading?.cancel()
+        cancelRead()
         reader?.view.removeFromSuperview()
         reader = nil
         results = [:]

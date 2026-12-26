@@ -38,7 +38,7 @@ enum CodexStub {
                 n = p["turnId"]
                 assert p["threadId"] == "thread"
                 assert Path(n).is_file()
-                while Path("pause").exists(): time.sleep(.01)
+                while Path("pause").exists() or Path("pause-" + n).exists(): time.sleep(.01)
                 text = Path(n).read_text()
                 data = json.loads(Path("reply-" + n).read_text())
                 for item in data:

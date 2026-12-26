@@ -87,7 +87,7 @@ Limit each pairing to 16 retained receipts, each checked paste to 16 KiB includi
 
 **When a quote answers only part of the question.** A [real recap](shared-context-verification.md#try-an-ordinary-diagnosis-question) quoted the overall test status while explaining the cause. Keep ⌘F within the displayed command. Find changes the selected text and line label. It leaves the reply order and authorizations alone. Return on a match closes the search to fit the assertion beside the mismatch. Use the arrows for another match and **Next** for another quote. Keep the query available on ⌘F. Show the same context on **Show in Check**. Keep the prompt short and leave surrounding rows out of a follow-up Ask.
 
-**While the reader changes.** The current reading owns its menu and controls. Retired items cannot advance or finish another reading. A held Ask must still refer to the same view and ranges at release. A new question keeps only its selected evidence and a weak return path. Revoking access removes the link back to the command. The explicitly selected passage stays in its own draft.
+**While the reader changes.** The current reading owns its menu and controls. On **Next**, cancel the previous lookup before trying the next quote. A missing or repeated quote in **Your lines** can be resolved locally. An older page must never displace that answer or fetch another page after the cancellation. Retired items cannot advance or finish another reading. A held Ask must still refer to the same view and ranges at release. A new question keeps only its selected evidence and a weak return path. Revoking access removes the link back to the command. The explicitly selected passage stays in its own draft.
 
 ## What an agent needs
 

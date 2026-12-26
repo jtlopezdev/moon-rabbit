@@ -9,6 +9,33 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func nextToAMissingQuoteCannotJumpBackToASlowerRun() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let draft = try pair.ask()
+        let earlier = try await pair.offerFailure(draft)
+        try pair.reply(
+            2, [], "Run 1 \u{60}AssertionError: 7 != 25\u{60}\nYour lines \u{60}missing\u{60}")
+        try await pair.paste(draft, "Summarize.")
+        try await pair.submit()
+        let paused = pair.home.appending(path: "pause-turn-01")
+        try Data().write(to: paused)
+        try pair.press("Check")
+        let visit = try #require(pair.panel?.visit)
+        try await waitFor("earlier execution still in flight") { pair.requests.count == 2 }
+        try pair.press("Next")
+        try #require(visit.reader?.textView.string.hasPrefix("No matching line") == true)
+        try await pair.drainSkippedRequest(paused)
+        #expect(earlier.frozen == nil && visit.displayed == nil)
+        #expect(visit.reader?.textView.string.hasPrefix("No matching line") == true)
+        #expect(visit.reader?.textView === pair.window.firstResponder)
+        try pair.press("Done")
+        #expect(pair.window.firstResponder === pair.client?.terminal)
+        try await pair.verifyInput()
+    }
+
+    @Test
     func sheetsResigningKeyAndChangingTabsCancelAReadBeforeItsSecondPage() async throws {
         let pair = try makeCodexPair()
         defer { pair.close() }
@@ -37,6 +64,15 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
+    func drainSkippedRequest(_ marker: URL) async throws {
+        let review = try #require(target?.codex)
+        try FileManager.default.removeItem(at: marker)
+        // One serial peer. The header request waits until the interrupted read drains.
+        let last = try await review.history.previous(allowing: review.loaded)
+        try #require(last == "turn-02")
+        #expect(requests == ["turn-02", "turn-01"])
+    }
+
     func pauseCheck() async throws -> CodexVisit {
         let count = requests.count
         try Data().write(to: home.appending(path: "pause"))
