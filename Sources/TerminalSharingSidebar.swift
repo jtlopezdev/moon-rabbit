@@ -123,7 +123,7 @@ final class TerminalSharingSidebar: NSView {
             current?.sharing?.choices.removeAllItems()
             current?.view.removeFromSuperview()
             current = reader
-            draft.standaloneTools?.isHidden = panel != nil
+            refreshTools()
             panel?.prepareToMount()
             pin(reader.view, to: self)
         }
@@ -193,7 +193,7 @@ extension TerminalSharingSidebar {
             reader.sharing?.choices.removeAllItems()
             reader.view.removeFromSuperview()
             reader.sharing?.displayCheck(false)
-            reader.sharing?.standaloneTools?.isHidden = false
+            reader.sharing?.updateTools(in: nil)
             reader.sharing?.disclosure.usePaneLayout(false)
             reader.sharing?.configureDestination(nil)
             reader.sharing?.invalidateInsertion()

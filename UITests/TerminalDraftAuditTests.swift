@@ -159,7 +159,7 @@ extension TerminalAccessibilityAuditTests {
         """#
     }
 
-    private func pairedReader(_ gate: URL) -> String {
+    func pairedReader(_ gate: URL) -> String {
         #"""
         reader=$(/bin/cat <<'SCRIPT'
         /bin/stty raw -echo || exit 2

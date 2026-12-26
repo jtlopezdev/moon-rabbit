@@ -17,6 +17,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     weak var composerView: NSView?
     let checkControls = NSStackView()
     weak var standaloneTools: NSView?
+    let splitTools = Style.row([], height: DraftPaneLayout.bar)
     weak var wrapButton: NSButton?
     private var revealed: SharedCitation?
     let search = NSStackView()

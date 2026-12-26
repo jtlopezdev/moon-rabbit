@@ -17,9 +17,7 @@ final class TerminalWindow: NSWindow {
     private var rightEdge: NSLayoutConstraint?
     var sharingSidebar: TerminalSharingSidebar?
 
-    func insetForSharing(width: CGFloat) {
-        rightEdge?.constant = -width
-    }
+    func insetForSharing(width: CGFloat) { rightEdge?.constant = -width }
 
     var splitDirection: SplitDirection? {
         split.arrangedSubviews.count == 2 ? split.direction : nil
@@ -144,6 +142,7 @@ extension TerminalWindow {
     func attachSplitPane(_ terminal: NSView, direction: SplitDirection) {
         split.isVertical = direction.usesVerticalDivider
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
+        sharingSidebar?.refreshTools()
     }
 
     func layoutTerminalPanes(dividerFraction: Double?, minimumViewportSizes: [CGSize]) {
@@ -173,6 +172,7 @@ extension TerminalWindow {
         guard let pane = terminal.superview, pane.superview === split else { return }
         split.removeArrangedSubview(pane)
         split.adjustSubviews()
+        sharingSidebar?.refreshTools()
     }
 
     private func installContentViews() {

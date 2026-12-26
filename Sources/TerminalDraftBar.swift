@@ -3,13 +3,11 @@
 
 import AppKit
 
-extension TerminalDraftPanel: NSMenuDelegate {
+extension TerminalDraftPanel {
     typealias Style = SharedSelectionStyle
 
     func editorBar() -> NSView {
-        var items = [NSView]()
-        if let draft = sidebar.current?.sharing { items.append(draft.selectionMenu()) }
-        items.append(contentsOf: [NSView(), destinationMenu()])
+        var items = sidebar.headerControls()
         let hide = button("Show Terminal", #selector(showTerminal))
         hide.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: nil)
         hide.imagePosition = .imageOnly
@@ -72,15 +70,26 @@ extension TerminalDraftPanel: NSMenuDelegate {
         return button
     }
 
+}
+
+extension TerminalSharingSidebar: NSMenuDelegate {
+    func headerControls() -> [NSView] {
+        guard let draft = current?.sharing else { return [] }
+        return [draft.selectionMenu(), NSView(), destinationMenu()]
+    }
+
     private func destinationMenu() -> NSPopUpButton {
         let control = NSPopUpButton(frame: .zero, pullsDown: true)
         control.controlSize = .small
-        let title = sidebar.recipient?.position ?? "Choose Pane"
+        let title = recipient?.position ?? "Choose Pane"
         control.addItem(withTitle: title)
         control.menu?.delegate = self
         control.setAccessibilityLabel("Draft destination")
         control.setAccessibilityValue(title)
-        control.toolTip = "Change or disconnect the receiving pane"
+        control.toolTip =
+            recipient == nil
+            ? "Choose a pane for drafts without sending text"
+            : "Change or disconnect the receiving pane"
         return control
     }
 
@@ -90,10 +99,10 @@ extension TerminalDraftPanel: NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard let pairing = sidebar.pairing, pairing.canAct, let owner = pairing.controller,
+        while menu.numberOfItems > 1 { menu.removeItem(at: 1) }
+        guard let pairing, pairing.canAct, let owner = pairing.controller,
             let direction = owner.terminalWindow?.splitDirection
         else { return }
-        while menu.numberOfItems > 1 { menu.removeItem(at: 1) }
         for (index, pane) in owner.terminalPanes.enumerated() {
             let label = direction.panePositionLabel(isPrimary: index == 0)
             let item = menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
@@ -111,7 +120,7 @@ extension TerminalDraftPanel: NSMenuDelegate {
     }
 
     @objc private func change(_ item: NSMenuItem) {
-        guard let pairing = sidebar.pairing, pairing.canAct,
+        guard let pairing, pairing.canAct,
             let choice = item.representedObject as? Change, choice.generation == pairing.generation,
             choice.destination.isCurrent, let pane = choice.destination.pane,
             window?.makeFirstResponder(pane.view) == true

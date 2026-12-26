@@ -11,8 +11,9 @@ extension TerminalSelectionSharing {
         let excerptView = reading(reader.textView, scroll: scroll)
         let tools = toolbar(reader)
         standaloneTools = tools
+        splitTools.isHidden = true
         let views = Style.column([
-            choices, tools, search, excerptView, composer(), footer(reader),
+            choices, tools, splitTools, search, excerptView, composer(), footer(reader),
             Style.line(), disclosure.header(), disclosure.scroll, Style.line(),
         ])
         return Style.surface(Style.panel, containing: views)

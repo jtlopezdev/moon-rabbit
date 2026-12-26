@@ -89,17 +89,6 @@ final class TerminalDraftPanel: NSScrollView {
         chrome.layoutSubtreeIfNeeded()
     }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
-        if expanded, modifiers == [.command, .option], event.charactersIgnoringModifiers == "l",
-            let wrap = sidebar.focused?.sharing?.wrapButton
-        {
-            wrap.performClick(nil)
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-
     func prepareFocus(_ responder: NSResponder?) {
         guard let view = responder as? NSView, let terminal else { return }
         if view !== terminal && view !== insertButton { cancelReview() }

@@ -17,8 +17,9 @@ extension SharingSplit {
     }
 
     func control(_ title: String) throws -> NSButton {
-        let panel = try #require(window.sharingSidebar?.panel)
-        let button = try #require(visibleButton(title, in: panel))
+        let sidebar = try #require(window.sharingSidebar)
+        let host: NSView = sidebar.panel ?? sidebar
+        let button = try #require(visibleButton(title, in: host))
         try #require(button.isEnabled && !button.isHiddenOrHasHiddenAncestor)
         return button
     }

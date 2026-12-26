@@ -47,3 +47,35 @@ extension TerminalSelectionSharing: NSMenuDelegate {
         wrapButton?.performClick(nil)
     }
 }
+
+extension TerminalSelectionSharing {
+    func updateTools(in sidebar: TerminalSharingSidebar?) {
+        let pairedHost = sidebar?.panel != nil
+        let split = (sidebar?.window as? TerminalWindow)?.splitDirection != nil
+        standaloneTools?.isHidden = pairedHost || split
+        splitTools.isHidden = pairedHost || !split
+        for view in splitTools.arrangedSubviews { view.removeFromSuperview() }
+        guard let sidebar, !splitTools.isHidden else { return }
+        for view in sidebar.headerControls() { splitTools.addArrangedSubview(view) }
+    }
+}
+
+extension TerminalSharingSidebar {
+    func refreshTools() {
+        current?.sharing?.updateTools(in: self)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if !isHiddenOrHasHiddenAncestor, modifiers == [.command, .option],
+            event.charactersIgnoringModifiers == "l",
+            let draft = focused?.sharing, draft.standaloneTools?.isHidden == true,
+            let wrap = draft.wrapButton
+        {
+            wrap.performClick(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+}
