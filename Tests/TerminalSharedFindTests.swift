@@ -8,6 +8,26 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
+    @Test
+    func findAndAskReadTheOriginalUnicodeSeparators() async throws {
+        try await withEvidenceSplit { split in
+            let view = split.human.terminal
+            let literal = "A🐇\u{2028}\u{2028}�\u{2029}"
+            let query = literal + " B"
+            let line = literal + "\u{1B}[8m\u{2028}\u{1B}[0mB"
+            try await split.displayEvidence("prior\r\n\(line)\r\nlater", until: "later")
+            split.findEvidence(query, forward: true)
+            let range = view.accessibilitySelectedTextRange()
+            #expect(view.accessibilityString(for: range) == query)
+            #expect(view.accessibilityAttributedString(for: range)?.string == query)
+            #expect(view.accessibilityValue()?.hasPrefix("prior\n\(query)\nlater") == true)
+            #expect(
+                split.human.captureReading(.viewport, byteLimit: 1024)
+                    == .retained("prior\n\(query)\nlater"))
+            try await split.checkFoundPassage(query, at: 6, prefix: "prior\nA🐇���� B")
+        }
+    }
+
     @Test(arguments: [false, true])
     func narrowingAnAlternatePageKeepsTheFoundRun(forward: Bool) async throws {
         try await withEvidenceSplit { split in

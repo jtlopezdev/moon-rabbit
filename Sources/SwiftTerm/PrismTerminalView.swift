@@ -138,7 +138,7 @@ final class PrismTerminalView: NSTextView {
         let next = paint.text(
             lines, joins: copyActivity == nil ? [] : joins, wraps: &referenceWraps)
         let selected = selectedRanges
-        let sameText = string.utf8.elementsEqual(next.string.utf8)
+        let sameText = displaysSameText(as: next)
         selectionDrag = selectionDrag.invalidated(if: !sameText)
         let preserve = sameText || (selectionDrag == .idle && keepsReference(in: next))
         restoringSelection = true

@@ -46,11 +46,14 @@ struct PrismViewCell: Equatable {
             && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
 
-    // AppKit otherwise treats either scalar as a new physical line.
-    var displayText: String {
+    // Keep the literal cell on its one-unit placeholder. AppKit otherwise
+    // starts a new physical line before the rest of the terminal row.
+    func displayText(attributes: inout [NSAttributedString.Key: Any]) -> String {
         if text.isEmpty { return String(repeating: " ", count: width) }
-        switch text.unicodeScalars.first {
-        case "\u{2028}", "\u{2029}": return "�"
+        switch text {
+        case "\u{2028}", "\u{2029}":
+            attributes[.terminalSeparator] = text
+            return "�"
         default: return text
         }
     }
@@ -170,7 +173,7 @@ struct PrismViewPaint {
     // next glyph to the terminal's column, even for a composed character.
     private func measured(_ glyph: PrismViewCell) -> NSAttributedString {
         var attributes = attributes(for: glyph)
-        let text = glyph.displayText
+        let text = glyph.displayText(attributes: &attributes)
         if glyph.width == 1 { fitSymbol(text, attributes: &attributes) }
         let sample = NSAttributedString(string: text, attributes: attributes)
         let advance = CGFloat(glyph.width) * cell.width

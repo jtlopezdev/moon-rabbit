@@ -3,6 +3,26 @@
 
 import AppKit
 
+extension NSAttributedString.Key {
+    static let terminalSeparator = Self("MoonRabbitSeparator")
+}
+
+extension NSAttributedString {
+    // Only tagged placeholders have a source separator. An actual U+FFFD
+    // from the terminal stays literal, even adjacent to a substitution.
+    fileprivate var terminalSource: NSAttributedString {
+        guard string.utf16.contains(0xFFFD) else { return self }
+        let result = NSMutableAttributedString(attributedString: self)
+        enumerateAttributes(in: NSRange(location: 0, length: length)) { style, range, _ in
+            guard let separator = style[.terminalSeparator] as? String else { return }
+            result.replaceCharacters(
+                in: range, with: String(repeating: separator, count: range.length))
+            result.removeAttribute(.terminalSeparator, range: range)
+        }
+        return result
+    }
+}
+
 /// Remove only the layout separators at soft wraps. A selection containing
 /// just such a separator is empty, distinct from no active selection.
 struct PrismViewReading {
@@ -85,12 +105,19 @@ struct PrismViewReading {
         for separator in separators.reversed() where NSLocationInRange(separator, layout) {
             result.deleteCharacters(in: NSRange(location: separator - layout.location, length: 1))
         }
-        return result
+        return result.terminalSource
     }
 }
 
 extension PrismTerminalView {
-    private var reading: PrismViewReading { PrismViewReading(string, joins: joins) }
+    var sourceText: String { textStorage?.terminalSource.string ?? string }
+    private var reading: PrismViewReading { PrismViewReading(sourceText, joins: joins) }
+
+    func displaysSameText(as next: NSAttributedString) -> Bool {
+        guard string.utf8.elementsEqual(next.string.utf8) else { return false }
+        return !string.utf16.contains(0xFFFD)
+            || sourceText.utf8.elementsEqual(next.terminalSource.string.utf8)
+    }
 
     // NSTextView normally exposes no descendants, even while the Find field
     // and its feedback advertise this text view as their accessibility parent.

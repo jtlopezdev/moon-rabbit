@@ -96,7 +96,7 @@ extension PrismSession: TerminalReadingSource {
         if scope == .viewport {
             return machine.captureViewport(byteLimit: byteLimit).terminalCapture
         }
-        let text = terminal.string
+        let text = terminal.sourceText
         guard
             terminal.selectedRanges.allSatisfy({ $0.rangeValue.terminalTextRange(in: text) != nil })
         else { return .partialCharacter }
