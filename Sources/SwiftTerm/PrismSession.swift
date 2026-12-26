@@ -36,6 +36,7 @@ final class PrismSession: TerminalSession {
     }
 
     var onEvent: ((TerminalSessionEvent) -> Void)?
+    var inputRevision: UInt64 = 0
     var afterDraft: (@MainActor (Bool) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
     var isActivePane: (@MainActor () -> Bool)?
@@ -156,7 +157,7 @@ extension PrismSession {
         let reported = live.withLock { $0.scroll(by: lines, wheel: wheel) }
         switch reported {
         case nil: render(viewportMoved: true)
-        case true: writer.drain()
+        case true: drainInput(key: nil)
         case false: NSSound.beep()
         }
     }

@@ -66,15 +66,22 @@ extension PrismSession {
             return false
         }
         terminal.liveFind?.cancel()
-        writer.drain()
         targets.invalidate()
-        if let observer = afterDraft {
-            afterDraft = nil
-            if case .bytes([13]) = input { observer(true) } else { observer(false) }
-        }
+        drainInput(key: input)
         attention.acknowledge()
         if isScrolledBack && !isClosed { render() }
         return true
+    }
+
+    // A file drop can preserve the target for another promised file. A wheel
+    // report (no key) can bypass send. Both change the recipient's input.
+    // Local scrolling and automatic terminal replies do neither.
+    func drainInput(key: PrismInput?) {
+        inputRevision &+= 1
+        writer.drain()
+        guard let observer = afterDraft else { return }
+        afterDraft = nil
+        if case .bytes([13])? = key { observer(true) } else { observer(false) }
     }
 
     @discardableResult

@@ -41,9 +41,10 @@ extension PrismSession: TerminalSharedInsertion {
             let target = sharedInsertionTarget, current()
         else { return nil }
         let revision = terminal.composition.revision
+        let input = inputRevision
         return { [weak self, weak window] text in
             guard let self, let window, terminal.window === window,
-                terminal.composition.revision == revision,
+                terminal.composition.revision == revision, inputRevision == input,
                 case .success(let bytes) = paste(text),
                 sharedInsertionTarget === target, current()
             else { return false }
