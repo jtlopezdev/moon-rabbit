@@ -12,7 +12,7 @@ extension TerminalAccessibilityAuditTests {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         let app = try launchFixture(
-            .copyActivity, script: pairedReader(gate), clipboardName: board.name.rawValue)
+            script: pairedReader(gate), clipboardName: board.name.rawValue)
         let before = board.changeCount
         try askAboutTwoLines(in: app)
         let prompt = try inspectPairedDraft(in: app)

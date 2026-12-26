@@ -116,6 +116,7 @@ private struct ActivityFixture {
     init() throws {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         activity = TerminalCopyActivity(defaults: defaults)
+        activity.isPaused = false
         let delegate = TerminalApplicationDelegate(
             launchPlan: shellFixture("IFS= read -r reply"), defaults: AppFixture.isolatedDefaults(),
             makeSession: startupSession)

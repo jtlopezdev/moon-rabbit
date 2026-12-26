@@ -15,7 +15,7 @@ private let mixedFileDragScript = #"""
     """#
 
 enum TerminalFixtureMode {
-    case terminal, picker, mixedDrag, copyActivity
+    case terminal, picker, mixedDrag
 }
 
 extension TerminalAccessibilityAuditTests {
@@ -105,13 +105,23 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func fixtureApplication() throws -> XCUIApplication {
+    private func fixtureApplication(clipboardName: String?) throws -> XCUIApplication {
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
         let fixture = try XCTUnwrap(
             Bundle(url: fixtureURL), "Build the MoonRabbitAccessibility scheme.")
         XCTAssertEqual(fixture.bundleIdentifier, "local.moonrabbit.accessibility")
         let app = XCUIApplication(url: fixtureURL)
+        let suite = UUID().uuidString
+        app.launchEnvironment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"] = suite
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        if let clipboardName {
+            app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
+        } else {
+            let board = NSPasteboard.withUniqueName()
+            app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = board.name.rawValue
+            addTeardownBlock { @MainActor in board.releaseGlobally() }
+        }
         let findBoard = NSPasteboard.withUniqueName()
         app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"] = findBoard.name.rawValue
         addTeardownBlock { @MainActor in findBoard.releaseGlobally() }
@@ -127,19 +137,13 @@ extension TerminalAccessibilityAuditTests {
         -> XCUIApplication
     {
         continueAfterFailure = false
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(clipboardName: clipboardName)
         app.launchArguments = [
             "-terminalWorkspace", "", "-terminalWorkspace.recovery.v2", "",
             "-terminalTheme", "moonRabbit", "-ApplePersistenceIgnoreState", "YES",
         ]
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
-        if mode == .copyActivity {
-            let suite = UUID().uuidString
-            app.launchEnvironment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"] = suite
-            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        }
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script
-        app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
         app.launchEnvironment["MOON_RABBIT_AUDIT_CODEX_FOLDER"] = codexFolder?.path
         app.launchEnvironment["MOON_RABBIT_AUDIT_EXISTING_EXPORT"] = existingExport?.path
         if mode == .mixedDrag {

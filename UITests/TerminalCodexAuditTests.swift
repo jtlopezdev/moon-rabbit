@@ -15,7 +15,7 @@ extension TerminalAccessibilityAuditTests {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         let app = try launchFixture(
-            .copyActivity, script: codexShell, clipboardName: board.name.rawValue, codexFolder: home
+            script: codexShell, clipboardName: board.name.rawValue, codexFolder: home
         )
         let before = board.changeCount
         try openPairedCodex(in: app, folder: home.path)

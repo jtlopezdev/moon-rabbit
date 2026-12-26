@@ -54,16 +54,14 @@ extension MoonRabbit {
         return delegate
     }
 
-    private static func startupCopyActivity(in defaults: UserDefaults) -> TerminalCopyActivity? {
+    private static func startupCopyActivity(in defaults: UserDefaults) -> TerminalCopyActivity {
         #if MOON_RABBIT_ACCESSIBILITY_TESTS
-            guard
-                let suite = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"],
-                let id = UUID(uuidString: suite),
-                let isolated = UserDefaults(suiteName: id.uuidString)
-            else { return nil }
+            let suite = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"]
+            let id = suite.flatMap(UUID.init(uuidString:)) ?? UUID()
+            let isolated = UserDefaults(suiteName: id.uuidString) ?? defaults
             return TerminalCopyActivity(defaults: isolated, pasteboard: auditClipboard ?? .general)
         #else
-            return TerminalCopyActivity(defaults: defaults, initiallyPaused: true)
+            return TerminalCopyActivity(defaults: defaults)
         #endif
     }
 }

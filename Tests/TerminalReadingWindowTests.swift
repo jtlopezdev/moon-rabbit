@@ -191,6 +191,7 @@ struct KeptTextFixture {
     private init(visible: Bool, content: (NSPasteboard) -> TerminalReading.Content) {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         let reading = TerminalReading(
             content(board), log: log, pasteboard: board, announce: recorder.record)
         window = TerminalReadingWindow(reading)

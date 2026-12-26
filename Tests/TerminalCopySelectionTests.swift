@@ -158,6 +158,7 @@ private struct CopySelectionFixture {
 
     init() throws {
         activity = TerminalCopyActivity(defaults: AppFixture.isolatedDefaults(suiteName: suite))
+        activity.isPaused = false
         session = SwiftTermSession(
             frame: TerminalWindow.defaultContentRect, clipboardPasteboard: board)
         view = session.terminal

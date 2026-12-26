@@ -71,12 +71,11 @@ struct TerminalHostedAccessibilityTests {
         defer { fixture.close() }
         let suite = UUID().uuidString
         let board = NSPasteboard.withUniqueName()
-        defer {
-            board.releaseGlobally()
-            UserDefaults.standard.removePersistentDomain(forName: suite)
-        }
+        defer { board.releaseGlobally() }
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let activity = TerminalCopyActivity(
             defaults: AppFixture.isolatedDefaults(suiteName: suite), pasteboard: board)
+        activity.isPaused = false
         fixture.left.terminal.recordCopy(with: activity)
         try await fixture.waitForOutput(literal ? "C A" : "CA")
         try fixture.copyMargin(literal: literal, board: board)

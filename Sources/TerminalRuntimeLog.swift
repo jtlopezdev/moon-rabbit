@@ -32,21 +32,23 @@ final class TerminalRuntimeLog {
     private static let legacyKey = "engineActivity.v1"
     private static let pauseKey = "copyActivity.paused"
     private let defaults: UserDefaults
-    private let initiallyPaused: Bool
     private(set) var events: [Event]
     private var pauses: UInt = 0
     private var clears: UInt = 0
 
-    init(defaults: UserDefaults, initiallyPaused: Bool = false) {
+    init(defaults: UserDefaults) {
         self.defaults = defaults
-        self.initiallyPaused = initiallyPaused
         events = Self.restoredEvents(in: defaults)
     }
 
     var isPaused: Bool {
         get {
-            guard defaults.object(forKey: Self.pauseKey) != nil else { return initiallyPaused }
-            return defaults.bool(forKey: Self.pauseKey)
+            // Only an explicit Resume writes a Boolean false. UserDefaults'
+            // bool(forKey:) would also return false for a missing or damaged value.
+            guard let setting = defaults.object(forKey: Self.pauseKey) as? NSNumber,
+                CFGetTypeID(setting) == CFBooleanGetTypeID()
+            else { return true }
+            return setting.boolValue
         }
         set {
             if newValue { pauses &+= 1 }

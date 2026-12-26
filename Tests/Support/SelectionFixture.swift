@@ -27,6 +27,7 @@ struct SelectionFixture {
             """#
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         activity = TerminalCopyActivity(defaults: defaults, pasteboard: board)
+        activity.isPaused = false
         let delegate = TerminalApplicationDelegate(
             launchPlan: plan ?? shellFixture(script), defaults: defaults
         ) { [activity] in startupSession($0, copyActivity: activity) }

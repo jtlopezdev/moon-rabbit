@@ -133,6 +133,7 @@ struct ReadingFixture {
             """#)
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         activity = TerminalCopyActivity(defaults: defaults, pasteboard: board)
+        activity.isPaused = false
         let find = NSPasteboard.withUniqueName()
         let delegate = TerminalApplicationDelegate(
             launchPlan: plan, defaults: AppFixture.isolatedDefaults()
@@ -195,6 +196,7 @@ extension TerminalWindowTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let activity = TerminalCopyActivity(defaults: defaults)
+        activity.isPaused = false
         app.delegate.copyActivity = activity
         let session = try #require(sessions.created.first)
         let window = try #require(session.view.window)

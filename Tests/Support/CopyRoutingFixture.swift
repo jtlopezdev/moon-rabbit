@@ -89,6 +89,7 @@ struct CopyRoutingFixture {
     init(_ plan: ShellLaunchPlan = live) {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         activity = TerminalCopyActivity(defaults: defaults)
+        activity.isPaused = false
         var next = left
         app = AppFixture(plan, defaults: defaults) { [right, activity] frame in
             let session = SwiftTermSession(frame: frame, clipboardPasteboard: next)

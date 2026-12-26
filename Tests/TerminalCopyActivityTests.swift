@@ -86,8 +86,9 @@ struct TerminalCopyActivityTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let activity = TerminalCopyActivity(defaults: defaults)
-        #expect(!activity.isPaused && activity.count(.writeAccepted) == 0)
+        #expect(activity.isPaused && activity.count(.writeAccepted) == 0)
         #expect(defaults.persistentDomain(forName: suite)?.isEmpty != false)
+        activity.isPaused = false
         activity.record(.writeAccepted)
         activity.record(.writeAccepted)
         activity.record(.noSelection)
@@ -122,6 +123,7 @@ struct TerminalCopyActivityTests {
         #expect(TerminalWorkspaceStore(defaults: other).load() == nil)
         saveLayout("/two", in: other)
         let activity = TerminalCopyActivity(defaults: other)
+        activity.isPaused = false
         for outcome in TerminalCopyActivity.Outcome.allCases { activity.record(outcome) }
         activity.isPaused = true
         activity.reset()
@@ -138,11 +140,28 @@ struct TerminalCopyActivityTests {
     }
 
     @Test
+    func damagedPreferencesNeverStartRecording() {
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for invalid in ["false", 0, Data([0])] as [Any] {
+            defaults.set(invalid, forKey: "copyActivity.paused")
+            let activity = TerminalCopyActivity(defaults: defaults)
+            #expect(activity.isPaused)
+            activity.record(.writeAccepted)
+            activity.runtime.record(.copy, outcome: .writeAccepted, duration: .zero)
+            #expect(activity.count(.writeAccepted) == 0)
+            #expect(activity.runtime.events.isEmpty)
+        }
+    }
+
+    @Test
     func invalidOrSaturatedTotalsCannotInterruptCopy() {
         let suite = UUID().uuidString
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let activity = TerminalCopyActivity(defaults: defaults)
+        activity.isPaused = false
         defaults.set(Int.max, forKey: "copyActivity.writeAccepted")
         defaults.set(-3, forKey: "copyActivity.noSelection")
         activity.record(.writeAccepted)

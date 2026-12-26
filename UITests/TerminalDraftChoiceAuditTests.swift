@@ -11,7 +11,7 @@ extension TerminalAccessibilityAuditTests {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         let app = try launchFixture(
-            .copyActivity, script: pairedReader(gate), clipboardName: board.name.rawValue)
+            script: pairedReader(gate), clipboardName: board.name.rawValue)
         let before = board.changeCount
         try askAboutTwoLines(in: app, keyboard: true)
         for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
@@ -49,7 +49,7 @@ extension TerminalAccessibilityAuditTests {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         let app = try launchFixture(
-            .copyActivity, script: pairedReader(gate), clipboardName: board.name.rawValue)
+            script: pairedReader(gate), clipboardName: board.name.rawValue)
         let before = board.changeCount
         try askAboutTwoLines(in: app, keyboard: true)
         try checkFocusedReview(in: app)
@@ -91,7 +91,7 @@ extension TerminalAccessibilityAuditTests {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         let app = try launchFixture(
-            .copyActivity, script: pairedReader(gate), clipboardName: board.name.rawValue)
+            script: pairedReader(gate), clipboardName: board.name.rawValue)
         splitWindow(app)
         app.typeKey("o", modifierFlags: [.command, .shift])
         let before = board.changeCount
