@@ -52,13 +52,14 @@ extension CodexWindow {
     ) async throws {
         try await receiveQuestion(whileEditing: draft, runs: runs)
         try await chooseStop(whileEditing: draft)
-        try await shared.checkReply(runs, finishSourceCommand: false)
-        try draft.check()
+        // Inspect the first answer before another turn moves its link offscreen.
         if ProcessInfo.processInfo.environment["MOON_RABBIT_KEEP_EVIDENCE"] == "1" {
             try await agent.compareCodexTranscript(in: app, project: project)
             try draft.check()
         }
         try await agent.verifyCodexScroll(in: controller)
+        try draft.check()
+        try await shared.checkReply(runs, finishSourceCommand: false)
         try draft.check()
     }
 }
@@ -189,7 +190,8 @@ private struct CodexWindow {
         try requireFocus(on: agent, awayFrom: draft.pane)
         try app.pressFocusPaneShortcut(in: window)
         try requireFocus(on: draft.pane, awayFrom: agent)
-        try #require(try project.events == ["prompt", "paused", "released", "stop"])
+        let expected = ["prompt", "paused", "released", "stop", "fact"]
+        try #require(try project.events == expected)
         guard let recording = draft.recording else {
             return try await runs.finishCommand(in: draft.pane)
         }
@@ -198,7 +200,7 @@ private struct CodexWindow {
             draft.pane.shows("reader-done")
         }
         #expect(try Data(contentsOf: recording.capture) == Data("echo rabbitz".utf8))
-        #expect(try project.events == ["prompt", "paused", "released", "stop"])
+        #expect(try project.events == expected)
     }
 
     private func requireFocus(

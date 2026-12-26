@@ -79,6 +79,32 @@ class ProjectModelTests(unittest.TestCase):
         self.assertIn("Can you share the timeout line?", result)
         self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\nstop\n")
 
+        earlier = MODEL["accept_answer"](answer(), "Stop", MODEL["cache_reply"]("MR7A31BFC0"))[1]
+        turns = inputs + [answer(), earlier, user("timeout 12s")]
+        result = self.post(turns)
+        self.assertIn("You supplied a 12s timeout.", result)
+        self.assertIn("Earlier retry (MR7A31BFC0:2).", result)
+        self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\nstop\nfact\n")
+        self.assertIn("400", self.post(turns))
+
+    def test_only_a_requested_fact_can_follow_the_answer(self):
+        earlier = MODEL["accept_answer"](answer(), "Stop", MODEL["cache_reply"]("MR7A31BFC0"))[1]
+        ready = "prompt\npaused\nreleased\nstop\n"
+        fact = user("timeout 12s")
+        turn = [user(PROMPT), answer(), earlier]
+        for history in (
+            [*turn, user("timeout 12s ")], [*turn, fact, fact], [*turn, user("retry succeeded")],
+            [user(PROMPT.replace("MR7A31BFC0", "MR00000000")), answer(), earlier, fact],
+            [user(PROMPT), answer(), fact], [user(PROMPT), earlier, fact],
+            [user(PROMPT), answer("Continue"), earlier, fact],
+        ):
+            with self.subTest(history=history):
+                self.events.write_text(ready)
+                self.assertIn("400", self.post(history))
+                self.assertEqual(self.events.read_text(), ready + "invalid\n")
+        self.events.write_text("prompt\npaused\nreleased\n")
+        self.assertIn("400", self.post([*turn, fact]))
+
     def test_title_generation_is_separate_from_either_user_turn(self):
         self.events.write_text("prompt\npaused\nreleased\n")
         for path in ("/v1/responses", "/project/v1/responses"):

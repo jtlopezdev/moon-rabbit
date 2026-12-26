@@ -7,7 +7,7 @@ import Testing
 
 @testable import MoonRabbit
 
-/// Trace only the synthetic recipient between Ask and the visible composer.
+/// Trace only the synthetic recipient during review, Check and a follow-up.
 /// Codex requests cursor positions on resize. A PTY send count alone can't
 /// distinguish those replies from a paste or an unintended keystroke.
 final class AgentSmokeWrites: Sendable {

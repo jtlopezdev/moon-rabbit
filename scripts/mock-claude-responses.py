@@ -11,7 +11,7 @@ import re
 from socketserver import ThreadingTCPServer
 import time
 
-from shared_evidence import cache_reply, check_scope
+from shared_evidence import TIMEOUT_LINE, cache_reply, check_scope, timeout_reply
 
 
 QUESTION = "Choose a fixture color."
@@ -63,7 +63,8 @@ def choose_response(messages, tools):
     if "AskUserQuestion" not in {tool.get("name") for tool in tools}:
         # Claude also requests an auxiliary title without tools.
         return {"type": "text", "text": "Fixture session"}
-    for item in content_blocks(messages[-1]):
+    final = content_blocks(messages[-1])
+    for item in final:
         if item.get("type") == "tool_result" and item.get("tool_use_id") == TOOL_USE_ID:
             answer = item.get("content")
             if (
@@ -73,6 +74,16 @@ def choose_response(messages, tools):
                 raise ValueError("Expected Claude Code to submit Blue")
             # The replayed user message binds the answer to the original reader.
             reader = shared_id(messages[0])
+            # Claude groups the new typing with the previous tool result.
+            extra = [block["text"] for block in final if block["type"] == "text"]
+            if extra:
+                if extra != [TIMEOUT_LINE]:
+                    raise ValueError("Expected just the timeout line")
+                earlier = (
+                    block["text"] for message in messages if message.get("role") == "assistant"
+                    for block in content_blocks(message) if block["type"] == "text"
+                )
+                return {"type": "text", "text": timeout_reply(reader, earlier)}
             return {"type": "text", "text": f"Claude fixture accepted Blue.\n\n{cache_reply(reader)}"}
     shared_id(messages[-1])
     return question_content()

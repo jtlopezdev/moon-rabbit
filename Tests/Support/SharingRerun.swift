@@ -172,8 +172,10 @@ extension SharingRerun {
         try #require(first.textView.accessibilitySelectedText() == "retry later")
     }
 
-    func followReply(in pane: PrismTerminalView, inspect: () async throws -> Void = {}) async throws
-    {
+    func followReply(
+        in pane: PrismTerminalView, inspect: () async throws -> Void = {},
+        afterReturn: () async throws -> Void = {}
+    ) async throws {
         let id = queued.excerpt.id
         let window = try #require(pane.window as? TerminalWindow)
         try await waitFor("the current presentation of A's answer") {
@@ -192,6 +194,7 @@ extension SharingRerun {
         try inspectQueued(beside: pane)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
         try #require(window.firstResponder === pane)
+        try await afterReturn()
         try closeAfterCheck(in: window, pane: pane)
     }
 

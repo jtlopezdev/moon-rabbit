@@ -10,6 +10,7 @@ LOCAL_ONLY = (
     "private-sentinel", "echo private-", "private-xx", "private-B", "retry succeeded",
     "Did it recover?", "Edited after submission", "echo still-",
 )
+TIMEOUT_LINE = "timeout 12s"
 
 
 def check_scope(items):
@@ -28,3 +29,9 @@ def cache_reply(reader):
         "The cause is unclear.\n"
         "Can you share the timeout line?"
     )
+
+
+def timeout_reply(reader, earlier):
+    if not any(cache_reply(reader) in text for text in earlier):
+        raise ValueError("Expected the same reader's request for one fact")
+    return f"You supplied a 12s timeout.\nEarlier retry ({reader}:2).\nThe cause is still unclear."

@@ -73,6 +73,8 @@ Cite MR7A31BFC0:1 or MR7A31BFC0:1-2. If blocked, ask for one fact.
 
 A useful answer would be “The miss is visible at MR7A31BFC0:1. I can't tell whether the entry expired. Could you share the timeout line from that run?” The person can inspect the citation, answer in the CLI, make a fresh selection or ignore the request. No automatic expansion of scope.
 
+**Answer in place.** After checking line 2, return to the CLI and type `timeout 12s`. In the [second turn](shared-context-verification.md#answer-the-request-for-one-fact), that value came from the person. The original citation still says `retry later`. A timeout alone cannot establish the cause. A fresh conversation needs the relevant text again, even if the earlier reference still opens locally.
+
 **Why keep the example short.** [Ordinary paste tied Ask for factual answers](shared-context-research.md#does-ask-beat-ordinary-paste) in five pairs. The strongest use for a reference was checking an older run once both live panes had moved on. [Different citation instructions](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line) gave mixed results across models. A link identifies the saved lines. The reader still has to decide whether they support the claim.
 
 **What makes this useful to an agent.** Distinguish observation, inference and action. A citation supports what I saw. A check I actually ran supports what I did. If the input is insufficient, I should be able to request the smallest useful fact and continue independent work. Avoid prescribing a fixed response template or adding boilerplate to every reply.

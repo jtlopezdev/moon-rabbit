@@ -145,8 +145,8 @@ extension AgentSharedSelection {
         try #require(!pane.string.contains(other) && !pane.string.contains("retry succeeded"))
         writes.begin(pane.smokeSession)
         defer { writes.finish() }
-        try await runs.followReply(in: pane) {
-            try await self.checkVisibleReply()
+        try await runs.followReply(in: pane, inspect: checkVisibleReply) {
+            try await runs.answerTimeout(in: pane, writes: writes)
         }
         try #require(writes.input.isEmpty)
         await drainTerminalCallbacks()

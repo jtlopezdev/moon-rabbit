@@ -310,6 +310,34 @@ class ClaudeModelFixtureTests(unittest.TestCase):
         ):
             wait(gate)
 
+    def test_claude_only_accepts_one_fact_alongside_the_replayed_tool_result(self):
+        tools = [{"name": "AskUserQuestion"}]
+        reply = {
+            "type": "tool_result", "tool_use_id": CLAUDE_MODEL["TOOL_USE_ID"],
+            "content": CLAUDE_MODEL["EXPECTED_ANSWER"],
+        }
+        fact = {"type": "text", "text": "timeout 12s"}
+
+        def respond(reader, blocks):
+            history = [
+                {"role": "user", "content": self.prompt},
+                {"role": "assistant", "content": CLAUDE_MODEL["cache_reply"](reader)},
+                {"role": "user", "content": blocks},
+            ]
+            return CLAUDE_MODEL["choose_response"](history, tools)
+
+        result = respond("MR7A31BFC0", [reply, fact])
+        self.assertIn("You supplied a 12s timeout.", result["text"])
+        self.assertIn("Earlier retry (MR7A31BFC0:2).", result["text"])
+        for blocks in (
+            [fact], [reply, fact, fact], [reply, {**fact, "text": "timeout 12s "}],
+            [reply, fact, {**fact, "text": "retry succeeded"}],
+        ):
+            with self.subTest(blocks=blocks), self.assertRaises(ValueError):
+                respond("MR7A31BFC0", blocks)
+        with self.assertRaises(ValueError):
+            respond("MR00000000", [reply, fact])
+
 
 class OpenCodeModelFixtureTests(unittest.TestCase):
     def test_fixture_only_accepts_the_expected_completed_question(self):

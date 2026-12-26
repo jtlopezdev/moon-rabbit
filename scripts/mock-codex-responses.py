@@ -11,7 +11,7 @@ import re
 from socketserver import TCPServer
 import time
 
-from shared_evidence import cache_reply, check_scope
+from shared_evidence import TIMEOUT_LINE, cache_reply, check_scope, timeout_reply
 
 
 QUESTION = {
@@ -74,12 +74,16 @@ def contains_named_tool(tools, name):
     )
 
 
-def accept_answer(item, choice="Continue", citation=None):
+def require_answer(item, choice):
     if item["call_id"] == CANCELLATION["id"]:
         raise ValueError("The canceled fixture question received an answer")
     expected = {"answers": {QUESTION["id"]: {"answers": [choice]}}}
     if item["call_id"] != QUESTION["id"] or json.loads(item["output"]) != expected:
         raise ValueError(f"Expected the {choice} option")
+
+
+def accept_answer(item, choice="Continue", citation=None):
+    require_answer(item, choice)
     message = f"Fixture accepted {choice}."
     if choice == "Stop":
         # Give the alternate-screen CLI more transcript than fits in its pane.
@@ -148,10 +152,12 @@ def choose_response(tools, inputs, *, project):
 
     # Codex replays the environment and original prompt with the tool result.
     texts = [user_text(item) for item in inputs if item.get("role") == "user"]
-    if len(texts) == 2 and texts[0].startswith("<environment_context>"):
+    if len(texts) in (2, 3) and texts[0].startswith("<environment_context>"):
         texts = texts[1:]
-    text, = texts
-    if not tools and not outputs and text.startswith(TITLE_PREFIX):
+    text, *extra = texts
+    if extra and (not project or extra != [TIMEOUT_LINE]):
+        raise ValueError("Expected just the timeout line")
+    if not extra and not tools and not outputs and text.startswith(TITLE_PREFIX):
         # The auxiliary task title is not a user submission.
         return None, ("response-title", {
             "type": "message", "role": "assistant", "id": "fixture-title",
@@ -160,6 +166,17 @@ def choose_response(tools, inputs, *, project):
     shared = PROJECT_PROMPT.fullmatch(text)
     if not shared or not contains_named_tool(tools, "request_user_input"):
         raise ValueError("Expected the exact project prompt and question tool")
+    if extra:
+        output, = outputs
+        require_answer(output, "Stop")
+        earlier = (
+            block["text"] for message in inputs if message.get("role") == "assistant"
+            for block in message["content"] if block["type"] == "output_text"
+        )
+        return "fact", ("response-fact", {
+            "type": "message", "role": "assistant", "id": "fixture-fact",
+            "content": [{"type": "output_text", "text": timeout_reply(shared.group(1), earlier)}],
+        })
     if outputs:
         output, = outputs
         return "stop", accept_answer(output, "Stop", citation=cache_reply(shared.group(1)))
@@ -214,7 +231,8 @@ class ResponsesHandler(BaseHTTPRequestHandler):
         if event is None:
             return None, response
         # TCPServer serializes requests. Keep one record even for failed retries.
-        expected = "" if event == "prompt" else "prompt\npaused\nreleased\n"
+        released = "prompt\npaused\nreleased\n"
+        expected = {"prompt": "", "stop": released, "fact": released + "stop\n"}[event]
         if (self.project_root / "events").read_text(encoding="ascii") != expected:
             raise ValueError("Unexpected submission order")
         self.record(event)
