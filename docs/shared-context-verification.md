@@ -191,7 +191,18 @@ An earlier scripted pagination probe read 7,296 bytes of headers. Cumulative ite
 
 **Initial test selection.** Xcode discovered all 308 optimized methods. The ten-method [input and command check](#identify-unexpected-input-without-recording-it) passed in 12.347 s. A twelve-repetition run lost the key window when the Mac locked. Nine attempts at the traceback case stopped at activation. The UI test app compiled, then macOS required local authentication to enable Automation Mode and test enumeration failed. With the desktop locked, 284 Release methods in 13 hosts passed in a separate selection. The remaining 24 methods require a separate foreground run. The full test plan retains real activation checks.
 
-**Independent checks at `66b5bf9`.** Both Moon Prism configurations passed 201 tests each with 2,508 / 2,523 lines covered (99.41%). All 201 policy tests, 20 SwiftTerm parser and command-history tests, 25 hosted accessibility tests and the 31 source checks passed. The policy and its tests are unchanged since the 312-mutation run at `d7ec17f`. All 312 were exercised and rejected. The ten [loopback client runs](development.md#agent-smoke-tests) passed all 15 methods. Nine covered shared selections with Codex 0.173.0 and Claude Code 2.1.337. The other six covered Codex and OpenCode 2.4.6 status. These used the real clients with scripted replies. No independent Claude answer was tested.
+**Partial Debug coverage.** The same preflight exercised 1,055 Debug methods in 42 fresh hosts. 1,051 passed. The four client methods took their expected skips and passed in separate loopback runs. Of 1,092 discovered methods, 37 remained for active windows. The partial measurement covered 13,224 / 13,458 lines (98.26%) across 169 files, including all 1,640 policy lines. Four files missed their individual minimums in this selection. Require the full suite with key windows.
+
+| File | Lines in the background selection |
+| --- | ---: |
+| `CodexKeyboard.swift` | 10 / 21 |
+| `TerminalAskButton.swift` | 87 / 99 |
+| `TerminalDraftCheck.swift` | 43 / 50 |
+| `TerminalDraftKeyboard.swift` | 55 / 82 |
+
+The local `.build/shared-context-preflight-66b5bf9.zip` keeps the selected and outstanding lists, individual results, old-to-new test names, partial coverage and isolated launch checks. The 37 Debug and 24 Release methods overlap. Keep them distinct from both the 31 UI audits and the 25 hosted accessibility tests.
+
+**Independent checks at `66b5bf9`.** Both Moon Prism configurations passed 201 tests each with 2,508 / 2,523 lines covered (99.41%). All 201 policy tests, 20 SwiftTerm parser and command-history tests, 25 hosted accessibility tests and the 31 source checks passed. The 224 tooling tests also passed. A fresh `make test-policy-mutations` at the documentation checkpoint `374dd2a` exercised and rejected all 312 mutations, with zero timeouts and no integrity warnings. The ten [loopback client runs](development.md#agent-smoke-tests) passed all 15 methods. Nine covered shared selections with Codex 0.173.0 and Claude Code 2.1.337. The other six covered Codex and OpenCode 2.4.6 status. These used the real clients with scripted replies. No independent Claude answer was tested.
 
 ### Compare Check and the transcript in Release
 
