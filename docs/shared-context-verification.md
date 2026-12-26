@@ -8,23 +8,55 @@ All checks below use disposable synthetic inputs on Apple silicon, macOS 27.3.1 
 
 ## Integrated verification on December 26
 
-**Scope.** Application and Moon Prism sources through `b472b4f`, tests through `9e32730`, Xcode 27.3. The developer app built at `c0ae7cf` has the same application sources. The ad hoc signature passed strict verification. The ordinary Release app also built. Neither build was installed. The [unexplained input observations](#stop-at-the-first-unexpected-byte) remain open.
+**Unlocked desktop at `0f721b5`.** `make check` passed with Xcode 27.3. The Experimental app and dSYM have matching UUIDs. The app passed strict signature verification and has bundle ID `local.moonrabbit.experimental`, with no update feed. The ordinary Release build, both startup probes and notification activation passed. Neither app was installed. See [the input observations](#stop-at-the-first-unexpected-byte) for the two unresolved historical reports.
 
-| Local check | Outcome |
+| Check | Outcome |
 | --- | --- |
-| `make lint` and Python script tests | Format and lint passed, 31 source checks and 224 script tests passed. |
-| Pure policy | 180 tests passed. The [mutation check](#exercise-drag-cancellation-in-both-runners) detected all 241 mutations with the same policy and policy tests. |
+| Swift and source rules | No format, lint or build warnings. All 31 source checks and 224 script tests passed. |
 | Moon Prism | 201 tests per configuration in Debug and Release. Line coverage was 2,508 / 2,523 (99.41%). |
-| Hosted accessibility | 25 native checks passed. These exercise the controls in an AppKit test host. |
-| Debug offscreen | 1,011 methods passed in 40 hosts. Four client methods used their standard skips. First-party coverage was 11,549 / 11,686 lines (98.83%), including all 1,345 policy lines. All 151 files met their minimums. |
-| Optimized offscreen | 247 Experimental methods in 11 hosts and 62 ordinary Release methods in three hosts passed. |
-| Separate loopback client runs | 15 methods passed in ten hosts. The nine [two-turn tests](#answer-the-request-for-one-fact) used real Codex 0.173.0 and Claude Code 2.1.337. The remaining six covered Codex and OpenCode 2.4.6 status. All replies were scripted. |
+| Debug | 1,028 methods passed in 41 hosts. Four real-client methods used their normal skips. First-party coverage was 11,566 / 11,686 lines (98.97%), including all 1,345 policy lines. All 151 files met their minimums. |
+| Foreground | All 30 XCUITests passed in 443.241 seconds, including the [active editor check](#audit-an-edited-question). These used AppKit and macOS Accessibility. No VoiceOver speech was evaluated. |
+| Optimized | 260 Experimental methods in 12 hosts and 67 ordinary Release methods in three hosts passed. |
+| Separate policy and hosted checks | 180 policy tests and [241 of 241 mutations](#exercise-drag-cancellation-in-both-runners) passed with the same policy sources. All 25 hosted accessibility methods passed at `9e32730`. |
+| Separate loopback runs at `9e32730` | 15 methods passed in ten hosts. The nine [two-turn tests](#answer-the-request-for-one-fact) used real Codex 0.173.0 and Claude Code 2.1.337. The remaining six covered Codex and OpenCode 2.4.6 status. All replies were scripted. |
+
+**Foreground details.** The [Ask from Keep check](../UITests/TerminalSharingAuditTests.swift) passed in 9.746 s. The keyboard Review → Insert → separate Return journey took 15.949 s. The delayed reply, redraw and focus return took 40.142 s. Tabbing from the question to both prompt inspections took 15.480 s. Window restoration, 40-column rendering, the next key after a modified click, two clipboard orderings and the full long paste all passed. Times are test durations, including setup.
 
 **Repeat the client checks.** Follow the [pinned setup](development.md#agent-smoke-tests). Use fresh shells. Run both `make test-codex` and `make test-claude` with both `TEST_RUNNER_MOON_RABBIT_KEEP_EVIDENCE=1` and `TEST_RUNNER_MOON_RABBIT_LIVE_RERUN=1`. Run all three clients with neither flag, only Codex with the first flag, both clients with just the second, then both clients with both flags again. The first flag chooses a passage from Keep while the live selection contains a private marker. The second keeps Codex’s source pane open during the delayed reply. Claude’s source stays open in every group. With both jobs open at 720 × 482, Check retained 20 rows in all three Codex visits and 18 in all four Claude visits. With the source pane closed, the Codex comparison used the sidebar at 1108 × 482 and retained 26 rows in both visits. No credentials or independent answers were used in this set.
 
-**How to count.** A parameterized method counts once. Builds exercise overlapping tests. Never sum the columns as distinct scenarios. Use `scripts/partition_tests.py` and check the selections against each Xcode result using `scripts/check_test_results.py`. Merge the Debug coverage archives with `xcrun xccov merge`, then check the exported JSON against the Git source list with `scripts/check_coverage.py`. The partial check kept the normal coverage thresholds.
+**How to count.** A parameterized method counts once. Builds exercise overlapping tests. Never sum the columns as distinct scenarios. Use `scripts/partition_tests.py` and check the selections against each Xcode result using `scripts/check_test_results.py`. Merge the Debug coverage archives with `xcrun xccov merge`, then check the exported JSON against the Git source list with `scripts/check_coverage.py`. Use the full run for foreground results. The pinned CI toolchain 26.6 and a human pass with speech and an IME candidate window remain separate checks.
 
-**Foreground still required.** The Mac remained locked. The offscreen run omitted 16 methods in Debug, 11 in Experimental and three in Release. These cover mouse routing and focus, the key window, native tabs, Copy, dragging across output and full foreground citation visits. The separate UI audit was outside this run. On an unlocked Mac give the isolated runner sole use of the foreground for `make check`, including [Ask from Keep](../UITests/TerminalSharingAuditTests.swift). Repeat on the pinned CI toolchain. The earlier [unlocked run](#foreground-checks-after-unlocking) describes an older revision.
+**Earlier offscreen comparison.** At `9e32730` while the desktop was locked, 1,011 Debug methods passed across 40 hosts with the same four skips and 98.83% line coverage (11,549 / 11,686). The optimized hosts passed 247 Experimental and 62 Release methods. That run omitted 16 Debug, 11 Experimental and three Release foreground methods and the entire UI suite. The unlocked run above included those methods. The [previous unlocked trial](#foreground-checks-after-unlocking) describes an older revision.
+
+### Distinguish a run label from a random reference
+
+**December 26 CST.** In the first unlocked Debug run of `a626be4` the compact assertion and two-tab-group restoration tests passed. [Ask from a kept selection](../Tests/TerminalKeptQuestionTests.swift) then failed because the prompt contained `R18`. The stored excerpt matched the expected R17 line exactly. The assertion excluded `private` and searched the whole prompt for the three-character rerun label. The test result did not record the ID.
+
+**Control.** With the project's `SharedExcerpt.swift` compiled using `swiftc -O`, vary the first two hex digits of `MR007FECA0` from `00` to `FF`. Use both the R17 Unicode line without a question and the [kept assertion](../Tests/TerminalKeptReviewTests.swift) with its question. The old test rejected the correct prompt containing `MR187FECA0` in both cases. This reproduces the failure without any extra terminal output. It does not recover the particular ID from the failed test.
+
+**Decision at `bd33c5d`.** The [new check](../Tests/Support/KeptQuestion.swift) constructs the full single-line prompt independently with the actual ID in its citation example. Require literal UTF-8 equality before further input. All 512 correct controls passed. Appending the R18 line, prepending or appending a private neighbor, and replacing R17 with R18 failed equality in all 2,048 controls. Both native tests passed in both variants, including the ordinary quote comparison. No implementation or ID format changed.
+
+
+### Order the clipboard request and process change
+
+The next unlocked Debug run (`bd33c5d`) stopped in `prismAdvancesWhileClipboardConsentIsPending`. One wait required both a sheet and the replacement reader’s marker. That timeout did not identify which was missing. The child was free to call `exec` after six bytes of automatic cursor reply, even if AppKit had yet to consider the clipboard request. A stale request must never be presented to the new program.
+
+At `e4ea8f1`, use [the same raw child](../Tests/PrismClipboardTests.swift), a private pasteboard and a separate file gate. It validates the six cursor bytes itself. No extra keystrokes release it.
+
+| Controlled order | Required state before any subsequent edit |
+| --- | --- |
+| [Exec wins](../Tests/PrismClipboardDeliveryTests.swift) | Hold the main actor through the cursor reply and replacement. After all callbacks, no sheet, unchanged board and exactly one six-byte reply. |
+| The sheet wins | Observe the cursor reply and sheet separately, then release the reader. Require a new process image with the same foreground job. Choose **Allow Once**. The write count and six bytes stay unchanged. The replacement receives just the two new `j` keystrokes. |
+
+Both orders, including the original early replacement check, passed in seven fresh Debug hosts. The new orders also run in both optimized builds. This demonstrates the race in the old test’s assumptions. It cannot retrospectively identify which condition caused the timeout. No change to session behavior or permission checks.
+
+### Audit an edited question
+
+The first foreground **Ask from Keep** journey at `bd33c5d` reported a parent-child mismatch while typing. The UI runner could not resolve that AX element. The rest of that suite was interrupted to clear the desktop for an independent check. Exclude the partial suite from the pass count.
+
+**Control on macOS 27.3.1.** In an isolated copy of `bd33c5d`, use one titled `NSWindow`, a standard `NSTextField` and an `NSButton` that calls `makeFirstResponder(nil)`. Audit `.parentChild` before clicking the field, after typing `Why?` and after pressing the button. Only the active editor reported a mismatch. The same comparison in the real kept-text draft reported it while typing and passed immediately after Escape, with both windows still present.
+
+**`0f721b5`.** Share [the question check](../UITests/TerminalDraftChoiceAuditTests.swift) with [Ask from Keep](../UITests/TerminalSharingAuditTests.swift). During editing, require exactly one named, hittable field in the draft’s window, the expected value and all automated checks except the transient parent-child relationship. After Escape, require the value again and run the entire audit, including parent-child, on the same open draft. The two foreground checks passed in 9.564 and 14.752 s. This isolates AppKit’s shared field editor. It leaves actual VoiceOver speech to a human.
 
 ## Choose and verify the recipient
 

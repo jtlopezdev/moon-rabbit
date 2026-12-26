@@ -12,7 +12,7 @@
 
 **Next decision.** Keep this in Experimental while evaluating [first-use comprehension and answer quality](#recommendation-test). The ordinary prompt already carries one missing-fact request through both clients. Only revisit [a structured exchange](#one-optional-agent-experiment) if a concrete failure survives simpler fixes.
 
-**Verification at `9e32730`.** The [offscreen run](shared-context-verification.md#integrated-verification-on-december-26) passed 1,011 Debug methods with 98.83% line coverage, 247 Experimental methods and 62 Release methods. All four skipped client methods passed in their dedicated runs. The [next gate](#reproduce-and-continue) needs an unlocked desktop.
+**Verification at `0f721b5`.** [Full `make check` on an unlocked Mac](shared-context-verification.md#integrated-verification-on-december-26) passed 1,028 Debug methods with 98.97% line coverage, all 30 foreground UI tests, 260 Experimental methods and 67 Release methods. Four client methods used their standard skips and passed in [dedicated runs](#reproduce-and-continue). Keep Xcode 26.6, real VoiceOver speech, marked input and first-time comprehension on the checklist.
 
 ## Trust the selection first
 
@@ -151,7 +151,7 @@ Use the implementation branch for continuation. The prototype and design refs be
 
 ## Reproduce and continue
 
-**Latest gate.** [Results, limits and client flags](shared-context-verification.md#integrated-verification-on-december-26) apply through `9e32730`. The optional local archive `.build/shared-context-evidence-9e32730.zip` contains filtered test outcomes, pending foreground methods, file coverage and the paired timing samples. Keep the committed instructions as the source of truth on a fresh checkout. The Mac locked during the earlier full check. Start `make check` on an unlocked desktop with one foreground driver, including the [kept search journey](../UITests/TerminalSharingAuditTests.swift).
+**Latest gate.** [Results, limits and client flags](shared-context-verification.md#integrated-verification-on-december-26) apply through `0f721b5`. The optional local archive `.build/shared-context-evidence-0f721b5.zip` contains filtered Xcode outcomes, coverage, native controls and the paired timing samples. It separates the earlier hosted checks and scripted clients from the full run. The [verification log](shared-context-verification.md) and tests are the durable record on a fresh checkout. Start `make check` on an unlocked desktop with one foreground driver, including the [kept search journey](../UITests/TerminalSharingAuditTests.swift).
 
 Run `make tools`, `make lint`, `make test-policy`, `make test-hosted-accessibility` and `make check`. The full check includes Moon Prism, Debug coverage, foreground UI, optimized Experimental and Release. Run `make experimental` for a separate developer app. Keep the desktop unlocked for foreground checks. Avoid concurrent Xcode actions sharing derived data. The [agent smokes](development.md#agent-smoke-tests) require the pinned clients. Read the [verification log](shared-context-verification.md) for exact results and limitations.
 
