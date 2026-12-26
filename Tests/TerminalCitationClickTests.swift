@@ -66,11 +66,11 @@ extension TerminalWindowTests {
             fixture.board.changeCount == before && fixture.app.delegate.readers.drafts == [reader])
     }
 
-    private func clickCitation(in split: SharingSplit) throws {
+    func clickCitation(in split: SharingSplit, at position: NSPoint = NSPoint(x: 25, y: 8)) throws {
         let pane = split.recipient.terminal
         let host = split.window
         host.contentView?.layoutSubtreeIfNeeded()
-        let point = pane.convert(NSPoint(x: 25, y: 8), to: nil)
+        let point = pane.convert(position, to: nil)
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try #require(
                 NSEvent.mouseEvent(

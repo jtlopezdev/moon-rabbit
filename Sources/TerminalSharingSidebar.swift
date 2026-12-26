@@ -114,24 +114,21 @@ final class TerminalSharingSidebar: NSView {
         show(reader)
     }
 
-    func show(_ reader: TerminalReading, expanding: Bool = true, checking: Bool = false) {
+    enum Presentation {
+        case edit, keep
+        case check(keepingTop: Bool)
+    }
+
+    func show(_ reader: TerminalReading, presentation: Presentation = .edit) {
         guard let draft = reader.sharing,
             let index = readings.firstIndex(of: reader)
         else { return }
         let previous = current
-        if current !== reader {
-            if focused != nil { returnToTerminal() }
-            current?.sharing?.choices.removeAllItems()
-            current?.view.removeFromSuperview()
-            current = reader
-            refreshTools()
-            panel?.prepareToMount()
-            pin(reader.view, to: self)
-        }
-        if checking {
-            panel?.checkCitation(from: previous)
-        } else if expanding {
-            panel?.expand()
+        if current !== reader { mountReading(reader) }
+        switch presentation {
+        case .check(let keepingTop): panel?.checkCitation(from: previous, keepingTop: keepingTop)
+        case .edit: panel?.expand()
+        case .keep: break
         }
         draft.choices.removeAllItems()
         draft.choices.addItems(withTitles: readings.compactMap { $0.sharing?.menuLabel })
@@ -139,6 +136,16 @@ final class TerminalSharingSidebar: NSView {
         draft.showChoiceNumber(index + 1)
         draft.choices.isHidden = !hasMultipleReadings || panel?.mode == .checking
         window?.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private func mountReading(_ reader: TerminalReading) {
+        if focused != nil { returnToTerminal() }
+        current?.sharing?.choices.removeAllItems()
+        current?.view.removeFromSuperview()
+        current = reader
+        refreshTools()
+        panel?.prepareToMount()
+        pin(reader.view, to: self)
     }
 
     func select(_ index: Int) {
@@ -161,7 +168,7 @@ final class TerminalSharingSidebar: NSView {
         reader.view.removeFromSuperview()
         if current === reader { current = nil }
         if let next = current ?? readings.last {
-            show(next, expanding: current == nil)
+            show(next, presentation: current == nil ? .edit : .keep)
         } else {
             unmount()
         }

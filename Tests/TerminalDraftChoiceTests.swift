@@ -82,7 +82,7 @@ extension TerminalWindowTests {
         try split.checkUndisclosed()
     }
 
-    private func chooseFromDraft(
+    func chooseFromDraft(
         in split: SharingSplit, draft: TerminalSelectionSharing, direction: SplitDirection
     ) throws {
         let sidebar = try #require(split.window.sharingSidebar)

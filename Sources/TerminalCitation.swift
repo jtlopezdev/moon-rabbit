@@ -46,7 +46,7 @@ struct TerminalCitation {
         guard let reader = current(in: application, activating: true), let view else {
             return false
         }
-        return application.reveal(address, in: reader, from: view)
+        return application.reveal(address, in: reader, from: view, at: selection)
     }
 }
 
@@ -64,11 +64,15 @@ extension TerminalReadingWindows {
 }
 
 extension TerminalApplicationDelegate {
-    func reveal(_ address: SharedCitation, in reader: TerminalReading, from view: NSView) -> Bool {
+    func reveal(
+        _ address: SharedCitation, in reader: TerminalReading, from view: NSTextView,
+        at range: NSRange
+    ) -> Bool {
         guard readingSource?.session.view === view,
             let host = view.window as? TerminalWindow,
             let source = (host.windowController as? TerminalWindowController)?.activePane,
-            source.view === view, reader.owner === readers, reader.revealCitation(address)
+            source.view === view, reader.owner === readers,
+            reader.revealCitation(address, keepingTop: reader.nearTop(of: view, at: range))
         else { return false }
         let pane = host.citationOrigin ?? source
         reader.textView.returnFromCitation = { [weak self, weak pane] in
@@ -83,19 +87,34 @@ extension TerminalApplicationDelegate {
 }
 
 extension TerminalReading {
+    fileprivate func nearTop(of view: NSTextView, at range: NSRange) -> Bool {
+        guard let panel = sidebar?.panel, panel.mode == .collapsed, panel.terminal === view,
+            let window = view.window
+        else { return false }
+        let screen = view.firstRect(forCharacterRange: range, actualRange: nil)
+        let rect = view.convert(window.convertFromScreen(screen), from: nil)
+        return DraftPaneLayout.keepTop(
+            reference: rect, in: view.bounds.intersection(view.visibleRect))
+    }
+
     @discardableResult
-    func revealCitation(_ citation: SharedCitation) -> Bool {
+    func revealCitation(_ citation: SharedCitation, keepingTop: Bool = false) -> Bool {
         guard let host = hostWindow, host.canRevealTerminalTab else { return false }
-        sidebar?.show(self, checking: true)
+        sidebar?.show(self, presentation: .check(keepingTop: keepingTop))
         if host.isMiniaturized { host.deminiaturize(nil) }
         host.revealTerminalTab()
         guard host.makeFirstResponder(textView) else { return false }
         textView.setSelectedRange(citation.range)
-        textView.scrollRangeToVisible(citation.range)
         sharing?.showReference(citation)
         let brief = sidebar?.panel?.mode == .checking ? citation.description.capitalized : nil
         reportSharingStatus(
             "Showing \(citation.description)", repeatAnnouncement: true, visible: brief)
+        host.contentView?.layoutSubtreeIfNeeded()
+        // TextKit can leave the viewport anywhere inside an oversized
+        // selection. Reveal the range first, then require its start to be
+        // visible too. Only the frozen reading scrolls.
+        textView.scrollRangeToVisible(citation.range)
+        textView.scrollRangeToVisible(NSRange(location: citation.range.location, length: 0))
         return true
     }
 }

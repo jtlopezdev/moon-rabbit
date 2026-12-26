@@ -98,7 +98,7 @@ extension PrismLinks {
             SharedCitation.proseToken(word.text).hasPrefix("MR"),
             current(word, at: index, in: session)
         else { return false }
-        return reveal(view, word.text)
+        return reveal(view, word.text, word.range)
     }
 
     // A ⌘-click has no selection to watch. Recheck the full word under

@@ -99,7 +99,7 @@ extension TerminalWindowTests {
         try #require(button.image == nil && button.title == "Prompt")
         try #require(draft.disclosure.scroll.isHidden)
         try #require(split.window.firstResponder === reader.textView)
-        try #require(split.recipient.terminal.rows == 20)
+        try #require(split.recipient.terminal.rows == 24)
         try captureReview(split.window, name: stage + "-return")
     }
 

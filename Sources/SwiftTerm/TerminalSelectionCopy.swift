@@ -145,4 +145,35 @@ extension PrismTerminalView {
         clipboard.clearContents()
         return clipboard.setString(value, forType: .string)
     }
+
+    private var acceptsTerminalPaste: Bool {
+        guard onPaste != nil else { return false }
+        guard let window else { return true }
+        return window.firstResponder === self && window.attachedSheet == nil
+    }
+
+    override func paste(_ sender: Any?) {
+        // A lazy pasteboard owner can run AppKit callbacks during a read.
+        let source = window
+        let board = clipboard
+        guard acceptsTerminalPaste, let deliver = preparePaste() else { return }
+        let count = board.changeCount
+        guard let text = board.string(forType: .string),
+            clipboard === board, board.changeCount == count, window === source, acceptsTerminalPaste
+        else { return }
+        deliver(text)
+    }
+
+    private func preparePaste() -> (@MainActor (String) -> Void)? {
+        guard let fileSession else { return onPaste }
+        return fileSession.preparePaste()
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)) {
+            return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
+        }
+        if item.action == #selector(copy(_:)), !canCopy() { return false }
+        return super.validateUserInterfaceItem(item)
+    }
 }

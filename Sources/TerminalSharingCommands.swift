@@ -130,9 +130,9 @@ extension TerminalApplicationDelegate {
         controller.draftPairing = TerminalDraftPairing(controller, application: self)
         controller.selectionMenuItems = selectionMenuItems
         controller.terminalWindow?.titlebar.enableSharing(in: self)
-        controller.onRevealCitation = { [weak self] view, token in
+        controller.onRevealCitation = { [weak self] view, token, range in
             guard let self, let (reader, address) = readers.resolve(token) else { return false }
-            return reveal(address, in: reader, from: view)
+            return reveal(address, in: reader, from: view, at: range)
         }
     }
 

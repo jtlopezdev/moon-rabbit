@@ -8,6 +8,21 @@ import Testing
 
 struct DraftPaneLayoutTests {
     @Test
+    func holdOnlyAnExplicitVisibleReferenceInTheUpperHalf() {
+        let bounds = CGRect(x: 0, y: 12, width: 350, height: 384)
+        let reference = CGRect(x: 6, y: bounds.midY - 8, width: 100, height: 16)
+        #expect(DraftPaneLayout.keepTop(reference: reference.offsetBy(dx: 0, dy: -1), in: bounds))
+        #expect(!DraftPaneLayout.keepTop(reference: reference, in: bounds))
+        #expect(!DraftPaneLayout.keepTop(reference: reference.offsetBy(dx: 0, dy: 1), in: bounds))
+        #expect(
+            !DraftPaneLayout.keepTop(reference: reference.offsetBy(dx: 0, dy: -210), in: bounds))
+        #expect(!DraftPaneLayout.keepTop(reference: .zero, in: bounds))
+        #expect(DraftPaneLayout.wholeRows(in: 324, cell: 16) == 320)
+        #expect(DraftPaneLayout.wholeRows(in: 320, cell: 16) == 320)
+        #expect(DraftPaneLayout.wholeRows(in: 172, cell: 16.5) == 165)
+    }
+
+    @Test
     func editingKeepsRoomForTheReceivingPrompt() {
         let size = CGSize(width: 355, height: 418)
         let editor = DraftPaneLayout(size: size, mode: .editing, preview: false, find: false)

@@ -3,6 +3,11 @@
 
 import AppKit
 
+@MainActor
+protocol TerminalViewport: NSView {
+    func placeViewport(in frame: CGRect, retaining height: CGFloat?)
+}
+
 enum TerminalSessionEvent {
     case exited(Int32?)
     case launchFailed

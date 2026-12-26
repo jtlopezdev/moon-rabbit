@@ -17,6 +17,7 @@ final class TerminalDraftPanel: NSScrollView {
     private var bar: NSView?
     private var confirmation: Task<Void, Never>?
     private weak var priorDraft: TerminalReading?
+    private(set) var keepsAnswerTop = false
     private(set) var mode = DraftPaneLayout.Mode.editing
     var expanded: Bool { mode != .collapsed }
     var approval: TerminalDraftApproval?
@@ -97,7 +98,10 @@ final class TerminalDraftPanel: NSScrollView {
     func prepareFocus(_ responder: NSResponder?) {
         guard let view = responder as? NSView, let terminal else { return }
         if view !== terminal && view !== insertButton { cancelReview() }
-        if terminal.isHidden && (view === terminal || view.isDescendant(of: terminal)) {
+        guard view === terminal || view.isDescendant(of: terminal) else { return }
+        if keepsAnswerTop {
+            finishCheck()
+        } else if terminal.isHidden {
             collapse()
         }
     }
@@ -126,6 +130,7 @@ final class TerminalDraftPanel: NSScrollView {
 extension TerminalDraftPanel {
     func expand() {
         priorDraft = nil
+        keepsAnswerTop = false
         retireReview()
         mode = .editing
         prepareToMount()
@@ -145,6 +150,7 @@ extension TerminalDraftPanel {
 
     func collapse(_ status: String? = nil, resize: Bool = true, pasteQueued: Bool = false) {
         priorDraft = nil
+        keepsAnswerTop = false
         retireReview()
         mode = .collapsed
         sidebar.isHidden = true
@@ -167,8 +173,9 @@ extension TerminalDraftPanel {
         }
     }
 
-    func checkCitation(from previous: TerminalReading? = nil) {
+    func checkCitation(from previous: TerminalReading? = nil, keepingTop: Bool = false) {
         if mode != .checking { priorDraft = previous }
+        keepsAnswerTop = keepingTop
         retireReview()
         sidebar.isHidden = false
         if terminalHasFocus { window?.makeFirstResponder(sidebar.current?.textView) }
@@ -181,8 +188,9 @@ extension TerminalDraftPanel {
     // editing. A closed or detached draft must never be remounted here.
     func finishCheck() {
         guard mode == .checking else { return }
+        keepsAnswerTop = false
         if let priorDraft, priorDraft !== sidebar.current, priorDraft.sidebar === sidebar {
-            sidebar.show(priorDraft, expanding: false)
+            sidebar.show(priorDraft, presentation: .keep)
         }
         collapse()
     }

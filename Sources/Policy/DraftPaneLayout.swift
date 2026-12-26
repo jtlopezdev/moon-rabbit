@@ -26,6 +26,16 @@ struct DraftPaneLayout {
     let document: CGSize
     let showsTerminal: Bool
 
+    // Terminal text uses flipped coordinates. Put the evidence on the
+    // opposite side of the reference without inspecting the reply.
+    static func keepTop(reference: CGRect, in bounds: CGRect) -> Bool {
+        !reference.isEmpty && reference.intersects(bounds) && reference.midY < bounds.midY
+    }
+
+    static func wholeRows(in height: CGFloat, cell: CGFloat) -> CGFloat {
+        height - height.truncatingRemainder(dividingBy: cell)
+    }
+
     init(
         size: CGSize, mode: Mode, preview: Bool, find: Bool,
         selection: (lines: Int, multiple: Bool) = (1, false)

@@ -36,6 +36,7 @@ final class PrismTerminalView: NSTextView {
     private var theme = TerminalTheme.moonRabbit
     private var lines = [[PrismViewCell]]()
     private var cursor: (row: Int, column: Int)?
+    private var retainedGridHeight: CGFloat?
     private var wheelRemainder: CGFloat = 0
     private var paint = PrismViewPaint(
         font: TerminalFontPreference.systemFont, theme: .moonRabbit, dark: false)
@@ -70,6 +71,7 @@ final class PrismTerminalView: NSTextView {
     func applyFont(_ font: NSFont) {
         paint = PrismViewPaint(
             font: font, theme: theme, dark: effectiveAppearance.usesDarkPalette)
+        if retainedGridHeight != nil { superview?.needsLayout = true }
         self.font = font
         backgroundColor = theme.backgroundColor
         // AppKit replaces the fill when focus moves to the inspector.
@@ -97,7 +99,8 @@ final class PrismTerminalView: NSTextView {
 
     private func updateGrid() {
         let columns = Int(min(1_000, max(2, bounds.width / paint.cell.width)))
-        let rows = Int(min(500, max(1, bounds.height / paint.cell.height)))
+        let height = retainedGridHeight ?? bounds.height
+        let rows = Int(min(500, max(1, height / paint.cell.height)))
         guard (columns, rows) != (self.columns, self.rows) else { return }
         selectedReferenceWatch = nil
         self.columns = columns
@@ -210,35 +213,23 @@ extension PrismTerminalView {
         guard canCopy(), let item = sender as? NSMenuItem else { return }
         liveFind.perform(item, in: self)
     }
+}
 
-    private var acceptsTerminalPaste: Bool {
-        guard onPaste != nil else { return false }
-        guard let window else { return true }
-        return window.firstResponder === self && window.attachedSheet == nil
-    }
-
-    override func paste(_ sender: Any?) {
-        // A lazy pasteboard owner can run AppKit callbacks during a read.
-        let source = window
-        let board = clipboard
-        guard acceptsTerminalPaste, let deliver = preparePaste() else { return }
-        let count = board.changeCount
-        guard let text = board.string(forType: .string),
-            clipboard === board, board.changeCount == count, window === source, acceptsTerminalPaste
-        else { return }
-        deliver(text)
-    }
-
-    private func preparePaste() -> (@MainActor (String) -> Void)? {
-        guard let fileSession else { return onPaste }
-        return fileSession.preparePaste()
-    }
-
-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(paste(_:)) {
-            return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
+extension PrismTerminalView: TerminalViewport {
+    // Keep Prism's grid and scrollback offset intact for a temporary look
+    // at the upper rows. Restore the entire view before accepting input.
+    func placeViewport(in frame: CGRect, retaining height: CGFloat?) {
+        var visible = frame
+        if height != nil {
+            visible.size.height = DraftPaneLayout.wholeRows(
+                in: frame.height, cell: paint.cell.height)
         }
-        if item.action == #selector(copy(_:)), !canCopy() { return false }
-        return super.validateUserInterfaceItem(item)
+        let changed = retainedGridHeight != height
+        retainedGridHeight = height
+        if self.frame != visible { self.frame = visible }
+        if changed {
+            clipsToBounds = height != nil
+            updateGrid()
+        }
     }
 }

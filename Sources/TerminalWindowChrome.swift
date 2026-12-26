@@ -159,21 +159,35 @@ final class TerminalPaneChrome: NSView {
     override func layout() {
         super.layout()
         var viewport = bounds
+        var retainedHeight: CGFloat?
         if let drafts {
             let layout = drafts.placement(in: bounds.size)
-            let parts = bounds.divided(atDistance: layout.height, from: .maxYEdge)
+            let below = drafts.keepsAnswerTop
+            let edge: CGRectEdge = below ? .minYEdge : .maxYEdge
+            let parts = bounds.divided(atDistance: layout.height, from: edge)
             if drafts.frame != parts.slice { drafts.frame = parts.slice }
             terminal.isHidden = !layout.showsTerminal
             guard layout.showsTerminal else { return }
             viewport = parts.remainder
+            if below {
+                retainedHeight = bounds.height - DraftPaneLayout.bar - 2 * Self.verticalInset
+            }
         }
+        placeTerminal(in: viewport, retaining: retainedHeight)
+    }
+
+    private func placeTerminal(in viewport: CGRect, retaining retainedHeight: CGFloat?) {
         // Give Find and one line of feedback room before adding padding.
         let horizontalPadding = max(0, (viewport.width - Self.findViewport.width) / 2)
         let verticalPadding = max(0, (viewport.height - Self.findViewport.height) / 2)
         let frame = viewport.insetBy(
             dx: min(Self.horizontalInset, horizontalPadding),
             dy: min(Self.verticalInset, verticalPadding))
-        if terminal.frame != frame { terminal.frame = frame }
+        if let view = terminal as? TerminalViewport {
+            view.placeViewport(in: frame, retaining: retainedHeight)
+        } else if terminal.frame != frame {
+            terminal.frame = frame
+        }
     }
 }
 
