@@ -55,7 +55,7 @@ For the upload version, select `upload stopped after 2 attempts` and `HTTP 429  
 
 ## Recommendation test
 
-Compare the existing menu and paired flow with first-time users in counterbalanced order. Include a similar wrong destination and a collapsed paste. Ask which lines will leave, where they will go and whether the client will submit them. Then ask the person to verify A after B and finish the unrelated command.
+Compare [ordinary paste and scrollback, reopening the whole excerpt and checking a cited range](shared-context-research.md#a-test-that-could-change-the-decision) with first-time users in counterbalanced order. Give everyone equivalent short examples and similar 30-line runs. Hold the answers constant, including one valid citation beside the false claim that the client waited as long as the server requested. Include a similar wrong destination and a collapsed paste. Ask which lines will leave, where they will go and whether the client will submit them. Then ask the person to verify A after B and finish the unrelated command. Count who catches the unsupported claim, which run they inspect and where their next keystroke lands.
 
 Record first-attempt success, prediction accuracy, time to verified evidence, focus changes, requests for help and wrong-target attempts. Keep counts and timing only. Report sample size and failures. **Any unintended byte, automatic submission, incorrect citation or lost input blocks adoption.** Prefer pairing as a default only if it reduces effort without weakening comprehension or recovery. Include both split directions, small windows, full screen, native tabs, keyboard and VoiceOver. Check an ordinary terminal session with no sharing for regressions.
 

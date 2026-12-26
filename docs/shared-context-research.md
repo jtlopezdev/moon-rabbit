@@ -2,9 +2,48 @@
 
 **25 December 2026** · [Product decisions](shared-context.md) · [Implementation handoff](shared-context-handoff.md)
 
-The closest comparison is **Daintree for choosing a recipient**, **Next Term for getting text into existing clients** and **korTTY for checking what leaves the terminal**. They already solve meaningful parts of the workflow. The reason to choose Moon Rabbit should be that both people and agents can verify the same small piece of evidence, ask for what is missing and keep working independently.
+**The case for Moon Rabbit is strongest on the second run.** A person asks about a failed upload, runs it again and sees success. The agent's reply to the failure arrives late. Can the person check what that reply actually rests on, answer one question and continue the command they were typing? The [three follow-ups](shared-context-handoff.md#ask--check-follow-ups-from-live-codex) target the remaining friction.
 
 I reviewed published product documentation and the release source linked below. The Moon Rabbit measurements use local synthetic inputs. I did not install the competing products or measure their speed, reliability or usability. Missing documentation is weak evidence of a missing feature.
+
+## Is this worth switching terminals for?
+
+For a one-off explanation I would stay in the terminal I already use. Copy and paste is a credible baseline. The paired path in Moon Rabbit asks me to review, insert and submit, and the agent has to understand a reference. Those costs need to pay off when the evidence becomes hard to find.
+
+### What already exists
+
+| Job | Closest precedent | Consequence for Moon Rabbit |
+| --- | --- | --- |
+| Send selected text to an existing agent | [Daintree](https://daintree.org/docs/agents) stages text in a chosen pane without submitting. [Next Term](https://nxtrm.mishuk.me/docs/agents/) quotes terminal selections for an existing agent. [VS Code](https://code.visualstudio.com/docs/terminal/basics) exposes terminal selections to chat. | A convenient Ask action is already common. |
+| Keep a source attached to a draft | OpenCode [quotes terminal text](https://github.com/anomalyco/opencode/pull/58420) and [keeps source highlights with local drafts](https://github.com/anomalyco/opencode/pull/60164). Its implementation keeps the coordinates out of the prompt and retires terminal anchors on disposal. | The agent needs a way to point back after submission, even after the original pane closes. |
+| Give an agent numbered evidence | [Compozy](https://compozy.com/docs/terminal/journal-and-recordings/) quotes bounded terminal ranges as untrusted data. Its scrollback coordinates can shift as old output is discarded. | Number lines within a frozen excerpt. A live scrollback position is an optional convenience. |
+| Reopen evidence from a claim | [logcat.ai](https://docs.logcat.ai/guides/log-viewer/) highlights cited log lines and restores the reader's filters. [GitHub Actions](https://docs.github.com/en/actions/how-tos/monitor-workflows/use-workflow-run-logs) offers links to individual lines in a run. | For a stored log or CI failure, an existing viewer may be better. Focus on transient local output while both terminals keep running. |
+| Build it yourself | WezTerm exposes [selection text](https://wezterm.org/config/lua/window/get_selection_text_for_pane.html), [pane paste](https://wezterm.org/config/lua/pane/send_paste.html) and [actions on matched text](https://wezterm.org/config/lua/keyassignment/QuickSelectArgs.html). | A script could reproduce much of the happy path. A reason to switch would be reliable behavior under reruns, changed jobs and interrupted typing, with no setup. |
+
+I found no documented end-to-end match in this set. Moon Rabbit keeps the selected text in memory while its draft is open. An ordinary CLI can cite a range by ID. The person can follow that citation while another draft is pending, check the older evidence, then resume typing in the same pane. Closing the draft retires its reference. The ID locates saved text. It cannot establish that the explanation follows from it or limit the CLI's existing permissions.
+
+### What the live replies actually used
+
+I replayed the first reply for each of 30 distinct approved prompts from four Codex trials through `SharedExcerpt` at `9beffbf` on the implementation branch. I rebuilt each prompt from its recorded question, ID and numbered lines, checked its UTF-8 bytes and compared the range resolved from the first citation with the bare excerpt ID. These 26 sessions reused two-line examples. Some ended at a clarification request. The replay measures reference resolution only.
+
+| Series | First replies | Both lines | Just line 2 |
+| --- | ---: | ---: | ---: |
+| Initial upload | 7 | 6 | 1 |
+| Repaint and follow-up | 10 | 8 | 2 |
+| Shorter route | 4 | 4 | 0 |
+| Focus and simplification | 9 | 9 | 0 |
+
+- All 30 prompts reconstructed exactly and all first replies cited the intended excerpt. For the four conversations with two approved drafts, each ID resolved only its own excerpt even when checked in reverse order.
+- **27 of 30 citations selected the entire excerpt.** For the same question about the requested delay, all five ordinary prompts yielded both lines. The three that explicitly asked for the line stating the delay yielded line 2 alone. The prompt examples themselves show `:1` and `:1-2`. This small retrospective comparison cannot isolate their effect.
+- The strongest result is identifying the right run. The additional benefit of precise ranges remains open. The independent CLI's ability to ask for the missing interval already supported a complete answer. Keep that path simple.
+
+### A test that could change the decision
+
+A [workplace study of 11 developers](https://arxiv.org/abs/2610.33588) observed substantial time spent prompting and checking responses. A [question-answering experiment](https://arxiv.org/abs/2501.01303) found that even random citations increased reported trust. Neither study tested this terminal. Count unsupported claims people catch, alongside the time and effort to check them.
+
+Compare ordinary copy and paste with scrollback, reopening a whole saved excerpt, and following a cited range. Give each person equivalent tasks in varied order and use the same scripted answers across conditions. Include a short one-off question, then two similar 30-line runs with different delays. Let B arrive before the reply to A. Mix correct answers with a valid citation beside the false claim that the client waited as long as the server requested.
+
+Record correct run, recognition of the unsupported claim, time to a correct decision, and where the next keystroke lands. Check what participants think was shared. If whole excerpts work just as well, keep line syntax secondary. If ordinary paste works just as well on the rerun too, keep this an optional convenience. A wrong recipient, unintended submission or lost input still fails the [existing acceptance test](shared-context-handoff.md#two-run-acceptance-test).
 
 ## Where the details change the design
 
