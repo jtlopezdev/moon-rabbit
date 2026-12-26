@@ -46,6 +46,10 @@ extension CodexWindow {
         try await chooseStop(whileEditing: draft)
         try await shared.checkReply(runs, withSource: false)
         try draft.check()
+        if ProcessInfo.processInfo.environment["MOON_RABBIT_KEEP_EVIDENCE"] == "1" {
+            try await left.compareCodexTranscript(in: app, project: project)
+            try draft.check()
+        }
         try await left.verifyCodexScroll(in: controller)
         try draft.check()
     }

@@ -1,6 +1,6 @@
 # Shared context in Experimental Moon Rabbit
 
-**Decision record · 25 December 2026** · [Product thesis](shared-evidence.md) · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
+**Decision record · 26 December 2026** · [Product thesis](shared-evidence.md) · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
 
 **Ask → Check.** Select a few lines, ask a question and follow a claim in the reply back to the exact lines that support it. The first run remains verifiable after the second one scrolls by. Someone who never uses an agent should get the same fast shell, keyboard behavior and working space. Someone who does should be able to use their existing CLI without configuring Moon Rabbit.
 

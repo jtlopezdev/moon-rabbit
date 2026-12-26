@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
@@ -44,10 +45,10 @@ extension PrismTerminalView {
         print("CODEX_EVIDENCE steps=\(steps) answerVisible=\(string.contains(answer))")
         try #require(!smokeSession.isScrolledBack)
         for _ in 0...steps {
-            if string.contains("Fixture accepted Stop.") { break }
+            if string.contains("Can you share the timeout line?") { break }
             try await advanceTranscript(-4)
         }
-        try #require(string.contains("Fixture accepted Stop.") && string.contains(answer))
+        try #require(string.contains("Can you share the timeout line?") && string.contains(answer))
         try #require(!smokeSession.isScrolledBack)
     }
 
@@ -76,5 +77,52 @@ extension PrismTerminalView {
             wheel.location = CGPoint(x: point.x, y: screen.frame.maxY - point.y)
         }
         scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+    }
+}
+
+extension PrismTerminalView {
+    /// Compare the same printed line in the pinned client's transcript with
+    /// Check. Only the synthetic smoke fixture reads the scripted reply.
+    func compareCodexTranscript(in app: AppFixture, project: CodexProject) async throws {
+        let wanted = "2 | retry later"
+        let answer = "Can you share the timeout line?"
+        let events = try project.events
+        let drafts = app.delegate.readers.drafts
+        try #require(string.contains(answer) && !string.contains(wanted))
+        project.writes.begin(smokeSession)
+        defer { project.writes.finish() }
+        try app.type("\u{14}", keyCode: UInt16(kVK_ANSI_T), in: self, modifiers: [.control])
+        var pages = 0
+        while !string.contains(wanted) && pages < 12 {
+            let old = firstParagraph
+            try app.type("\u{f72c}", keyCode: UInt16(kVK_PageUp), in: self, modifiers: [.function])
+            try await waitFor("the previous transcript page") { self.firstParagraph != old }
+            pages += 1
+        }
+        try #require(string.contains(wanted) && !smokeSession.isScrolledBack)
+        print("CODEX_TRANSCRIPT pages=\(pages) answerVisible=\(string.contains(answer))")
+        try await keepAndReturn(in: app, wanted: wanted, answer: answer)
+        let expected = "\u{14}" + String(repeating: "\u{1b}[5~", count: pages) + "\u{14}"
+        try #require(project.writes.input.flatMap { $0 } == Array(expected.utf8))
+        try #require(try project.events == events && app.delegate.readers.drafts == drafts)
+    }
+
+    private func keepAndReturn(in app: AppFixture, wanted: String, answer: String) async throws {
+        let host = try #require(window)
+        let previous = app.delegate.windowSelection
+        app.delegate.windowSelection = {
+            TerminalWindowSelection(key: host, main: host, ordered: [host])
+        }
+        defer { app.delegate.windowSelection = previous }
+        try app.press("K", keyCode: UInt16(kVK_ANSI_K), in: host, modifiers: [.command, .shift])
+        let kept = try #require(app.delegate.readers.windows.last)
+        defer { kept.close() }
+        let range = try kept.choosePassage(wanted)
+        try #require(host.makeFirstResponder(self))
+        try app.type("\u{14}", keyCode: UInt16(kVK_ANSI_T), in: self, modifiers: [.control])
+        try await waitFor("return from the client's transcript") { self.string.contains(answer) }
+        let text = kept.reading.textView
+        try #require(!string.contains(wanted) && text.selectedRange() == range)
+        try #require(text.accessibilitySelectedText() == wanted && host.firstResponder === self)
     }
 }
