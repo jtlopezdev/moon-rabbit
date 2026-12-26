@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | Launch or ordinary typing | The user's terminal, full width. | No new persistent controls, setup, provider choice or background agent. |
 | Select output | **Ask** in the title bar, also available with ⇧⌘A. | Selecting changes neither the clipboard nor any agent's context. |
-| Ask | The exact lines, one optional question and one primary action. Keep the full prompt under a disclosure. | No other text, file, path, future output or session access is added. |
+| Ask | The exact lines, one optional question and one primary action. Keep the full prompt under a disclosure. | Only the selection supplies terminal output. The draft adds a local reference, numbering and short instructions. |
 | Work in parallel | Escape returns to the live shell. ⌥⌘A returns to the draft. | Preserve the original PTY, half-typed command and cursor. Later selections leave this draft frozen. |
 | Check the answer | Select a citation and click **Show line 2**, or ⌘-click it. **Show in Terminal** is available while the source is current. | Incoming output cannot move focus. Closing a draft retires its local references. |
 
@@ -44,7 +44,7 @@ Choose the side of the compact check from the explicit citation's position in th
 
 - Put the count beside the excerpt. Show **2 lines** while preserving **2 selected lines** for assistive technology. In a split, the selection menu holds Copy Reference, source, Find, wrap and close. This leaves room for the question and one primary action. In a standalone reading the toolbar remains available.
 - **Exact prompt** shows the current text. **Paste queued** confirms local admission for two seconds. Clearing this label has no bearing on submission. **Last paste** on the receipt opens the last paste directly. After an edit, **Last paste** in the draft opens the captured version and **Show current** returns to the editor's prompt. Inspecting another version disables review. Opening the prompt during confirmation retires the offer and explains why review is needed again.
-- Keep IDs, byte counts and instructions out of the normal path. Show a reason and remedy at a limit. The app can describe its own handoff. It cannot guarantee what an independently authorized CLI or clipboard manager can read.
+- Keep IDs, byte counts and instructions out of the normal path. Show a reason and remedy at a limit. The visible hint describes what goes into the draft. The same hint's help explains that the receiving CLI keeps its own history, tools and permissions. A request to stay within the excerpt cannot enforce an access boundary.
 - Reuse the existing pane menu and Needs Input navigation. No parallel inbox, custom chat transcript, model picker or new global shortcut.
 
 ## What an agent needs
@@ -63,6 +63,8 @@ Cite MR7A31BFC0:1 or MR7A31BFC0:1-2. If blocked, ask for one fact.
 ```
 
 A useful answer would be “The miss is visible at MR7A31BFC0:1. I can't tell whether the entry expired. Could you share the timeout line from that run?” The person can inspect the citation, answer in the CLI, make a fresh selection or ignore the request. No automatic expansion of scope.
+
+**Why keep the example short.** [Ordinary paste tied Ask for factual answers](shared-context-research.md#does-ask-beat-ordinary-paste) in five pairs. The strongest use for a reference was checking an older run once both live panes had moved on. [Different citation instructions](shared-context-research.md#which-instruction-helps-an-agent-cite-the-right-line) gave mixed results across models. A link identifies the saved lines. The reader still has to decide whether they support the claim.
 
 **What makes this useful to an agent.** Distinguish observation, inference and action. A citation supports what I saw. A check I actually ran supports what I did. If the input is insufficient, I should be able to request the smallest useful fact and continue independent work. Avoid prescribing a fixed response template or adding boilerplate to every reply.
 
