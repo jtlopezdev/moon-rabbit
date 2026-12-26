@@ -142,14 +142,18 @@ extension TerminalReading: NSSearchFieldDelegate {
     func controlTextDidChange(_ notification: Notification) { showStatus("") }
 
     private func showStatus(_ message: String) {
+        status.setAccessibilityLabel(nil)
         status.stringValue = message
         status.isHidden = message.isEmpty
         sharing?.privacy.isHidden = !message.isEmpty
     }
 
-    func reportSharingStatus(_ message: String, repeatAnnouncement: Bool = false) {
+    func reportSharingStatus(
+        _ message: String, repeatAnnouncement: Bool = false, visible: String? = nil
+    ) {
         guard repeatAnnouncement || message != status.stringValue else { return }
-        showStatus(message)
+        showStatus(visible ?? message)
+        if visible != nil { status.setAccessibilityLabel(message) }
         if !message.isEmpty { announce(message) }
     }
 

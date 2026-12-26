@@ -8,8 +8,12 @@ import AppKit
 /// which puts identical text back at exactly the same coordinates.
 final class PrismSelectedReference {
     let range: NSRange
+    let firstRevision: UInt64
 
-    init(_ range: NSRange) { self.range = range }
+    init(_ range: NSRange, revision: UInt64) {
+        self.range = range
+        firstRevision = revision
+    }
 
     func unchanged(from old: NSTextStorage, to next: NSAttributedString) -> Bool {
         guard NSMaxRange(range) <= min(old.length, next.length) else { return false }
@@ -37,23 +41,29 @@ extension PrismTerminalView {
         return watch.unchanged(from: textStorage, to: next)
     }
 
-    func watchSelectedReference() -> PrismSelectedReference {
+    func watchSelectedReference(at revision: UInt64) -> PrismSelectedReference {
         let range = selectedRange()
         if let watch = selectedReferenceWatch, watch.range == range { return watch }
-        let watch = PrismSelectedReference(range)
+        let watch = PrismSelectedReference(range, revision: revision)
         selectedReferenceWatch = watch
         return watch
     }
 }
 
 extension PrismSession {
-    func watchSelectedReference() -> @MainActor () -> Bool {
-        let watch = terminal.watchSelectedReference()
-        return { [weak self] in
-            guard let self, !isClosed, terminal.selectedReferenceWatch === watch else {
-                return false
-            }
-            return terminal.displayedRevision == liveRevision
+    func watchSelectedReference() -> @MainActor (Bool) -> Bool {
+        let watch = terminal.watchSelectedReference(at: liveRevision)
+        return { [weak self] activating in
+            guard let self, !isClosed, terminal.selectedReferenceWatch === watch,
+                let shown = terminal.displayedRevision, shown >= watch.firstRevision,
+                terminal.selectedRange() == watch.range
+            else { return false }
+            // A press can beat the queued draw. Present one normal frame
+            // synchronously only for an already established selection. Never
+            // spin on a busy job or schedule a later focus change.
+            if activating && shown != liveRevision { render() }
+            return !isClosed && terminal.selectedReferenceWatch === watch
+                && terminal.displayedRevision == liveRevision
         }
     }
 }

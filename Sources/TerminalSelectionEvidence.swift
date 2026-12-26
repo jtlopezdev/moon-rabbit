@@ -7,7 +7,8 @@
 protocol TerminalEvidenceSource: TerminalReadingSource {
     func selectionEvidence() -> TerminalSelectionEvidence?
     func selectedReference() -> String?
-    func watchSelectedReference() -> @MainActor () -> Bool
+    /// Only explicit activation may present a pending terminal frame.
+    func watchSelectedReference() -> @MainActor (_ activating: Bool) -> Bool
 }
 
 /// The source owns the checks and original selection coordinates. No window

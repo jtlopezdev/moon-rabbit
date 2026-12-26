@@ -23,16 +23,21 @@ extension PrismLinks {
         guard let word = visibleWord(in: display, at: index, joins: joins, clips: clips) else {
             return nil
         }
-        return isPath(word) ? word : nil
+        return isPath(word.text) ? word.text : nil
     }
 
     private static func isPath(_ word: String) -> Bool {
         word.hasPrefix("./") || word.hasPrefix("../") || word.hasPrefix("/")
     }
 
+    private struct Word {
+        let text: String
+        let range: NSRange
+    }
+
     private static func visibleWord(
         in display: String, at index: Int, joins: [Bool], clips: [RowClip]
-    ) -> String? {
+    ) -> Word? {
         guard index >= 0, index < display.utf16.count else { return nil }
         let sample = PrismViewReading(display, joins: joins)
         let position = sample.logical(NSRange(location: index, length: 0)).location
@@ -48,7 +53,7 @@ extension PrismLinks {
         guard let visible = sample.physical(NSRange(range, in: text)),
             !clipped(visible, in: display, clips: clips)
         else { return nil }
-        return String(text[range])
+        return Word(text: String(text[range]), range: visible)
     }
 
     // Check both ends and every intermediate wrap. A narrowed alternate
@@ -82,18 +87,35 @@ extension PrismLinks {
             let word = Self.visibleWord(
                 in: view.string, at: index, joins: view.joins, clips: session.machine.viewportClips)
         else { return false }
-        if Self.isPath(word) {
+        if Self.isPath(word.text) {
             guard window.makeFirstResponder(view) else { return false }
-            present(word, at: index)
+            present(word.text, at: index)
             return true
         }
-        guard word.utf8.count <= 128,
+        guard word.text.utf8.count <= 128,
             let controller = window.windowController as? TerminalWindowController,
-            let reveal = controller.onRevealCitation
+            let reveal = controller.onRevealCitation,
+            SharedCitation.proseToken(word.text).hasPrefix("MR"),
+            current(word, at: index, in: session)
         else { return false }
-        return reveal(view, word)
+        return reveal(view, word.text)
     }
 
+    // A ⌘-click has no selection to watch. Recheck the full word under
+    // the pointer, including its boundaries, if the PTY has advanced.
+    private func current(_ word: Word, at index: Int, in session: PrismSession) -> Bool {
+        let view = session.terminal
+        guard let shown = view.displayedRevision, !session.isClosed else { return false }
+        if shown == session.liveRevision { return true }
+        let joins = view.joins
+        session.render()
+        guard view.joins == joins,
+            let next = Self.visibleWord(
+                in: view.string, at: index, joins: joins, clips: session.machine.viewportClips),
+            next.range == word.range, next.text.utf8.elementsEqual(word.text.utf8)
+        else { return false }
+        return !session.isClosed && view.displayedRevision == session.liveRevision
+    }
 }
 
 extension PrismLinks {

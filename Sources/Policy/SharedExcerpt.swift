@@ -26,6 +26,7 @@ struct SharedCitation: Equatable {
         // explicit whole selection can contain this continuation. The strict
         // address parser still has to accept the entire result and both ends.
         return token.replacingOccurrences(of: "-\n  ", with: "-", options: .literal)
+            .replacingOccurrences(of: "–", with: "-", options: .literal)
     }
 
     var description: String {
@@ -79,7 +80,7 @@ struct SharedExcerpt {
     /// Use only a short, single-line hint in the local chooser. Keep the full
     /// prompt and the window title independent of the menu's presentation.
     func menuLabel(question: String) -> String {
-        "\(id) · \(draftHint(question: question))"
+        "\(draftHint(question: question)) · \(id)"
     }
 
     func draftHint(question: String) -> String {

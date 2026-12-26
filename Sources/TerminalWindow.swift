@@ -30,22 +30,9 @@ final class TerminalWindow: NSWindow {
     var onTabSelected: (() -> Void)?
     private weak var observedTabGroup: NSWindowTabGroup?
     private var tabSelectionObservation: NSKeyValueObservation?
+    weak var citationOrigin: TerminalPane?
 
-    override func sendEvent(_ event: NSEvent) {
-        // Focus even on an activation click. AppKit still decides whether to deliver the press.
-        if event.type == .leftMouseDown, splitDirection != nil, attachedSheet == nil,
-            event.modifierFlags.isDisjoint(with: [.command, .control])
-        {
-            split.focusPane(at: event.locationInWindow)
-        }
-        super.sendEvent(event)
-    }
-
-    override func makeKeyAndOrderFront(_ sender: Any?) {
-        let wasVisible = isVisible
-        super.makeKeyAndOrderFront(sender)
-        if !wasVisible && isVisible && !isKeyWindow { onReveal?() }
-    }
+    func focusPane(at point: NSPoint) { split.focusPane(at: point) }
 
     func watchTabSelection() {
         let group = tabGroup
@@ -108,17 +95,6 @@ final class TerminalWindow: NSWindow {
         titlebar.update(title: title, subtitle: status)
     }
 
-    @discardableResult
-    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
-        sharingSidebar?.panel?.prepareFocus(responder)
-        let accepted = super.makeFirstResponder(responder)
-        if accepted {
-            onFirstResponderChanged?(firstResponder)
-            let controller = windowController as? TerminalWindowController
-            titlebar.ask?.track(controller?.focusedCommandSession?.view as? NSTextView)
-        }
-        return accepted
-    }
 }
 
 extension TerminalWindow {

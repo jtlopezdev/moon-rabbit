@@ -10,46 +10,6 @@ struct SharedExcerptTests {
     private let id = "MR7A31BFC0"
 
     @Test
-    func proseSelectionsAllowOneWrappedReferenceWithoutWeakeningTheAddress() {
-        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
-        let token = id + ":2"
-        let citations = [
-            "(\(token)).", "[\(token)],", "‘\(token)’", "“\(token)”!", "\"\(token)\"",
-            "'\(token)'", "\u{60}\(token)\u{60}", " \t\(token)?\n", token,
-        ]
-        for selection in citations {
-            #expect(excerpt.resolve(SharedCitation.proseToken(selection))?.token == token)
-        }
-        for selection in [
-            "(\(token)]", "\(token))", "\(token)-", "\(token)-1.", "see \(token).",
-            "\(id):", "\(token).txt", "\(token)..", "\(token) \(id)", "", ".", "(\(token):3)",
-            "(\(id):02).", "[\(id):3]", "(\(token)).\(token)", "((\(token)))", "prefix\(token)",
-        ] {
-            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
-        }
-        #expect(excerpt.resolve(SharedCitation.proseToken("(\(id):1-2)."))?.lines == 1...2)
-    }
-
-    @Test
-    func clientLineBreakRequiresExactlyOneIndentedRangeEnd() {
-        let excerpt = SharedExcerpt(id: id, text: "one\ntwo\nthree")
-        let split = "\(id):1-\n  2"
-        for selection in [split, "[\(split)].", " (\(split))\n"] {
-            let result = excerpt.resolve(SharedCitation.proseToken(selection))
-            #expect(result?.token == id + ":1-2" && result?.lines == 1...2)
-        }
-        #expect(excerpt.resolve(split) == nil)
-        for suffix in [
-            "1-", "1-\n", "1-\n2", "1-\n 2", "1-\n   2", "1-\n\t2", "1-\n  02",
-            "1-\n  2 and 3", "1-\n  2\n  3", "1-\n  4", "1-\n  2-\n  3", "2-\n  1",
-            "1-\r\n  2", "1\n  -2", "\n  1-2", "1-\n  2.", "1-\n  2 \(id):1",
-        ] {
-            let selection = "[\(id):\(suffix)]"
-            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
-        }
-    }
-
-    @Test
     func addressesPreserveExplicitEmptyLinesAndSpeakTheBounds() throws {
         let excerpt = SharedExcerpt(id: id, text: "alpha\nbeta\n\n")
         let all = try #require(excerpt.resolve(id))
@@ -69,11 +29,11 @@ struct SharedExcerptTests {
     func chooserUsesABoundedHintWithoutChangingTheEvidence() {
         let text = "\n\tcache miss\nretry later"
         let excerpt = SharedExcerpt(id: id, text: text)
-        #expect(excerpt.menuLabel(question: "\n") == id + " · cache miss retry later")
-        #expect(excerpt.menuLabel(question: "Why\u{202e}\n now?") == id + " · Why now?")
+        #expect(excerpt.menuLabel(question: "\n") == "cache miss retry later · " + id)
+        #expect(excerpt.menuLabel(question: "Why\u{202e}\n now?") == "Why now? · " + id)
         let long = String(repeating: "🐇", count: 25)
-        #expect(excerpt.menuLabel(question: long) == id + " · " + long.prefix(23) + "…")
-        #expect(SharedExcerpt(id: id, text: " ").menuLabel(question: "") == id + " · Selection")
+        #expect(excerpt.menuLabel(question: long) == String(long.prefix(23)) + "… · " + id)
+        #expect(SharedExcerpt(id: id, text: " ").menuLabel(question: "") == "Selection · " + id)
         #expect(excerpt.text.utf8.elementsEqual(text.utf8))
     }
 
@@ -157,5 +117,63 @@ struct SharedExcerptTests {
     func rejectsMalformedOrOutOfRangeLineNumbers(_ suffix: String) {
         let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
         #expect(excerpt.range(for: id + ":" + suffix) == nil)
+    }
+}
+
+extension SharedExcerptTests {
+    @Test
+    func proseSelectionsAllowOneWrappedReferenceWithoutWeakeningTheAddress() {
+        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
+        let token = id + ":2"
+        let citations = [
+            "(\(token)).", "[\(token)],", "‘\(token)’", "“\(token)”!", "\"\(token)\"",
+            "'\(token)'", "\u{60}\(token)\u{60}", " \t\(token)?\n", token,
+        ]
+        for selection in citations {
+            #expect(excerpt.resolve(SharedCitation.proseToken(selection))?.token == token)
+        }
+        for selection in [
+            "(\(token)]", "\(token))", "\(token)-", "\(token)-1.", "see \(token).",
+            "\(id):", "\(token).txt", "\(token)..", "\(token) \(id)", "", ".", "(\(token):3)",
+            "(\(id):02).", "[\(id):3]", "(\(token)).\(token)", "((\(token)))", "prefix\(token)",
+        ] {
+            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
+        }
+        #expect(excerpt.resolve(SharedCitation.proseToken("(\(id):1-2)."))?.lines == 1...2)
+    }
+
+    @Test
+    func oneTypographicDashMustSeparateTwoValidLineNumbers() {
+        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
+        for selection in ["\(id):1–2", "(\(id):1–2).", "[\(id):1–2]"] {
+            let span = excerpt.resolve(SharedCitation.proseToken(selection))
+            #expect(span?.lines == 1...2 && span?.token == id + ":1-2")
+        }
+        for suffix in [
+            "0–2", "1–3", "2–1", "1–", "–2", "1–02", "1––2", "1–2–3", "1–-2",
+            "1-–2", "1 –2", "1– 2", "1—2", "1−2", "1–2x", "1–\n  2", "1–2 \(id):1",
+        ] {
+            #expect(excerpt.resolve(SharedCitation.proseToken("\(id):\(suffix)")) == nil)
+        }
+        #expect(excerpt.resolve("\(id):1–2") == nil)
+    }
+
+    @Test
+    func clientLineBreakRequiresExactlyOneIndentedRangeEnd() {
+        let excerpt = SharedExcerpt(id: id, text: "one\ntwo\nthree")
+        let split = "\(id):1-\n  2"
+        for selection in [split, "[\(split)].", " (\(split))\n"] {
+            let result = excerpt.resolve(SharedCitation.proseToken(selection))
+            #expect(result?.token == id + ":1-2" && result?.lines == 1...2)
+        }
+        #expect(excerpt.resolve(split) == nil)
+        for suffix in [
+            "1-", "1-\n", "1-\n2", "1-\n 2", "1-\n   2", "1-\n\t2", "1-\n  02",
+            "1-\n  2 and 3", "1-\n  2\n  3", "1-\n  4", "1-\n  2-\n  3", "2-\n  1",
+            "1-\r\n  2", "1\n  -2", "\n  1-2", "1-\n  2.", "1-\n  2 \(id):1",
+        ] {
+            let selection = "[\(id):\(suffix)]"
+            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
+        }
     }
 }

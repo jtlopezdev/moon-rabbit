@@ -9,7 +9,7 @@ import AppKit
 struct TerminalCitation {
     private weak var reader: TerminalReading?
     private weak var view: NSTextView?
-    private let isPresented: @MainActor () -> Bool
+    private let checkPresentation: @MainActor (_ activating: Bool) -> Bool
     private let selection: NSRange
     private let token: String
     let address: SharedCitation
@@ -25,23 +25,27 @@ struct TerminalCitation {
         self.view = view
         // Only a resolved, explicitly selected address can survive changes
         // elsewhere in the CLI. Restoring a source still requires its revision.
-        self.isPresented = source.watchSelectedReference()
+        self.checkPresentation = source.watchSelectedReference()
         self.selection = view.selectedRange()
         self.token = token
         self.address = address
     }
 
-    func current(in application: TerminalApplicationDelegate) -> TerminalReading? {
+    func current(in application: TerminalApplicationDelegate, activating: Bool = false)
+        -> TerminalReading?
+    {
         guard let reader, reader.owner === application.readers, let view,
             let source = application.readingSource?.session as? any TerminalEvidenceSource,
-            source.view === view, isPresented(), view.selectedRange() == selection,
+            source.view === view, checkPresentation(activating), view.selectedRange() == selection,
             source.selectedReference()?.utf8.elementsEqual(token.utf8) == true
         else { return nil }
         return reader
     }
 
     func follow(in application: TerminalApplicationDelegate) -> Bool {
-        guard let reader = current(in: application), let view else { return false }
+        guard let reader = current(in: application, activating: true), let view else {
+            return false
+        }
         return application.reveal(address, in: reader, from: view)
     }
 }
@@ -62,9 +66,11 @@ extension TerminalReadingWindows {
 extension TerminalApplicationDelegate {
     func reveal(_ address: SharedCitation, in reader: TerminalReading, from view: NSView) -> Bool {
         guard readingSource?.session.view === view,
-            let pane = (view.window?.windowController as? TerminalWindowController)?.activePane,
-            pane.view === view, reader.owner === readers, reader.revealCitation(address)
+            let host = view.window as? TerminalWindow,
+            let source = (host.windowController as? TerminalWindowController)?.activePane,
+            source.view === view, reader.owner === readers, reader.revealCitation(address)
         else { return false }
+        let pane = host.citationOrigin ?? source
         reader.textView.returnFromCitation = { [weak self, weak pane] in
             guard let self, isRunning, pendingClosePrompt == nil, let pane, !pane.session.isClosed,
                 let window = pane.view.window, window.canRevealTerminalTab
@@ -87,7 +93,9 @@ extension TerminalReading {
         textView.setSelectedRange(citation.range)
         textView.scrollRangeToVisible(citation.range)
         sharing?.showReference(citation)
-        reportSharingStatus("Showing \(citation.description)", repeatAnnouncement: true)
+        let brief = sidebar?.panel?.mode == .checking ? citation.description.capitalized : nil
+        reportSharingStatus(
+            "Showing \(citation.description)", repeatAnnouncement: true, visible: brief)
         return true
     }
 }

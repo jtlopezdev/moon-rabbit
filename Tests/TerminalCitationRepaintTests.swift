@@ -21,6 +21,28 @@ extension PrismSession {
 
 extension TerminalWindowTests {
     @Test
+    func anEnDashInAnExplicitCitationPreservesCopyAndChecksTheFullRange() async throws {
+        let fixture = SelectionFixture()
+        defer { fixture.close() }
+        let session = try await fixture.ready()
+        let reader = try fixture.shareAndResume()
+        let id = try #require(reader.sharing?.excerpt.id)
+        let view = session.terminal
+        let token = "(\(id):1–2)."
+        try await session.presentUpdate("\r\n\(token)\r\nWaiting")
+        view.setSelectedRange((view.string as NSString).range(of: token))
+        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        try #require(button.title == "Show lines 1–2")
+        try await session.presentUpdate("\rWorking")
+        view.copy(nil)
+        try #require(fixture.board.string(forType: .string) == token)
+        try #require(button.accessibilityPerformPress())
+        #expect(reader.textView.accessibilitySelectedText() == reader.textView.string)
+        #expect(reader.sharing?.reference.title == "\(id):1-2")
+        #expect(session.process.sendCount == 0)
+    }
+
+    @Test
     func clientRangeSplitAfterAHyphenRequiresTheWholeExplicitSelection() async throws {
         let fixture = SelectionFixture()
         defer { fixture.close() }
@@ -111,5 +133,47 @@ extension TerminalWindowTests {
         try await session.presentUpdate("\rWorking 2s")
         #expect(!session.selectionIsActive && button.isHidden)
         #expect(fixture.app.delegate.readers.drafts == [reader])
+    }
+}
+
+extension TerminalWindowTests {
+    @Test(arguments: [false, true])
+    func pressingAnEstablishedCitationChecksThePendingFrame(replaced: Bool) async throws {
+        let fixture = SelectionFixture()
+        defer { fixture.close() }
+        let session = try await fixture.ready()
+        let reader = try fixture.shareAndResume()
+        let id = try #require(reader.sharing?.excerpt.id)
+        let token = "[\(id):1-2]"
+        let view = session.terminal
+        try await session.presentUpdate("\u{1b}[2J\u{1b}[H\(token)\r\nWorking 1")
+        view.setSelectedRange((view.string as NSString).range(of: token))
+        let origin = try #require(session.selectionEvidence())
+        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        let before = fixture.board.changeCount
+        let line = replaced ? "\u{1b}[H[\(id):2-2]" : "\rWorking 2"
+        session.dataReceived(slice: Array(line.utf8)[...])
+        session.dataReceived(slice: Array("\u{1b}[?25l".utf8)[...])
+        try #require(view.displayedRevision != session.liveRevision && !origin.isCurrent)
+        try #require(view.accessibilitySelectedText() == token && button.title == "Show lines 1–2")
+        try #require(button.accessibilityPerformPress() == !replaced)
+        try checkPress(replaced, reader: reader, session: session)
+        try await waitFor("spinner redraw") { view.displayedRevision == session.liveRevision }
+        await drainTerminalCallbacks()
+        try checkPress(replaced, reader: reader, session: session)
+        #expect(!origin.reveal() && fixture.board.changeCount == before)
+        #expect(fixture.app.delegate.readers.drafts == [reader])
+    }
+
+    private func checkPress(_ replaced: Bool, reader: TerminalReading, session: PrismSession) throws
+    {
+        let view = session.terminal
+        if replaced {
+            try #require(!reader.hasTextSelection && view.window?.firstResponder === view)
+        } else {
+            try #require(view.window?.firstResponder === reader.textView)
+            try #require(reader.textView.accessibilitySelectedText() == "Café 🐇\nretry later")
+        }
+        try #require(session.process.sendCount == 0)
     }
 }
