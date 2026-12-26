@@ -21,16 +21,32 @@ extension SharingRerun {
         try await typeTimeout(in: pane, writes: writes)
         let token = "(\(queued.excerpt.id):2)."
         let observation = "Earlier retry \(token)"
-        try await waitFor("a second reply distinguishing the supplied fact from run A") {
-            pane.string.contains("You supplied a 12s timeout.") && pane.string.contains(observation)
-                && pane.displayedRevision == pane.smokeSession.liveRevision
-        }
+        try await waitForConclusion(in: pane, observation: observation)
         try #require(writes.input.flatMap { $0 } == Array("timeout 12s\r".utf8))
         writes.begin(pane.smokeSession)
         try verifyReadings()
         try await checkEarlierRetry(in: pane, token: token, observation: observation)
         try verifyReadings()
         try #require(writes.input.isEmpty)
+    }
+
+    private func waitForConclusion(in pane: PrismTerminalView, observation: String) async throws {
+        // Codex can present the entire reply while still working, then move
+        // it when the footer settles. Select once at the completed location.
+        var previous: NSRange?
+        try await waitFor("the completed second reply at a stable location") {
+            guard pane.sessionStatuses.contains(where: { $0.state == .done }),
+                pane.string.contains("You supplied a 12s timeout."),
+                pane.string.contains("The cause is still unclear."),
+                pane.displayedRevision == pane.smokeSession.liveRevision
+            else {
+                previous = nil
+                return false
+            }
+            let range = (pane.string as NSString).range(of: observation, options: .backwards)
+            defer { previous = range }
+            return range.location != NSNotFound && range == previous
+        }
     }
 
     private func typeTimeout(in pane: PrismTerminalView, writes: AgentSmokeWrites) async throws {
@@ -66,6 +82,7 @@ extension SharingRerun {
         await drainTerminalCallbacks()
         _ = try visibleText("You supplied a 12s timeout.", in: pane)
         _ = try visibleText(observation, in: pane)
+        _ = try visibleText("The cause is still unclear.", in: pane)
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
         try #require(window.firstResponder === pane)
     }

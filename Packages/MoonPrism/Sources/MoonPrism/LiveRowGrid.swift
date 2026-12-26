@@ -15,6 +15,16 @@ struct LiveRowGrid: Sendable {
     var joined: Bool { origin == .wrapped }
     var cells = [LiveCell]()
 
+    // Swift String equality can fold different UTF-8 spellings. Shared
+    // immutable cells give a stricter, sufficient comparison. Neither
+    // address escapes the two overlapping reads.
+    func sharesLayout(with other: Self) -> Bool {
+        guard joined == other.joined, cells.count == other.cells.count else { return false }
+        return cells.withUnsafeBufferPointer { current in
+            other.cells.withUnsafeBufferPointer { current.baseAddress == $0.baseAddress }
+        }
+    }
+
     mutating func detach() {
         if joined { origin = cells.isEmpty ? .independent : .detached }
     }

@@ -220,6 +220,7 @@ extension AppFixture {
         defer { delegate.windowSelection = selection }
         let button = try #require(window.titlebar.ask)
         try #require(!button.isHidden && button.title == label)
-        try #require(button.accessibilityPerformPress())
+        let pressed = button.accessibilityPerformPress()
+        try #require(pressed, "The visible \(label) control rejected its first press.")
     }
 }

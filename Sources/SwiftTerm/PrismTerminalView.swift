@@ -26,7 +26,7 @@ final class PrismTerminalView: NSTextView {
     private(set) var restoringSelection = false
     private(set) var displayedRevision: UInt64?
     weak var selectedReferenceWatch: PrismSelectedReference?
-    private(set) var referenceWraps = IndexSet()
+    private(set) var referenceBreaks: [Int]?
     var clipboard = NSPasteboard.general
 
     let composition = PrismViewComposition(frame: .zero)
@@ -134,9 +134,8 @@ final class PrismTerminalView: NSTextView {
     }
 
     private func refresh() {
-        referenceWraps.removeAll()
-        let next = paint.text(
-            lines, joins: copyActivity == nil ? [] : joins, wraps: &referenceWraps)
+        referenceBreaks = copyActivity == nil ? nil : []
+        let next = paint.text(lines, breaks: &referenceBreaks)
         let selected = selectedRanges
         let sameText = displaysSameText(as: next)
         selectionDrag = selectionDrag.invalidated(if: !sameText)

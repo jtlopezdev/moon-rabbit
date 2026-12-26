@@ -78,6 +78,17 @@ public struct LiveSession: Sendable {
 
     public var viewportJoins: [Bool] { terminal.page.viewportJoins(back: offset) }
 
+    /// Compare the cells backing whole physical rows in two presentations.
+    /// False also covers an independent rendering of the same text. This
+    /// checks the current layout, not a continuous path of original writes.
+    public func sharesViewportRows(_ range: Range<Int>, with earlier: Self) -> Bool {
+        guard size == earlier.size, alternate == earlier.alternate,
+            !range.isEmpty, range.lowerBound >= 0, range.upperBound <= rows
+        else { return false }
+        return terminal.page.sharesRows(
+            range, back: offset, with: earlier.terminal.page, previousBack: earlier.offset)
+    }
+
     /// Includes deleted predecessors, hidden columns and offscreen continuations.
     public var viewportClips: [LiveRowClip] { terminal.page.viewportClips(back: offset) }
 
