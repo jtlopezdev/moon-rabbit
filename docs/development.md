@@ -71,7 +71,7 @@ Direct insertion requires a focused pane at the live viewport, a foreground proc
 
 #### Inspect the commands in a Codex reply
 
-In an unsplit tab, use **Window → Pair with Codex…** to open a new Codex pane. Moon Rabbit looks for `codex` in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in that order. The [live trial](shared-context-verification.md#resolve-the-two-command-quotes-and-keep-the-input-separate) used version 0.179.0.
+In an unsplit tab, use **Window → Pair with Codex…** to open a new Codex pane. Moon Rabbit looks for `codex` in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in that order. The [live Release trial](shared-context-verification.md#follow-both-commands-in-the-foreground) used version 0.179.0.
 
 Read the folder and permissions on the sheet. The new TUI uses a private local server and your Codex account. It starts in read-only mode. Review and submission check turn identifiers. **Check** can read a whole candidate turn, including other messages and tool output, before confirming a match. A checked paste can be at most 16 KiB with framing. The pairing keeps up to 16 receipts and reads up to 128 KiB of item pages per requested turn. **Disconnect Drafts** ends access. The client keeps running until you close it. Pairing an existing pane for ordinary pastes never enables these reads.
 
