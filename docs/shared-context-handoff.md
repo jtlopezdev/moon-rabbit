@@ -16,11 +16,11 @@ Read the [product thesis](shared-evidence.md) and [independent failure cases](sh
 
 - [x] **One passage.** `1647d22` rejects separated ranges in Ask and Share. Preserve native multi-range Copy. A kept block with unknown gaps cannot become a numbered passage.
 - [x] **Clipped alternate pages (MP-10).** `7c3f216` applies the visible row correction in Moon Prism. After hiding a right-aligned status, Find Next and Previous both need `ID17` at location 10 through Keep and Ask. Widen again to recover the hidden text.
-- [ ] **Pending output (MP-08).** A new line accepted before Find selected `PASS` for `FAIL`. Validate scroll and present one observation. Check retries and useful successes during real output.
+- [x] **Pending output (MP-08A/B).** `47d85b8` and `974a1ee` validate and present one observation. [Release study](shared-context-verification.md#find-during-output) across 480 trials per version found 200 wrong rows before and zero after. All 120 single pending draws succeeded. The worker refused 100 continuous-output searches, including every 20,000-row periodic case. Treat that as a utility limit. Keep exact admission for any speedup.
 - [ ] **Baseline after integration.** `dbef8e6` includes #242 through #247. Recheck the real CLI wheel and independent delayed replies. Leave the old five-page scroll count historical.
 - [ ] **Ask from Keep.** After the selection checks, compare one selected passage with Copy from Keep in isolation. Preserve private neighbors, search position, next key and independent closure. Decline a design that adds a window or obscures omissions.
 
-**Watch one unresolved recording.** [One extra byte](shared-context-verification.md#stop-at-the-first-unexpected-byte) preceded the simulated Return on an earlier synthetic long paste. Keep `7c5a8fe`’s pre-Return assertion. Stop at any new mismatch and capture its first offset before continuing.
+**Watch two unresolved observations.** A separate legacy child once reported an empty line after a foreground job change. Keep `75d6023`’s before-and-after write counts. [One extra byte](shared-context-verification.md#stop-at-the-first-unexpected-byte) preceded the simulated Return on an earlier synthetic long paste. Keep `7c5a8fe`’s pre-Return assertion. Stop at any new mismatch and capture its first offset before continuing.
 
 ### Let the human challenge a result
 

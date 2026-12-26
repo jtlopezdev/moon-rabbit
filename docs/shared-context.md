@@ -10,6 +10,8 @@
 
 **The selection comes first.** Find, the visible highlight, accessibility, Copy, Keep and the Ask draft must agree about the chosen run. A citation can name the wrong passage perfectly. [Check the whole route](shared-context-handoff.md#trust-the-selection-first) after a resize, during output and with separate selections.
 
+**Find during output.** An explicit search owns one observation of the pane. Compare the session’s mutation counter under the intake lock before moving or selecting. Present the frame returned with that decision. On conflict start once more from the live value, then clear the old hit and explain the refusal. Keep only the selected viewport for navigation. Large or patterned searches run away from the main actor. A later selection, input, focus change or dismissal wins. The [timings and refusal counts](shared-context-verification.md#find-during-output) matter together.
+
 ## The default experience
 
 | Moment | Show | Leave alone |
