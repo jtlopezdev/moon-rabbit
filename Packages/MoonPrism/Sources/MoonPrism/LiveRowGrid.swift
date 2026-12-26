@@ -98,7 +98,7 @@ struct LiveRowGrid: Sendable {
     }
 
     func append(to output: inout String) {
-        append(cells[...], to: &output)
+        output += projected(cells[...])
     }
 
     func textRow(_ columns: Int) -> LiveTextRow {
@@ -110,19 +110,26 @@ struct LiveRowGrid: Sendable {
                 visible.removeLast()
             }
         }
-        var text = ""
-        append(visible, to: &text)
+        let text = projected(visible)
         return (text, columns - visible.count, joined, visible.first?.width == 2)
     }
 
-    private func append(_ prefix: ArraySlice<LiveCell>, to output: inout String) {
+    // Build one row at a time. A short log entry is usually one byte per
+    // cell. Keep each longer glyph's exact spelling and mask by cell width.
+    private func projected(_ prefix: ArraySlice<LiveCell>) -> String {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(prefix.count)
         for cell in prefix where cell.width != 0 {
             if cell.style.concealed {
-                output += cell.width == 2 ? "  " : " "
+                bytes.append(0x20)
+                if cell.width == 2 { bytes.append(0x20) }
+            } else if cell.text.utf8.count <= 1 {
+                bytes.append(cell.text.utf8.first ?? 0x20)
             } else {
-                output += cell.text.isEmpty ? " " : cell.text
+                bytes.append(contentsOf: cell.text.utf8)
             }
         }
+        return String(decoding: bytes, as: UTF8.self)
     }
 }
 

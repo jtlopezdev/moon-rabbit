@@ -7,6 +7,37 @@ import Testing
 /// Clipping can reveal unwritten cells before stored offscreen ink.
 /// Compare a fresh text projection with the screen the reader sees.
 struct LiveClippedTextTests {
+    @Test
+    func rowProjectionPreservesLiteralSpellingMasksAndGapsAcrossReads() throws {
+        let size = try #require(LiveSize(columns: 32, rows: 2))
+        let first = "ID 17 é e\u{301} 🐇"
+        let expected = [first + "       x ", "界 ✓"]
+        let input = first + "\u{1b}[3C\u{1b}[8mX界Y\u{1b}[0mx \r\n界 ✓\u{1b}[5n"
+        let bytes = Array(input.utf8)
+        var parent = LiveSession(size: size)
+        try #require(parent.start() == true)
+        for cut in 0...bytes.count {
+            let result = parent.replay([
+                .output(Array(bytes[..<cut])), .output(Array(bytes[cut...])),
+            ])
+            #expect(result.effects.flatMap { $0 } == [.reply(Array("\u{1b}[0n".utf8))])
+            try checkSpelling(result.state, expected)
+        }
+        #expect(parent.textRows().allSatisfy { $0.text.isEmpty })
+    }
+
+    private func checkSpelling(_ state: LiveSession, _ expected: [String]) throws {
+        let body = expected.joined(separator: "\n")
+        #expect(state.textRows().map { Array($0.text.utf8) } == expected.map { Array($0.utf8) })
+        #expect(state.export().utf8.elementsEqual((body + "\n").utf8))
+        guard case .retained(let reading) = state.captureViewport(byteLimit: body.utf8.count) else {
+            Issue.record("Expected the exact two visible lines")
+            return
+        }
+        #expect(reading.text.utf8.elementsEqual(body.utf8))
+        #expect(state.textRows()[1].startsWide)
+    }
+
     @Test(arguments: [
         ("A\tZ", "A"), ("A Z", "A "), ("\u{1b}[C界", ""), ("界Z", "界"),
         ("\u{1b}[8m界\u{1b}[mZ", "  "), ("A\u{1b}[8mB\u{1b}[mZ", "A "),
