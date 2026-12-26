@@ -1,10 +1,18 @@
 # Start here for shared context
 
-**Experimental Moon Rabbit · 26 December 2026** · [Decision record](shared-context.md) · [Verification log and renders](shared-context-verification.md) · [Competitor findings and reproducible checks](shared-context-research.md)
+**Moon Rabbit · 26 December 2026** · [Decision record](shared-context.md) · [Verification log and renders](shared-context-verification.md) · [Competitor findings and reproducible checks](shared-context-research.md)
+
+## Active milestone — One merge-ready Moon Rabbit
+
+James wants one application. Keep the normal Moon Rabbit identity, signing, settings, workspace and update path. Retire the separate Experimental product, flags, scheme and build commands. Keep Debug and Release, with all optimized sharing checks in Release. The coordinated migration is being prepared separately from `f9a769f`. Integrate it on `codex/shared-context-implementation`, align with current main and validate the unified candidate. Do not install over an existing copy, import experimental state, merge, tag or publish.
+
+**Merge blocker.** At `f9a769f` the full check stopped on three unexpected recipient writes. A focused repeat observed a single byte before pane choice and other failures after Insert but before Return. Identify the dispatch path on disposable PTYs, preserve the first failure and verify the next key. Keep review, manual Return, Last paste and clipboard assertions intact. Protect the user's live sessions during testing.
+
+Validate the launchable Release app in isolation with no CLI installed, recording off, and no access to existing conversations. Repeat opt-in Pair with Codex, the real rerun and one-row follow-up below, native input and accessibility checks, the CLI matrix and the full quality gate. Retain historical build names only where they identify earlier evidence.
 
 > Continue on `codex/shared-context-implementation`, descended from `codex/shared-context-prototype` at `e97befe`. Read [AGENTS.md](../AGENTS.md), the [decision record](shared-context.md) and the [verification log](shared-context-verification.md). Check `git status --short --branch` and recent commits before editing. Keep local work on the implementation branch. Use disposable jobs, private pasteboards and isolated loopback clients. Preserve live user sessions.
 
-## Active milestone — Check a Codex result and ask about one row
+## Acceptance scenario — Check a Codex result and ask about one row
 
 **James’s priority, December 26.** Build the smallest Experimental path from a reviewed Ask to the exact output of a command in the paired Codex session. Let the person select one row in that reading and ask about it. Start with [the rerun study](check-reruns.md), [its two inert fixtures](fixtures/check-reruns.json), [multiple commands](multiple-commands.md) and [the native replay](shared-context-verification.md#reopen-three-repeated-turns-in-a-paired-test-window). The replay used a test-only attachment. It did not deliver this milestone.
 
