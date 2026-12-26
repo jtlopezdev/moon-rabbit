@@ -61,14 +61,18 @@ struct SharingSplit {
             directory: home.path, environment: ["HOME": home.path, "ZDOTDIR": home.path])
     }
 
-    static func reader(in home: URL) -> ShellLaunchPlan {
+    static func reader(in home: URL, bulk: Bool = false) -> ShellLaunchPlan {
+        let consume =
+            bulk
+            ? "exec /bin/cat >&3"
+            : #"while IFS= read -r -k 1 byte; do printf '%s' "$byte" >&3; done"#
         let script = #"""
             /bin/stty raw -echo || exit 1
             exec 3>bytes
             printf '\033[?2004hinput-ready\r\n'
             while [ ! -f advance ]; do /bin/sleep 0.02; done
             printf 'new agent output\r\n'
-            while IFS= read -r -k 1 byte; do printf '%s' "$byte" >&3; done
+            \#(consume)
             """#
         return ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
