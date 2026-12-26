@@ -31,6 +31,7 @@ extension PrismTerminalView {
     override func resignFirstResponder() -> Bool {
         liveFind?.cancel()
         cancelSelectionDrag()
+        selectedReferenceWatch = nil
         linkPress = nil
         composition.cancel()
         return super.resignFirstResponder()
@@ -40,6 +41,7 @@ extension PrismTerminalView {
         if window !== newWindow {
             liveFind?.cancel()
             cancelSelectionDrag()
+            selectedReferenceWatch = nil
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -52,9 +54,16 @@ extension PrismTerminalView {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
     ) {
-        // During presentation, TextKit can replace the selection as it
-        // refreshes the document. Only an independent change retires Find.
-        if !restoringSelection && displayedRevision != nil { liveFind?.cancel() }
+        // TextKit can replace the selection during presentation. Only an
+        // independent change retires Find and any held reference to that span.
+        if !restoringSelection && displayedRevision != nil {
+            liveFind?.cancel()
+            if let watch = selectedReferenceWatch,
+                ranges.count != 1 || ranges.first?.rangeValue != watch.range
+            {
+                selectedReferenceWatch = nil
+            }
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
     }
 

@@ -52,12 +52,14 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let application, let view, application.readingSource?.session.view === view,
-            view.selectedRanges == ranges, evidence.isCurrent
+            view.selectedRanges == ranges
         else { return false }
         if item.action == #selector(reveal(_:)) {
+            // An established address can survive a spinner update. Capturing
+            // fresh evidence still requires the original presentation.
             return reference?.current(in: application) != nil
         }
-        return true
+        return evidence.isCurrent
     }
 
     @objc private func ask(_ sender: NSMenuItem) {
