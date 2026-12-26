@@ -38,6 +38,8 @@ A timer elsewhere can repaint while someone aims at Show. Keep one resolved sele
 
 In a paired pane, show a compact check in the existing reading. Put the highlighted lines first. For two short lines, 104 points left 20 rows for the reply at the initial size. Keep **Lines 1–2** and **Prompt** on the same row, with **Showing lines 1–2** and **Exact prompt** available to assistive technology. **Done** or Escape returns to the previously focused live pane and restores the prior draft if still open. This includes inspecting the prompt and ⌘-clicking a citation in the opposite pane. **Edit Draft** deliberately chooses the cited draft instead. Following a citation sends no input and creates no reading. A new selection and Ask is the same gesture for a missing fact.
 
+Choose the side of the compact check from the explicit citation's position in the paired terminal. When the bar is collapsed and the token is high, [place the proof below the reply](shared-context-verification.md#keep-the-claim-and-proof-in-view). Clip the native view to whole rows while preserving the live grid. Restore the full view before the terminal takes focus. For lower citations keep the panel above the reply. Never search the answer for a claim, move live scrollback or freeze the job. If the saved range is taller than the reading, reveal its start and leave the selection intact for scrolling.
+
 ### What the simpler layout keeps
 
 - Put the count beside the excerpt. Show **2 lines** while preserving **2 selected lines** for assistive technology. In a split, the selection menu holds Copy Reference, source, Find, wrap and close. This leaves room for the question and one primary action. In a standalone reading the toolbar remains available.
