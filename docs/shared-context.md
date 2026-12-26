@@ -57,7 +57,7 @@ In a paired pane, show a compact check in the existing reading. Put the highligh
 
 Choose the side of the compact check from the explicit citation's position in the paired terminal. When the bar is collapsed and the token is high, [place the proof below the reply](shared-context-verification.md#keep-the-claim-and-proof-in-view). Clip the native view to whole rows while preserving the live grid. Restore the full view before the terminal takes focus. For lower citations keep the panel above the reply. Never search the answer for a claim, move live scrollback or freeze the job. If the saved range is taller than the reading, reveal its start and leave the selection intact for scrolling.
 
-If the citation fits but the explanation wraps onto the next line, [use the remaining space for a whole paragraph](shared-context-verification.md#a-short-citation-can-leave-out-the-decisive-line). Keep the selection exact. Neighboring lines were already in the frozen reading and remain unhighlighted.
+If the citation fits but the explanation wraps onto the next line, [use the remaining space for a whole paragraph](shared-context-verification.md#a-short-citation-can-leave-out-the-decisive-line). A [traceback can need two lines above the failure](shared-context-verification.md#keep-the-assertion-above-a-failure). Fit up to two neighbors, stopping at an empty line. Keep the selection exact. Neighboring lines were already in the frozen reading and remain unhighlighted.
 
 ### What the simpler layout keeps
 
