@@ -33,9 +33,12 @@ struct SharingSplit {
         controller = try #require(fixture.app.delegate.controllers.first)
         window = try #require(controller.terminalWindow)
         human = try #require(controller.activePane.session as? PrismSession)
-        controller.split(direction, plan: job, make: startupSession)
+        controller.split(direction, plan: job) { frame in
+            startupSession(frame, copyActivity: fixture.activity)
+        }
         recipient = try #require(controller.focusedCommandSession as? PrismSession)
         try #require(recipient !== human)
+        try #require(recipient.terminal.clipboard === fixture.board)
     }
 
     static func shell(in home: URL) throws -> ShellLaunchPlan {

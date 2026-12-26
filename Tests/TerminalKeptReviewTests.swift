@@ -9,8 +9,8 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test
-    func challengeOneKeptAssertionWithoutSharingThePassingRerun() async throws {
+    @Test(arguments: [false, true])
+    func challengeOneKeptAssertionWithoutSharingThePassingRerun(copy: Bool) async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
@@ -26,13 +26,48 @@ extension TerminalWindowTests {
         let kept = try await keepAssertion(failure, in: split)
         defer { kept.close() }
         let pending = try prepareRerun(in: split)
-        let narrowed = try split.askFromKeep(kept, shortcut: true)
-        try await checkNewQuestion(narrowed, line: failure, in: split, bytes: bytes)
-        try await submitUpload(narrowed, in: split, bytes: &bytes)
-        try checkReceipts(original, pending: pending, narrowed: narrowed, in: split)
+        if copy {
+            try await quote(kept, line: failure, in: split, bytes: &bytes)
+        } else {
+            let narrowed = try split.askFromKeep(kept, shortcut: true)
+            try await checkNewQuestion(narrowed, line: failure, in: split, bytes: bytes)
+            try await submitUpload(narrowed, in: split, bytes: &bytes)
+            try checkReceipts(original, narrowed: narrowed, in: split)
+        }
+        try await verifyChallenge(kept, line: failure, pending: pending, in: split, bytes: bytes)
+    }
+
+    private func verifyChallenge(
+        _ kept: TerminalReadingWindow, line: String, pending: TerminalSelectionSharing,
+        in split: SharingSplit, bytes: Data
+    ) async throws {
         try await verifyPastedBytes(bytes, at: split.bytes)
-        #expect(kept.reading.searchField.stringValue == failure)
+        #expect(kept.reading.searchField.stringValue == line)
         #expect(try Data(contentsOf: split.input) == Data((SharingSplit.command + "z").utf8))
+        #expect(pending.lastQueued == nil && pending.question.stringValue == "Did it recover?")
+    }
+
+    private func quote(
+        _ kept: TerminalReadingWindow, line: String, in split: SharingSplit, bytes: inout Data
+    ) async throws {
+        let text = kept.reading.textView
+        let receiver = split.recipient.terminal
+        let board = split.fixture.board
+        try #require(kept.firstResponder === text && receiver.clipboard === board)
+        text.copy(nil)
+        try #require(board.string(forType: .string) == line)
+        try #require(split.recipient.process.sendCount == 2)
+        split.keyForCommands(split.window)
+        try #require(split.window.makeFirstResponder(receiver))
+        receiver.paste(nil)
+        bytes.append(contentsOf: "\u{1b}[200~\(line)\u{1b}[201~".utf8)
+        try await verifyReviewedPaste(bytes, in: split, writes: 3)
+        let readers = split.fixture.app.delegate.readers
+        try #require(readers.drafts.count == 2 && readers.windows == [kept])
+        let human = split.human.terminal
+        try #require(split.window.makeFirstResponder(human))
+        try split.fixture.app.type("z", keyCode: UInt16(kVK_ANSI_Z), in: human)
+        try await verifyPastedBytes(Data((SharingSplit.command + "z").utf8), at: split.input)
     }
 
     private func openQuestion(_ question: String, in split: SharingSplit) throws
@@ -103,7 +138,7 @@ extension TerminalWindowTests {
     }
 
     private func checkReceipts(
-        _ first: TerminalSelectionSharing, pending: TerminalSelectionSharing,
+        _ first: TerminalSelectionSharing,
         narrowed: TerminalSelectionSharing, in split: SharingSplit
     ) throws {
         try split.control("Last paste").performClick(nil)
@@ -120,7 +155,6 @@ extension TerminalWindowTests {
         #expect(first.excerpt.id != narrowed.excerpt.id)
         #expect(first.lastQueued?.prompt == first.prompt)
         #expect(narrowed.lastQueued?.prompt == narrowed.prompt)
-        #expect(pending.lastQueued == nil && pending.question.stringValue == "Did it recover?")
         #expect(split.recipient.process.sendCount == 4)
         #expect(split.fixture.board.changeCount == split.changes)
     }
