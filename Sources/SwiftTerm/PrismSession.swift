@@ -241,3 +241,4 @@ struct PrismState {
 
 typealias PrismEffect = LiveEffect
 typealias PrismReport = LiveReport
+typealias PrismFindPage = LiveSession

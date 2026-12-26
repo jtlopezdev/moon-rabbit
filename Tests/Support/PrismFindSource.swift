@@ -17,7 +17,7 @@ extension PrismTerminalView {
         findSource = {
             let sampled = document()
             return PrismFindSource(
-                cells: 80,
+                cells: 80, page: nil,
                 document: { sampled },
                 commit: { lines, _ in
                     #expect(lines == 0)
@@ -42,7 +42,9 @@ final class FindInterruption {
         defer { view.findSource = sample }
         view.findSource = {
             guard let source = sample() else { return nil }
-            return PrismFindSource(cells: source.cells, document: source.document) {
+            return PrismFindSource(
+                cells: source.cells, page: source.page, document: source.document
+            ) {
                 [self] scroll, retrying in
                 before(retrying)
                 guard let decision = source.commit(scroll, retrying) else { return nil }

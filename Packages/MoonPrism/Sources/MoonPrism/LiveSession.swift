@@ -95,6 +95,31 @@ public struct LiveSession: Sendable {
     /// Sample the active page including history, excluding hidden columns.
     public func textRows() -> [LiveTextRow] { terminal.page.textRows() }
 
+    /// Return the earlier physical row range that still forms a prefix of
+    /// this history, ending just before the earlier row at `end`. Require
+    /// hard line boundaries at both ends. On nil, sample the text again.
+    /// This checks spelling and layout, not the survival of original writes.
+    public func retainedLinePrefix(of earlier: Self, endingBefore end: Int) -> Range<Int>? {
+        guard !alternate, !earlier.alternate, size == earlier.size,
+            end > 0, end < earlier.historyCount
+        else { return nil }
+        let old = earlier.terminal.page
+        let page = terminal.page
+        // Scrolling only suggests an alignment. Check every row there, even
+        // if the two pages have identical dimensions and scroll counters.
+        let departures = page.scrollCount &- old.scrollCount
+        guard departures < historyCount else { return nil }
+        let start = earlier.historyCount - (historyCount - Int(departures))
+        guard start >= 0, start < end else { return nil }
+        let range = start..<end
+        guard !old.retained[start].joined, !old.retained[end].joined,
+            !page.retained[range.count].joined,
+            page.retained.prefix(range.count).elementsEqual(
+                old.retained[range], by: { $0.sharesLayout(with: $1) })
+        else { return nil }
+        return range
+    }
+
     public func captureViewport(byteLimit: Int) -> ReadingCapture {
         guard phase != .closed else { return .unavailable }
         return terminal.page.captureViewport(back: offset, byteLimit: byteLimit)

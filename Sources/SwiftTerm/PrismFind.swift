@@ -115,24 +115,26 @@ final class PrismFind {
             text: bar.searchText, settings: bar.settings, forward: forward, previous: after)
         position = nil
         guard !request.text.isEmpty else { return clear(in: view, feedback: .clear) }
-        search(request, in: view, retrying: false)
+        search(request, in: view)
     }
 }
 
 extension PrismFind {
-    private func search(_ request: PrismFindRequest, in view: PrismTerminalView, retrying: Bool) {
+    private func search(_ request: PrismFindRequest, in view: PrismTerminalView) {
         guard let source = view.findSource() else { return worker.cancel() }
         let background = TerminalFindAdmission.useWorker(
             cells: source.cells, length: request.text.utf16.count, regex: request.settings.regex)
-        let work = { @Sendable in request.search(in: source.document()) }
+        let work = { @Sendable in request.search(in: source) }
         let owner = PrismFindOwner(view)
         let finish = { @MainActor [weak self, weak view] (result: PrismFindResult) in
             guard let self, let view, owner.permits(view), self.current(request) else {
                 self?.worker.cancel()
                 return
             }
-            let decision = source.commit(result.scroll, retrying)
-            if decision == .retry { return self.search(request, in: view, retrying: true) }
+            let decision = source.commit(result.scroll, request.retrying)
+            if decision == .retry {
+                return self.search(request.retry(after: result, from: source), in: view)
+            }
             self.finish(result, decision: decision, in: view)
         }
         if background {

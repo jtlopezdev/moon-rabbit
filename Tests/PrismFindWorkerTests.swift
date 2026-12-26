@@ -30,6 +30,7 @@ extension TerminalWindowTests {
         #expect(gate.decisions.isEmpty)
         try await gate.resume(view)
         #expect(gate.decisions == [.retry, .apply])
+        #expect(gate.samples.count == 2 && gate.projections == 1)
         #expect(view.selectedPlainText == "FAIL" && view.string.hasPrefix("FAIL one"))
         try await study.checkReplies(0)
     }

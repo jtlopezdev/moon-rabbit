@@ -44,6 +44,7 @@ final class FindGate {
             let token = record(view.selectedRange())
             return PrismFindSource(
                 cells: 1_000_000,
+                page: source.page,
                 document: { [gate] in
                     gate.pauseFirst()
                     return source.document()

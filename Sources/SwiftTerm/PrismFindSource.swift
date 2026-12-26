@@ -7,6 +7,7 @@ import Foundation
 /// sampled value. Committing can refuse or abandon a retired session.
 struct PrismFindSource: Sendable {
     let cells: Int
+    let page: PrismFindPage?
     let document: @Sendable () -> PrismFindDocument
     let commit: @MainActor (_ scroll: Int, _ retrying: Bool) -> TerminalFindAdmission?
 }
@@ -16,6 +17,47 @@ struct PrismFindRequest: Sendable {
     let settings: TerminalFindOptions
     let forward: Bool
     let previous: PrismFindPosition?
+
+    private enum Retry: Sendable {
+        case rescan
+        // Keep the previous session out of the common request value.
+        indirect case verify(PrismFindPage, PrismFindPosition)
+    }
+
+    private var retry: Retry?
+    var retrying: Bool { retry != nil }
+
+    init(text: String, settings: TerminalFindOptions, forward: Bool, previous: PrismFindPosition?) {
+        self.text = text
+        self.settings = settings
+        self.forward = forward
+        self.previous = previous
+    }
+
+    /// Only the first forward literal is independent of the new suffix.
+    /// Evicting complete lines ahead of it cannot add an earlier match.
+    func retry(after result: PrismFindResult, from source: PrismFindSource) -> Self {
+        var next = self
+        if forward, previous == nil, !settings.regex, !settings.wholeWord,
+            !text.utf8.contains(UInt8(ascii: "\n")), let page = source.page,
+            case .found(let match) = result,
+            match.hit.scroll > 0
+        {
+            next.retry = .verify(page, match)
+        } else {
+            next.retry = .rescan
+        }
+        return next
+    }
+
+    func search(in source: PrismFindSource) -> PrismFindResult {
+        if case .verify(let page, let position) = retry, let current = source.page,
+            let match = position.relocated(from: page, to: current)
+        {
+            return .found(match)
+        }
+        return search(in: source.document())
+    }
 
     func search(in document: PrismFindDocument) -> PrismFindResult {
         let after = previous?.occurrence(in: document, text: text, settings: settings)
@@ -42,7 +84,7 @@ enum PrismFindResult: Sendable {
 /// Retain only the selected viewport. The same physical range can refer to
 /// a different occurrence after a wrap, repaint, resize or alternate page.
 struct PrismFindPosition: Sendable {
-    let hit: PrismFindDocument.Hit
+    private(set) var hit: PrismFindDocument.Hit
     private let text: String
     private let settings: TerminalFindOptions
     private let alternate: Bool
@@ -57,6 +99,21 @@ struct PrismFindPosition: Sendable {
         self.settings = settings
         alternate = document.alternate
         rows = Array(document.viewport(scroll: hit.scroll))
+    }
+
+    // A hit in older history starts at the top of its destination viewport.
+    // Reuse its local offsets only if the entire viewport and the surviving
+    // search prefix are still present, including their line boundaries.
+    fileprivate func relocated(from old: PrismFindPage, to next: PrismFindPage) -> Self? {
+        let top = old.historyCount - old.scrolledBack - hit.scroll
+        guard let kept = next.retainedLinePrefix(of: old, endingBefore: top + old.rows),
+            kept.lowerBound <= top
+        else { return nil }
+        let scroll = next.historyCount - next.scrolledBack - (top - kept.lowerBound)
+        guard scroll > 0 else { return nil }
+        var copy = self
+        copy.hit = .init(scroll: scroll, selection: hit.selection, occurrence: hit.occurrence)
+        return copy
     }
 
     func occurrence(in document: PrismFindDocument, text: String, settings: TerminalFindOptions)
@@ -81,6 +138,7 @@ extension PrismSession {
         let (page, sampled) = sampleForFind()
         return PrismFindSource(
             cells: (page.historyCount + page.rows) * page.columns,
+            page: page,
             document: {
                 PrismFindDocument(
                     rows: page.textRows(), first: page.historyCount - page.scrolledBack,
