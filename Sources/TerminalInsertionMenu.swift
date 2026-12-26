@@ -5,6 +5,10 @@ import AppKit
 
 @MainActor
 protocol TerminalSharedInsertion: TerminalSession {
+    /// A non-shell foreground generation, independent of individual keystrokes.
+    func watchDraftJob() -> (@MainActor () -> Bool)?
+    func draftIssue(for text: String) -> DraftInsertionIssue?
+
     /// Bind the menu action to the current recipient. Only an explicit user
     /// action may invoke the returned function. Success means input was admitted.
     func prepareSharedInsertion() -> (@MainActor (String) -> Bool)?
@@ -16,12 +20,14 @@ private final class SharedInsertion {
     weak var reader: TerminalReading?
     weak var destination: (any TerminalSession)?
     let insert: @MainActor (String) -> Bool
+    let draft: SharedDraft
 
     init(
-        reader: TerminalReading, destination: any TerminalSession,
+        reader: TerminalReading, draft: SharedDraft, destination: any TerminalSession,
         insert: @escaping @MainActor (String) -> Bool
     ) {
         self.reader = reader
+        self.draft = draft
         self.destination = destination
         self.insert = insert
     }
@@ -45,14 +51,23 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
             menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
             return
         }
-        for reader in shares {
+        addShares(to: menu, destination: destination, insert: insert)
+    }
+
+    private func addShares(
+        to menu: NSMenu, destination: any TerminalSharedInsertion,
+        insert: @escaping @MainActor (String) -> Bool
+    ) {
+        for reader in readers.drafts.reversed() {
             guard let sharing = reader.sharing else { continue }
+            sharing.invalidateInsertion()
             let item = menu.addItem(
                 withTitle: sharing.menuLabel, action: #selector(insertSharedSelection(_:)),
                 keyEquivalent: "")
             item.target = self
+            sharing.insertionItem = item
             item.representedObject = SharedInsertion(
-                reader: reader, destination: destination, insert: insert)
+                reader: reader, draft: sharing.snapshot, destination: destination, insert: insert)
         }
     }
 
@@ -60,16 +75,17 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         guard let request = item.representedObject as? SharedInsertion,
             let current = readingSource?.session, current === request.destination
         else { return false }
-        return readers.drafts.contains { $0 === request.reader }
+        return request.reader?.owner === readers
+            && request.reader?.sharing?.matches(request.draft) == true
     }
 
     @objc func insertSharedSelection(_ sender: NSMenuItem) {
         guard let source = readingSource,
             let request = sender.representedObject as? SharedInsertion,
             source.session === request.destination, let reader = request.reader,
-            readers.drafts.contains(where: { $0 === reader }), let sharing = reader.sharing
+            reader.owner === readers, let sharing = reader.sharing, sharing.matches(request.draft)
         else { return }
-        guard request.insert(sharing.prompt) else {
+        guard request.insert(request.draft.prompt) else {
             return explainSharingFailure(
                 "Couldn’t Insert Shared Selection",
                 "Check the agent pane and retry when input is idle. For large excerpts, use Copy for Agent.",

@@ -25,7 +25,7 @@ final class PrismSession: TerminalSession {
     lazy var links = PrismLinks(session: self)
     private var login: TerminalLoginShell?
     private(set) lazy var process = LocalProcess(delegate: self)
-    private nonisolated let output = PrismOutput()
+    nonisolated let output = PrismOutput()
     lazy var writer = PrismWriter(process: process) { [weak self] in
         if self?.isRunning == true { NSSound.beep() }
     }
@@ -135,9 +135,8 @@ extension PrismSession {
     }
 
     func resize(columns: Int, rows: Int) {
-        guard let size = LiveSize(columns: columns, rows: rows), size != machine.size else {
-            return
-        }
+        let size = LiveSize(columns: columns, rows: rows)
+        guard let size, size != machine.size else { return }
         let child = isRunning ? process : nil
         let changed = live.withLock { state in
             var request = size.window
@@ -216,8 +215,9 @@ private struct PrismState {
     var revision: UInt64 = 0
 
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
-        let bytes = input.encoded(application: machine.applicationCursor)
         if let bracketed, bracketed != machine.bracketedPaste { return false }
+        guard !idleOnly || machine.scrolledBack == 0 else { return false }
+        let bytes = input.encoded(application: machine.applicationCursor)
         guard machine.phase == .running, let writer else { return false }
         guard writer.admit(bytes, idleOnly: idleOnly) else { return false }
         _ = machine.input(bytes)

@@ -9,6 +9,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     typealias Style = SharedSelectionStyle
     let excerpt: SharedExcerpt
     weak var reader: TerminalReading?
+    weak var insertionItem: NSMenuItem?
     let choices = NSPopUpButton()
     let hint = NSTextField(
         wrappingLabelWithString:
@@ -32,7 +33,22 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         configureQuestion()
     }
 
-    var prompt: String { excerpt.prompt(question: question.stringValue) }
+    private var revision: UInt64 = 0
+    var snapshot: SharedDraft {
+        SharedDraft(excerpt: excerpt, question: question.stringValue, revision: revision)
+    }
+    var isComposing: Bool { (question.currentEditor() as? NSTextView)?.hasMarkedText() == true }
+    var prompt: String { snapshot.prompt }
+    func matches(_ draft: SharedDraft) -> Bool {
+        !isComposing && draft.matches(question: question.stringValue, revision: revision)
+    }
+
+    func invalidateInsertion() {
+        insertionItem?.representedObject = nil
+        insertionItem?.title = "Review the draft again"
+        insertionItem?.isEnabled = false
+        insertionItem = nil
+    }
     var menuLabel: String { excerpt.menuLabel(question: question.stringValue) }
     var label: String {
         let lines = excerpt.lineCount == 1 ? "1 line" : "\(excerpt.lineCount) lines"
@@ -63,7 +79,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     @objc func copyForAgent() {
-        guard let reader else { return }
+        guard let reader, !isComposing else { return }
         let copied = copyText(prompt)
         if copied { markAction("Copied") }
         reader.reportSharingStatus(copied ? "Prompt copied" : "Copy failed. Check the clipboard.")
@@ -99,6 +115,8 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        invalidateInsertion()
+        revision &+= 1
         stage.stringValue = "Preview"
         stage.textColor = Style.muted
         reader?.reportSharingStatus("")

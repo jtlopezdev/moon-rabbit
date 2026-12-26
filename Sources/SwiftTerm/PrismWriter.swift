@@ -48,6 +48,8 @@ final class PrismWriter: Sendable {
     private let submit: Submit
     private let state = Mutex(State())
 
+    var isIdle: Bool { state.withLock { !$0.closed && $0.isIdle } }
+
     convenience init(process: LocalProcess, failed: @escaping @MainActor @Sendable () -> Void) {
         let send = process.makeSessionWriter()
         self.init(
