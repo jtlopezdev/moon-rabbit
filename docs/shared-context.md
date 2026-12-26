@@ -10,6 +10,8 @@
 
 **The selection comes first.** Find, the visible highlight, accessibility, Copy, Keep and the Ask draft must agree about the chosen run. A citation can name the wrong passage perfectly. [Check the whole route](shared-context-handoff.md#trust-the-selection-first) after a resize, during output and with separate selections.
 
+**Read what Prism saved.** AppKit draws Unicode line and paragraph separators in a single cell so they cannot move the following cells onto another terminal row. Preserve the [original characters](shared-context-verification.md#keep-the-character-behind-the-painted-cell) in selections. A real `�` remains distinct. Concealed cells stay masked. Only LF starts another numbered line in the prompt.
+
 **Find during output.** An explicit search owns one observation of the pane. Compare the session’s mutation counter under the intake lock before moving or selecting. Present the frame returned with that decision. On conflict start once more from the live value, then clear the old hit and explain the refusal. Keep only the selected viewport for navigation. Large or patterned searches run away from the main actor. A later selection, input, focus change or dismissal wins. Judge [search speed and refusal counts together](shared-context-verification.md#find-the-right-row-before-another-redraw). Shorten the row projection and poll for cancellation during long misses. Keep the same validation even when rapid output precludes a safe result.
 
 ## The default experience
