@@ -12,7 +12,7 @@ struct SharedReferenceClickTests {
 
     @Test
     func aSingleAddressUsesTheExistingResolver() {
-        for word in [first, first + ":1", "(\(first):2).", "[\(first):1–2]"] {
+        for word in [first, first + ":1", "(\(first):2).", "(\(first):17),", "[\(first):1–2]"] {
             #expect(Click.neighbor(for: word) == nil)
             #expect(Click.target(word, beside: nil) == .single(word))
             #expect(Click.single(word).id == first)

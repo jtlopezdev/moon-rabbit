@@ -23,7 +23,9 @@ enum SharedReferenceClick: Equatable {
     }
 
     static func neighbor(for word: String) -> Neighbor? {
-        if word.hasPrefix("(MR") && word.hasSuffix(",") { return .next }
+        if word.hasPrefix("(MR") && word.hasSuffix(",") && !word.hasSuffix("),") {
+            return .next
+        }
         if word.hasPrefix("MR") && (word.hasSuffix(")") || word.hasSuffix(").")) {
             return .previous
         }
