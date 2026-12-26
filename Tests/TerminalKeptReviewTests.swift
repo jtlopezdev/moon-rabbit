@@ -120,9 +120,9 @@ extension TerminalWindowTests {
         _ draft: TerminalSelectionSharing, line: String, in split: SharingSplit, bytes: Data
     ) async throws {
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        editor.insertText("Does this prove a bug?", replacementRange: editor.selectedRange())
-        try #require(draft.excerpt.text == line && draft.excerpt.lineCount == 1)
-        #expect(!draft.prompt.contains("R18") && !draft.prompt.contains("private"))
+        let question = "Does this prove a bug?"
+        editor.insertText(question, replacementRange: editor.selectedRange())
+        try requireKeptPrompt(draft, line: line, question: question)
         #expect(draft.choices.title == "Draft 3 of 3")
         split.window.setCustomTabTitle("Release checks")
         try captureReview(split.window, name: "kept-question")

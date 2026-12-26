@@ -33,10 +33,7 @@ extension TerminalWindowTests {
         _ draft: TerminalSelectionSharing, in split: SharingSplit, line: String
     ) throws {
         try split.checkUndisclosed()
-        #expect(draft.excerpt.text.utf8.elementsEqual(line.utf8))
-        #expect(draft.excerpt.lineCount == 1)
-        #expect(draft.prompt.contains(line))
-        #expect(!draft.prompt.contains("private") && !draft.prompt.contains("R18"))
+        try requireKeptPrompt(draft, line: line)
         #expect(split.human.terminal.selectedPlainText == "R18 PASS")
         #expect(split.controller.draftPairing?.recipient == nil)
         #expect(try split.control("Copy for Agent").isEnabled)
