@@ -102,6 +102,7 @@ extension TerminalWindowTests {
         split.window.appearance = NSAppearance(named: appearance)
         root.layoutSubtreeIfNeeded()
         root.displayIfNeeded()
+        try checkDisclosureScope(in: split, root: root)
         for title in [
             "Review Draft", "Copy for Agent", "Right pane", "3 lines", "Show Terminal",
         ] {
@@ -116,6 +117,21 @@ extension TerminalWindowTests {
         try #require(collapse.imagePosition != .imageOnly)
         try #require(collapse.visibleRect.width >= collapse.intrinsicContentSize.width)
         try checkSharedInk(collapse.convert(collapse.bounds, to: root), in: root)
+    }
+
+    private func checkDisclosureScope(in split: SharingSplit, root: NSView) throws {
+        let hint = try #require(split.window.sharingSidebar?.current?.sharing?.privacy)
+        let summary = "This draft uses your question and selected output."
+        try #require(!hint.isHiddenOrHasHiddenAncestor && hint.stringValue == summary)
+        try #require(hint.accessibilityValue() == summary)
+        let help = try #require(hint.accessibilityHelp())
+        try #require(hint.toolTip == help)
+        try #require(help.contains("instructions, a reference and line numbers"))
+        try #require(help.contains("CLI keeps its own history, tools and permissions"))
+        try #require(hint.frame.width >= hint.intrinsicContentSize.width)
+        let frame = hint.convert(hint.bounds, to: root)
+        try #require(root.bounds.contains(frame))
+        try checkSharedInk(frame, in: root)
     }
 
     private func checkCompactControls(_ split: SharingSplit, draft: TerminalSelectionSharing)

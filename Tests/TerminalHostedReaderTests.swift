@@ -35,7 +35,7 @@ extension TerminalHostedAccessibilityTests {
         let document = try host.textArea("Shared selection")
         try #require(try document.isFocused)
         let field = host.byRole(.textField, name: "Question for agent")
-        let hint = try host.staticText("Only selected terminal text is included.")
+        let hint = try host.staticText("This draft uses your question and selected output.")
         #expect(try hint.textLayout.fitsWithoutClipping)
         #expect(try !hint.overlaps(field.exactlyOne()))
         #expect(try !hint.overlaps(host.button("Show in Terminal")))

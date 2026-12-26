@@ -23,7 +23,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     let search = NSStackView()
     let disclosure = SharedPromptPreview()
     let actions = SharedDraftActions()
-    let privacy = Style.label("Only selected terminal text is included.")
+    let privacy = Style.label("This draft uses your question and selected output.")
     private let showSource: () -> Bool
     private let copyText: (String) -> Bool
 
@@ -33,6 +33,11 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         self.showSource = showSource
         copyText = copy
         super.init()
+        let help =
+            "Moon Rabbit adds instructions, a reference and line numbers. "
+            + "The receiving CLI keeps its own history, tools and permissions."
+        privacy.toolTip = help
+        privacy.setAccessibilityHelp(help)
         configureQuestion()
     }
 

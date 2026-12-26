@@ -112,3 +112,57 @@ extension TerminalWindowTests {
         #expect(split.recipient.process.sendCount == 1)
     }
 }
+
+extension TerminalWindowTests {
+    @Test
+    func aWrappedQuestionLeavesBothNumberedLinesVisibleInLastPaste() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = SelectionFixture(plan: try uploadShell(in: home))
+        defer { fixture.close() }
+        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
+        let draft = try await beginUploads(in: split)
+        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText(
+            "How long did the client actually wait before retrying?",
+            replacementRange: editor.selectedRange())
+        let prompt = draft.prompt
+        try #require(prompt.utf8.count == 250 && !prompt.contains("private"))
+        let bytes = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
+        let insert = try split.review()
+        try split.checkUndisclosed()
+        insert.performClick(nil)
+        try await verifyPastedBytes(bytes, at: split.bytes)
+        try inspectWrappedPrompt(draft, in: split)
+        try await verifyPastedBytes(bytes, at: split.bytes)
+    }
+
+    private func inspectWrappedPrompt(_ draft: TerminalSelectionSharing, in split: SharingSplit)
+        throws
+    {
+        try split.control("Last paste").performClick(nil)
+        let window = split.window
+        window.contentView?.layoutSubtreeIfNeeded()
+        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(text.accessibilityLabel() == "Last pasted prompt")
+        try #require(text.string.utf8.elementsEqual(draft.prompt.utf8))
+        try #require(draft.disclosure.scroll.frame.height == 168)
+        try #require(window.sharingSidebar?.panel?.frame.height == 272)
+        try captureReview(window, name: "wrapped-question")
+        for line in [
+            "Question", "1 | upload stopped after 2 attempts", "2 | HTTP 429  Retry-After: 30",
+        ] {
+            let range = (text.string as NSString).range(of: line)
+            try #require(range.location != NSNotFound)
+            let rect = try text.fullGlyph(at: NSMaxRange(range) - 1)
+            try #require(!rect.isEmpty)
+            let visible = draft.disclosure.scroll.documentVisibleRect
+            #expect(visible.contains(rect), "\(line) at \(rect) in \(visible)")
+        }
+        try split.control("Done").performClick(nil)
+        #expect(window.firstResponder === split.recipient.terminal)
+        #expect(split.recipient.process.sendCount == 1)
+    }
+}

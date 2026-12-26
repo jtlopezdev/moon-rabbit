@@ -126,9 +126,7 @@ final class SharedPromptPreview: NSObject {
             let last = showingQueued || (inFooter && sharing.lastQueued != nil)
             text.setAccessibilityLabel(last ? "Last pasted prompt" : "Exact prompt for agent")
             let value = showingQueued ? sharing.lastQueued ?? sharing.snapshot : sharing.snapshot
-            text.string = value.prompt
-            prefixLength = SharedExcerpt.questionPrefix(value.question).utf16.count
-            text.scrollToBeginningOfDocument(nil)
+            display(value)
         } else {
             if window.firstResponder === text { window.makeFirstResponder(reader.textView) }
             text.string = ""
@@ -144,6 +142,9 @@ final class SharedPromptPreview: NSObject {
         resize(window, expanding: expanding)
     }
 
+}
+
+extension SharedPromptPreview {
     private func resize(_ window: NSWindow, expanding: Bool) {
         let delta = expanding ? height : -height
         var frame = window.frame
@@ -157,6 +158,13 @@ final class SharedPromptPreview: NSObject {
 
     func usePaneLayout(_ inPane: Bool) {
         preferred.constant = inPane ? DraftPaneLayout.previewHeight : height
+        guard let font = text.font else { return }
+        let line = ceil(font.ascender - font.descender + font.leading)
+        let filled = DraftPaneLayout.wholeRows(in: preferred.constant, cell: line)
+        let padding = inPane ? floor((preferred.constant - filled) / 2) : 10
+        if text.textContainerInset.height != padding {
+            text.textContainerInset.height = padding
+        }
     }
 
     func update(question: String) {
@@ -175,6 +183,12 @@ final class SharedPromptPreview: NSObject {
 }
 
 extension SharedPromptPreview {
+    private func display(_ draft: SharedDraft) {
+        text.string = draft.prompt
+        prefixLength = SharedExcerpt.questionPrefix(draft.question).utf16.count
+        text.scrollToBeginningOfDocument(nil)
+    }
+
     func inspectQueued() {
         // The current text is already exact if no edit intervened.
         if history.isHidden {
@@ -202,8 +216,7 @@ extension SharedPromptPreview {
         if scroll.isHidden {
             setExpanded(true)
         } else {
-            replacePrefix(showingQueued ? last.question : sharing.question.stringValue)
-            text.scrollToBeginningOfDocument(nil)
+            display(showingQueued ? last : sharing.snapshot)
         }
         scroll.scrollToVisible(scroll.bounds)
     }

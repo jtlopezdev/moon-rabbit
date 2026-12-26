@@ -10,7 +10,7 @@ enum SharedSelectionStyle {
     static let paper = color(0xf9edf6, 0x201d3b)
     static let panel = color(0xfffafe, 0x282443)
     static let rule = color(0xd9c8dd, 0x514964)
-    static let muted = color(0x705c79, 0xc1b4d4)
+    static let muted = color(0x5d486b, 0xc1b4d4)
     static let accent = color(0x6b419c, 0xd5b9ff)
     static let onAccent = color(0xfffaff, 0x271a42)
     static let highlight = color(0xe8d8f6, 0x45396a)
