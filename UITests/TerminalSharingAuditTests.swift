@@ -21,10 +21,8 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.textViews["Shared selection"].value as? String, "314159")
         app.typeText("Why?")
-        XCTAssertEqual(draft.textFields["Question for agent"].value as? String, "Why?")
+        try auditQuestionThroughEscape(in: app)
         XCTAssertEqual(board.changeCount, before)
-        try audit(app)
-        app.typeKey(.escape, modifierFlags: [])
         try returnFromKeptText(in: app, draft: draft, kept: kept, board: board)
     }
 

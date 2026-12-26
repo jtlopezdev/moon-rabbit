@@ -114,6 +114,22 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    func auditQuestionThroughEscape(in app: XCUIApplication) throws {
+        // A plain AppKit text field also reports a transient parent mismatch
+        // while the shared editor is attached. Check the field in its owning
+        // window now, then audit the full tree with the same draft still open.
+        let draft = app.windows.containing(.textView, identifier: "Shared selection").element
+        let fields = draft.textFields.matching(identifier: "Question for agent")
+        XCTAssertEqual(fields.count, 1)
+        XCTAssertTrue(fields.element.isHittable)
+        XCTAssertEqual(fields.element.value as? String, "Why?")
+        try audit(app, for: .all.subtracting(.parentChild))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertEqual(fields.element.value as? String, "Why?")
+        try audit(app)
+    }
+
+    @MainActor
     private func chooseTheRightPane(in app: XCUIApplication) throws {
         let review = app.buttons["Review Draft in Right Pane"]
         let insert = app.buttons["Insert Draft"]
@@ -122,15 +138,8 @@ extension TerminalAccessibilityAuditTests {
         let destination = app.descendants(matching: .any)["Draft destination"]
         XCTAssertTrue(destination.isHittable)
         XCTAssertTrue(app.descendants(matching: .any)["Selection actions"].isHittable)
-        // The field editor is shared by AppKit. Check the named field during
-        // editing, then audit the full hierarchy of the same open draft.
-        let field = app.textFields["Question for agent"]
-        XCTAssertEqual(field.value as? String, "Why?")
-        try audit(app, for: .all.subtracting(.parentChild))
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertEqual(field.value as? String, "Why?")
-        try audit(app)
-        field.click()
+        try auditQuestionThroughEscape(in: app)
+        app.textFields["Question for agent"].click()
         app.typeKey(.rightArrow, modifierFlags: .command)
         destination.click()
         XCTAssertFalse(app.menuItems["Disconnect"].exists)
