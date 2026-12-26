@@ -46,10 +46,7 @@ extension TerminalWindowTests {
         let reader = try fixture.open("Ask About Selection…")
         let draft = try #require(reader.sharing)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        editor.setMarkedText(
-            "ni", selectedRange: NSRange(location: 2, length: 0),
-            replacementRange: NSRange(location: NSNotFound, length: 0))
-        try #require(draft.isComposing)
+        try checkMarkedQuestion(draft, editor: editor)
         try split.control("Copy for Agent").performClick(nil)
         try split.control("Review Draft").performClick(nil)
         try split.checkUndisclosed()
@@ -58,6 +55,18 @@ extension TerminalWindowTests {
         editor.unmarkText()
         await drainTerminalCallbacks()
         try split.checkUndisclosed()
+    }
+
+    private func checkMarkedQuestion(_ draft: TerminalSelectionSharing, editor: NSTextView) throws {
+        editor.setMarkedText(
+            "ni", selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        try #require(draft.isComposing)
+        for command in [
+            #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)),
+        ] {
+            #expect(!draft.control(draft.question, textView: editor, doCommandBy: command))
+        }
     }
 
     @Test

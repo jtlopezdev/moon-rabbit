@@ -5,8 +5,8 @@ import AppKit
 
 extension TerminalSelectionSharing {
     func configureCheckControls() {
-        let edit = NSButton(title: "Edit Draft", target: self, action: #selector(editDraft))
-        let done = NSButton(title: "Done", target: self, action: #selector(finishChecking))
+        let edit = DraftButton(title: "Edit Draft", target: self, action: #selector(editDraft))
+        let done = DraftButton(title: "Done", target: self, action: #selector(finishChecking))
         done.toolTip = "Return to the terminal (Escape)"
         for button in [edit, done] {
             button.controlSize = .small

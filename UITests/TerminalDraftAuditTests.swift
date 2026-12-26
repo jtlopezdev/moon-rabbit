@@ -29,7 +29,27 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func askAboutTwoLines(in app: XCUIApplication) throws {
+    func askAboutTwoLines(in app: XCUIApplication, keyboard: Bool = false) throws {
+        selectTwoLinesBesideTheRecipient(in: app)
+        let ask = app.buttons["Ask About Selection"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        if keyboard {
+            app.typeKey("a", modifierFlags: [.command, .shift])
+        } else {
+            ask.click()
+        }
+        let excerpt = app.textViews["Shared selection"]
+        XCTAssertTrue(excerpt.waitForExistence(timeout: 5))
+        XCTAssertEqual(excerpt.value as? String, "cache miss\nretry later")
+        app.typeText("Why?")
+        XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Why?")
+        if keyboard { return }
+        app.typeKey(.escape, modifierFlags: [])
+        try audit(app)
+    }
+
+    @MainActor
+    private func selectTwoLinesBesideTheRecipient(in app: XCUIApplication) {
         splitWindow(app)
         let window = app.menuBars.menuBarItems["Window"]
         window.click()
@@ -42,16 +62,6 @@ extension TerminalAccessibilityAuditTests {
         let origin = left.coordinate(withNormalizedOffset: .zero)
         let start = origin.withOffset(CGVector(dx: 2, dy: 24))
         start.click(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: 109, dy: 40)))
-        let ask = app.buttons["Ask About Selection"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 5))
-        ask.click()
-        let excerpt = app.textViews["Shared selection"]
-        XCTAssertTrue(excerpt.waitForExistence(timeout: 5))
-        XCTAssertEqual(excerpt.value as? String, "cache miss\nretry later")
-        app.typeText("Why?")
-        XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Why?")
-        app.typeKey(.escape, modifierFlags: [])
-        try audit(app)
     }
 
     @MainActor

@@ -21,7 +21,7 @@ struct TerminalDraftApproval {
 }
 
 extension TerminalDraftPanel {
-    func review(in target: TerminalDraftRecipient) {
+    func review(in target: TerminalDraftRecipient, keyboard: Bool) {
         guard let reading = sidebar.current, let sharing = reading.sharing,
             !sharing.isComposing, !sharing.disclosure.showingQueued,
             sidebar.pairing?.canAct == true,
@@ -37,26 +37,33 @@ extension TerminalDraftPanel {
         // TerminalWindow exposes a compact recipient before assigning focus.
         guard window?.makeFirstResponder(session.view) == true else { return reject(.unfocused) }
         if let issue = session.draftIssue(for: draft.prompt) { return reject(issue) }
-        offerInsertion(draft, in: reading, target: target, session: session)
+        offerInsertion(draft, in: reading, target: target, session: session, keyboard: keyboard)
     }
 
     private func offerInsertion(
         _ draft: SharedDraft, in reader: TerminalReading, target: TerminalDraftRecipient,
-        session: any TerminalSharedInsertion
+        session: any TerminalSharedInsertion, keyboard: Bool
     ) {
         guard let insert = session.prepareSharedInsertion(), sidebar.current === reader,
             sidebar.recipient === target, target.isCurrent, reader.sharing?.matches(draft) == true,
             sidebar.pairing?.canAct == true
         else { return reject(.unfocused) }
-        let button = NSButton(title: "Insert Draft", target: self, action: #selector(confirm(_:)))
+        let button = DraftInsertButton(
+            title: "Insert Draft", target: self, action: #selector(confirm(_:)))
         button.toolTip = "Queue one bracketed paste without Return"
         button.controlSize = .small
         insertButton = button
         approval = TerminalDraftApproval(
             reading: reader, recipient: target, draft: draft, insert: insert)
         if expanded { reader.sharing?.actions.reviewing(in: self) }
-        showBar(compactBar(target.position, insert: button))
-        reader.reportSharingStatus("Ready to insert. No text sent.")
+        let title = keyboard && !expanded ? "\(target.position) · Space to insert" : target.position
+        showBar(compactBar(title, insert: button, keyboard: keyboard))
+        button.panel = self
+        if keyboard {
+            focusForConfirmation(button, reader: reader)
+        } else {
+            reader.reportSharingStatus("Ready to insert. No text sent.")
+        }
     }
 
     @objc private func confirm(_ sender: NSButton) {

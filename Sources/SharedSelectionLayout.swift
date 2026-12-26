@@ -143,13 +143,3 @@ extension TerminalSelectionSharing {
     }
 
 }
-
-/// A docked control must not claim shortcuts addressed to a live pane.
-final class SharingButton: NSButton {
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let sidebar = (window as? TerminalWindow)?.sharingSidebar, sidebar.focused == nil {
-            return false
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}

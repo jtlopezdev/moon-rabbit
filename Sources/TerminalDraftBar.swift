@@ -25,11 +25,11 @@ extension TerminalDraftPanel {
         return sidebar.recipient?.position ?? "Disconnected"
     }
 
-    func compactBar(_ title: String, insert: NSButton? = nil) -> NSView {
+    func compactBar(_ title: String, insert: NSButton? = nil, keyboard: Bool = false) -> NSView {
         let show = button("Show Draft", #selector(showDraft))
         show.toolTip = "Reopen the current draft"
         var items: [NSView] = [label(title), NSView()]
-        if !expanded {
+        if !expanded && !keyboard {
             if insert == nil, sidebar.current?.sharing?.lastQueued != nil {
                 items.append(button("Last queued", #selector(inspectLastQueued(_:))))
             }
@@ -65,7 +65,7 @@ extension TerminalDraftPanel {
     }
 
     private func button(_ title: String, _ action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
+        let button = DraftButton(title: title, target: self, action: action)
         button.controlSize = .small
         return button
     }

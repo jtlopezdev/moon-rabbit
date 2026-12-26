@@ -137,9 +137,12 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     func control(
         _ control: NSControl, textView: NSTextView, doCommandBy command: Selector
     ) -> Bool {
-        guard command == #selector(NSResponder.cancelOperation(_:)), let reader else {
-            return false
+        guard let reader, !textView.hasMarkedText() else { return false }
+        if command == #selector(NSResponder.insertNewline(_:)) {
+            return actions.reviewFromQuestion()
         }
+        if command == #selector(NSResponder.insertTab(_:)) { return moveFocus() }
+        guard command == #selector(NSResponder.cancelOperation(_:)) else { return false }
         if let sidebar = reader.sidebar {
             sidebar.returnToTerminal()
             return true

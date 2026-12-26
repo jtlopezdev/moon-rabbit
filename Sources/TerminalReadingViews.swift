@@ -26,6 +26,16 @@ final class KeptTextView: NSTextView {
         NSBezierPath(roundedRect: block, xRadius: 6, yRadius: 6).fill()
     }
 
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\t",
+            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+            reader?.sharing?.moveFocus() == true
+        {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         let restore = returnFromCitation
         returnFromCitation = nil

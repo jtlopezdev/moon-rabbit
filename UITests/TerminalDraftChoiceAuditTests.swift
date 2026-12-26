@@ -6,6 +6,86 @@ import XCTest
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
+    func testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts() throws {
+        let gate = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let board = NSPasteboard.withUniqueName()
+        addTeardownBlock { @MainActor in board.releaseGlobally() }
+        let app = try launchFixture(
+            .copyActivity, script: pairedReader(gate), clipboardName: board.name.rawValue)
+        let before = board.changeCount
+        try askAboutTwoLines(in: app, keyboard: true)
+        for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
+        app.typeKey(.space, modifierFlags: [])
+        let prompt = app.textViews["Exact prompt for agent"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        let approved = try XCTUnwrap(prompt.value as? String)
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("a", modifierFlags: [.command, .option])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Insert Draft"].waitForExistence(timeout: 5))
+        app.typeKey(.space, modifierFlags: [])
+        expectTerminalOutput("exact paste 1", in: app)
+        try inspectEarlierVersion(in: app, approved: approved)
+        XCTAssertEqual(board.changeCount, before)
+    }
+
+    @MainActor
+    private func inspectEarlierVersion(in app: XCUIApplication, approved: String) throws {
+        app.typeKey("a", modifierFlags: [.command, .option])
+        app.typeText("Later")
+        for _ in 0..<4 { app.typeKey(.tab, modifierFlags: []) }
+        app.typeKey(.space, modifierFlags: [])
+        let earlier = app.textViews["Last queued prompt"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5))
+        XCTAssertEqual(earlier.value as? String, approved)
+        XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Later")
+        XCTAssertFalse(app.buttons["Insert Draft"].exists)
+    }
+
+    @MainActor
+    func testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI() throws {
+        let gate = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: gate) }
+        let board = NSPasteboard.withUniqueName()
+        addTeardownBlock { @MainActor in board.releaseGlobally() }
+        let app = try launchFixture(
+            .copyActivity, script: pairedReader(gate), clipboardName: board.name.rawValue)
+        let before = board.changeCount
+        try askAboutTwoLines(in: app, keyboard: true)
+        try checkFocusedReview(in: app)
+        app.typeKey(.space, modifierFlags: [])
+        expectTerminalOutput("exact paste 1", in: app)
+        XCTAssertFalse(app.buttons["Insert Draft"].exists)
+        XCTAssertEqual(board.changeCount, before)
+        let submitted = app.textViews.matching(NSPredicate(format: "value CONTAINS 'submitted'"))
+        XCTAssertEqual(submitted.count, 0)
+        app.typeKey(.return, modifierFlags: [])
+        expectTerminalOutput("submitted 1", in: app)
+        try Data().write(to: gate, options: .atomic)
+        expectTerminalOutput("timeout line", in: app)
+    }
+
+    @MainActor
+    private func checkFocusedReview(in app: XCUIApplication) throws {
+        let insert = app.buttons["Insert Draft"]
+        let help = app.staticTexts["Space to insert. Escape to edit."]
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(insert.waitForExistence(timeout: 5))
+        XCTAssertTrue(help.exists)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(insert.exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(insert.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["Question for agent"].value as? String, "Why?")
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertFalse(insert.exists)
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(insert.waitForExistence(timeout: 5))
+        XCTAssertTrue(help.exists)
+        try audit(app)
+    }
+
+    @MainActor
     func testChoosingAPaneInsideTheDraftKeepsTheQuestion() throws {
         let gate = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let board = NSPasteboard.withUniqueName()

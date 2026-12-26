@@ -6,6 +6,9 @@ import AppKit
 extension TerminalSelectionSharing {
     func configureDestination(_ recipient: TerminalDraftRecipient?) {
         actions.configure(for: recipient)
+        let help = recipient == nil ? "Copy with ⌘Return" : "Review with Return. Copy with ⌘Return."
+        question.cell?.setAccessibilityHelp(help)
+        question.toolTip = help
         updateSizeWarning()
     }
 
@@ -40,7 +43,7 @@ final class SharedDraftActions: NSObject {
         review?.isEnabled = fits && !inspecting
         let hint =
             inspecting
-            ? "Show the current prompt first" : "Focus the receiving pane without pasting"
+            ? "Show the current prompt first" : "Review without pasting (Return in the question)"
         review?.toolTip = fits ? hint : DraftInsertionIssue.tooLarge.message
         reviewSurface?.fillColor = fits && !inspecting ? Style.accent : Style.muted
     }
@@ -65,6 +68,9 @@ final class SharedDraftActions: NSObject {
             let title = "Review Draft"
             let button = SharingButton(title: title, target: self, action: #selector(reviewDraft))
             button.setAccessibilityLabel("Review Draft in \(recipient.position.capitalized)")
+            button.image = NSImage(systemSymbolName: "return", accessibilityDescription: nil)
+            button.imagePosition = .imageTrailing
+            button.contentTintColor = Style.onAccent
             review = button
             let surface = primary(button, width: 136)
             reviewSurface = surface
@@ -81,6 +87,7 @@ final class SharedDraftActions: NSObject {
         // Keep Copy and Insert away from where the user just clicked.
         guard let review else { return }
         reviewSurface?.fillColor = Style.paper
+        review.image = nil
         review.title = "Cancel Review"
         review.setAccessibilityLabel(review.title)
         review.attributedTitle = titleForButton(review, color: Style.accent)
@@ -108,9 +115,22 @@ final class SharedDraftActions: NSObject {
     }
 
     @objc private func reviewDraft(_ sender: NSButton) {
-        guard sender === review, let destination, let sidebar = draft?.reader?.sidebar,
+        guard sender === review else { return }
+        startReview(keyboard: sender.window?.firstResponder === sender)
+    }
+
+    var buttons: [NSButton] { [review, copy].compactMap { $0 } }
+
+    func reviewFromQuestion() -> Bool {
+        guard destination != nil else { return false }
+        startReview(keyboard: true)
+        return true
+    }
+
+    private func startReview(keyboard: Bool) {
+        guard review?.isEnabled == true, let destination, let sidebar = draft?.reader?.sidebar,
             sidebar.recipient === destination, sidebar.current?.sharing === draft
         else { return }
-        sidebar.panel?.review(in: destination)
+        sidebar.panel?.review(in: destination, keyboard: keyboard)
     }
 }

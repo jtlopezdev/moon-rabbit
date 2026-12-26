@@ -11,8 +11,9 @@ final class SharedPromptPreview: NSObject {
     weak var reader: TerminalReading?
     let scroll = NSScrollView()
     private let text = NSTextView(usingTextLayoutManager: true)
-    private let disclosure = NSButton()
-    private let history = NSButton()
+    private let disclosure = SharingButton()
+    private let history = SharingButton()
+    var buttons: [NSButton] { [disclosure, history] }
     private(set) var showingQueued = false
     private let height: CGFloat = 108
     private lazy var preferred = scroll.heightAnchor.constraint(equalToConstant: height)
