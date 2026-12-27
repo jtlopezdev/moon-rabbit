@@ -206,6 +206,8 @@ extension TerminalWindow {
         titlebarBackground.needsDisplay = true
         split.needsDisplay = true
         (tab.accessoryView as? TerminalTabBadge)?.applyTheme(theme)
+        titlebar.ask?.contentTintColor = theme.actionColor
+        sharingSidebar?.panel?.applyStyle(SharedSelectionStyle(theme))
     }
 
     func setFocusedPane(_ view: NSView) {

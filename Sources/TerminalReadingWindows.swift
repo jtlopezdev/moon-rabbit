@@ -27,6 +27,15 @@ final class TerminalReadingWindows: NSObject, NSWindowDelegate {
 
     func hasIssued(_ id: String) -> Bool { issued.contains(id) }
 
+    func applyTheme(_ theme: TerminalTheme) {
+        guard !drafts.isEmpty else { return }
+        let style = SharedSelectionStyle(theme)
+        for draft in drafts {
+            draft.applyStyle(style)
+            (draft.view.window as? TerminalReadingWindow)?.backgroundColor = style.paper
+        }
+    }
+
     func present(_ reader: TerminalReading, beside terminal: TerminalWindow?) {
         guard reader.owner == nil, reader.sharing?.reader === reader else { return }
         drafts.append(reader)

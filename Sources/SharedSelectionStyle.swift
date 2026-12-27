@@ -3,26 +3,32 @@
 
 import AppKit
 
-/// The two columns follow the appearance of their own window.
+/// Each surface resolves light and dark colors in its own window.
 @MainActor
-enum SharedSelectionStyle {
-    static let ink = color(0x412d55, 0xf7e8fa)
-    static let paper = color(0xf9edf6, 0x201d3b)
-    static let panel = color(0xfffafe, 0x282443)
-    static let rule = color(0xd9c8dd, 0x514964)
-    static let muted = color(0x5d486b, 0xc1b4d4)
-    static let accent = color(0x6b419c, 0xd5b9ff)
-    static let onAccent = color(0xfffaff, 0x271a42)
-    static let highlight = color(0xe8d8f6, 0x45396a)
+struct SharedSelectionStyle {
+    let ink: NSColor
+    let paper: NSColor
+    let panel: NSColor
+    let rule: NSColor
+    let muted: NSColor
+    let highlight: NSColor
+    let action: NSColor
+    let review: NSColor
+    let insert: NSColor
+    let buttonText: NSColor
 
-    private static func color(_ light: UInt32, _ dark: UInt32) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let value = appearance.usesDarkPalette ? dark : light
-            return NSColor(
-                srgbRed: CGFloat((value >> 16) & 255) / 255,
-                green: CGFloat((value >> 8) & 255) / 255,
-                blue: CGFloat(value & 255) / 255, alpha: 1)
-        }
+    init(_ theme: TerminalTheme) {
+        let palette = SharedSelectionPalette(theme.palette)
+        ink = theme.foregroundColor
+        paper = theme.backgroundColor
+        action = theme.actionColor
+        panel = theme.color(palette.panel)
+        rule = theme.color(palette.rule)
+        muted = theme.color(palette.muted)
+        highlight = theme.color(palette.highlight)
+        review = theme.color(palette.review)
+        insert = theme.color(palette.insert)
+        buttonText = theme.color(SharedSelectionPalette.buttonText)
     }
 
     static func statusFont(checking: Bool) -> NSFont {
@@ -30,7 +36,7 @@ enum SharedSelectionStyle {
     }
 
     static func label(
-        _ title: String, size: CGFloat = 12, color: NSColor = muted,
+        _ title: String, size: CGFloat = 12, color: NSColor,
         weight: NSFont.Weight = .regular
     ) -> NSTextField {
         let field = NSTextField(labelWithString: title)
@@ -81,10 +87,40 @@ enum SharedSelectionStyle {
         return box
     }
 
-    static func line(vertical: Bool = false) -> NSBox {
-        let line = surface(rule)
-        let side = vertical ? line.widthAnchor : line.heightAnchor
-        side.constraint(equalToConstant: 1).isActive = true
+    static func line() -> NSBox {
+        let line = surface(.clear)
+        line.heightAnchor.constraint(equalToConstant: 1).isActive = true
         return line
     }
+}
+
+/// A short stripe marks the boundary between the editable question and its actions.
+final class DraftRule: NSView {
+    var style: SharedSelectionStyle {
+        didSet { needsDisplay = true }
+    }
+
+    init(style: SharedSelectionStyle) {
+        self.style = style
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let y = floor(bounds.midY)
+        style.rule.setFill()
+        NSRect(x: 0, y: y, width: bounds.width, height: 1).fill()
+        for (x, width, color) in [
+            (0, 22, style.review), (25, 8, style.insert), (36, 8, style.review),
+        ] {
+            color.setFill()
+            for step in 0..<3 {
+                NSRect(x: x + step, y: Int(y) + step - 1, width: width, height: 1).fill()
+            }
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
 }

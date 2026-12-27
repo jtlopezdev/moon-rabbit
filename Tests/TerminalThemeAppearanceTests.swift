@@ -11,6 +11,7 @@ extension TerminalThemeTests {
         for (color, ink) in [
             (theme.foregroundColor, theme.palette.foreground),
             (theme.backgroundColor, theme.palette.background),
+            (theme.actionColor, theme.palette.action),
             (theme.attentionColor, theme.palette.attention),
             (theme.accentColor, theme.palette.accent),
         ] {

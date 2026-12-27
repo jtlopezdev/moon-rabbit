@@ -31,10 +31,13 @@ struct TerminalTabIndicatorTests {
     }
 
     @Test
-    func statusMarksHaveDistinctFourteenPointSilhouettes() {
+    func askAndStatusMarksHaveDistinctFourteenPointSilhouettes() {
         let completed = TerminalBadgePixels.resultReady.rows
         let waiting = TerminalBadgePixels.needsInput.rows
-        #expect(completed != waiting)
+        let ask = TerminalBadgePixels.ask.rows
+        #expect(Set([completed, waiting, ask]).count == 3)
+        #expect(ask[3] == ".####....#####")
+        #expect(ask[6] == "####..........")
         // The question bubble has two ears, a cutout hook and dot, and a left-hand tail.
         #expect(waiting.first == "..##......##..")
         #expect(
@@ -51,7 +54,7 @@ struct TerminalTabIndicatorTests {
             ]))
         #expect(completed.contains("#..########..#"))
         #expect(completed.contains("#####....#####"))
-        for rows in [completed, waiting] {
+        for rows in [completed, waiting, ask] {
             #expect(rows.count == 14)
             #expect(rows.allSatisfy { $0.utf8.count == 14 && $0.allSatisfy { ".#".contains($0) } })
         }

@@ -295,7 +295,7 @@ The Find test checks the search field's accessible name and value while typing. 
 
 | WCAG 2.2 criterion | Blocking check |
 | --- | --- |
-| 1.4.1 Use of Color | Every theme uses a rabbit-eared question bubble for Needs Input and an open envelope for Result Ready. Tests check the 14-point template pixels at 1× and 2×, accessible names, and tint changes through the Theme menu. The Needs Input badge names the waiting pane or both panes in a split. |
+| 1.4.1 Use of Color | Every theme uses a crescent beside Ask, a rabbit-eared question bubble for Needs Input and an open envelope for Result Ready. Tests check the 14-point template pixels at 1× and 2×, accessible names, and tint changes through the Theme menu. The Needs Input badge names the waiting pane or both panes in a split. |
 | 1.4.3 Contrast (Minimum) | Resolved default themes retain their 7:1 text requirement. Terminal samples must reach 4.5:1 in Core Graphics pixels and Metal’s resolved colors. Tests cover standard ANSI, indexed, truecolor, dim, inverse, default and selected text in every theme and appearance in Debug and optimized Release builds. The default block cursor’s resolved text and fill must also reach 4.5:1. |
 | 1.4.4 Resize Text | Keyboard zoom reaches 200% and resizes the running shell. |
 | 1.4.11 Non-text Contrast | Theme badges and the default cursor must reach 3:1 against the theme background. Selection and the split focus edge must reach 3:1 against the pane background, including after an OSC 11 change and OSC 111 reset. When the accent loses contrast, both use the more legible of the theme’s two background colors. |

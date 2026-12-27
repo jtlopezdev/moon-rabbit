@@ -14,9 +14,9 @@ extension TerminalSelectionSharing {
         splitTools.isHidden = true
         let views = Style.column([
             choices, tools, splitTools, search, excerptView, composer(), footer(reader),
-            Style.line(), disclosure.header(), disclosure.scroll, Style.line(),
+            promptRule, disclosure.header(), disclosure.scroll, bottomRule,
         ])
-        return Style.surface(Style.panel, containing: views)
+        return Style.surface(.clear, containing: views)
     }
 
     private func configureChoices() {
@@ -43,7 +43,6 @@ extension TerminalSelectionSharing {
         button.isBordered = false
         button.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
         button.imagePosition = .imageOnly
-        button.contentTintColor = Style.accent
         button.setAccessibilityLabel(label)
         button.toolTip = label
         button.widthAnchor.constraint(equalToConstant: 22).isActive = true
@@ -66,13 +65,10 @@ extension TerminalSelectionSharing {
         wrap.imagePosition = .imageOnly
         wrap.setButtonType(.pushOnPushOff)
         wrap.isBordered = false
-        wrap.contentTintColor = Style.accent
-        return Style.row(
-            [
-                Style.label(label, size: 13, color: Style.ink, weight: .semibold), NSView(),
-                reference, wrap,
-                find, source, close,
-            ], height: 40)
+        let title = Style.label(label, size: 13, color: style.ink, weight: .semibold)
+        toolbarTitle = title
+        toolbarIcons = [reference, wrap, find, source, close]
+        return Style.row([title, NSView()] + toolbarIcons, height: 40)
     }
 
     private func configureSearch(_ reader: TerminalReading) {
@@ -89,7 +85,6 @@ extension TerminalSelectionSharing {
 
     private func formatExcerpt(_ text: NSTextView) {
         text.backgroundColor = .clear
-        text.textColor = Style.ink
         text.textContainerInset = NSSize(width: 9, height: 10)
         let paragraph = NSMutableParagraphStyle()
         // Separate source lines, keeping a soft continuation with its text.
@@ -125,8 +120,6 @@ extension TerminalSelectionSharing {
 extension TerminalSelectionSharing {
     private func footer(_ reader: TerminalReading) -> NSView {
         reader.status.font = Style.statusFont(checking: false)
-        reader.status.textColor = Style.ink
-        reader.status.backgroundColor = Style.panel
         reader.status.lineBreakMode = .byTruncatingTail
         reader.status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         configureCheckControls()
@@ -134,7 +127,8 @@ extension TerminalSelectionSharing {
     }
 
     private func composer() -> NSView {
-        let fields = Style.column([question, Style.line(), actions.makeRow(self)], spacing: 5)
+        actionRule.heightAnchor.constraint(equalToConstant: 5).isActive = true
+        let fields = Style.column([question, actionRule, actions.makeRow(self)], spacing: 3)
         let container = NSView()
         composerView = container
         fields.translatesAutoresizingMaskIntoConstraints = false
@@ -160,5 +154,42 @@ extension TerminalReading {
             button.imagePosition = .imageOnly
             button.controlSize = .small
         }
+    }
+
+    // Recolor in place. Remounting the reading would discard the field editor,
+    // disturb the selection and cancel a pending review.
+    func applyStyle(_ style: SharedSelectionStyle) {
+        (view as? NSBox)?.fillColor = style.panel
+        textView.textColor = style.ink
+        status.textColor = style.ink
+        if let sharing {
+            sharing.applyStyle(style, in: self)
+        } else {
+            textView.backgroundColor = style.paper
+            textView.enclosingScrollView?.backgroundColor = style.paper
+        }
+    }
+}
+
+extension TerminalSelectionSharing {
+    func applyStyle(_ style: Style, in reader: TerminalReading) {
+        self.style = style
+        reader.textView.needsDisplay = true
+        reader.status.backgroundColor = style.panel
+        toolbarTitle?.textColor = style.ink
+        for button in toolbarIcons { button.contentTintColor = style.action }
+        privacy.textColor = style.muted
+        question.textColor = style.ink
+        question.placeholderAttributedString = NSAttributedString(
+            string: "Ask a question (optional)",
+            attributes: [
+                .foregroundColor: style.muted,
+                .font: NSFont.systemFont(ofSize: 15, weight: .medium),
+            ])
+        promptRule.fillColor = style.rule
+        bottomRule.fillColor = style.rule
+        actionRule.style = style
+        disclosure.applyStyle(style)
+        actions.refreshColors()
     }
 }
