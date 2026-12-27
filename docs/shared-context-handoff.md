@@ -2,9 +2,21 @@
 
 **Moon Rabbit · 26 December 2026** · [Decision record](shared-context.md) · [Verification log and renders](shared-context-verification.md) · [Competitor findings and reproducible checks](shared-context-research.md)
 
-## Active milestone — One merge-ready Moon Rabbit
+## Ready for local review — Check evidence across clients
 
-Ship one [Moon Rabbit.app](development.md#run-moon-rabbit). Use the MoonRabbit scheme and `make build` for Release. Keep the existing identity, signing, settings, workspace and update path. Run all optimized sharing checks in Release. Align the implementation with current main and validate the combined changes. Leave existing installations and prototype data alone. James requested a pull request against `main`, the Xcode 26.6 checks and a merge once ready. Keep installation, release publication and tagging separate.
+`codex/shared-context-evidence` starts at [`6390a96`](https://github.com/jtlopezdev/moon-rabbit/commit/6390a96bfc930d593fa583817c58a3b033182d79), the [#248 merge](https://github.com/jtlopezdev/moon-rabbit/pull/248). The [Xcode 26.6 checks on main](shared-context-verification.md#verify-the-merged-app) passed there. This follow-up stays local. Leave main, the installed app and existing user sessions alone.
+
+- **Start with the [decision](shared-context.md#where-client-specific-work-stops).** The shared flow owns approval, Return, draft receipts, literal quotes, navigation and cancellation. The client proves the submission, identifies the execution and validates each on-demand read. Ordinary panes keep reviewed paste and input citations. Only the approved fresh Codex pairing supplies results in the product. The file client exists in tests.
+- **Review the changes.** `8d2554e` separates the reader from Codex. `574ee81` checks cancellation before preparation and waits for completed PTY writes in both test fixtures. `bedac75` is the final app source. `c0627f4` and `e37846b` add [tests](shared-context-verification.md#deterministic-trials) for a citation without a quoted row and identical newer turns at the history limit.
+- **[Four fresh signed-in trials](shared-context-verification.md#signed-in-codex-results)** reached 23 of 24 destinations with zero wrong jumps. The two-command workload reached 13/14 against 14/14 previously. One answer cited the selected input without quoting it. Keep the manual Show line path. Both identical-file trials reached 5/5 including west → east → west. No extra user input, clipboard change or unrelated content read appeared.
+- **[Local checks](shared-context-verification.md#local-checks)** passed 310 Debug and 108 optimized methods, including 25 automated hosted accessibility methods in both. The Mac is for background checks only. Full `make check`, foreground accessibility and pinned CI are outstanding for this branch. No VoiceOver, publication, PR or merge is authorized for this work.
+- **Stop here.** Adding another client needs evidence that its reads can be scoped to an approved submission. Avoid session-wide hooks, a registry, new controls or a separate build. The scripted Claude Code compatibility checks cannot establish authenticated answer quality.
+
+Read [AGENTS.md](../AGENTS.md), the [decision record](shared-context.md) and the [verification log](shared-context-verification.md). Check `git status --short --branch` and recent commits before editing. Use synthetic jobs, private pasteboards and isolated test sessions.
+
+## Merged baseline — One Moon Rabbit
+
+Use the MoonRabbit scheme and `make build` for Release. Keep the existing identity, signing, settings, workspace and update path. Run optimized sharing checks in Release. Leave prototype data alone.
 
 **Local gate passed at `973cd8f`.** [One complete `make check`](shared-context-verification.md#check-the-combined-app-on-a-quiet-desktop) passed in 43 Debug groups, 31 foreground audits and 14 Release groups. All 308 optimized methods passed. Debug covered 98.91% overall and 100% of policy code. The four methods skipped in Debug passed in [separate loopback tests](shared-context-verification.md#verify-one-moon-rabbit). Use the [real Codex visits](shared-context-verification.md#follow-both-commands-in-the-foreground) to judge navigation and the support for each claim separately.
 
@@ -17,8 +29,6 @@ Ship one [Moon Rabbit.app](development.md#run-moon-rabbit). Use the MoonRabbit s
 **Latest directed trials.** `5ff60b2` [prevents a new terminal child inheriting a Check connection](shared-context-verification.md#keep-the-connection-private-when-opening-another-pane). Two [fresh signed-in trials](shared-context-verification.md#check-a-new-signed-in-turn-sequence) reached both commands, distinguished repeated failures and followed the selected row back to Ask. Fourteen intended visits and zero wrong jumps. [Ordinary paste and Control-T](shared-context-verification.md#repeat-the-comparison-after-isolating-the-socket) also recovered all three results. See the [latest checks](https://github.com/jtlopezdev/moon-rabbit/pull/248/checks) for the exact head.
 
 **Input gate.** The [extra bytes](shared-context-verification.md#identify-unexpected-input-without-recording-it) and the [clipboard dismissal mismatch](shared-context-verification.md#check-the-first-key-after-clipboard-consent) remain unattributed. `87f5e97` detects and fails unexpected queued keys in the test fixture. The shipping keyboard path has no such filter. All four [input cases](shared-context-verification.md#repeat-the-input-checks-with-an-active-window) passed 12 times each in Debug and Release. The [Ask click](shared-context-verification.md#require-a-key-window-for-the-ask-press) passed 12/12 on a quiet desktop. Keep one foreground driver. Require the pinned Debug and Release jobs to match all three first-write counts, no insert for marked text and the foreground clipboard test to pass. Keep final sign-off with the checked head in the PR. Stop on any extra write, lost key or focus failure.
-
-> Continue on `codex/shared-context-implementation`, descended from `codex/shared-context-prototype` at `e97befe`. Read [AGENTS.md](../AGENTS.md), the [decision record](shared-context.md) and the [verification log](shared-context-verification.md). Check `git status --short --branch` and recent commits before editing. Keep local work on the implementation branch. Use disposable jobs, private pasteboards and isolated loopback clients. Preserve live user sessions.
 
 ## Acceptance scenario — Check a Codex result and ask about one row
 
