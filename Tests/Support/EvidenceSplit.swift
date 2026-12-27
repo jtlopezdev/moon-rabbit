@@ -7,6 +7,20 @@ import Testing
 @testable import MoonRabbit
 @testable import SwiftTerm
 
+extension PrismSession {
+    func verifyRecordedInput(_ expected: Data, writes: Int, at file: URL) async throws {
+        // The child can log a byte before DispatchIO reports its completion.
+        // Observe both sides before the test is allowed to send another key.
+        try await waitFor("the completed PTY writes and the child's input") {
+            guard self.writer.isIdle else { return false }
+            return (try? Data(contentsOf: file).count) ?? -1 >= expected.count
+        }
+        try #require(try Data(contentsOf: file) == expected)
+        try #require(process.total == expected.count)
+        try #require(process.sendCount == writes)
+    }
+}
+
 extension TerminalWindowTests {
     func withEvidenceSplit(_ verify: (SharingSplit) async throws -> Void) async throws {
         let home = try makeLoginHistoryHome()

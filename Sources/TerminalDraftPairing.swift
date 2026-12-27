@@ -9,7 +9,7 @@ import AppKit
 final class TerminalDraftRecipient {
     weak var pane: TerminalPane?
     let position: String
-    var codex: CodexReview?
+    fileprivate(set) var evidence: EvidenceReview?
     private let current: @MainActor () -> Bool
 
     init?(pane: TerminalPane, position: String) {
@@ -64,13 +64,13 @@ final class TerminalDraftPairing {
         return pane !== recipient?.pane || recipient?.isCurrent != true
     }
 
-    func choose(_ choice: TerminalDraftRecipient) {
+    func choose(_ choice: TerminalDraftRecipient, evidence: (any EvidenceClient)? = nil) {
         guard canChoose(choice) else { return }
+        if let evidence { choice.evidence = EvidenceReview(client: evidence, recipient: choice) }
         setRecipient(choice, message: "\(choice.position) selected for drafts.")
     }
 
     func checkExit(of pane: TerminalPane) {
-        if !pane.session.isRunning { pane.codexServer = nil }
         if pane === recipient?.pane && !pane.session.isRunning { refresh() }
     }
 
@@ -78,7 +78,7 @@ final class TerminalDraftPairing {
         controller?.terminalWindow?.sharingSidebar?.panel?.endVisit()
         launching?.cancel()
         launching = nil
-        recipient?.codex?.retire()
+        recipient?.evidence?.retire()
         recipient = nil
         controller = nil
     }
@@ -97,8 +97,8 @@ final class TerminalDraftPairing {
         controller?.terminalWindow?.sharingSidebar?.panel?.visit?.done()
         launching?.cancel()
         launching = nil
-        recipient?.codex?.retire()
-        recipient?.codex = nil
+        recipient?.evidence?.retire()
+        recipient?.evidence = nil
         generation &+= 1
         recipient = choice
         guard let host = controller?.terminalWindow else { return }

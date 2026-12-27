@@ -65,7 +65,7 @@ extension TerminalWindowTests {
 
 extension CodexPairFixture {
     func drainSkippedRequest(_ marker: URL) async throws {
-        let review = try #require(target?.codex)
+        let review = try #require(target?.codexClient)
         try FileManager.default.removeItem(at: marker)
         // One serial peer. The header request waits until the interrupted read drains.
         let last = try await review.history.previous(allowing: review.loaded)
@@ -73,7 +73,7 @@ extension CodexPairFixture {
         #expect(requests == ["turn-02", "turn-01"])
     }
 
-    func pauseCheck() async throws -> CodexVisit {
+    func pauseCheck() async throws -> EvidenceVisit {
         let count = requests.count
         try Data().write(to: home.appending(path: "pause"))
         try press("Check")
@@ -94,8 +94,8 @@ extension CodexPairFixture {
         try #require(window.firstResponder === client?.terminal)
     }
 
-    func waitForCancellation(_ visit: CodexVisit) async throws {
-        let review = try #require(target?.codex)
+    func waitForCancellation(_ visit: EvidenceVisit) async throws {
+        let review = try #require(target?.codexClient)
         try #require(!visit.isCurrent && panel?.visit == nil)
         let count = requests.count
         try FileManager.default.removeItem(at: home.appending(path: "pause"))

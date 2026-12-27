@@ -10,13 +10,13 @@ final class TerminalReading: NSObject {
     enum Content {
         case kept(String, title: String)
         case shared(TerminalSelectionSharing)
-        case checked(String, title: String, visit: CodexVisit)
+        case checked(String, title: String, visit: EvidenceVisit)
     }
 
     let title: String
     let sharing: TerminalSelectionSharing?
     weak var sidebar: TerminalSharingSidebar?
-    weak var visit: CodexVisit?
+    weak var visit: EvidenceVisit?
     private var searchRow: NSStackView? { sharing?.search ?? visit?.search }
     weak var owner: TerminalReadingWindows?
     var hostWindow: NSWindow? { sidebar?.window ?? textView.window }
@@ -232,7 +232,7 @@ extension TerminalReading: NSSearchFieldDelegate {
         textView.usesFindBar = false
         textView.usesFindPanel = false
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        textView.setAccessibilityLabel(String(title.prefix(1)) + title.dropFirst().lowercased())
+        labelDocument(title)
         textView.string = text
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         scroll.documentView = textView

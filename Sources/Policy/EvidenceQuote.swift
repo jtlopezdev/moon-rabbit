@@ -5,7 +5,7 @@ import Foundation
 
 /// Source labels direct navigation only within the supplied review. They do
 /// not identify a pairing, confer access or name a terminal session.
-struct CodexQuote: Sendable {
+struct EvidenceQuote: Sendable {
     static let selection = "Your lines"
     let source: String
     let text: String
@@ -43,7 +43,7 @@ struct CodexQuote: Sendable {
         return result
     }
 
-    // Codex also prints a standalone heading above consecutive quotes.
+    // A reply can also use a standalone heading above consecutive quotes.
     // Only bare quotes inherit it. Any other line ends that group.
     private static func parse(_ parts: [String], labels: [String], heading: inout String?) -> Self?
     {
@@ -70,7 +70,7 @@ struct CodexQuote: Sendable {
         return Self(source: source, text: text, citedInput: lines)
     }
 
-    func inputRows(in input: String) -> [CodexRow] {
+    func inputRows(in input: String) -> [EvidenceRow] {
         if source == Self.selection { return occurrences(in: input) }
         guard let citedInput else { return [] }
         return occurrences(in: input).filter { row in
@@ -106,15 +106,15 @@ struct CodexQuote: Sendable {
 
     /// Keep the entire original row, including indentation. A short result
     /// such as OK must never match part of another word.
-    func occurrences(in output: String) -> [CodexRow] {
-        var matches = [CodexRow]()
+    func occurrences(in output: String) -> [EvidenceRow] {
+        var matches = [EvidenceRow]()
         var start = 0
         let wanted = text.trimmingCharacters(in: .whitespaces)
         for (offset, row) in output.components(separatedBy: "\n").enumerated() {
             let count = row.utf16.count
             if row.trimmingCharacters(in: .whitespaces).utf8.elementsEqual(wanted.utf8) {
                 matches.append(
-                    CodexRow(number: offset + 1, range: NSRange(location: start, length: count)))
+                    EvidenceRow(number: offset + 1, range: NSRange(location: start, length: count)))
             }
             start += count + 1
         }
@@ -122,24 +122,24 @@ struct CodexQuote: Sendable {
     }
 }
 
-struct CodexRow: Equatable, Sendable {
+struct EvidenceRow: Equatable, Sendable {
     let number: Int
     let range: NSRange
 }
 
-struct CodexMatch: Equatable, Sendable {
-    let command: CodexExecution
-    let row: CodexRow
+struct EvidenceMatch: Equatable, Sendable {
+    let source: EvidenceSource
+    let row: EvidenceRow
 }
 
-extension CodexResult {
-    func matches(_ quote: CodexQuote) throws -> [CodexMatch] {
-        guard quote.source == grant.name else { throw CodexIssue.mismatch }
-        var matches = [CodexMatch]()
-        for command in executions {
-            for row in quote.occurrences(in: command.output) {
-                guard matches.count < 16 else { throw CodexIssue.limit }
-                matches.append(CodexMatch(command: command, row: row))
+extension EvidenceResult {
+    func matches(_ quote: EvidenceQuote, in run: String) throws -> [EvidenceMatch] {
+        guard quote.source == run else { throw EvidenceIssue.mismatch }
+        var matches = [EvidenceMatch]()
+        for source in sources {
+            for row in quote.occurrences(in: source.output) {
+                guard matches.count < 16 else { throw EvidenceIssue.limit }
+                matches.append(EvidenceMatch(source: source, row: row))
             }
         }
         return matches

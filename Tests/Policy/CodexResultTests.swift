@@ -10,7 +10,7 @@ struct CodexResultTests {
     typealias Item = [String: Any]
     private let grant = CodexGrant(
         binding: CodexBinding(generation: UUID(), thread: "pinned", directory: "/tmp/é"),
-        turn: "t", name: "Run 3", approved: Data("café".utf8))
+        turn: "t", approved: Data("café".utf8))
     private var message: Item {
         ["type": "userMessage", "id": "ask", "content": [["type": "text", "text": "café"]]]
     }
@@ -25,11 +25,11 @@ struct CodexResultTests {
         ["type": "agentMessage", "id": "say", "phase": "final_answer", "text": "Run 3"]
     }
 
-    private func result(_ items: [Item], turn: String = "t") throws -> CodexResult {
+    private func result(_ items: [Item], turn: String = "t") throws -> EvidenceResult {
         let page = ["data": items.map { ["turnId": turn, "item": $0] }]
         let data = try JSONSerialization.data(withJSONObject: page)
         let entries = try JSONDecoder().decode(CodexPage.self, from: data).data
-        return try CodexResult(grant: grant, entries: entries)
+        return try EvidenceResult(grant: grant, entries: entries)
     }
 
     private func variant(_ item: Item, _ changes: Item) -> Item {
@@ -43,16 +43,18 @@ struct CodexResultTests {
         let extra = variant(
             message, ["content": [["type": "text", "text": "café", "text_elements": [1]]]])
         for first in [altered, mixed, extra, variant(message, ["content": []]), command] {
-            #expect(throws: CodexIssue.mismatch) { try result([first, final]) }
+            #expect(throws: EvidenceIssue.mismatch) { try result([first, final]) }
         }
-        #expect(throws: CodexIssue.mismatch) { try result([message, final], turn: "other") }
-        #expect(throws: CodexIssue.mismatch) { try result([message, command, command, final]) }
-        #expect(throws: CodexIssue.mismatch) { try result([message, variant(final, ["id": ""])]) }
-        #expect(throws: CodexIssue.mismatch) { try result([message, command]) }
-        #expect(throws: CodexIssue.mismatch) {
+        #expect(throws: EvidenceIssue.mismatch) { try result([message, final], turn: "other") }
+        #expect(throws: EvidenceIssue.mismatch) { try result([message, command, command, final]) }
+        #expect(throws: EvidenceIssue.mismatch) {
+            try result([message, variant(final, ["id": ""])])
+        }
+        #expect(throws: EvidenceIssue.mismatch) { try result([message, command]) }
+        #expect(throws: EvidenceIssue.mismatch) {
             try result([message, variant(final, ["text": ""])])
         }
-        #expect(throws: CodexIssue.mismatch) { try result([]) }
+        #expect(throws: EvidenceIssue.mismatch) { try result([]) }
     }
 
     @Test
@@ -83,15 +85,15 @@ struct CodexResultTests {
             ["aggregatedOutput": "\rOK"], ["aggregatedOutput": NSNull()],
         ] {
             let bad = variant(command, changed)
-            #expect(throws: CodexIssue.mismatch) { try result([message, bad, final]) }
+            #expect(throws: EvidenceIssue.mismatch) { try result([message, bad, final]) }
         }
         let failed = variant(
             command, ["exitCode": 255, "status": "failed", "aggregatedOutput": ""])
         let checked = try result([message, failed, final])
-        #expect(checked.executions.first?.exit == 255)
-        #expect(checked.executions.first?.output.isEmpty == true)
+        #expect(checked.sources.first?.command?.exit == 255)
+        #expect(checked.sources.first?.output.isEmpty == true)
         let recap = try result([message, ["type": "reasoning", "id": "r"], final])
-        #expect(recap.executions.isEmpty)
+        #expect(recap.sources.isEmpty)
         #expect(recap.answer == "Run 3")
     }
 
@@ -100,9 +102,9 @@ struct CodexResultTests {
         for (field, limit) in [("command", 4096), ("aggregatedOutput", 65_536)] {
             let exact = String(repeating: "🐇", count: limit / 4)
             let max = variant(command, [field: exact])
-            #expect(try result([message, max, final]).executions.count == 1)
+            #expect(try result([message, max, final]).sources.count == 1)
             let long = variant(command, [field: exact + "x"])
-            #expect(throws: CodexIssue.limit) { try result([message, long, final]) }
+            #expect(throws: EvidenceIssue.limit) { try result([message, long, final]) }
         }
     }
 
@@ -111,18 +113,18 @@ struct CodexResultTests {
         let note = ["type": "agentMessage", "id": "n", "phase": "commentary"]
         let again = variant(command, ["id": "cmd2"])
         let checked = try result([message, command, note, again, final])
-        let quote = CodexQuote(source: grant.name, text: "OK")
-        let found = try checked.matches(quote)
-        #expect(found.map(\.command.item) == ["cmd", "cmd2"])
+        let quote = EvidenceQuote(source: "Run 3", text: "OK")
+        let found = try checked.matches(quote, in: "Run 3")
+        #expect(found.map(\.source.id) == [.init("cmd"), .init("cmd2")])
         #expect(found.map(\.row.number) == [3, 3])
-        #expect(throws: CodexIssue.mismatch) {
-            try checked.matches(CodexQuote(source: "Run 2", text: "OK"))
+        #expect(throws: EvidenceIssue.mismatch) {
+            try checked.matches(EvidenceQuote(source: "Run 2", text: "OK"), in: "Run 3")
         }
         let output = String(repeating: "OK\n", count: 16)
         let many = variant(command, ["aggregatedOutput": output])
         let exactly = try result([message, many, final])
-        #expect(try exactly.matches(quote).count == 16)
+        #expect(try exactly.matches(quote, in: "Run 3").count == 16)
         let tooMany = try result([message, many, again, final])
-        #expect(throws: CodexIssue.limit) { try tooMany.matches(quote) }
+        #expect(throws: EvidenceIssue.limit) { try tooMany.matches(quote, in: "Run 3") }
     }
 }

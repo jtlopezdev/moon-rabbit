@@ -117,7 +117,11 @@ GitHub-hosted runners handle the required checks by default, plus release verifi
 
 Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux in parallel with the app jobs. The required `quality` check waits for both platforms.
 
-Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On these runs, `quality` waits for the accessibility build and every UI test group. A preview runs the full app suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
+Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. The required `quality` job waits for both app jobs, the accessibility build and every UI test group. A preview runs the full app suite inline before packaging.
+
+The two CI phases work together. `bash scripts/check --ci-debug` runs the Debug build and tests, checks coverage against the full source list and can retain the build for CLI tests. `bash scripts/check --ci-release` runs the tooling tests, formatting, lint, policy checks, isolated host compilation and Release checks. The host check uses the Release framework directory and still type-checks all three sets of compilation conditions.
+
+For local development, `make check` runs the combined suite. Both `bash scripts/check --debug-only` and `bash scripts/check --debug-without-accessibility` still include the source and host checks. Run `bash scripts/check --accessibility-only` separately if you used the latter. Run interactive suites one at a time so their windows do not compete for focus.
 
 On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
 

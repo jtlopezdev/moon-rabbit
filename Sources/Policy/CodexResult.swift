@@ -3,41 +3,16 @@
 
 import Foundation
 
-struct CodexExecution: Equatable, Sendable {
-    let item: String
-    let command: String
-    let exit: Int
-    let output: String
-
-    // Reopening a frozen result must preserve literal text and UTF-16 row
-    // positions. String equality accepts canonically equivalent spellings.
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.item == rhs.item && lhs.exit == rhs.exit
-            && lhs.command.utf8.elementsEqual(rhs.command.utf8)
-            && lhs.output.utf8.elementsEqual(rhs.output.utf8)
-    }
-}
-
-struct CodexResult: Equatable, Sendable {
-    let grant: CodexGrant
-    let answer: String
-    let executions: [CodexExecution]
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.grant == rhs.grant && lhs.answer.utf8.elementsEqual(rhs.answer.utf8)
-            && lhs.executions == rhs.executions
-    }
-
+extension EvidenceResult {
     init(grant: CodexGrant, entries: [CodexPage.Entry]) throws {
         try Self.checkIdentity(grant, entries)
         let items = entries.map(\.item)
         guard let first = items.first, let last = items.last,
             first.matches(grant.approved), last.type == "agentMessage",
             last.phase == "final_answer", let text = last.text, !text.isEmpty
-        else { throw CodexIssue.mismatch }
-        self.grant = grant
+        else { throw EvidenceIssue.mismatch }
         answer = text
-        executions = try items.dropFirst().dropLast().compactMap {
+        sources = try items.dropFirst().dropLast().compactMap {
             try $0.execution(in: grant.binding.directory)
         }
     }
@@ -48,7 +23,7 @@ struct CodexResult: Equatable, Sendable {
             let id = entry.item.id
             guard entry.turnId == grant.turn, CodexHeaders.validID(id),
                 ids.insert(id).inserted
-            else { throw CodexIssue.mismatch }
+            else { throw EvidenceIssue.mismatch }
         }
     }
 }
@@ -83,27 +58,28 @@ struct CodexPage: Decodable, Sendable {
             return bytes.elementsEqual(block.text.utf8)
         }
 
-        func execution(in directory: String) throws -> CodexExecution? {
+        func execution(in directory: String) throws -> EvidenceSource? {
             if type == "reasoning" || (type == "agentMessage" && phase == "commentary") {
                 return nil
             }
             guard type == "commandExecution", let cwd, cwd.utf8.elementsEqual(directory.utf8),
                 let exitCode, (0...255).contains(exitCode),
                 status == (exitCode == 0 ? "completed" : "failed")
-            else { throw CodexIssue.mismatch }
+            else { throw EvidenceIssue.mismatch }
             guard let command, !command.isEmpty, let aggregatedOutput else {
-                throw CodexIssue.mismatch
+                throw EvidenceIssue.mismatch
             }
-            return CodexExecution(
-                item: id, command: try Self.literal(command, limit: 4096), exit: exitCode,
-                output: try Self.literal(aggregatedOutput, limit: 65_536))
+            return EvidenceSource(
+                id: .init(id), label: try Self.literal(command, limit: 4096),
+                output: try Self.literal(aggregatedOutput, limit: 65_536),
+                command: .init(directory: directory, exit: exitCode))
         }
 
         private static func literal(_ text: String, limit: Int) throws -> String {
-            guard text.utf8.count <= limit else { throw CodexIssue.limit }
+            guard text.utf8.count <= limit else { throw EvidenceIssue.limit }
             for value in text.unicodeScalars where value != "\n" && value != "\t" {
                 guard !CharacterSet.controlCharacters.contains(value) else {
-                    throw CodexIssue.mismatch
+                    throw EvidenceIssue.mismatch
                 }
             }
             return text

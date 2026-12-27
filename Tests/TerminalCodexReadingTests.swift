@@ -19,7 +19,7 @@ extension TerminalWindowTests {
         try pair.press("Show Draft")
         try pair.press("Last paste")
         let preview = try #require(draft.disclosure.scroll.documentView as? NSTextView)
-        try #require(preview.string.utf8.elementsEqual(first.grant?.approved ?? Data()))
+        try #require(preview.string.utf8.elementsEqual(first.codexGrant?.approved ?? Data()))
         try #require(draft.disclosure.showingQueued)
         draft.question.selectText(nil)
         let editor = try #require(draft.question.currentEditor() as? NSTextView)
@@ -46,8 +46,8 @@ extension TerminalWindowTests {
         let receipt = try await pair.offerFailure(first)
         let question = try await pair.askOnlyAboutTheMismatch()
         try pair.showOriginal()
-        #expect(pair.panel?.visit?.displayed?.grant?.turn == "turn-01")
-        #expect(pair.panel?.visit?.displayed?.command?.item == "c1")
+        #expect(pair.panel?.visit?.displayed?.run?.codexGrant?.turn == "turn-01")
+        #expect(pair.panel?.visit?.displayed?.source?.id == .init("c1"))
         #expect(pair.panel?.visit?.selectedView?.selectedRange().length == 23)
         try pair.press("Done")
         try #require(pair.window.sharingSidebar?.current?.sharing === question)
@@ -58,7 +58,7 @@ extension TerminalWindowTests {
         try await pair.submit()
         try await pair.inspectSelectionQuote(question)
         first.reader?.close()
-        #expect(receipt.frozen == nil && receipt.grant == nil)
+        #expect(receipt.frozen == nil && receipt.codexGrant == nil)
         try pair.press("Show Draft")
         try pair.showOriginal()
         #expect(pair.panel?.visit == nil)
@@ -115,7 +115,7 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
-    func offerFailure(_ draft: TerminalSelectionSharing) async throws -> CodexReceipt {
+    func offerFailure(_ draft: TerminalSelectionSharing) async throws -> EvidenceReceipt {
         let commands = try CodexReply.recorded("repeatedFailure")[0].executions
         try reply(1, commands, "Run 1 \u{60}AssertionError: 7 != 25\u{60}")
         try await paste(draft, "Check the tests.")
@@ -123,10 +123,10 @@ extension CodexPairFixture {
         return try #require(panel?.checkedPaste)
     }
 
-    func expectRefusal(_ issue: CodexIssue) async throws {
+    func expectRefusal(_ issue: EvidenceIssue) async throws {
         try press("Check")
         try await waitFor("explanation of the refused check") {
-            self.panel?.visit?.reader?.textView.string == issue.message
+            self.panel?.visit?.reader?.textView.string == issue.message(for: "Codex")
         }
         #expect(panel?.visit?.displayed == nil)
         #expect(panel?.visit?.results.isEmpty == true)
@@ -157,7 +157,7 @@ extension CodexPairFixture {
     func inspectSelectionQuote(_ draft: TerminalSelectionSharing) async throws {
         let selected = try await inspect(
             "Check", name: "Your lines", line: 1, item: nil, text: draft.excerpt.text)
-        #expect(panel?.visit?.grants.map(\.name) == ["Run 2"])
+        #expect(panel?.visit?.scope.map(\.name) == ["Run 2"])
         #expect(requests == ["turn-01", "turn-01", "turn-02"])
         try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: selected)
         try #require(window.firstResponder === client?.terminal)

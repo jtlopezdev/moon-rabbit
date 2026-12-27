@@ -22,8 +22,11 @@ extension TerminalWindowTests {
         let replay = try await pair.inspect(
             "Check", name: "Run 3", line: 9, item: "c1", text: "AssertionError: 7 != 25")
         let visit = try #require(replay.reader?.visit)
-        #expect(visit.grants.map(\.turn) == ["turn-01", "turn-02", "turn-04", "turn-05"])
-        #expect(visit.results["turn-05"]?.executions == [])
+        #expect(
+            visit.scope.compactMap { $0.codexGrant?.turn } == [
+                "turn-01", "turn-02", "turn-04", "turn-05",
+            ])
+        #expect(visit.results[visit.receipt]?.sources == [])
         #expect(pair.requests == ["turn-05", "turn-04"])
         try await pair.verifyEarlierResults(visit)
         try await pair.verifyNextKey()
@@ -77,14 +80,15 @@ extension CodexPairFixture {
         try await verifyInput()
     }
 
-    func verifyEarlierResults(_ visit: CodexVisit) async throws {
+    func verifyEarlierResults(_ visit: EvidenceVisit) async throws {
         _ = try await inspect("Next", name: "Run 2", line: 5, item: "c1", text: "OK")
         #expect(requests == ["turn-05", "turn-04", "turn-02"])
         let view = try await inspect(
             "Next", name: "Run 1", line: 9, item: "c1", text: "AssertionError: 7 != 25")
-        #expect(visit.displayed?.grant?.turn == "turn-01")
-        #expect(visit.displayed?.output == visit.results["turn-04"]?.executions.first?.output)
-        #expect(visit.displayed?.grant != visit.results["turn-04"]?.grant)
+        #expect(visit.displayed?.run?.codexGrant?.turn == "turn-01")
+        let repeated = try #require(visit.scope.first { $0.codexGrant?.turn == "turn-04" })
+        #expect(visit.displayed?.output == visit.results[repeated]?.sources.first?.output)
+        #expect(visit.displayed?.run?.codexGrant != repeated.codexGrant)
         #expect(requests == ["turn-05", "turn-04", "turn-02", "turn-01", "turn-01"])
         #expect(!visit.hasNext && visibleDraftButton("Next", in: view.reader?.view ?? view) == nil)
         _ = try visibleText("    self.assertEqual(next_delay(2, 25), 25)", in: view)

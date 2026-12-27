@@ -18,11 +18,11 @@ struct CodexEndpoint: Sendable {
     func prepareSocket() throws -> FileHandle {
         try Task.checkCancellation()
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { throw CodexIssue.unavailable }
+        guard descriptor >= 0 else { throw EvidenceIssue.unavailable }
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         let flags = fcntl(descriptor, F_GETFD, 0)
         guard flags >= 0, fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) == 0
-        else { throw CodexIssue.unavailable }
+        else { throw EvidenceIssue.unavailable }
         return file
     }
 
@@ -36,14 +36,14 @@ struct CodexEndpoint: Sendable {
         var size = socklen_t(MemoryLayout.size(ofValue: pid))
         guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
             pid == server, pid > 0
-        else { throw CodexIssue.unavailable }
+        else { throw EvidenceIssue.unavailable }
     }
 
     private func configure<T>(_ fd: Int32, _ key: Int32, _ option: T) throws {
         let result = withUnsafeBytes(of: option) {
             setsockopt(fd, SOL_SOCKET, key, $0.baseAddress, socklen_t($0.count))
         }
-        guard result == 0 else { throw CodexIssue.unavailable }
+        guard result == 0 else { throw EvidenceIssue.unavailable }
     }
 
     private func connectSocket(_ fd: Int32) throws {
@@ -53,7 +53,7 @@ struct CodexEndpoint: Sendable {
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8) + [0]
         guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
-            throw CodexIssue.unavailable
+            throw EvidenceIssue.unavailable
         }
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
         let result = withUnsafePointer(to: &address) {
@@ -61,7 +61,7 @@ struct CodexEndpoint: Sendable {
                 Darwin.connect(fd, $0, socklen_t(length))
             }
         }
-        guard result == 0 else { throw CodexIssue.unavailable }
+        guard result == 0 else { throw EvidenceIssue.unavailable }
     }
 }
 
@@ -75,7 +75,7 @@ final class CodexSocket {
     }
 
     func write(_ bytes: Data) throws {
-        guard ContinuousClock.now < deadline else { throw CodexIssue.unavailable }
+        guard ContinuousClock.now < deadline else { throw EvidenceIssue.unavailable }
         try file.write(contentsOf: bytes)
     }
 
@@ -84,7 +84,7 @@ final class CodexSocket {
         while bytes.count < count {
             guard ContinuousClock.now < deadline,
                 let part = try file.read(upToCount: count - bytes.count), !part.isEmpty
-            else { throw CodexIssue.unavailable }
+            else { throw EvidenceIssue.unavailable }
             bytes.append(part)
         }
         return bytes

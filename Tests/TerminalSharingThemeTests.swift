@@ -8,6 +8,41 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func checkKeepsTheNamedFileAndSelectedRowAcrossThemeChanges() async throws {
+        try await withFileEvidence { pair in
+            let split = pair.split
+            let app = split.fixture.app
+            try await pair.submit(["Retry.JSON"], answer: "Run 1 `limit = 25`")
+            try #require(split.window.makeFirstResponder(split.human.terminal))
+            try await pair.inspect("Check", "Run 1", file: "Retry.JSON")
+            let visit = try #require(pair.panel?.visit)
+            try checkThemes(in: visit, menu: themeMenu(in: app))
+            let reader = try #require(visit.reader)
+            try app.findInResult("policy", in: reader, window: split.window)
+            #expect(reader.textView.accessibilityLabel() == "Run 1 · Retry.JSON · Line 1")
+            #expect(reader.textView.accessibilitySelectedText() == "policy")
+            #expect(pair.client.reads == [0])
+            try await pair.verifyReturnToShell()
+        }
+    }
+
+    private func checkThemes(in visit: EvidenceVisit, menu: NSMenu) throws {
+        let text = try #require(visit.selectedView)
+        let selection = text.selectedRange()
+        #expect(text.accessibilityLabel() == "Run 1 · Retry.JSON · Line 2")
+        for theme in TerminalTheme.allCases {
+            try selectTheme(theme, in: menu)
+            let style = SharedSelectionStyle(theme)
+            try #require(visit.selectedView === text)
+            #expect(text.selectedRange() == selection)
+            #expect(text.textColor?.usingColorSpace(.sRGB) == style.ink.usingColorSpace(.sRGB))
+            #expect(
+                text.backgroundColor.usingColorSpace(.sRGB) == style.paper.usingColorSpace(.sRGB))
+            _ = try assertVisibleGlyphs(selection, in: text)
+        }
+    }
+
+    @Test
     func detachedQuestionFollowsTheThemeMenu() async throws {
         let fixture = SelectionFixture()
         defer { fixture.close() }

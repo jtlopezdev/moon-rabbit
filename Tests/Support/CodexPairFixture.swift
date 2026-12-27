@@ -6,7 +6,6 @@ import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 @MainActor
 final class CodexPairFixture {
@@ -74,7 +73,7 @@ final class CodexPairFixture {
         let accept = try #require(alertButton("Open and Pair", in: sheet))
         accept.performClick(nil)
         try await waitFor("the new TUI and its one empty thread") {
-            self.target?.codex?.isCurrent == true
+            self.target?.evidence?.isCurrent == true
                 && self.client?.bracketedPaste == true
         }
         try #require(window.frame.size == NSSize(width: 720, height: 482))
@@ -145,19 +144,22 @@ final class CodexPairFixture {
                 "\(receipt.name), \(self.trace)")
             return receipt.button?.isEnabled == true
         }
-        try #require(receipt.grant != nil)
+        try #require(receipt.codexGrant != nil)
     }
 
     func verifyInput() async throws {
         try fixture.keyboard.check()
         let cli = try #require(client)
-        let bytes = home.appending(path: "bytes")
-        try await waitFor("all approved bytes") {
-            (try? Data(contentsOf: bytes).count) ?? -1 >= self.expected.count
-        }
-        try #require(try Data(contentsOf: bytes) == expected)
-        try #require(cli.process.total == expected.count)
-        try #require(cli.process.sendCount == writes)
+        try await cli.verifyRecordedInput(
+            expected, writes: writes, at: home.appending(path: "bytes"))
         try #require(fixture.board.changeCount == initialChanges)
     }
+}
+
+extension TerminalDraftRecipient {
+    var codexClient: CodexEvidence? { evidence?.client as? CodexEvidence }
+}
+
+extension EvidenceReceipt {
+    var codexGrant: CodexGrant? { (record as? CodexEvidence.Record)?.grant }
 }

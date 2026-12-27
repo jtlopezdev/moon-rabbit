@@ -82,7 +82,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Prepare tools
+      - name: Prepare preview tools
+        if: env.PREVIEW_REQUESTED == 'true'
         run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
       - name: Select agent smoke tests
         id: select
@@ -103,7 +104,7 @@ jobs:
               exit 1
             fi
           else
-            arguments+=(--debug-without-accessibility)
+            arguments+=(--ci-debug)
           fi
           if [[ "$SMOKE_SELECTED" == true ]]; then
             arguments+=(--retain-debug-build)
@@ -330,11 +331,14 @@ jobs:
           persist-credentials: false
       - name: Verify pinned Xcode
         run: bash scripts/verify-quality-xcode
-      - name: Run Release checks
+      - name: Prepare tools
+        run: make tools 2>&1 | tee "$RUNNER_TEMP/tools.log"
+      - name: Run source and Release checks
         id: checks
         env:
           MOON_RABBIT_UPDATE_FEED_URL: https://example.invalid/appcast.xml
-        run: bash scripts/check --release-only 2>&1 | tee "$RUNNER_TEMP/release.log"
+        run: |
+          bash scripts/check --ci-release 2>&1 | tee "$RUNNER_TEMP/release.log"
       - name: Check test result handoff
         env:
           CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
@@ -380,6 +384,7 @@ jobs:
             .build/check.*/Tests-*.xcresult/
             .build/check.*/coverage.json
             .build/check.*/ansi-contrast.md
+            ${{ runner.temp }}/tools.log
             ${{ runner.temp }}/release.log
 
   sequoia:

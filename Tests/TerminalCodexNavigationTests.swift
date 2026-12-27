@@ -77,7 +77,7 @@ extension TerminalWindowTests {
         let picker = try pair.sourceMenu()
         try pair.chooseRepeatedLine(in: picker)
         try #require(visit.displayed?.row?.number == 3)
-        try #require(visit.displayed?.command?.item == "second")
+        try #require(visit.displayed?.source?.id == .init("second"))
         try pair.inspectRawCommand(in: visit)
         try #require(visit.hasNext)
         _ = try await pair.inspect(
@@ -203,11 +203,12 @@ extension CodexPairFixture {
         #expect(right.hasSuffix(second.replacingOccurrences(of: "\n", with: " ")))
         try chosen(right)
         #expect(
-            visit.displayed?.command?.item == "right" && visit.displayed?.output == "FAIL\nsecond")
+            visit.displayed?.source?.id == .init("right")
+                && visit.displayed?.output == "FAIL\nsecond")
         #expect(visit.selectedView?.string == "FAIL\nsecond")
         try chosen(left)
         #expect(
-            visit.displayed?.command?.item == "left" && visit.displayed?.command?.command == first)
+            visit.displayed?.source?.id == .init("left") && visit.displayed?.source?.label == first)
         #expect(visit.selectedView?.string == "FAIL\nfirst")
         try chosen(right)
         try chosen("Command and exit status")
@@ -225,7 +226,7 @@ extension CodexPairFixture {
         menu.performActionForItem(at: menu.index(of: last))
     }
 
-    func inspectRawCommand(in visit: CodexVisit) throws {
+    func inspectRawCommand(in visit: EvidenceVisit) throws {
         try chosen("Command and exit status")
         let raw = try #require(visit.reader?.textView.string)
         try #require(raw.hasPrefix("./tests\n") && raw.hasSuffix("Exit 1"))

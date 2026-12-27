@@ -3,38 +3,45 @@
 
 import AppKit
 
-/// Names are for people. A command keeps its reviewed turn and item ID
+/// Names are for people. A source keeps its receipt and opaque ID
 /// even when two jobs print byte-identical lines.
-struct CodexPassage {
-    let grant: CodexGrant?
-    let command: CodexExecution?
-    let row: CodexRow?
+@MainActor
+struct EvidencePassage {
+    let run: EvidenceReceipt?
+    let source: EvidenceSource?
+    let row: EvidenceRow?
     let output: String
     let name: String
     let occurrence: Int?
 
-    init(selection: String, row: CodexRow? = nil) {
-        name = CodexQuote.selection
-        command = nil
-        grant = nil
+    init(selection: String, row: EvidenceRow? = nil) {
+        name = EvidenceQuote.selection
+        source = nil
+        run = nil
         occurrence = nil
         self.row = row
         output = selection
     }
 
-    init(result: CodexResult, command: CodexExecution, row: CodexRow? = nil) {
-        grant = result.grant
-        self.command = command
-        name = result.grant.name
+    init(
+        run: EvidenceReceipt, result: EvidenceResult, source: EvidenceSource,
+        row: EvidenceRow? = nil
+    ) {
+        self.run = run
+        self.source = source
+        name = run.name
         self.row = row
-        output = command.output
-        let prefix = command.menuPrefix
-        let matches = result.executions.filter { $0.menuPrefix == prefix }
-        occurrence = matches.count > 1 ? matches.firstIndex(of: command).map { $0 + 1 } : nil
+        output = source.output
+        let prefix = source.menuPrefix
+        let matches = result.sources.filter { $0.menuPrefix == prefix }
+        occurrence =
+            matches.count > 1
+            ? matches.firstIndex(where: { $0.id == source.id }).map { $0 + 1 } : nil
     }
 
     var sourceTitle: String {
-        guard let command else { return name }
+        guard let source else { return name }
+        guard let command = source.command else { return "\(name) · \(source.label)" }
         return "\(name) · Exit \(command.exit)"
     }
 
@@ -44,20 +51,21 @@ struct CodexPassage {
     }
 
     var menuName: String {
-        guard let command else { return title }
+        guard let source else { return title }
         let prefix = occurrence.map { "Occurrence \($0) · " } ?? ""
-        let label = String(command.command.map { $0.isWhitespace ? " " : $0 })
+        guard source.command != nil else { return prefix + title }
+        let label = String(source.label.map { $0.isWhitespace ? " " : $0 })
         return "\(prefix)\(title) · \(label)"
     }
 
     var details: String? {
-        guard let grant, let command else { return nil }
-        return "\(command.command)\n\nFolder\n\(grant.binding.directory)\n\nExit \(command.exit)"
+        guard let source, let command = source.command else { return nil }
+        return "\(source.label)\n\nFolder\n\(command.directory)\n\nExit \(command.exit)"
     }
 
     /// Match context changes only the local scroll position. A find result
     /// and Show in Check should have as much context as a quoted row.
-    @MainActor func reveal(_ range: NSRange, in text: KeptTextView) -> String {
+    func reveal(_ range: NSRange, in text: KeptTextView) -> String {
         text.setSelectedRange(range)
         text.scrollRangeToVisible(range)
         let excerpt = SharedExcerpt(id: "local", text: output)
@@ -69,10 +77,10 @@ struct CodexPassage {
     }
 }
 
-extension CodexExecution {
+extension EvidenceSource {
     // Newlines fold into spaces in the menu. Keep the full label but mark
     // similar beginnings before the system can truncate their distinguishing tails.
     fileprivate var menuPrefix: String {
-        command.prefix(36).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        label.prefix(36).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

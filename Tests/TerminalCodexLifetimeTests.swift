@@ -16,7 +16,7 @@ extension TerminalWindowTests {
         try await pair.pair()
         let server = try #require(pair.target?.pane?.codexServer)
         let peer = try pair.checkIsolatedServer(server)
-        let review = try #require(pair.target?.codex)
+        let review = try #require(pair.target?.evidence)
         let client = try #require(pair.client)
         let menu = try pair.fixture.windowMenu()
         let item = try #require(menu.item(withTitle: TerminalDraftMenu.disconnectTitle))
@@ -34,6 +34,27 @@ extension TerminalWindowTests {
         }
         #expect(!FileManager.default.fileExists(atPath: peer.path))
         #expect(!server.running && !client.isRunning)
+    }
+
+    @Test
+    func aDisconnectedClientReleasesItsServerOnExitWhileTheShellKeepsRunning() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let pane = try #require(pair.target?.pane)
+        let process = try #require(pair.client)
+        let server = try #require(pane.codexServer)
+        let socket = server.endpoint.path
+        pair.controller.draftPairing?.disconnect()
+        try #require(pair.target == nil && process.isRunning && server.running)
+        try #require(process.send([4]))
+        try await waitFor("the client and its private server to exit") {
+            !process.isRunning && server.reaped()
+        }
+        try #require(pane.codexServer == nil && !server.running)
+        #expect(!FileManager.default.fileExists(atPath: socket))
+        #expect(pair.human.isRunning && pair.human.process.sendCount == 0)
+        #expect(pair.fixture.board.changeCount == pair.initialChanges)
     }
 
     @Test
@@ -67,7 +88,7 @@ extension TerminalWindowTests {
         try await pair.paste(draft, "Again?")
         let second = try #require(pair.panel?.checkedPaste)
         try await pair.changeBeforeReturn(turn: 2)
-        try #require(second.grant == nil && pair.requests.isEmpty)
+        try #require(second.codexGrant == nil && pair.requests.isEmpty)
         try #require(pair.panel?.checkedPaste === first)
         let check = try #require(first.button)
         pair.window.contentView?.layoutSubtreeIfNeeded()
@@ -100,8 +121,8 @@ extension TerminalWindowTests {
         try await pair.paste(draft, "One more?")
         try await pair.submit()
         let last = try #require(pair.panel?.checkedPaste)
-        try #require(last.grant?.turn == "turn-17")
-        let scope = try #require(pair.target?.codex?.scope(through: last))
+        try #require(last.codexGrant?.turn == "turn-17")
+        let scope = try #require(pair.target?.evidence?.scope(through: last))
         #expect(scope.map(\.name) == [first.name, "Run 17"])
         #expect(pair.requests.isEmpty)
         try await pair.verifyInput()
@@ -116,7 +137,7 @@ extension TerminalWindowTests {
         try await pair.paste(draft, "First?")
         let prior = try #require(pair.panel?.checkedPaste)
         try await pair.changeBeforeReturn()
-        #expect(prior.grant == nil && pair.requests.isEmpty)
+        #expect(prior.codexGrant == nil && pair.requests.isEmpty)
         #expect(
             prior.button?.isEnabled == false
                 && prior.button?.toolTip?.contains("No matching") == true)
@@ -125,7 +146,7 @@ extension TerminalWindowTests {
         try await pair.paste(draft, "Second?")
         try await pair.submit()
         let active = try #require(pair.panel?.checkedPaste)
-        #expect(active.grant?.turn == "turn-02")
+        #expect(active.codexGrant?.turn == "turn-02")
         try await pair.closeDuringFirstPage(draft, receipt: active)
         try await pair.verifyInput()
     }
@@ -154,19 +175,21 @@ extension CodexPairFixture {
         }
     }
 
-    func closeDuringFirstPage(_ draft: TerminalSelectionSharing, receipt: CodexReceipt) async throws
+    func closeDuringFirstPage(_ draft: TerminalSelectionSharing, receipt: EvidenceReceipt)
+        async throws
     {
         let pause = home.appending(path: "pause")
         try Data().write(to: pause)
         try press("Check")
         let visit = try #require(panel?.visit)
         try await waitFor("arrival at the first page") { self.requests == ["turn-02"] }
-        let review = try #require(target?.codex)
+        let review = try #require(target?.evidence)
         draft.reader?.close()
         try #require(panel == nil)
         try #require(!visit.isCurrent && review.scope(through: receipt).isEmpty)
         try FileManager.default.removeItem(at: pause)
-        let after = try await review.history.previous(allowing: review.loaded)
+        let codex = try #require(target?.codexClient)
+        let after = try await codex.history.previous(allowing: codex.loaded)
         #expect(after == "turn-02")
         #expect(requests == ["turn-02"])
         #expect(visit.results.isEmpty && receipt.frozen == nil)

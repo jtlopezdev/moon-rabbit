@@ -9,12 +9,12 @@ extension TerminalDraftPanel {
         cancelReview()
     }
 
-    var checkedPaste: CodexReceipt? {
+    var checkedPaste: EvidenceReceipt? {
         guard let source = sidebar.current?.sharing else { return nil }
-        return sidebar.recipient?.codex?.last(for: source)
+        return sidebar.recipient?.evidence?.last(for: source)
     }
 
-    func checkButton(_ receipt: CodexReceipt) -> NSButton {
+    func checkButton(_ receipt: EvidenceReceipt) -> NSButton {
         let button = DraftButton(title: "Check", target: self, action: #selector(openResult(_:)))
         button.controlSize = .small
         receipt.bind(button)
@@ -32,7 +32,7 @@ extension TerminalDraftPanel {
         guard !expanded, approval == nil, preflight == nil, let receipt = checkedPaste,
             sender === receipt.button, sender.isEnabled, sender.window === window,
             sidebar.pairing?.canAct == true,
-            let visit = CodexVisit(panel: self, receipt: receipt)
+            let visit = EvidenceVisit(panel: self, receipt: receipt)
         else { return }
         check(visit)
     }
@@ -44,7 +44,7 @@ extension TerminalDraftPanel {
     }
 }
 
-extension CodexVisit {
+extension EvidenceVisit {
     func yieldToPane(_ view: NSView) {
         guard let host = panel?.window?.windowController as? TerminalWindowController,
             host.paneViews.contains(view)
@@ -79,11 +79,12 @@ extension CodexVisit {
         reading.textView.textContainerInset = NSSize(width: 9, height: 6)
         configureFind(in: reading)
         let menu = menuButton()
-        let next = CodexActionButton(title: "Next", target: self, action: #selector(self.next(_:)))
+        let next = EvidenceActionButton(
+            title: "Next", target: self, action: #selector(self.next(_:)))
         next.controlSize = .small
         next.toolTip = "Check the next quoted line"
         next.isHidden = !hasNext
-        let done = CodexActionButton(
+        let done = EvidenceActionButton(
             title: "Done", target: self, action: #selector(self.finish(_:)))
         done.controlSize = .small
         done.toolTip = "Return to the invoking pane (Escape)"
@@ -97,7 +98,7 @@ extension CodexVisit {
     }
 }
 
-extension CodexVisit {
+extension EvidenceVisit {
     private func configureFind(in reading: TerminalReading) {
         reading.searchField.placeholderString = "Find in result"
         reading.searchField.cell?.setAccessibilityLabel("Find in result")
@@ -122,8 +123,7 @@ extension CodexVisit {
         sourcePicker?.menu?.items.first?.title = title
         sourcePicker?.synchronizeTitleAndSelectedItem()
         sourcePicker?.setAccessibilityValue(title)
-        sourcePicker?.toolTip = displayed.command?.command ?? title
-        reading.textView.setAccessibilityLabel(
-            String(title.prefix(1)) + title.dropFirst().lowercased())
+        sourcePicker?.toolTip = displayed.source?.label ?? title
+        reading.labelDocument(title)
     }
 }

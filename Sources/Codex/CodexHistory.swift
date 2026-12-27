@@ -28,21 +28,21 @@ struct CodexHistory: Sendable {
             let (next, loaded) = try await endpoint.read { request in
                 (try request.headers(thread).next(after: previous), try request.loaded())
             }
-            guard loaded.contains(thread) else { throw CodexIssue.changed }
+            guard loaded.contains(thread) else { throw EvidenceIssue.changed }
             guard let next else { continue }
             guard next.status == "completed" || next.status == "inProgress" else {
-                throw CodexIssue.unfinished
+                throw EvidenceIssue.unfinished
             }
             guard loaded.isSubset(of: known) || (previous == nil && loaded.count == 2) else {
-                throw CodexIssue.changed
+                throw EvidenceIssue.changed
             }
             return (next.id, loaded)
         }
-        throw CodexIssue.mismatch
+        throw EvidenceIssue.mismatch
     }
 
-    func read(_ grant: CodexGrant, allowing known: Set<String>) async throws -> CodexResult {
-        guard grant.binding == binding else { throw CodexIssue.changed }
+    func read(_ grant: CodexGrant, allowing known: Set<String>) async throws -> EvidenceResult {
+        guard grant.binding == binding else { throw EvidenceIssue.changed }
         return try await endpoint.read { request in
             try request.requireThread(binding.thread, allowing: known)
             try request.requireCompleted(grant)
@@ -56,7 +56,7 @@ struct CodexHistory: Sendable {
 extension CodexRequest {
     func requireThread(_ root: String, allowing known: Set<String>) throws {
         let active = try loaded()
-        guard active.contains(root), active.isSubset(of: known) else { throw CodexIssue.changed }
+        guard active.contains(root), active.isSubset(of: known) else { throw EvidenceIssue.changed }
     }
 
     /// Ordinary requests may intervene. Skip them without loading their items.
@@ -66,13 +66,13 @@ extension CodexRequest {
             let batch = try headers(grant.binding.thread, cursor: cursor)
             try batch.validate()
             if let turn = batch.data.first(where: { $0.id == grant.turn }) {
-                guard turn.status == "completed" else { throw CodexIssue.unfinished }
+                guard turn.status == "completed" else { throw EvidenceIssue.unfinished }
                 return
             }
             guard let next = batch.nextCursor, (1...1024).contains(next.utf8.count), next != cursor
-            else { throw CodexIssue.mismatch }
+            else { throw EvidenceIssue.mismatch }
             cursor = next
         }
-        throw CodexIssue.limit
+        throw EvidenceIssue.limit
     }
 }

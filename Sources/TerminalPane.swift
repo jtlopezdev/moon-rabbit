@@ -134,9 +134,11 @@ final class TerminalPane {
     ) {
         switch event {
         case .exited(let code):
+            codexServer = nil
             title = .shellEnded(session.outputDrainTimedOut ? .drainTimedOut(code) : .exited(code))
             publishAttention(presentAttention)
         case .launchFailed:
+            codexServer = nil
             title = .shellEnded(.launchFailed)
             notify?(self, .contextChanged)
         case .titleChanged(let title):

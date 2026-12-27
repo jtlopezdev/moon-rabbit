@@ -27,32 +27,32 @@ struct CodexGrantTests {
         #expect(try empty.beforeReview() == nil)
         #expect(try empty.next(after: nil) == nil)
         let first = CodexHeaders(data: [turn(status: "inProgress")], nextCursor: nil)
-        #expect(throws: CodexIssue.unfinished) { try first.beforeReview() }
+        #expect(throws: EvidenceIssue.unfinished) { try first.beforeReview() }
         #expect(try first.next(after: nil)?.id == "t1")
         let page = CodexHeaders(data: [turn("t3"), turn("t2")], nextCursor: "p2")
         #expect(try page.beforeReview() == "t3")
         #expect(try page.next(after: "t3") == nil)
         #expect(try page.next(after: "t2")?.id == "t3")
-        #expect(throws: CodexIssue.changed) { try page.next(after: "t1") }
-        #expect(throws: CodexIssue.changed) { try page.next(after: nil) }
+        #expect(throws: EvidenceIssue.changed) { try page.next(after: "t1") }
+        #expect(throws: EvidenceIssue.changed) { try page.next(after: nil) }
     }
 
     @Test
     func headerReadsRejectPartialPagesDuplicateIDsAndExpandedItems() {
         for data in [[turn(), turn()], [turn(), turn("t2"), turn("t3")]] {
-            #expect(throws: CodexIssue.changed) {
+            #expect(throws: EvidenceIssue.changed) {
                 try CodexHeaders(data: data, nextCursor: nil).validate()
             }
         }
         for data in [[], [turn()]] {
-            #expect(throws: CodexIssue.changed) {
+            #expect(throws: EvidenceIssue.changed) {
                 try CodexHeaders(data: data, nextCursor: "another").validate()
             }
         }
         let unexpected = CodexHeaders.Turn(
             id: "t", status: "completed", itemsView: "full", items: [1], error: nil, metadata: nil)
         for item in [turn("a/b"), unexpected] {
-            #expect(throws: CodexIssue.mismatch) {
+            #expect(throws: EvidenceIssue.mismatch) {
                 try CodexHeaders(data: [item], nextCursor: nil).validate()
             }
         }
@@ -60,13 +60,13 @@ struct CodexGrantTests {
 
     @Test
     func issuesSuggestASafeActionWithoutRevealingTurnContent() {
-        #expect(CodexIssue.limit.message.contains("Too large"))
-        #expect(CodexIssue.unavailable.message.contains("transcript"))
-        #expect(CodexIssue.mismatch.message.contains("match"))
-        #expect(CodexIssue.changed.message.contains("Pair again"))
-        #expect(CodexIssue.unfinished.message.contains("Wait"))
-        #expect(CodexIssue.unsubmitted.message.contains("edit the paste"))
-        #expect(CodexIssue.full.message.contains("Close a draft"))
+        #expect(EvidenceIssue.limit.message(for: "Codex").contains("Too large"))
+        #expect(EvidenceIssue.unavailable.message(for: "Codex").contains("transcript"))
+        #expect(EvidenceIssue.mismatch.message(for: "Codex").contains("match"))
+        #expect(EvidenceIssue.changed.message(for: "Codex").contains("Pair again"))
+        #expect(EvidenceIssue.unfinished.message(for: "Codex").contains("Wait"))
+        #expect(EvidenceIssue.unsubmitted.message(for: "Codex").contains("edit the paste"))
+        #expect(EvidenceIssue.full.message(for: "Codex").contains("Close a draft"))
     }
 
     @Test

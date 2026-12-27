@@ -11,10 +11,11 @@ struct TerminalDraftApproval {
     weak var recipient: TerminalDraftRecipient?
     let draft: SharedDraft
     let insert: @MainActor (String) -> Bool
-    var previousTurn: String?
+    var submission: EvidenceSubmission?
 
     func admit(to session: any TerminalSharedInsertion) -> DraftInsertionIssue? {
-        guard recipient?.isCurrent == true else { return .disconnected }
+        guard let recipient, recipient.isCurrent, recipient.evidence?.isCurrent != false
+        else { return .disconnected }
         let prompt = draft.prompt
         if let issue = session.draftIssue(for: prompt) { return issue }
         return insert(prompt) ? nil : .busy
@@ -51,32 +52,39 @@ extension TerminalDraftPanel {
         else { return reject(.unfocused) }
         let action = TerminalDraftApproval(
             reading: reader, recipient: target, draft: draft, insert: insert)
-        guard let codex = target.codex else { return present(action, reader, target, keyboard) }
-        prepare(action, in: codex, keyboard: keyboard)
+        guard let evidence = target.evidence else {
+            return present(action, reader, target, keyboard)
+        }
+        prepare(action, in: evidence, keyboard: keyboard)
     }
 
-    private func prepare(_ action: TerminalDraftApproval, in codex: CodexReview, keyboard: Bool) {
+    private func prepare(
+        _ action: TerminalDraftApproval, in evidence: EvidenceReview, keyboard: Bool
+    ) {
         action.reading?.reportSharingStatus("Checking destination…")
         preflight?.cancel()
         preflight = Task { [weak self] in
             do {
                 var prepared = action
-                prepared.previousTurn = try await codex.prepare(action.draft)
+                prepared.submission = try await evidence.prepare(action.draft)
                 try Task.checkCancellation()
-                self?.prepared(prepared, in: codex, keyboard: keyboard)
+                self?.prepared(prepared, in: evidence, keyboard: keyboard)
             } catch {
                 if !Task.isCancelled {
                     self?.preflight = nil
                     action.reading?.reportSharingStatus(
-                        ((error as? CodexIssue) ?? .unavailable).message)
+                        ((error as? EvidenceIssue) ?? .unavailable).message(
+                            for: evidence.client.name))
                 }
             }
         }
     }
 
-    private func prepared(_ action: TerminalDraftApproval, in codex: CodexReview, keyboard: Bool) {
+    private func prepared(
+        _ action: TerminalDraftApproval, in evidence: EvidenceReview, keyboard: Bool
+    ) {
         preflight = nil
-        guard let reader = action.reading, let target = action.recipient, codex.isCurrent,
+        guard let reader = action.reading, let target = action.recipient, evidence.isCurrent,
             sidebar.current === reader, sidebar.recipient === target,
             reader.sharing?.matches(action.draft) == true, sidebar.pairing?.canAct == true,
             window?.firstResponder === target.pane?.view
@@ -123,7 +131,9 @@ extension TerminalDraftPanel {
             action.draft,
             message: "Paste queued. Check and submit in \(target.position.lowercased()).",
             visible: "")
-        target.codex?.record(action.draft, for: sharing, after: action.previousTurn)
+        if let submission = action.submission {
+            target.evidence?.record(action.draft, for: sharing, submission: submission)
+        }
         collapse(pasteQueued: true)
     }
 

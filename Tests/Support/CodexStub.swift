@@ -102,6 +102,7 @@ enum CodexStub {
                 b = os.read(0, 1)
                 if not b: return
                 log.write(b)
+                if b == b"\x04": return
                 if b == b"\r":
                     i += 1
                     n = "turn-%02d" % i

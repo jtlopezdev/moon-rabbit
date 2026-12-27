@@ -141,7 +141,7 @@ extension CodexPairFixture {
         if trial.revisit.line == 14 {
             try chosen("Run 3")
             let reading = try #require(panel?.visit?.reader)
-            try findInResult(mismatch, in: reading)
+            try app.findInResult(mismatch, in: reading, window: window)
             let picker = try #require(panel?.visit?.sourcePicker)
             #expect(picker.title == "Run 3 · Exit 1 · Line 9")
         }
@@ -152,7 +152,7 @@ extension CodexPairFixture {
         let row = try #require(app.delegate.readers.drafts.last?.sharing)
         try await reproduce(trial.turns[4], in: row, turn: 6)
         try await follow([trial.followUp])
-        #expect(panel?.visit?.grants.map(\.name) == ["Run 5"])
+        #expect(panel?.visit?.scope.map(\.name) == ["Run 5"])
         try press("Done")
         #expect(window.firstResponder === client?.terminal)
     }

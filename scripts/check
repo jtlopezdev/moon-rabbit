@@ -15,7 +15,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only | --ci-debug | --ci-release] [--retain-debug-build]"
 }
 
 check_bundle_identifier() {
@@ -126,7 +126,6 @@ SWIFT
             fail "SwiftLint did not report $rule as an error."
         fi
     done
-    git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
     files=()
     policy_files=()
     has_source=false
@@ -181,7 +180,7 @@ SWIFT
 }
 
 check_host() {
-    local path host=() flags
+    local frameworks="$1" path host=() flags
     echo '==> Compile the app host without Moon Prism or SwiftTerm'
     while IFS= read -r -d '' path; do
         case "$path" in
@@ -213,7 +212,7 @@ func launchTerminalServer(
 SWIFT
     flags=(-typecheck -parse-as-library -whole-module-optimization -swift-version 6
            -strict-concurrency=complete -warnings-as-errors -target "$(uname -m)-apple-macosx15.0"
-           -F "$products/Debug" "${host[@]}" "$results/HostFactory.swift")
+           -F "$frameworks" "${host[@]}" "$results/HostFactory.swift")
     check_log "$results/host.log" xcrun swiftc "${flags[@]}"
     check_log "$results/host-debug.log" xcrun swiftc "${flags[@]}" -D DEBUG
     check_log "$results/host-accessibility.log" xcrun swiftc "${flags[@]}" -D MOON_RABBIT_ACCESSIBILITY_TESTS
@@ -236,7 +235,7 @@ check_debug() {
         -configuration Debug -parallel-testing-enabled NO
     )
     check_log "$results/test-build.log" xcodebuild "${debug_options[@]}" build-for-testing
-    check_host
+    if [[ "$phase" != ci-debug ]]; then check_host "$products/Debug"; fi
     debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
     check_bundle_identifier "$debug_info" local.moonrabbit.debug
     bash scripts/check-prism-linkage "${debug_info%/*}/MacOS/Moon Rabbit" Debug "$results/debug-prism.log"
@@ -512,15 +511,26 @@ MoonRabbitTests/TerminalWindowTests/staleSourceMenusAndNavigationCannotReplaceTh
 MoonRabbitTests/TerminalWindowTests/askRequiresTheSameResultSelectionAtMouseDownAndDispatch()
 MoonRabbitTests/TerminalWindowTests/reviewedTurnsRefuseWrongPromptsAndChangesWithoutLoadingUnrelatedPages()
 MoonRabbitTests/TerminalWindowTests/resultsStopAtThePageFrameAndCumulativeByteLimits()
+MoonRabbitTests/TerminalWindowTests/checkStopsAtSixteenTurnsEvenWhenNewerMessagesAndResultsAreIdentical()
 MoonRabbitTests/TerminalWindowTests/checkWaitsForCompletionAndNeverReadsAnUnapprovedThread()
 MoonRabbitTests/TerminalWindowTests/editingTheLastPasteShowsTheNewRunNameAndOnlyThatDraftCanBeInserted()
 MoonRabbitTests/TerminalWindowTests/checkReadsReviewedCommandsInAnswerOrderAndAsksAboutOneSelectedRow()
 MoonRabbitTests/TerminalWindowTests/recapLoadsJustTheSpecifiedReviewInReadingOrderAndSkipsTheOrdinaryTurn()
+MoonRabbitTests/TerminalWindowTests/identicalSubmissionsCanNameDistinctFilesWithoutACommandOrAnExit()
+MoonRabbitTests/TerminalWindowTests/leavingReviewBeforePreparationSkipsTheClient()
+MoonRabbitTests/TerminalWindowTests/anInputCitationWithoutAQuoteStillOffersShowLine()
+MoonRabbitTests/TerminalWindowTests/checkKeepsTheNamedFileAndSelectedRowAcrossThemeChanges()
+MoonRabbitTests/TerminalWindowTests/reviewedFilesOpenSecondFirstSecondAndRestoreTheUnfinishedCommand()
+MoonRabbitTests/TerminalWindowTests/ambiguousFilesRequireANamedChoiceAndRejectChangesOnReopen()
+MoonRabbitTests/TerminalWindowTests/incompleteAndEditedEntriesNeverReachTheFileReader()
+MoonRabbitTests/TerminalWindowTests/anAmbiguousSubmissionCannotOpenEitherFileOrHideThePreviousRun()
+MoonRabbitTests/TerminalWindowTests/disconnectRevokesQueuedAndOutstandingFileReads(afterRequest:)
 MoonRabbitTests/TerminalWindowTests/theExistingSharingShortcutReachesCheckSourcesNextAndDone()
 MoonRabbitTests/TerminalWindowTests/codexReviewRequiresAFreshSpaceAfterTheTurnCheck()
 MoonRabbitTests/TerminalWindowTests/chooseBetweenRepeatedRowsAndInspectTheCommandWithoutChangingTheReceipt()
 MoonRabbitTests/TerminalWindowTests/commandsWithTheSameMenuPreviewRemainDistinguishable(long:)
 MoonRabbitTests/TerminalWindowTests/theServerAndItsDirectoryHaveThePaneLifetimeRatherThanThePairLifetime()
+MoonRabbitTests/TerminalWindowTests/aDisconnectedClientReleasesItsServerOnExitWhileTheShellKeepsRunning()
 MoonRabbitTests/TerminalWindowTests/cancellingTheSheetStartsNothingAndMissingCodexLeavesTheShellUsable()
 MoonRabbitTests/TerminalWindowTests/editingBeforeReturnAndClosingWhileLoadingCannotAuthorizeANewRequest()
 MoonRabbitTests/TerminalWindowTests/editingANewerPasteLeavesTheNamedPriorResultAndTheActualLastPaste()
@@ -760,6 +770,7 @@ check_release() {
     # Apply the app's architecture to SwiftPM dependencies as well.
     check_log "$results/release.log" xcodebuild "${release_options[@]}" \
         -destination 'generic/platform=macOS' ARCHS=arm64 build
+    if [[ "$phase" == ci-release ]]; then check_host "$products/Release"; fi
     release_app="$products/Release/Moon Rabbit.app"
     release_info="$release_app/Contents/Info.plist"
     [[ "$(plutil -extract SUFeedURL raw -expect string -o - "$release_info")" == "$update_feed" ]] ||
@@ -792,7 +803,7 @@ audit_group=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only)
+        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only|--ci-debug|--ci-release)
             [[ "$phase" == all ]] || usage
             phase="${1#--}"
             ;;
@@ -817,9 +828,9 @@ run_release=false
 case "$phase" in
     all) run_debug=true; run_accessibility=true; run_release=true ;;
     debug-only) run_debug=true; run_accessibility=true ;;
-    debug-without-accessibility) run_debug=true ;;
+    debug-without-accessibility|ci-debug) run_debug=true ;;
     accessibility-only|accessibility-build|accessibility-group) run_accessibility=true ;;
-    release-only|release-build-only) run_release=true ;;
+    release-only|release-build-only|ci-release) run_release=true ;;
 esac
 if "$retain_debug_build" && ! "$run_debug"; then
     usage
@@ -828,8 +839,11 @@ fi
 mkdir -p .build
 results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
 
-if "$run_debug" || [[ "$phase" == lint ]]; then
-    check_sources
+# CI requires both jobs. Release runs the source and isolated host checks.
+# Debug still needs the entire checkout's source list to validate coverage.
+if "$run_debug" || [[ "$phase" == lint || "$phase" == ci-release ]]; then
+    git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
+    if [[ "$phase" != ci-debug ]]; then check_sources; fi
 fi
 if [[ "$phase" == lint ]]; then
     printf 'Source checks passed. Logs: %s\n' "$results"
