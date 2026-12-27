@@ -18,7 +18,7 @@ extension TerminalWindowTests {
         let reader = try #require(visit.reader)
         let assertion = "    self.assertEqual(next_delay(2, 25), 25)"
         let failure = "AssertionError: 7 != 25"
-        try pair.findInResult(failure, in: reader)
+        try pair.app.findInResult(failure, in: reader, window: pair.window)
         try captureReview(pair.window, name: "found-row")
         try #require(visit.selectedView === reader.textView && visit.hasNext)
         #expect(reader.textView.accessibilitySelectedText() == failure)
@@ -46,7 +46,7 @@ extension TerminalWindowTests {
         let visit = try #require(pair.panel?.visit)
         let reader = try #require(visit.reader)
         let requests = pair.requests
-        try pair.findInResult("missing row", in: reader)
+        try pair.app.findInResult("missing row", in: reader, window: pair.window)
         try captureReview(pair.window, name: "missing-row")
         #expect(reader.textView.selectedRange().length == 0)
         #expect(!reader.status.isHiddenOrHasHiddenAncestor && reader.status.window === pair.window)
@@ -91,12 +91,14 @@ extension CodexPairFixture {
         _ = try await inspect(
             "Check", name: "Run 1", line: 14, item: "c1", text: "FAILED (failures=1)")
     }
+}
 
-    func findInResult(_ term: String, in reader: TerminalReading) throws {
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+extension AppFixture {
+    func findInResult(_ term: String, in reader: TerminalReading, window: NSWindow) throws {
+        try press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
         let editor = try #require(reader.searchField.currentEditor() as? NSTextView)
         editor.insertText(term, replacementRange: editor.selectedRange())
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        try type("\r", keyCode: UInt16(kVK_Return), in: editor)
         window.layoutIfNeeded()
     }
 }

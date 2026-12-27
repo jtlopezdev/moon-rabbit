@@ -124,7 +124,6 @@ extension EvidenceVisit {
         sourcePicker?.synchronizeTitleAndSelectedItem()
         sourcePicker?.setAccessibilityValue(title)
         sourcePicker?.toolTip = displayed.source?.label ?? title
-        reading.textView.setAccessibilityLabel(
-            String(title.prefix(1)) + title.dropFirst().lowercased())
+        reading.labelDocument(title)
     }
 }

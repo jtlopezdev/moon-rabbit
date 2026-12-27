@@ -232,7 +232,7 @@ extension TerminalReading: NSSearchFieldDelegate {
         textView.usesFindBar = false
         textView.usesFindPanel = false
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        textView.setAccessibilityLabel(String(title.prefix(1)) + title.dropFirst().lowercased())
+        labelDocument(title)
         textView.string = text
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         scroll.documentView = textView

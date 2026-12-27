@@ -52,6 +52,15 @@ final class KeptTextView: NSTextView {
 }
 
 extension TerminalReading {
+    func labelDocument(_ title: String) {
+        // Keep literal file names intact. Use sentence case for app labels.
+        if let source = visit?.displayed?.source, source.command == nil {
+            textView.setAccessibilityLabel(title)
+        } else {
+            textView.setAccessibilityLabel(String(title.prefix(1)) + title.dropFirst().lowercased())
+        }
+    }
+
     // Keep the invoking pane while inspecting another part of this same
     // reading, including a prompt selected in a detached window.
     func trackCitationFocus(_ responder: NSResponder?) {
