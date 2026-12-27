@@ -64,6 +64,42 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func newTerminalChildrenCannotInheritAnOpenCheckConnection() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let endpoint = try #require(pair.target?.codex?.history.endpoint)
+        let socket = try endpoint.prepareSocket()
+        defer { try? socket.close() }
+        try endpoint.connect(socket)
+        let fd = socket.fileDescriptor
+        let flags = fcntl(fd, F_GETFD, 0)
+        try #require(flags >= 0)
+        #expect(flags & FD_CLOEXEC == FD_CLOEXEC)
+        try await verifyChildHasNoSocket(fd, in: pair.home)
+        try await pair.verifyInput()
+    }
+
+    private func verifyChildHasNoSocket(_ fd: Int32, in home: URL) async throws {
+        let child = PrismSession(frame: TerminalWindow.defaultContentRect)
+        defer { child.close() }
+        let check = """
+            import os, stat
+            try: inherited = stat.S_ISSOCK(os.fstat(\(fd)).st_mode)
+            except OSError: inherited = False
+            print('check inherited' if inherited else 'check private', flush=True)
+            """
+        child.launch(
+            ShellLaunchPlan(
+                executable: "/usr/bin/python3", arguments: ["-I", "-c", check],
+                argumentZero: "python3", directory: home.path))
+        try await waitFor("the child to check its descriptors") {
+            child.terminal.string.contains("check ")
+        }
+        #expect(child.terminal.string.contains("check private"))
+    }
+
+    @Test
     func aVanishedCodexDirectoryRetiresThePrivateServer() async throws {
         let pair = try makeCodexPair()
         defer { pair.close() }

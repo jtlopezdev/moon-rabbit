@@ -15,8 +15,8 @@ final class CodexRequest {
     private let cancellation: Cancellation
     private var next = 0
 
-    init(_ endpoint: CodexEndpoint, cancellation: Cancellation) throws {
-        socket = try CodexSocket(endpoint)
+    init(_ file: FileHandle, cancellation: Cancellation) throws {
+        socket = try CodexSocket(file)
         self.cancellation = cancellation
         let info = ["name": "moon-rabbit", "version": "1"]
         let _: Welcome = try call(
@@ -129,13 +129,17 @@ extension CodexEndpoint {
     func read<Value: Sendable>(
         _ body: @escaping @Sendable (CodexRequest) throws -> Value
     ) async throws -> Value {
-        try Task.checkCancellation()
+        let file = try await prepareSocket()
         let cancellation = CodexRequest.Cancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let result = Result {
-                        try body(CodexRequest(self, cancellation: cancellation))
+                        guard !cancellation.stopped.withLock({ $0 }) else {
+                            throw CancellationError()
+                        }
+                        try connect(file)
+                        return try body(CodexRequest(file, cancellation: cancellation))
                     }
                     continuation.resume(with: result)
                 }

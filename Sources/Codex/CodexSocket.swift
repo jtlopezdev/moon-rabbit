@@ -11,10 +11,23 @@ struct CodexEndpoint: Sendable {
     let path: String
     let server: pid_t
 
-    func open() throws -> FileHandle {
+    // Darwin has no atomic close-on-exec socket option. Create and mark
+    // the descriptor in one turn of the same actor that launches PTY jobs.
+    // Connection, handshakes and all traffic stay on the request worker.
+    @MainActor
+    func prepareSocket() throws -> FileHandle {
+        try Task.checkCancellation()
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw CodexIssue.unavailable }
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let flags = fcntl(descriptor, F_GETFD, 0)
+        guard flags >= 0, fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) == 0
+        else { throw CodexIssue.unavailable }
+        return file
+    }
+
+    func connect(_ file: FileHandle) throws {
+        let descriptor = file.fileDescriptor
         try configure(descriptor, SO_NOSIGPIPE, Int32(1))
         try configure(descriptor, SO_SNDTIMEO, timeval(tv_sec: 1, tv_usec: 0))
         try configure(descriptor, SO_RCVTIMEO, timeval(tv_sec: 1, tv_usec: 0))
@@ -24,7 +37,6 @@ struct CodexEndpoint: Sendable {
         guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
             pid == server, pid > 0
         else { throw CodexIssue.unavailable }
-        return file
     }
 
     private func configure<T>(_ fd: Int32, _ key: Int32, _ option: T) throws {
@@ -57,8 +69,8 @@ final class CodexSocket {
     private let file: FileHandle
     private let deadline = ContinuousClock.now + .seconds(4)
 
-    init(_ endpoint: CodexEndpoint) throws {
-        file = try endpoint.open()
+    init(_ file: FileHandle) throws {
+        self.file = file
         try upgrade()
     }
 
