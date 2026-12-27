@@ -50,11 +50,11 @@ extension TerminalWindowTests {
             try await pair.submit()
         }
         let last = try #require(pair.panel?.checkedPaste)
-        try #require(last.grant?.turn == "turn-16")
+        try #require(last.codexGrant?.turn == "turn-16")
         try await pair.refuseReview(draft, reason: .full)
         try #require(pair.panel?.checkedPaste === last && pair.requests.isEmpty)
         draft.reader?.close()
-        #expect(last.grant == nil)
+        #expect(last.codexGrant == nil)
         let fresh = try pair.ask()
         try await pair.paste(fresh, "Another?")
         try await pair.submit()
@@ -63,12 +63,12 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
-    func refuseReview(_ draft: TerminalSelectionSharing, reason: CodexIssue) async throws {
+    func refuseReview(_ draft: TerminalSelectionSharing, reason: EvidenceIssue) async throws {
         let before = trace
         try press("Show Draft")
         try press("Review Draft")
         try await waitFor("the reason that review cannot proceed") {
-            draft.reader?.status.stringValue == reason.message
+            draft.reader?.status.stringValue == reason.message(for: "Codex")
         }
         try #require(panel?.approval == nil && panel?.preflight == nil)
         #expect(trace == before && draft.lastQueued != nil)

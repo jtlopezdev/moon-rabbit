@@ -102,15 +102,15 @@ final class CodexPairCommand: NSObject, NSMenuItemValidation {
         let pane = controller.activePane
         guard controller.terminalPanes.count == 2, controller.terminalPanes.last === pane,
             pane.session.isRunning
-        else { throw CodexIssue.unavailable }
+        else { throw EvidenceIssue.unavailable }
         pane.codexServer = server
         let history = try await server.pinFreshThread()
         try Task.checkCancellation()
         guard generation == pairing.generation, server.running, pane.codexServer === server,
             let choice = pairing.candidate(), choice.pane === pane
-        else { throw CodexIssue.changed }
-        choice.codex = CodexReview(history: history, recipient: choice)
-        pairing.choose(choice)
+        else { throw EvidenceIssue.changed }
+        let client = CodexEvidence(history: history, pane: pane, server: server)
+        pairing.choose(choice, evidence: client)
     }
 
     private func failure(_ message: String) {

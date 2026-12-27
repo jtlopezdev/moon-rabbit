@@ -152,7 +152,7 @@ extension CodexPairFixture {
         let row = try #require(app.delegate.readers.drafts.last?.sharing)
         try await reproduce(trial.turns[4], in: row, turn: 6)
         try await follow([trial.followUp])
-        #expect(panel?.visit?.grants.map(\.name) == ["Run 5"])
+        #expect(panel?.visit?.scope.map(\.name) == ["Run 5"])
         try press("Done")
         #expect(window.firstResponder === client?.terminal)
     }

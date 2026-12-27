@@ -49,7 +49,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     var snapshot: SharedDraft {
         SharedDraft(
             excerpt: excerpt, question: question.stringValue, revision: revision,
-            run: reader?.sidebar?.recipient?.codex?.nextRun)
+            run: reader?.sidebar?.recipient?.evidence?.nextRun)
     }
     var isComposing: Bool { (question.currentEditor() as? NSTextView)?.hasMarkedText() == true }
     var prompt: String { snapshot.prompt }
@@ -107,7 +107,7 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     func retire() {
-        reader?.sidebar?.recipient?.codex?.forget(self)
+        reader?.sidebar?.recipient?.evidence?.forget(self)
         invalidateInsertion()
         lastQueued = nil
         reader = nil

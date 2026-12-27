@@ -3,7 +3,7 @@
 
 import AppKit
 
-extension CodexVisit {
+extension EvidenceVisit {
     var selectedView: KeptTextView? {
         guard displayed != nil, let text = reader?.textView,
             text.window?.firstResponder === text
@@ -13,7 +13,7 @@ extension CodexVisit {
 }
 
 extension TerminalApplicationDelegate {
-    var checkedQuestionSource: CodexVisit? {
+    var checkedQuestionSource: EvidenceVisit? {
         guard let window = windowSelection().key as? TerminalWindow,
             let visit = window.sharingSidebar?.panel?.visit, visit.isCurrent,
             let view = visit.selectedView, view.selectedRange().length > 0
@@ -21,7 +21,7 @@ extension TerminalApplicationDelegate {
         return visit
     }
 
-    func askFromResult(_ visit: CodexVisit) {
+    func askFromResult(_ visit: EvidenceVisit) {
         guard let activity = copyActivity, let view = visit.selectedView,
             let host = view.window as? TerminalWindow, let source = visit.displayed
         else { return }
@@ -32,7 +32,7 @@ extension TerminalApplicationDelegate {
                 .partialCharacter, scope: .selection, in: host, sharing: true)
         }
         let passage = String(source.output[indices])
-        let original = CodexOrigin(visit: visit, source: source, range: range)
+        let original = EvidenceOrigin(visit: visit, source: source, range: range)
         let reading = makeSharedReading(
             passage, activity: activity, sourceTitle: "Show in Check"
         ) {
@@ -47,23 +47,23 @@ extension TerminalApplicationDelegate {
 /// A follow-up retains only its own selected text. The original result must
 /// still belong to the reviewed pairing when Show in Check is used.
 @MainActor
-private struct CodexOrigin {
-    weak var receipt: CodexReceipt?
-    private let turn: String?
-    private let item: String?
+private struct EvidenceOrigin {
+    weak var receipt: EvidenceReceipt?
+    private weak var run: EvidenceReceipt?
+    private let item: EvidenceSource.ID?
     private let range: NSRange
 
-    init(visit: CodexVisit, source: CodexPassage, range: NSRange) {
+    init(visit: EvidenceVisit, source: EvidencePassage, range: NSRange) {
         receipt = visit.receipt
-        turn = source.grant?.turn
-        item = source.command?.item
+        run = source.run
+        item = source.source?.id
         self.range = range
     }
 
     func reveal(_ text: String) -> Bool {
         guard let receipt, let panel = receipt.source?.reader?.sidebar?.panel,
             panel.sidebar.pairing?.canAct == true,
-            let visit = CodexVisit(panel: panel, receipt: receipt),
+            let visit = EvidenceVisit(panel: panel, receipt: receipt),
             let source = lookup(in: visit),
             let indices = range.terminalTextRange(in: source.output),
             source.output[indices].utf8.elementsEqual(text.utf8)
@@ -73,12 +73,12 @@ private struct CodexOrigin {
         return visit.selectedView != nil
     }
 
-    private func lookup(in visit: CodexVisit) -> CodexPassage? {
-        guard let item else { return CodexPassage(selection: visit.selection) }
-        guard let grant = visit.grants.first(where: { $0.turn == turn }),
-            let result = visit.review?.result(grant),
-            let execution = result.executions.first(where: { $0.item == item })
+    private func lookup(in visit: EvidenceVisit) -> EvidencePassage? {
+        guard let item else { return EvidencePassage(selection: visit.selection) }
+        guard let run, visit.scope.contains(run),
+            let result = run.frozen,
+            let source = result.sources.first(where: { $0.id == item })
         else { return nil }
-        return CodexPassage(result: result, command: execution)
+        return EvidencePassage(run: run, result: result, source: source)
     }
 }

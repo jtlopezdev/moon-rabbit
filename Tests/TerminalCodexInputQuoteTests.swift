@@ -49,7 +49,7 @@ extension TerminalWindowTests {
         try pair.chosen("Your lines · Line 2")
         #expect(visit.displayed?.name == "Your lines" && visit.displayed?.row?.number == 2)
         try pair.chosen("Run 1 · Exit 1 · Line 1 · ./test")
-        #expect(visit.displayed?.command?.item == "test")
+        #expect(visit.displayed?.source?.id == .init("test"))
         #expect(visit.displayed?.row?.number == 1 && !visit.hasNext)
         #expect(pair.requests == ["turn-01"])
         try pair.press("Done")

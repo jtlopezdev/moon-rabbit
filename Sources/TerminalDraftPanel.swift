@@ -22,7 +22,7 @@ final class TerminalDraftPanel: NSScrollView {
     var expanded: Bool { mode != .collapsed }
     var approval: TerminalDraftApproval?
     var preflight: Task<Void, Never>?
-    var visit: CodexVisit?
+    var visit: EvidenceVisit?
     weak var insertButton: NSButton?
 
     init(sidebar: TerminalSharingSidebar, terminal: NSView) {
@@ -216,7 +216,7 @@ extension TerminalDraftPanel {
         collapse()
     }
 
-    func check(_ visit: CodexVisit, restoring passage: CodexPassage? = nil) {
+    func check(_ visit: EvidenceVisit, restoring passage: EvidencePassage? = nil) {
         if expanded { collapse(resize: false) }
         self.visit = visit
         mode = .checking

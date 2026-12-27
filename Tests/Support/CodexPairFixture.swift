@@ -74,7 +74,7 @@ final class CodexPairFixture {
         let accept = try #require(alertButton("Open and Pair", in: sheet))
         accept.performClick(nil)
         try await waitFor("the new TUI and its one empty thread") {
-            self.target?.codex?.isCurrent == true
+            self.target?.evidence?.isCurrent == true
                 && self.client?.bracketedPaste == true
         }
         try #require(window.frame.size == NSSize(width: 720, height: 482))
@@ -145,7 +145,7 @@ final class CodexPairFixture {
                 "\(receipt.name), \(self.trace)")
             return receipt.button?.isEnabled == true
         }
-        try #require(receipt.grant != nil)
+        try #require(receipt.codexGrant != nil)
     }
 
     func verifyInput() async throws {
@@ -160,4 +160,12 @@ final class CodexPairFixture {
         try #require(cli.process.sendCount == writes)
         try #require(fixture.board.changeCount == initialChanges)
     }
+}
+
+extension TerminalDraftRecipient {
+    var codexClient: CodexEvidence? { evidence?.client as? CodexEvidence }
+}
+
+extension EvidenceReceipt {
+    var codexGrant: CodexGrant? { (record as? CodexEvidence.Record)?.grant }
 }

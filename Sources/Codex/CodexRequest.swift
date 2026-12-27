@@ -54,9 +54,9 @@ final class CodexRequest {
         try socket.send(JSONSerialization.data(withJSONObject: request))
         let packet = try socket.receive(limit: budget)
         let reply = try JSONDecoder().decode(Reply<T>.self, from: packet)
-        guard reply.id == next else { throw CodexIssue.mismatch }
+        guard reply.id == next else { throw EvidenceIssue.mismatch }
         if let error = reply.error { throw error }
-        guard let result = reply.result else { throw CodexIssue.mismatch }
+        guard let result = reply.result else { throw EvidenceIssue.mismatch }
         return (result, packet.count)
     }
 
@@ -70,7 +70,7 @@ final class CodexRequest {
         let ids = Set(threads.data)
         guard threads.nextCursor == nil, ids.count == threads.data.count,
             ids.allSatisfy(CodexHeaders.validID)
-        else { throw CodexIssue.changed }
+        else { throw EvidenceIssue.changed }
         return ids
     }
 
@@ -84,13 +84,13 @@ final class CodexRequest {
             guard error.code == -32600,
                 error.message
                     == "thread \(thread) is not materialized yet; thread/turns/list is unavailable before first user message"
-            else { throw CodexIssue.unavailable }
+            else { throw EvidenceIssue.unavailable }
             return CodexHeaders(data: [], nextCursor: nil)
         }
     }
 
     /// No first-page shortcut. An identical quote can recur on the last page.
-    func result(_ grant: CodexGrant) throws -> CodexResult {
+    func result(_ grant: CodexGrant) throws -> EvidenceResult {
         var entries = [CodexPage.Entry]()
         var cursors = Set<String>()
         var remaining = 131_072
@@ -98,28 +98,28 @@ final class CodexRequest {
             "threadId": grant.binding.thread, "turnId": grant.turn, "limit": 4,
         ]
         for _ in 0..<8 {
-            guard remaining > 0 else { throw CodexIssue.limit }
+            guard remaining > 0 else { throw EvidenceIssue.limit }
             let (page, count): (CodexPage, Int) = try response(
                 "thread/items/list", params, budget: min(remaining, 65_536))
             remaining -= count
             try validate(page, for: grant, first: entries.isEmpty)
             entries.append(contentsOf: page.data)
             guard let cursor = page.nextCursor else {
-                return try CodexResult(grant: grant, entries: entries)
+                return try EvidenceResult(grant: grant, entries: entries)
             }
             guard (1...1024).contains(cursor.utf8.count), cursors.insert(cursor).inserted else {
-                throw CodexIssue.mismatch
+                throw EvidenceIssue.mismatch
             }
             params["cursor"] = cursor
         }
-        throw CodexIssue.limit
+        throw EvidenceIssue.limit
     }
 
     private func validate(_ page: CodexPage, for grant: CodexGrant, first: Bool) throws {
         // Stop before the next request if this page already rules out the candidate.
         guard (1...4).contains(page.data.count), page.data.allSatisfy({ $0.turnId == grant.turn }),
             !first || page.data.first?.item.matches(grant.approved) == true
-        else { throw CodexIssue.mismatch }
+        else { throw EvidenceIssue.mismatch }
     }
 }
 

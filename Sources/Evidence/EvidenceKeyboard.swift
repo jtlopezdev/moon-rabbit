@@ -22,7 +22,7 @@ func handleCheckKey(_ event: NSEvent, from view: NSView) -> Bool {
     return window.makeFirstResponder(target)
 }
 
-final class CodexSourcePicker: NSPopUpButton {
+final class EvidenceSourcePicker: NSPopUpButton {
     override var acceptsFirstResponder: Bool { isEnabled }
 
     override func keyDown(with event: NSEvent) {
@@ -30,7 +30,7 @@ final class CodexSourcePicker: NSPopUpButton {
     }
 }
 
-final class CodexActionButton: DraftButton {
+final class EvidenceActionButton: DraftButton {
     override func keyDown(with event: NSEvent) {
         if !handleCheckKey(event, from: self) { super.keyDown(with: event) }
     }

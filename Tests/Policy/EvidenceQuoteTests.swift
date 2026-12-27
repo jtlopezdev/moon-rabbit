@@ -6,7 +6,7 @@ import Testing
 
 @testable import MoonRabbit
 
-struct CodexQuoteTests {
+struct EvidenceQuoteTests {
     private let names = ["Run 1", "Run 2", "Run 3"]
     private let tick = "\u{60}"
 
@@ -14,8 +14,23 @@ struct CodexQuoteTests {
         "\(heading) \(tick)\(text)\(tick)"
     }
 
-    private func read(_ lines: [String]) -> [CodexQuote] {
-        CodexQuote.citations(in: lines.joined(separator: "\n"), authorized: names)
+    private func read(_ lines: [String]) -> [EvidenceQuote] {
+        EvidenceQuote.citations(in: lines.joined(separator: "\n"), authorized: names)
+    }
+
+    @Test
+    func equalRowsCannotSubstituteForAnItemOrItsOriginalMetadata() throws {
+        let file = EvidenceSource(id: .init("café"), label: "a", output: "OK", command: nil)
+        let other = EvidenceSource(id: .init("cafe\u{301}"), label: "a", output: "OK", command: nil)
+        let command = EvidenceSource.Command(directory: "/tmp/café", exit: 0)
+        let task = EvidenceSource(id: file.id, label: "a", output: "OK", command: command)
+        #expect(file != other)
+        #expect(file != task)
+        #expect(command != EvidenceSource.Command(directory: "/tmp/cafe\u{301}", exit: 0))
+        let result = EvidenceResult(answer: "OK", sources: [file, other])
+        let hits = try result.matches(EvidenceQuote(source: "Run 1", text: "OK"), in: "Run 1")
+        #expect(hits.map(\.source) == [file, other])
+        #expect(result != EvidenceResult(answer: "OK", sources: [other, file]))
     }
 
     @Test
@@ -65,12 +80,12 @@ struct CodexQuoteTests {
     @Test
     func onlyAnEntireLiteralPrintedLineCanMatch() {
         let output = "🐇\nNOT OK\nOK?\n☁️\n  OK\t\nOK\n"
-        let quote = CodexQuote(source: "Run 3", text: "OK")
+        let quote = EvidenceQuote(source: "Run 3", text: "OK")
         let matches = quote.occurrences(in: output)
         #expect(matches.map(\.number) == [5, 6])
         #expect(matches.map { (output as NSString).substring(with: $0.range) } == ["  OK\t", "OK"])
         #expect(quote.occurrences(in: "ok\nOk\nOK now").isEmpty)
-        let accent = CodexQuote(source: "Run 2", text: "é")
+        let accent = EvidenceQuote(source: "Run 2", text: "é")
         #expect(accent.occurrences(in: "e\u{301}").isEmpty)
         #expect(read([claim("Run 2", "é"), claim("Run 2", "e\u{301}")]).count == 2)
     }
@@ -105,7 +120,7 @@ struct CodexQuoteTests {
         let selection = SharedExcerpt(id: "MRABCDEF12", text: "AssertionError: 7 != 25\nOK")
         let row = "AssertionError: 7 != 25"
         func matches(_ name: String, _ text: String, _ suffix: String) -> [Int] {
-            let quote = CodexQuote.citations(
+            let quote = EvidenceQuote.citations(
                 in: claim(name, text) + " " + suffix, authorized: names, input: selection
             ).first
             return quote?.inputRows(in: selection.text).map(\.number) ?? []
@@ -128,7 +143,7 @@ struct CodexQuoteTests {
         let excerpt = SharedExcerpt(id: "MRABCDEF12", text: "OK\nOther\nOK")
         let ok = claim("Run 3", "OK")
         let claims = ["1", "3", "3", "1-3"].map { ok + " [MRABCDEF12:\($0)]" }
-        let quotes = CodexQuote.citations(
+        let quotes = EvidenceQuote.citations(
             in: claims.joined(separator: "\n"), authorized: names, input: excerpt)
         #expect(quotes.map { $0.inputRows(in: excerpt.text).map(\.number) } == [[1], [3], [1, 3]])
         #expect(quotes.allSatisfy { $0.source == "Run 3" })

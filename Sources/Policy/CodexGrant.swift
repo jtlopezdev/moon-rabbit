@@ -3,28 +3,6 @@
 
 import Foundation
 
-enum CodexIssue: Error, Equatable {
-    case unavailable
-    case changed
-    case unfinished
-    case unsubmitted
-    case full
-    case limit
-    case mismatch
-
-    var message: String {
-        switch self {
-        case .unavailable: "Can’t reach this Codex session. Use the transcript."
-        case .changed: "Codex changed. Pair again to check new results."
-        case .unfinished: "Wait for Codex to finish and try again."
-        case .unsubmitted: "Submit or edit the paste in Codex first."
-        case .full: "16 pastes kept. Close a draft or use Copy."
-        case .limit: "Too large to check. Use the Codex transcript."
-        case .mismatch: "Can’t match this result. Use the Codex transcript."
-        }
-    }
-}
-
 /// A printed reference, a PID and a run name cannot confer this authority.
 struct CodexBinding: Equatable, Sendable {
     let generation: UUID
@@ -35,7 +13,6 @@ struct CodexBinding: Equatable, Sendable {
 struct CodexGrant: Equatable, Sendable {
     let binding: CodexBinding
     let turn: String
-    let name: String
     let approved: Data
 }
 
@@ -56,7 +33,9 @@ struct CodexHeaders: Decodable, Sendable {
 
     func beforeReview() throws -> String? {
         try validate()
-        guard data.isEmpty || data.first?.status == "completed" else { throw CodexIssue.unfinished }
+        guard data.isEmpty || data.first?.status == "completed" else {
+            throw EvidenceIssue.unfinished
+        }
         return predecessor
     }
 
@@ -67,18 +46,18 @@ struct CodexHeaders: Decodable, Sendable {
         guard let head = data.first, head.id != previous else { return nil }
         guard data.dropFirst().first?.id == previous,
             previous != nil || nextCursor == nil
-        else { throw CodexIssue.changed }
+        else { throw EvidenceIssue.changed }
         return head
     }
 
     func validate() throws {
         guard data.count <= 2, Set(data.map(\.id)).count == data.count,
             nextCursor == nil || data.count == 2
-        else { throw CodexIssue.changed }
+        else { throw EvidenceIssue.changed }
         for turn in data {
             guard Self.validID(turn.id), turn.itemsView == "notLoaded",
                 turn.items.isEmpty, turn.error == nil, turn.metadata == nil
-            else { throw CodexIssue.mismatch }
+            else { throw EvidenceIssue.mismatch }
         }
     }
 

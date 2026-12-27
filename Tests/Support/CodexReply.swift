@@ -64,7 +64,7 @@ extension CodexPairFixture {
         let row = try #require(source.row)
         try #require(source.name == name)
         try #require(row.number == line)
-        try #require(source.command?.item == item)
+        try #require(source.source?.id == item.map(EvidenceSource.ID.init))
         let view = try #require(visit.selectedView)
         try #require(view.selectedRange() == row.range)
         try #require((view.string as NSString).substring(with: row.range) == text)

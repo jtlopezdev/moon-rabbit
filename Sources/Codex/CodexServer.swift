@@ -24,7 +24,7 @@ final class CodexServer {
 
     init(_ installation: CodexInstallation, directory: String) throws {
         var buffer = Array("/private/tmp/mr-check.XXXXXXXX".utf8CString)
-        guard let name = mkdtemp(&buffer) else { throw CodexIssue.unavailable }
+        guard let name = mkdtemp(&buffer) else { throw EvidenceIssue.unavailable }
         let temporary = URL(fileURLWithPath: String(cString: name), isDirectory: true)
         self.directory = directory
         let plan = installation.server(directory: directory, temporary: temporary)
@@ -40,25 +40,25 @@ final class CodexServer {
     func waitUntilReady() async throws {
         for _ in 0..<80 {
             try Task.checkCancellation()
-            guard running else { throw CodexIssue.unavailable }
+            guard running else { throw EvidenceIssue.unavailable }
             if let ids = try? await endpoint.read({ try $0.loaded() }) {
-                guard ids.isEmpty else { throw CodexIssue.changed }
+                guard ids.isEmpty else { throw EvidenceIssue.changed }
                 return
             }
             try await Task.sleep(for: .milliseconds(50))
         }
-        throw CodexIssue.unavailable
+        throw EvidenceIssue.unavailable
     }
 
     func pinFreshThread() async throws -> CodexHistory {
         for _ in 0..<120 {
             try await Task.sleep(for: .milliseconds(100))
-            guard running else { throw CodexIssue.unavailable }
+            guard running else { throw EvidenceIssue.unavailable }
             let thread = try await endpoint.read { request -> String? in
                 let loaded = try request.loaded()
                 guard let thread = loaded.first else { return nil }
                 guard loaded.count == 1, try request.headers(thread).beforeReview() == nil
-                else { throw CodexIssue.changed }
+                else { throw EvidenceIssue.changed }
                 return thread
             }
             if let thread {
@@ -66,7 +66,7 @@ final class CodexServer {
                 return CodexHistory(endpoint: endpoint, binding: binding)
             }
         }
-        throw CodexIssue.unavailable
+        throw EvidenceIssue.unavailable
     }
 
     func stop() {

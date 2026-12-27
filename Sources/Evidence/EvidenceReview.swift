@@ -6,41 +6,41 @@ import AppKit
 /// The review is owned by one opted-in destination. A draft may compare
 /// its earlier runs. A different selection never inherits those grants.
 @MainActor
-final class CodexReview {
-    let history: CodexHistory
+final class EvidenceReview {
+    let client: any EvidenceClient
     private weak var recipient: TerminalDraftRecipient?
     private(set) var nextRun = 1
-    private(set) var loaded: Set<String>
-    private var receipts: [CodexReceipt] = []
+    private var receipts: [EvidenceReceipt] = []
     private var capture: Task<Void, Never>?
-    private var pending: CodexReceipt?
+    private var pending: EvidenceReceipt?
 
-    init(history: CodexHistory, recipient: TerminalDraftRecipient) {
-        self.history = history
+    init(client: any EvidenceClient, recipient: TerminalDraftRecipient) {
+        self.client = client
         self.recipient = recipient
-        loaded = [history.binding.thread]
     }
 
     var isCurrent: Bool {
-        recipient?.codex === self && recipient?.isCurrent == true
-            && recipient?.pane?.codexServer?.running == true
+        recipient?.evidence === self && recipient?.isCurrent == true && client.isCurrent
     }
 
     private var session: (any TerminalSharedInsertion)? {
         recipient?.pane?.session as? any TerminalSharedInsertion
     }
 
-    func prepare(_ draft: SharedDraft) async throws -> String? {
-        guard isCurrent, draft.run == nextRun else { throw CodexIssue.changed }
-        guard pending == nil else { throw capture == nil ? CodexIssue.unsubmitted : .unfinished }
-        guard receipts.count < 16 else { throw CodexIssue.full }
-        guard draft.fitsForInsertion else { throw CodexIssue.limit }
-        return try await history.previous(allowing: loaded)
+    func prepare(_ draft: SharedDraft) async throws -> EvidenceSubmission {
+        guard isCurrent, draft.run == nextRun else { throw EvidenceIssue.changed }
+        guard pending == nil else { throw capture == nil ? EvidenceIssue.unsubmitted : .unfinished }
+        guard receipts.count < 16 else { throw EvidenceIssue.full }
+        guard draft.fitsForInsertion else { throw EvidenceIssue.limit }
+        return try await client.prepare(Data(draft.prompt.utf8))
     }
 
-    func record(_ draft: SharedDraft, for source: TerminalSelectionSharing, after prior: String?) {
+    func record(
+        _ draft: SharedDraft, for source: TerminalSelectionSharing,
+        submission: @escaping EvidenceSubmission
+    ) {
         guard isCurrent, draft.run == nextRun, let session else { return }
-        let receipt = CodexReceipt(run: nextRun, source: source)
+        let receipt = EvidenceReceipt(run: nextRun, source: source, clientName: client.name)
         nextRun += 1
         pending = receipt
         source.disclosure.refreshDestination()
@@ -48,23 +48,21 @@ final class CodexReview {
         session.afterDraft = { [weak self, weak receipt] submitted in
             guard let self, let receipt, pending === receipt else { return }
             guard submitted, isCurrent else { return endCapture() }
-            observe(receipt, approved: Data(draft.prompt.utf8), after: prior)
+            observe(receipt, submission: submission)
         }
     }
 
-    private func observe(_ receipt: CodexReceipt, approved: Data, after prior: String?) {
+    private func observe(_ receipt: EvidenceReceipt, submission: @escaping EvidenceSubmission) {
         session?.afterDraft = { [weak self] _ in self?.endCapture() }
-        capture = Task { [weak self, history, loaded, weak receipt] in
+        capture = Task { [weak self, weak receipt] in
             do {
-                let observed = try await history.following(prior, allowing: loaded)
+                try Task.checkCancellation()
+                guard self?.isCurrent == true else { throw EvidenceIssue.changed }
+                let record = try await submission()
                 try Task.checkCancellation()
                 guard let self, let receipt, pending === receipt else { return }
                 guard isCurrent else { return endCapture() }
-                self.loaded.formUnion(observed.loaded)
-                receipt.authorize(
-                    CodexGrant(
-                        binding: history.binding, turn: observed.turn, name: receipt.name,
-                        approved: approved))
+                receipt.authorize(record)
                 endCapture()
             } catch {
                 if !Task.isCancelled { self?.endCapture() }
@@ -81,32 +79,20 @@ final class CodexReview {
         // Only a candidate turn occupies a retained slot. An edit or a
         // missed boundary must not evict the last checkable run for this draft.
         let previous = receipt.source.flatMap { last(for: $0) }
-        if receipt.grant != nil { receipts.append(receipt) }
+        if receipt.record != nil { receipts.append(receipt) }
         receipt.finish(previous: previous)
     }
 
-    func last(for source: TerminalSelectionSharing) -> CodexReceipt? {
+    func last(for source: TerminalSelectionSharing) -> EvidenceReceipt? {
         if pending?.source === source { return pending }
         return receipts.last { $0.source === source }
     }
 
-    func freeze(_ result: CodexResult) -> CodexResult? {
-        guard isCurrent, let receipt = receipts.first(where: { $0.grant == result.grant })
-        else { return nil }
-        if let frozen = receipt.frozen { return frozen == result ? frozen : nil }
-        receipt.frozen = result
-        return result
-    }
-
-    func result(_ grant: CodexGrant) -> CodexResult? {
-        receipts.first { $0.grant == grant }?.frozen
-    }
-
-    func scope(through answer: CodexReceipt) -> [CodexGrant] {
+    func scope(through answer: EvidenceReceipt) -> [EvidenceReceipt] {
         guard isCurrent, let source = answer.source,
             let end = receipts.firstIndex(where: { $0 === answer })
         else { return [] }
-        return receipts[...end].compactMap { $0.source === source ? $0.grant : nil }
+        return receipts[...end].filter { $0.source === source }
     }
 
     func forget(_ source: TerminalSelectionSharing) {
@@ -132,28 +118,37 @@ final class CodexReview {
 }
 
 @MainActor
-final class CodexReceipt {
+final class EvidenceReceipt: NSObject {
     weak var source: TerminalSelectionSharing?
     weak var button: NSButton?
+    let clientName: String
     private let run: Int
     var name: String { "Run \(run)" }
-    private(set) var grant: CodexGrant?
-    var frozen: CodexResult?
+    private(set) var record: (any EvidenceRecord)?
+    private(set) var frozen: EvidenceResult?
     private var finished = false
 
-    init(run: Int, source: TerminalSelectionSharing) {
+    init(run: Int, source: TerminalSelectionSharing, clientName: String) {
+        self.clientName = clientName
         self.source = source
         self.run = run
     }
 
-    func authorize(_ record: CodexGrant) {
-        grant = record
+    func authorize(_ record: any EvidenceRecord) {
+        self.record = record
     }
 
-    func finish(previous: CodexReceipt?) {
+    func freeze(_ result: EvidenceResult) -> EvidenceResult? {
+        guard record != nil else { return nil }
+        if let frozen { return frozen == result ? frozen : nil }
+        frozen = result
+        return result
+    }
+
+    func finish(previous: EvidenceReceipt?) {
         finished = true
         guard let button else { return }
-        if grant == nil, let previous {
+        if record == nil, let previous {
             self.button = nil
             previous.bind(button)
         } else {
@@ -164,15 +159,15 @@ final class CodexReceipt {
     func retire() {
         button?.isEnabled = false
         button = nil
-        grant = nil
+        record = nil
         frozen = nil
         source = nil
     }
 
     func bind(_ button: NSButton) {
         self.button = button
-        button.isEnabled = grant != nil
-        let earlier = grant != nil && source?.lastQueued?.run != run
+        button.isEnabled = record != nil
+        let earlier = record != nil && source?.lastQueued?.run != run
         button.title = earlier ? "Check " + name : "Check"
         let help = explanation(earlier: earlier)
         button.toolTip = help
@@ -181,9 +176,11 @@ final class CodexReceipt {
     }
 
     private func explanation(earlier: Bool) -> String {
-        if earlier { return "No matching submission for the last paste. Read \(name) in Codex." }
-        if grant != nil { return "Read the reviewed turns for this draft in Codex" }
-        if finished { return "No matching submission. Use the Codex transcript." }
-        return "Submit the unchanged paste in Codex first"
+        if earlier {
+            return "No matching submission for the last paste. Read \(name) in \(clientName)."
+        }
+        if record != nil { return "Read the reviewed turns for this draft in \(clientName)" }
+        if finished { return "No matching submission. Use the \(clientName) transcript." }
+        return "Submit the unchanged paste in \(clientName) first"
     }
 }

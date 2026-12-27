@@ -42,13 +42,13 @@ extension TerminalWindowTests {
         let pair = try makeCodexPair()
         defer { pair.close() }
         try await pair.pair()
-        let review = try #require(pair.target?.codex)
+        let review = try #require(pair.target?.codexClient)
         let endpoint = review.history.endpoint
         let wrong = CodexEndpoint(path: endpoint.path, server: getpid())
         let long = CodexEndpoint(path: String(repeating: "x", count: 104), server: getpid())
         let prior = pair.trace
         for peer in [wrong, long] {
-            await #expect(throws: CodexIssue.unavailable) {
+            await #expect(throws: EvidenceIssue.unavailable) {
                 try await peer.read { try $0.loaded() }
             }
         }
@@ -68,7 +68,7 @@ extension TerminalWindowTests {
         let pair = try makeCodexPair()
         defer { pair.close() }
         try await pair.pair()
-        let endpoint = try #require(pair.target?.codex?.history.endpoint)
+        let endpoint = try #require(pair.target?.codexClient?.history.endpoint)
         let socket = try endpoint.prepareSocket()
         defer { try? socket.close() }
         try endpoint.connect(socket)
@@ -147,10 +147,10 @@ extension TerminalWindowTests {
         defer { server.stop() }
         try await server.waitUntilReady()
         try Data().write(to: pair.home.appending(path: "other"))
-        await #expect(throws: CodexIssue.changed) { try await server.waitUntilReady() }
-        await #expect(throws: CodexIssue.changed) { try await server.pinFreshThread() }
+        await #expect(throws: EvidenceIssue.changed) { try await server.waitUntilReady() }
+        await #expect(throws: EvidenceIssue.changed) { try await server.pinFreshThread() }
         server.stop()
-        await #expect(throws: CodexIssue.unavailable) { try await server.waitUntilReady() }
+        await #expect(throws: EvidenceIssue.unavailable) { try await server.waitUntilReady() }
         try await waitFor("the test peer to exit") { server.reaped() }
         #expect(pair.target == nil && pair.requests.isEmpty)
         #expect(pair.human.process.sendCount == 0)
@@ -158,8 +158,8 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
-    func rejectFrame(_ frame: String, as issue: CodexIssue) async throws {
-        let endpoint = try #require(target?.codex?.history.endpoint)
+    func rejectFrame(_ frame: String, as issue: EvidenceIssue) async throws {
+        let endpoint = try #require(target?.codexClient?.history.endpoint)
         let wire = home.appending(path: "wire")
         try frame.write(to: wire, atomically: true, encoding: .utf8)
         await #expect(throws: issue) {
