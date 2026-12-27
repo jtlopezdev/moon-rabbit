@@ -9,8 +9,8 @@ import Testing
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test
-    func twoCitationsSurviveFourMoreUploadsAndACompactWindow() async throws {
+    @Test(arguments: [680, 760])
+    func twoCitationsSurviveFourMoreUploadsAndACompactWindow(height: Int) async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let run = LongDraft.upload
@@ -18,7 +18,7 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
         let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
-        let draft = try await askAboutLog(run, in: split)
+        let draft = try await askAboutLog(run, in: split, height: CGFloat(height))
         let bytes = try await submitKeyboardReview(draft, in: split)
         try await showShortenedAnswer(draft, after: run, in: split)
         try rejectBareNumber(in: split)

@@ -73,10 +73,10 @@ extension TerminalWindowTests {
         }
     }
 
-    func askAboutLog(_ suite: LongDraft, in split: SharingSplit) async throws
+    func askAboutLog(_ suite: LongDraft, in split: SharingSplit, height: CGFloat = 760) async throws
         -> TerminalSelectionSharing
     {
-        split.window.setContentSize(NSSize(width: 1220, height: 760))
+        split.window.setContentSize(NSSize(width: 1220, height: height))
         split.window.setCustomTabTitle(suite.title)
         try await activateTestWindow(split.window)
         let pane = split.human.terminal
@@ -164,7 +164,10 @@ extension TerminalWindowTests {
         }
         let echo = suite.lines.enumerated().map { "\($0.offset + 1) | \($0.element)" }.joined(
             separator: "\r\n")
-        let screen = "\u{1b}[2J\u{1b}[H\(echo)\r\n\r\n\(reply)\u{1b}[41;1HFollow-up> "
+        // A cursor move to row 41 clamps to the bottom on shorter displays.
+        // Emit the same footer in every grid so the transcript scrolls naturally.
+        let footer = String(repeating: "\r\n", count: 8) + "Follow-up> "
+        let screen = "\u{1b}[2J\u{1b}[H\(echo)\r\n\r\n\(reply)\(footer)"
         try await split.recipient.presentUpdate(screen)
         try #require(split.window.firstResponder === pane && !pane.string.contains(suite.output))
     }
