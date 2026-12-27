@@ -114,7 +114,7 @@ extension TerminalApplicationDelegate {
     ) -> TerminalReading {
         let sharing = TerminalSelectionSharing(
             excerpt: SharedExcerpt(id: readers.nextShareID(), text: text),
-            sourceTitle: sourceTitle, showSource: showSource,
+            theme: themePreference.selected, sourceTitle: sourceTitle, showSource: showSource,
             copy: { [board = activity.pasteboard] prompt in
                 board.clearContents()
                 return board.setString(prompt, forType: .string)

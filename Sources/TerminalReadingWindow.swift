@@ -39,7 +39,7 @@ final class TerminalReadingWindow: NSWindow {
     private func configure(for draft: TerminalSelectionSharing) {
         draft.choices.isHidden = true
         titlebarAppearsTransparent = true
-        backgroundColor = SharedSelectionStyle.paper
+        backgroundColor = draft.style.paper
         let extra = draft.disclosure.extraHeight
         contentMinSize = NSSize(width: 360, height: SharingWindowGeometry.minimumHeight + extra)
         setContentSize(NSSize(width: 410, height: 470 + extra))

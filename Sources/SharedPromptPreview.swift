@@ -17,7 +17,7 @@ final class SharedPromptPreview: NSObject {
     private let disclosure = SharingButton()
     private let history = SharingButton()
     private weak var headerRow: NSStackView?
-    private weak var headerSurface: NSView?
+    private weak var headerSurface: NSBox?
     var buttons: [NSButton] { [disclosure, history] }
     private(set) var showingQueued = false
     private let height: CGFloat = 108
@@ -38,8 +38,6 @@ final class SharedPromptPreview: NSObject {
         text.enabledTextCheckingTypes = 0
         text.usesFindPanel = false
         text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        text.textColor = Style.ink
-        text.backgroundColor = Style.paper
         text.textContainerInset = NSSize(width: 14, height: 10)
         text.autoresizingMask = .width
         text.isVerticallyResizable = true
@@ -48,10 +46,16 @@ final class SharedPromptPreview: NSObject {
         scroll.documentView = text
     }
 
+    func applyStyle(_ style: Style) {
+        text.textColor = style.ink
+        text.backgroundColor = style.paper
+        disclosure.contentTintColor = style.ink
+        headerSurface?.fillColor = style.panel
+    }
+
     func header() -> NSView {
         labelDisclosure()
         setChevron(expanded: false)
-        disclosure.contentTintColor = Style.ink
         disclosure.target = self
         disclosure.action = #selector(toggle)
         disclosure.setAccessibilityExpanded(false)
@@ -63,7 +67,7 @@ final class SharedPromptPreview: NSObject {
         history.action = #selector(switchVersion)
         history.isHidden = true
         let row = Style.row([disclosure, NSView(), history], height: 36)
-        let surface = Style.surface(Style.panel, containing: row)
+        let surface = Style.surface(.clear, containing: row)
         headerRow = row
         headerSurface = surface
         return surface

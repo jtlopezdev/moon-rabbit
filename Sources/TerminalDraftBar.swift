@@ -6,7 +6,16 @@ import AppKit
 extension TerminalDraftPanel {
     typealias Style = SharedSelectionStyle
 
-    func editorBar() -> NSView {
+    func applyStyle(_ style: Style) {
+        self.style = style
+        backgroundColor = style.panel
+        bar?.fillColor = style.paper
+        barTitle?.textColor = style.ink
+        insertSurface?.fillColor = style.insert
+        visit?.reader?.applyStyle(style)
+    }
+
+    func editorBar() -> NSBox {
         var items = sidebar.headerControls()
         let hide = button("Show Terminal", #selector(showTerminal))
         hide.toolTip = "Return to the receiving pane without sending the draft"
@@ -26,7 +35,7 @@ extension TerminalDraftPanel {
         return sidebar.current?.sharing?.lastQueued == nil ? recipient.position : ""
     }
 
-    func compactBar(_ title: NSTextField, insert: NSButton? = nil, keyboard: Bool = false) -> NSView
+    func compactBar(_ title: NSTextField, insert: NSButton? = nil, keyboard: Bool = false) -> NSBox
     {
         let show = button("Show Draft", #selector(showDraft))
         show.toolTip = "Reopen the current draft"
@@ -43,10 +52,11 @@ extension TerminalDraftPanel {
             insert.attributedTitle = NSAttributedString(
                 string: insert.title,
                 attributes: [
-                    .foregroundColor: Style.onAccent,
+                    .foregroundColor: style.buttonText,
                     .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
                 ])
-            let primary = Style.surface(Style.accent, containing: insert, radius: 7)
+            let primary = Style.surface(style.insert, containing: insert, radius: 5)
+            insertSurface = primary
             primary.widthAnchor.constraint(equalToConstant: 112).isActive = true
             primary.heightAnchor.constraint(equalToConstant: 28).isActive = true
             items.append(primary)
@@ -62,14 +72,15 @@ extension TerminalDraftPanel {
         return receipt
     }
 
-    private func surface(_ items: [NSView]) -> NSView {
+    private func surface(_ items: [NSView]) -> NSBox {
         let row = Style.row(items, height: DraftPaneLayout.bar)
         row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
-        return Style.surface(Style.paper, containing: row)
+        return Style.surface(style.paper, containing: row)
     }
 
     func barLabel(_ title: String) -> NSTextField {
-        let field = Style.label(title, size: 13, color: Style.ink, weight: .semibold)
+        let field = Style.label(title, size: 13, color: style.ink, weight: .semibold)
+        barTitle = field
         field.lineBreakMode = .byTruncatingTail
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return field

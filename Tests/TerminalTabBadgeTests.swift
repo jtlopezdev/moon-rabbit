@@ -41,14 +41,18 @@ extension TerminalWindowTests {
     func expectMark(
         _ badge: TerminalTabBadge, pixels: TerminalBadgePixels, label: String
     ) throws {
-        try #require(pixels.rows.count == 14)
         let image = try #require(badge.image)
-        #expect(image.isTemplate)
-        #expect(image.size == NSSize(width: 14, height: 14))
         #expect(badge.toolTip == label)
         #expect(badge.accessibilityRole() == .image)
         #expect(badge.accessibilityLabel() == label)
         #expect(image.accessibilityDescription == label)
+        try expectPixels(image, pixels: pixels, label: label)
+    }
+
+    func expectPixels(_ image: NSImage, pixels: TerminalBadgePixels, label: String) throws {
+        try #require(pixels.rows.count == 14)
+        #expect(image.isTemplate)
+        #expect(image.size == NSSize(width: 14, height: 14))
         for scale in [1, 2] {
             let side = 14 * scale
             let rendered = try bitmap(width: side, height: side) {

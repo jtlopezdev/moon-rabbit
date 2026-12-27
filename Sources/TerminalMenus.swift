@@ -73,6 +73,7 @@ extension TerminalApplicationDelegate {
         guard let theme = sender.representedObject as? TerminalTheme else { return }
         themePreference.select(theme)
         for controller in controllers { controller.applyTheme(theme) }
+        readers.applyTheme(theme)
         for item in sender.menu?.items ?? [] { item.state = item === sender ? .on : .off }
     }
 

@@ -9,14 +9,14 @@ final class KeptTextView: NSTextView {
     var returnFromCitation: (() -> Bool)?
 
     override func drawBackground(in rect: NSRect) {
-        guard reader?.sharing != nil, let textLayoutManager else {
+        guard let draft = reader?.sharing, let textLayoutManager else {
             return super.drawBackground(in: rect)
         }
         // Highlight the printed lines even when a short excerpt leaves space below.
         let height =
             textLayoutManager.usageBoundsForTextContainer.height + 2 * textContainerInset.height
         let block = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-        SharedSelectionStyle.highlight.setFill()
+        draft.style.highlight.setFill()
         NSBezierPath(roundedRect: block, xRadius: 6, yRadius: 6).fill()
     }
 
