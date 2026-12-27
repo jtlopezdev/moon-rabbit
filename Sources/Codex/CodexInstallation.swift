@@ -32,20 +32,15 @@ struct CodexInstallation {
         arguments + ["-c", "check_for_update_on_startup=false", "-c", #"sandbox_mode="read-only""#]
     }
 
-    func process(directory: String, temporary: URL) -> Process {
-        let child = Process()
-        child.executableURL = executable
-        child.currentDirectoryURL = URL(fileURLWithPath: directory)
-        child.arguments =
-            options + [
-                "--no-daemon", "app-server", "--listen", "unix://\(temporary.path)/server.sock",
-                "--log-dir", temporary.appendingPathComponent("logs").path,
-            ]
-        child.environment = environment
-        child.standardInput = FileHandle.nullDevice
-        child.standardOutput = FileHandle.nullDevice
-        child.standardError = FileHandle.nullDevice
-        return child
+    func server(directory: String, temporary: URL) -> ShellLaunchPlan {
+        let parameters = [
+            "--no-daemon", "app-server", "--listen", "unix://\(temporary.path)/server.sock",
+            "--log-dir", temporary.appendingPathComponent("logs").path,
+        ]
+        return ShellLaunchPlan(
+            executable: executable.path, arguments: options + parameters,
+            argumentZero: executable.path,
+            directory: directory, environment: environment)
     }
 
     func client(directory: String, server: CodexEndpoint) -> ShellLaunchPlan {

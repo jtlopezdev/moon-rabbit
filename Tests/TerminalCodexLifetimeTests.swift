@@ -15,9 +15,7 @@ extension TerminalWindowTests {
         defer { pair.close() }
         try await pair.pair()
         let server = try #require(pair.target?.pane?.codexServer)
-        let peer = URL(fileURLWithPath: server.endpoint.path).deletingLastPathComponent()
-        let mode = try FileManager.default.attributesOfItem(atPath: peer.path)[.posixPermissions]
-        try #require(mode as? Int == 0o700)
+        let peer = try pair.checkIsolatedServer(server)
         let review = try #require(pair.target?.codex)
         let client = try #require(pair.client)
         let menu = try pair.fixture.windowMenu()
@@ -134,6 +132,15 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
+    func checkIsolatedServer(_ server: CodexServer) throws -> URL {
+        let owner = try String(contentsOf: home.appending(path: "server-pid"), encoding: .utf8)
+        try #require(owner == String(server.endpoint.server))
+        let peer = URL(fileURLWithPath: server.endpoint.path).deletingLastPathComponent()
+        let mode = try FileManager.default.attributesOfItem(atPath: peer.path)[.posixPermissions]
+        try #require(mode as? Int == 0o700)
+        return peer
+    }
+
     func changeBeforeReturn(turn: Int = 1) async throws {
         let cli = try #require(client)
         try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: cli.terminal)

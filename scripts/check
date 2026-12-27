@@ -190,7 +190,7 @@ check_host() {
         esac
     done < "$results/swift-files"
 
-    # Substitute the session factory only for type checking. Keep the actual
+    # Substitute only the two PTY factories for type checking. Keep the actual
     # entry point and app delegate in the host and expose only framework imports.
     cat > "$results/HostFactory.swift" <<'SWIFT'
 import CoreGraphics
@@ -202,6 +202,12 @@ import CoreGraphics
 #endif
 @MainActor
 func startupSession(_ frame: CGRect, copyActivity: TerminalCopyActivity?) -> any TerminalSession {
+    fatalError("Type check only")
+}
+@MainActor
+func launchTerminalServer(
+    _ plan: ShellLaunchPlan, cleanup: @escaping @Sendable () -> Void
+) throws -> any TerminalServerProcess {
     fatalError("Type check only")
 }
 SWIFT
@@ -527,6 +533,8 @@ MoonRabbitTests/TerminalWindowTests/nextToAMissingQuoteCannotJumpBackToASlowerRu
 MoonRabbitTests/TerminalWindowTests/sheetsResigningKeyAndChangingTabsCancelAReadBeforeItsSecondPage()
 MoonRabbitTests/TerminalWindowTests/pairingUsesAFixedExecutableAndPreservesLiteralFolderArguments()
 MoonRabbitTests/TerminalWindowTests/wrongPeersAndBadOrOversizedRepliesNeverExposeARecord()
+MoonRabbitTests/TerminalWindowTests/aVanishedCodexDirectoryRetiresThePrivateServer()
+MoonRabbitTests/TerminalWindowTests/closingTheLastOwnerReapsACodexServerThatIgnoresTermination()
 MoonRabbitTests/TerminalWindowTests/aFailedLaunchOrANonemptyPrivateServerCannotBePaired()
 MoonRabbitTests/TerminalWindowTests/narrowingAnAlternatePageKeepsTheFoundRun(forward:)
 MoonRabbitTests/TerminalWindowTests/findAndAskReadTheOriginalUnicodeSeparators()

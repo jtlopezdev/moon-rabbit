@@ -104,11 +104,10 @@ final class CodexPairFixture {
         try #require(draft.question.stringValue == question)
         try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
         try await waitFor("the approved thread boundary before insertion") {
-            self.panel?.insertButton?.window === self.window
-                || draft.reader?.status.stringValue.contains("Can’t") == true
+            self.panel?.preflight == nil
         }
         let button = try #require(panel?.insertButton, "\(draft.reader?.status.stringValue ?? "")")
-        try #require(window.firstResponder === button)
+        try #require(button.window === window && window.firstResponder === button)
         return button
     }
 

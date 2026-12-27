@@ -116,8 +116,15 @@ enum CodexStub {
                 else: current += b
 
         if "--listen" in sys.argv:
+            if Path("ignore-stop").exists():
+                import signal
+                signal.alarm(8)
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                os.write(1, b"private server output\r\n")
             srv = socket.socket(socket.AF_UNIX)
             srv.bind(sys.argv[sys.argv.index("--listen") + 1][7:])
+            owns_tty = os.isatty(0) and os.tcgetpgrp(0) == os.getpid()
+            Path("server-pid").write_text(str(os.getpid()) if owns_tty else "unattached")
             srv.listen()
             while True:
                 with srv.accept()[0] as sock:

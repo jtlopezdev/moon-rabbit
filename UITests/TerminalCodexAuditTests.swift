@@ -29,9 +29,22 @@ extension TerminalAccessibilityAuditTests {
         app.typeText("z\n")
         expectTerminalOutput("shell received pending-z", in: app)
         try askAboutOneRow(in: app)
-        let final = try Data(contentsOf: home.appending(path: "bytes"))
-        XCTAssertEqual(final, body)
+        XCTAssertEqual(try Data(contentsOf: home.appending(path: "bytes")), body)
         XCTAssertEqual(board.changeCount, before)
+        try verifyPeerExit(in: home, app: app)
+    }
+
+    @MainActor
+    private func verifyPeerExit(in home: URL, app: XCUIApplication) throws {
+        let file = home.appending(path: "server-pid")
+        let pid = try XCTUnwrap(pid_t(String(contentsOf: file, encoding: .utf8)))
+        guard pid > 1 else { return XCTFail("Unexpected peer PID") }
+        // Signal zero checks existence only. The test never kills a server.
+        XCTAssertEqual(kill(pid, 0), 0)
+        app.terminate()
+        let exited = NSPredicate { _, _ in kill(pid, 0) == -1 && errno == ESRCH }
+        let observed = XCTNSPredicateExpectation(predicate: exited, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 5), .completed)
     }
 
     private var codexShell: String {
@@ -62,9 +75,10 @@ extension TerminalAccessibilityAuditTests {
         let menu = app.menuBars.menuBarItems["Window"]
         menu.click()
         menu.menuItems["Pair with Codex…"].click()
-        let confirm = app.buttons["Open and Pair"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        // AppKit can mirror the default action onto a Touch Bar.
         let sheet = app.sheets.firstMatch
+        let confirm = sheet.buttons["Open and Pair"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         let consent = sheet.staticTexts.matching(NSPredicate(format: "value CONTAINS '128 KiB'"))
         let details = try XCTUnwrap(consent.firstMatch.value as? String)
         XCTAssertTrue(details.hasPrefix(folder + "\n\n"))

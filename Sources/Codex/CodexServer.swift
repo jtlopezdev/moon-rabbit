@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
-import Synchronization
+
+/// Only the adapter owns the child and its PTY.
+@MainActor
+protocol TerminalServerProcess: AnyObject {
+    var pid: pid_t { get }
+    var isRunning: Bool { get }
+    var reaped: TerminalChildReaped { get }
+    func terminate()
+}
 
 /// Owned by the fresh pane after launch. Disconnect retires the pair's
 /// access but leaves the independent TUI and its server running until exit.
@@ -10,8 +18,8 @@ import Synchronization
 final class CodexServer {
     let endpoint: CodexEndpoint
     let directory: String
-    let reaped: TerminalChildReaped
-    private let process: Process
+    var reaped: TerminalChildReaped { process.reaped }
+    private let process: any TerminalServerProcess
     private var stopped = false
 
     init(_ installation: CodexInstallation, directory: String) throws {
@@ -19,22 +27,12 @@ final class CodexServer {
         guard let name = mkdtemp(&buffer) else { throw CodexIssue.unavailable }
         let temporary = URL(fileURLWithPath: String(cString: name), isDirectory: true)
         self.directory = directory
-        let cleaned = Mutex(false)
-        reaped = { cleaned.withLock { $0 } }
-        process = installation.process(directory: directory, temporary: temporary)
-        process.terminationHandler = { _ in
+        let plan = installation.server(directory: directory, temporary: temporary)
+        process = try launchTerminalServer(plan) {
             try? FileManager.default.removeItem(at: temporary)
-            cleaned.withLock { $0 = true }
-        }
-        do {
-            try process.run()
-        } catch {
-            try? FileManager.default.removeItem(at: temporary)
-            throw error
         }
         endpoint = CodexEndpoint(
-            path: temporary.appendingPathComponent("server.sock").path,
-            server: process.processIdentifier)
+            path: temporary.appendingPathComponent("server.sock").path, server: process.pid)
     }
 
     var running: Bool { !stopped && process.isRunning }

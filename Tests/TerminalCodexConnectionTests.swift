@@ -30,9 +30,10 @@ extension TerminalWindowTests {
         #expect(!args[1].contains(home) && args[3] == first && args.last == home)
         #expect(args.contains("unix://" + endpoint.path))
         #expect(args.contains(#"sandbox_mode="read-only""#))
-        let process = cli.process(directory: home, temporary: URL(fileURLWithPath: home))
-        #expect(process.arguments?.contains("--no-daemon") == true)
-        #expect(process.arguments?.contains("unix://\(home)/server.sock") == true)
+        let process = cli.server(directory: home, temporary: URL(fileURLWithPath: home))
+        #expect(process.executable == first && process.directory == home)
+        #expect(process.arguments.contains("--no-daemon"))
+        #expect(process.arguments.contains("unix://\(home)/server.sock"))
         #expect(process.environment == cli.environment)
     }
 
@@ -60,6 +61,40 @@ extension TerminalWindowTests {
         let loaded = try await endpoint.read { try $0.loaded() }
         #expect(loaded == ["thread"])
         try await pair.verifyInput()
+    }
+
+    @Test
+    func aVanishedCodexDirectoryRetiresThePrivateServer() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        let cli = try #require(pair.app.delegate.codexInstallation())
+        let server = try CodexServer(cli, directory: pair.home.appending(path: "missing").path)
+        let folder = URL(fileURLWithPath: server.endpoint.path).deletingLastPathComponent()
+        try await waitFor("asynchronous launch failure") { server.reaped() }
+        #expect(!server.running && !FileManager.default.fileExists(atPath: folder.path))
+        #expect(pair.trace.isEmpty && pair.human.process.sendCount == 0)
+    }
+
+    @Test
+    func closingTheLastOwnerReapsACodexServerThatIgnoresTermination() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try Data().write(to: pair.home.appending(path: "ignore-stop"))
+        let cli = try #require(pair.app.delegate.codexInstallation())
+        let reaped: TerminalChildReaped
+        let folder: URL
+        do {
+            let server = try CodexServer(cli, directory: pair.home.path)
+            try await server.waitUntilReady()
+            folder = try pair.checkIsolatedServer(server)
+            reaped = server.reaped
+            try #require(server.running && !reaped())
+        }
+        try await waitFor("escalated peer shutdown after releasing the server") { reaped() }
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        #expect(!pair.human.terminal.string.contains("private server output"))
+        #expect(pair.fixture.board.changeCount == pair.initialChanges)
+        #expect(pair.human.process.sendCount == 0 && pair.requests.isEmpty)
     }
 
     @Test
