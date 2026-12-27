@@ -136,6 +136,9 @@ extension TerminalWindowTests {
         defer { fixture.close() }
         let agent = try await fixture.ready("input-ready")
         let controller = try #require(fixture.app.delegate.controllers.first)
+        // Mount the sidebar before capturing the source. Its first appearance
+        // can change the grid on small screens, retiring the old presentation.
+        _ = try fixture.shareAndResume()
         let human = try await openHumanDraft(in: controller)
         let reader = try fixture.shareAndResume()
         let draft = try #require(reader.sharing)
@@ -146,14 +149,36 @@ extension TerminalWindowTests {
         try appendingMarker(in: fixture, session: agent)
         let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~x".utf8)
         try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
-        let content = reader.view
-        let show = try #require(alertButton("Show in Terminal", in: content))
+        let show = try #require(alertButton("Show in Terminal", in: reader.view))
         show.performClick(nil)
         try #require(controller.focusedCommandSession === human)
         try #require(human.send([10]))
         try await waitFor("the original human draft") {
             human.terminal.string.contains("draft intact")
         }
+    }
+
+    @Test
+    func sharingAcrossPanesDoesNotRedirectInputAfterReflow() async throws {
+        let fixture = SelectionFixture()
+        defer { fixture.close() }
+        let other = try await fixture.ready()
+        let controller = try #require(fixture.app.delegate.controllers.first)
+        let window = try #require(controller.window)
+        window.setFrame(try #require(window.screen?.visibleFrame), display: true)
+        let human = try await openHumanDraft(in: controller)
+        let original = try #require(human.selectionEvidence())
+        let reader = try fixture.shareAndResume()
+        window.contentView?.layoutSubtreeIfNeeded()
+        try #require(!original.isCurrent)
+        controller.focusOtherPane()
+        let show = try #require(alertButton("Show in Terminal", in: reader.view))
+        show.performClick(nil)
+        try #require(reader.status.stringValue == "Original unavailable. Showing saved text.")
+        try #require(controller.focusedCommandSession === other)
+        try #require(reader.textView.string == "cache miss")
+        try fixture.app.type("x", keyCode: 7, in: other.terminal)
+        #expect(other.process.sendCount == 1 && human.process.sendCount == 1)
     }
 
     private func openHumanDraft(in controller: TerminalWindowController) async throws

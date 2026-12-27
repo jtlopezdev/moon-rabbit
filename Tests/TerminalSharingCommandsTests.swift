@@ -160,6 +160,9 @@ extension TerminalWindowTests {
         let fixture = SelectionFixture()
         defer { fixture.close() }
         let session = try await fixture.ready()
+        // Capture this test's selection after any sidebar-induced reflow.
+        _ = try fixture.shareAndResume()
+        _ = try await fixture.ready()
         let original = session.terminal.selectedRange()
         let reader = try fixture.shareAndResume()
         #expect(reader.hostWindow?.firstResponder === session.view)
