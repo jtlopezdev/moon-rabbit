@@ -7,14 +7,16 @@
 
 Moon Rabbit is a native macOS terminal that opens your usual shell. Give each project a tab, run tests alongside a Git diff, and come back to the same layout and folders the next time you open the app.
 
-If a coding agent needs an answer while you’re working elsewhere, press **⌘⇧U** to jump straight to the question, even in another window.
+When a test fails, [ask about the lines you select](#ask-about-terminal-output). If a reply cites those lines, you can jump back to the failure even after the next run passes.
 
 **[Download Moon Rabbit](https://github.com/jtlopezdev/moon-rabbit/releases/latest)** for Apple silicon · macOS 15 Sequoia or later
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/moon-rabbit-terminal-light.png">
-  <img src="docs/images/moon-rabbit-terminal.png" alt="Moon Rabbit showing Git history and test results side by side. The Documentation tab has a Result Ready envelope and Code review has a Needs Input question bubble.">
+  <img src="docs/images/moon-rabbit-terminal.png" alt="Trail Notes in a split terminal. Three lines of a failed distance test are selected on the left. On the right, a draft asks why the distance is 1,000 times too large. The other tabs show a question bubble and an envelope.">
 </picture>
+
+*Trail Notes is a sample project. The screenshots show a simulated agent in the right pane.*
 
 ## Get started
 
@@ -43,12 +45,33 @@ Choose a theme and a monospace font from **View**. All five themes follow your M
 
 ## Work with coding agents
 
-Start your agent in one pane and keep working in another. Moon Rabbit shows the status your agent reports on its tab or in the window title. The [integration tests](docs/development.md#agent-smoke-tests) cover Codex, Claude Code, and OpenCode. Each tool decides which updates to send.
+Start a coding agent in one pane and work in another. Moon Rabbit shows the status a program reports in the tab or window title. The [integration tests](docs/development.md#agent-smoke-tests) cover Codex, Claude Code, and OpenCode. Each tool decides which updates to send.
 
-- **Needs Input** means a program is waiting for you. The Dock badge counts waiting panes. Press **⌘⇧U** to focus the next one.
-- **Result Ready** means a program reported that it finished a task. Switching tabs leaves the badge in place so you can come back to it.
+- The **Needs Input** question bubble means a program is waiting for you. Press **⌘⇧U** to jump to the next waiting pane, even in another window. The Dock badge counts waiting panes.
+- The **Result Ready** envelope means a program reported finishing a task. Switching tabs leaves the badge in place.
 
 For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop Notifications…**. Click an alert to return to its pane. [More about badges and notifications](docs/using-moon-rabbit.md#badges-and-notifications)
+
+### Ask about terminal output
+
+1. **Select the lines you want to share.** Click **Ask** beside the crescent in the title bar or press **⌘⇧A**. Moon Rabbit opens a local draft without sending anything.
+2. **Review the contents.** Add a question if you like. Expand **Exact prompt** to see the instructions, numbered lines and reference that go with it.
+3. **Copy or paste.** Use **Copy for Agent** (⌘Return) with any app. In a split, use **Choose Pane** to select a running agent, then click **Review Draft**. Check the destination and click **Insert Draft** to paste.
+
+Check the text in the agent and press Return there when you’re ready to submit. **Last paste** shows what Moon Rabbit queued. [See the draft controls and shortcuts](docs/using-moon-rabbit.md#copy-or-insert-the-draft)
+
+### Check a reply against the original lines
+
+The Trail Notes test expected 2.4 km and got 2400 km. The next run passed. **⌘-click** the reference in the reply to see the original values alongside the explanation. You can also select the reference and click **Show lines 2–3** where **Ask** appeared. Press Escape to return to the terminal.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/moon-rabbit-check-light.png">
+  <img src="docs/images/moon-rabbit-check.png" alt="The rerun passes on the left. Below the reply on the right, Moon Rabbit highlights the two cited lines from the earlier failure, showing 2.4 km expected and 2400 km received.">
+</picture>
+
+Keep the draft open to use its references. This works with any agent that cites the supplied lines. Choosing a destination pane gives Moon Rabbit no access to the agent’s conversation.
+
+To inspect commands run by Codex, start in an unsplit tab and choose **Window > Pair with Codex…**. Review the folder and permissions before opening the new session. [How command checks work](docs/using-moon-rabbit.md#check-a-command-codex-ran)
 
 ## Run locally
 
@@ -67,19 +90,11 @@ open MoonRabbit.xcodeproj
 
 Select the **MoonRabbit** scheme and press **⌘R**. To build the Release app from the command line, run `make build`. It prints the path to [Moon Rabbit.app](docs/development.md#run-moon-rabbit).
 
-### Ask about terminal output
-
-Select a few lines and click **Ask** (⇧⌘A). Add a question if useful. Open **Exact prompt** to see what will leave. **Copy for Agent** works with any app. In a split, **Choose Pane** lets you select a running CLI. **Review Draft** checks the destination. **Insert Draft** queues a paste without Return. **Last paste** reopens exactly what was queued. Check the CLI before submitting it yourself.
-
-When a reply cites a saved line, select the reference and click **Show line 2** or ⌘-click the reference. You can check the original lines even after a rerun. **Escape** returns to the invoking pane. To check a command Codex ran, use [Window → Pair with Codex…](docs/shared-context.md#check-a-command-result) in an unsplit tab.
-
-[Walkthrough](docs/development.md#share-a-selection-with-an-agent) · [Design decisions](docs/shared-context.md)
-
 ## Development checks
 
 With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. Moon Rabbit and Moon Prism must each reach 95% executable-line coverage overall and 90% per source file. Every file in `Sources/Policy/` must reach 100%. Run `make test-moon-prism` to check just the isolated engine.
 
-See the [development guide](docs/development.md) for tests and accessibility checks, and the [release guide](docs/releases.md) for packaging and publishing.
+See the [development guide](docs/development.md) for tests and accessibility checks, the [agent walkthrough](docs/development.md#share-a-selection-with-an-agent) for testing Ask, and the [release guide](docs/releases.md) for packaging and publishing.
 
 [Report a bug or suggest an improvement](https://github.com/jtlopezdev/moon-rabbit/issues/new/choose) · [Report a security vulnerability privately](SECURITY.md)
 

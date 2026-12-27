@@ -1,6 +1,6 @@
 # Using Moon Rabbit
 
-[Download and install Moon Rabbit](../README.md#get-started) · [Keyboard shortcuts](#keyboard-shortcuts) · [Shell history](#shell-history) · [Badges and notifications](#badges-and-notifications)
+[Download and install Moon Rabbit](../README.md#get-started) · [Keyboard shortcuts](#keyboard-shortcuts) · [Shell history](#shell-history) · [Ask and check a reply](#ask-about-output-and-check-a-reply) · [Badges and notifications](#badges-and-notifications)
 
 ## Open a project
 
@@ -30,9 +30,11 @@ To find a pane across windows, press **⌘⇧P**. You can combine search terms. 
 | Toggle Option as Meta for text in this pane | ⌘⌥O |
 | Find text in this pane | ⌘F |
 | Use selected text as the search query | ⌘E |
-| Ask about selected output | ⇧⌘A |
-| Switch between terminal and agent | ⌥⌘A |
 | Find the next or previous match | ⌘G or ⌘⇧G |
+| Ask about selected output | ⌘⇧A |
+| Switch between the terminal and the draft | ⌘⌥A |
+| Copy the prompt from a draft | ⌘Return |
+| Reveal the saved lines for a selected reference | ⌘⇧R |
 | Scroll through earlier output | Trackpad, mouse wheel, ⇧Page Up or ⇧Page Down |
 | Open a web link | ⌘-click |
 | Clear scrollback and keep the live screen | ⌘K |
@@ -60,13 +62,55 @@ To save the output as text, choose **File > Export Scrollback…** before closin
 
 ## Ask about output and check a reply
 
-Select the lines you want to share and press **⇧⌘A**. To keep output for later, choose **Edit > Keep Selection**. You can select a smaller passage in the saved text.
+Select a few lines in the terminal. Click **Ask** beside the crescent in the title bar or press **⌘⇧A**. Moon Rabbit saves the selection in a local draft. New output can scroll past or replace those lines without changing the draft. Opening it leaves the clipboard and the agent’s input alone.
 
-Add your question and open **Exact prompt** to see what the agent will receive. Use **Copy for Agent** with any app. In a split, use **Choose Pane**, **Review Draft** and **Insert Draft** to paste into a running agent. Review the paste in the other pane and press Return there when you’re ready.
+Add a question if you like. Expand **Exact prompt** to review the question, instructions, reference and numbered lines before sharing. If you spot anything private, select a smaller passage and ask again. To save output for later, choose **Edit > Keep Selection**. You can ask about just part of the saved text.
 
-⌘-click a line reference in the reply to reopen the saved lines. Escape returns you to the terminal.
+### Copy or insert the draft
 
-To check commands Codex runs, start in an unsplit tab and choose **Window > Pair with Codex…**. Review the folder and access before continuing. **Check** beside **Last paste** can read a matching Codex turn, including other messages and tool output. Choose **Window > Disconnect Drafts** to end access. [How pairing works](shared-context.md#check-a-command-result)
+**Copy for Agent** (⌘Return) copies the full prompt for use in any app. **⌘C** copies only the text you select.
+
+To paste directly into a running command-line agent in a split, follow these steps.
+
+1. Open **Choose Pane** in the draft and select the pane running the agent. The menu now shows the destination, such as **Right pane**. You can also focus the agent first and choose **Window > Use This Pane for Drafts**.
+2. Click **Review Draft** or press Return in the question. Check the pane name and look for any text already at the agent’s prompt. In a short window, the draft folds away to make room for the terminal.
+3. Click **Insert Draft** or press Space when that button has focus. Moon Rabbit queues one paste without pressing Return. Check the text in the agent, then press Return there to submit it.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="images/shared-context/trail-insert-light.png">
+  <img src="images/shared-context/trail-insert-dark.png" alt="During review, the right pane shows Insert Draft above the question, Cancel Review below it and an empty agent prompt. No text has been sent.">
+</picture>
+
+**Paste queued** briefly confirms the local paste. **Last paste** shows exactly what Moon Rabbit queued, even if you’ve edited the draft since. The agent can still change the text before submission. If the program can’t accept a bracketed paste, use **Copy for Agent** instead.
+
+To keep editing, choose **Cancel Review** in the expanded draft or **Show Draft** in the compact bar. If **Insert Draft** has focus, press Escape to return to the question.
+
+**Show Terminal** uncovers the pane without discarding the question. **⌘⌥A** switches between the draft and terminal. Each new selection you ask about gets its own draft. Use the draft menu to switch between them.
+
+### Follow a reference back to the original output
+
+**⌘-click** a reference in the reply to reopen the saved lines. In the Trail Notes example, `MR093C4339:2-3` points to the expected and actual distances from the failed test. The terminal on the left already shows a passing run.
+
+You can also select the reference. A magnifying glass and **Show lines 2–3** replace the crescent and **Ask** in the title bar. Click **Show lines 2–3** or press **⌘⇧R**.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="images/shared-context/trail-citation-light.png">
+  <img src="images/shared-context/trail-citation-dark.png" alt="The reference in the agent’s reply is selected. Show lines 2–3 appears in the top right of the window, above Last paste and Show Draft.">
+</picture>
+
+If the reply is in another app, paste the reference into **Find** (⌘F) in the matching draft and press Return.
+
+Press Escape to return to the terminal. In the split shown above, **Done** returns to the agent and **Edit Draft** opens the draft that the reference came from. Keep the draft open while you need its references. **⌘W** with focus inside the draft closes it and retires its references.
+
+### Check a command Codex ran
+
+Choosing an existing pane as a destination gives Moon Rabbit no access to the agent’s conversation. To inspect command results from a new Codex session, start in an unsplit tab with the Codex CLI installed.
+
+1. Choose **Window > Pair with Codex…**. Review the folder and permissions, then choose **Open and Pair**. Codex opens in a new pane in read-only mode using your account.
+2. Review and insert a draft as above. Press Return in Codex without editing the paste. Editing it cancels the lookup for that paste.
+3. Once Codex replies, choose **Check** beside **Last paste**. Use the source menu to inspect the command, exit status or your original lines. **Next** follows the quoted lines in reply order.
+
+Moon Rabbit checks turn IDs at review and submission. **Check** can read an entire turn, including other messages and tool output, before confirming that it matches the draft. **Window > Disconnect Drafts** ends access and leaves the CLI running. [How pairing works](shared-context.md#check-a-command-result)
 
 ## Close panes and restore windows
 
@@ -80,8 +124,8 @@ If this version can’t read any windows from a saved layout, it keeps the origi
 
 Moon Rabbit uses the [status reported by a program](development.md#shell-environment-and-program-status) to mark its tab and window title.
 
-- **Needs Input** takes priority. In a split, the title and badge tooltip identify the waiting pane or say **Both panes**. The badge clears when the local foreground job exits and the shell takes over. In SSH or tmux, or when the shell is already in control, the tool or shell needs to update its status.
-- **Result Ready** stays visible when you switch tabs. It clears when you send input to that pane or the program changes or clears its status.
+- **Needs Input** uses a rabbit-eared question bubble and takes priority. In a split, the title and badge tooltip identify the waiting pane or say **Both panes**. The badge clears when the local foreground job exits and the shell takes over. In SSH or tmux, or when the shell is already in control, the tool or shell needs to update its status.
+- **Result Ready** uses an open envelope and stays visible when you switch tabs. It clears when you send input to that pane or the program changes or clears its status.
 - **Bell Rang** marks an inactive pane until you view it. An unread bell also requests Dock attention once while Moon Rabbit is in the background.
 
 Press **⌘⇧U** to cycle through waiting panes across tabs and windows. If Find has focus in the only waiting pane, the shortcut returns focus to the terminal and keeps your query. If nothing needs input, focus stays where it is.
@@ -99,6 +143,8 @@ Choose **Moon Rabbit > Enable Desktop Notifications…** to allow alerts. When t
 
 ## Appearance and updates
 
-Choose **View > Theme** or **View > Terminal Font** to change the colors or pick an installed monospace font. Moon Rabbit remembers both choices. Changing the font keeps each pane’s text size. The title and tab bars keep the theme background even if a terminal program changes its own colors.
+Choose **View > Theme** or **View > Terminal Font** to change the colors or pick an installed monospace font. Moon Rabbit remembers both choices. All five themes follow your Mac’s light or dark appearance. Open drafts, including those in separate windows, change colors with the terminal. You can switch themes while editing a question or reviewing a paste.
+
+Changing the font keeps each pane’s text size. The title and tab bars keep the theme background even if a terminal program changes its own colors.
 
 If your build includes **Moon Rabbit > Check for Updates…**, you can update inside the app. It also checks in the background and asks before installing.
