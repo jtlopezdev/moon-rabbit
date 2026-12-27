@@ -19,7 +19,7 @@ final class PrismTerminalView: NSTextView {
     private(set) var copyActivity: TerminalCopyActivity?
     let filePromises = TerminalFilePromises()
     weak var fileSession: PrismSession?
-    var findPasteboard = NSPasteboard(name: .find)
+    lazy var findPasteboard = NSPasteboard(name: .find)
     private(set) var liveFind: PrismFind?
     var findSource: () -> PrismFindSource? = { nil }
     private(set) var joins = [Bool]()
@@ -27,7 +27,7 @@ final class PrismTerminalView: NSTextView {
     private(set) var displayedRevision: UInt64?
     weak var selectedReferenceWatch: PrismSelectedReference?
     private(set) var rowBreaks: [Int] = []
-    var clipboard = NSPasteboard.general
+    lazy var clipboard = NSPasteboard.general
 
     let composition = PrismViewComposition(frame: .zero)
     override var inputContext: NSTextInputContext? { composition.context }
@@ -43,10 +43,6 @@ final class PrismTerminalView: NSTextView {
     private var wheelRemainder: CGFloat = 0
     private var paint = PrismViewPaint(
         font: TerminalFontPreference.systemFont, theme: .moonRabbit, dark: false)
-
-    var minimumViewportSize: CGSize {
-        CGSize(width: ceil(paint.cell.width * 2), height: paint.cell.height)
-    }
 
     override convenience init(frame: NSRect) {
         self.init(usingTextLayoutManager: false)
@@ -123,7 +119,7 @@ final class PrismTerminalView: NSTextView {
             cancelSelectionDrag()
             self.joins = joins
             selectedReferenceWatch = nil
-            setSelectedRange(NSRange(location: 0, length: 0))
+            setPresentedSelection(NSRange(location: 0, length: 0))
         }
         if self.lines != lines {
             self.lines = lines
@@ -136,10 +132,14 @@ final class PrismTerminalView: NSTextView {
     private func refresh() {
         rowBreaks.removeAll(keepingCapacity: true)
         let next = paint.text(lines, breaks: &rowBreaks)
+        defer { needsDisplay = true }
+        if displaysSameText(as: next) {
+            textStorage?.applyPrismAttributes(from: next)
+            return
+        }
         let selected = selectedRanges
-        let sameText = displaysSameText(as: next)
-        selectionDrag = selectionDrag.invalidated(if: !sameText)
-        let preserve = sameText || (selectionDrag == .idle && keepsReference(in: next))
+        cancelSelectionDrag()
+        let preserve = selectionDrag == .idle && keepsReference(in: next)
         restoringSelection = true
         defer { restoringSelection = false }
         textStorage?.setAttributedString(next)
@@ -149,7 +149,6 @@ final class PrismTerminalView: NSTextView {
             selectedReferenceWatch = nil
             setSelectedRange(NSRange(location: 0, length: 0))
         }
-        needsDisplay = true
     }
 
     var cursorRect: NSRect {
@@ -228,6 +227,10 @@ extension PrismTerminalView {
 }
 
 extension PrismTerminalView: TerminalViewport {
+    var minimumViewportSize: CGSize {
+        CGSize(width: ceil(paint.cell.width * 2), height: paint.cell.height)
+    }
+
     // Keep Prism's grid and scrollback offset intact for a temporary look
     // at the upper rows. Restore the entire view before accepting input.
     func placeViewport(in frame: CGRect, retaining height: CGFloat?) {
