@@ -7,6 +7,7 @@ typealias TerminalSessionFactory = @MainActor (NSRect) -> any TerminalSession
 
 @MainActor
 final class TerminalWindowController: NSWindowController, NSWindowDelegate {
+    var draftPairing: TerminalDraftPairing?
     var titleUpdateScheduled = false
     private var panes: [TerminalPane]
     private(set) var activePane: TerminalPane
@@ -15,10 +16,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((TerminalWindowController) -> Void)?
     var onChildTermination: ((@escaping TerminalChildReaped) -> Void)?
     var onKeyboardFocusChanged: ((TerminalWindow?) -> Void)?
+    var onRevealCitation: ((NSTextView, SharedReferenceClick, NSRange) -> Bool)?
+    var selectionMenuItems: ((NSTextView) -> [NSMenuItem])?
     var terminalAttention = TerminalAttentionEnvironment()
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     let isUnoccluded: @MainActor (NSWindow) -> Bool
-
     var terminalView: NSView { activePane.view }
     var paneViews: [NSView] { panes.map(\.view) }
     var terminalPanes: [TerminalPane] { panes }
@@ -70,6 +72,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private func observeFocus(in window: TerminalWindow) {
         window.onFirstResponderChanged = { [weak self] responder in
             guard let self else { return }
+            terminalWindow?.sharingSidebar?.current?.trackCitationFocus(responder)
             if let view = responder as? NSView { responderFocused(view) }
             onKeyboardFocusChanged?(nil)
         }
@@ -109,14 +112,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         activePane.session.find(sender)
     }
 
-    func applyTheme(_ theme: TerminalTheme) {
-        guard !activePane.session.isClosed, let window = terminalWindow, window.theme != theme
-        else { return }
-        window.applyTheme(theme)
-        for pane in panes { pane.session.applyTheme(theme) }
-        updateBackground(for: activePane)
-    }
-
     func zoomText(_ zoom: TerminalTextZoom) {
         guard canPerformPaneCommands else { return }
         activePane.session.zoomText(zoom)
@@ -134,6 +129,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func closeSession() {
+        draftPairing?.retire()
+        draftPairing = nil
         terminalWindow?.stopWatchingTabSelection()
         for pane in panes { close(pane) }
         terminalWindow?.setTabBadge(nil)
@@ -226,6 +223,10 @@ extension TerminalWindowController {
         guard let window = terminalWindow, panes.contains(where: { $0 === target }),
             let survivor = openSibling(of: target)
         else { return }
+        draftPairing?.disconnect()
+        if let sidebar = window.sharingSidebar, sidebar.panel != nil {
+            sidebar.remount(message: "Drafts disconnected.")
+        }
         panes = [survivor]
         activePane = survivor
         close(target)

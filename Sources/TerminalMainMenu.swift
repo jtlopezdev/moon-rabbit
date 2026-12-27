@@ -90,13 +90,7 @@ extension TerminalApplicationDelegate {
             keyEquivalent: "k"
         ).target = self
         if copyActivity != nil {
-            edit.addItem(
-                withTitle: "Keep Visible Text", action: #selector(keepVisibleText(_:)),
-                keyEquivalent: "K"
-            ).target = self
-            edit.addItem(
-                withTitle: "Keep Selection", action: #selector(keepSelection(_:)), keyEquivalent: ""
-            ).target = self
+            addReadingCommands(to: edit)
         }
         edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
         return edit
@@ -112,6 +106,7 @@ extension TerminalApplicationDelegate {
     }
 
     private enum CloseMenuTarget {
+        case reading(TerminalReading)
         case pane(TerminalWindowController)
         case window(NSWindow)
     }
@@ -123,6 +118,11 @@ extension TerminalApplicationDelegate {
             let window = key?.sheetParent ?? key
                 ?? selection.frontCommandWindow(in: controllers)
         else { return nil }
+        if let reader = (window as? TerminalWindow)?.sharingSidebar?.focused,
+            window.attachedSheet == nil
+        {
+            return .reading(reader)
+        }
         if let controller = window.windowController as? TerminalWindowController {
             return controller.canCloseFocusedPane ? .pane(controller) : nil
         }
@@ -134,6 +134,7 @@ extension TerminalApplicationDelegate {
 
     @objc func closeFromMenu(_ sender: Any?) {
         switch closeMenuTarget {
+        case .reading(let reader): reader.close()
         case .pane(let controller): controller.closeFocusedPane()
         case .window(let window): window.performClose(sender)
         case nil: break

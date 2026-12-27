@@ -168,6 +168,7 @@ extension TerminalApplicationDelegate {
             withTitle: "Focus Other Pane", action: #selector(focusOtherPane(_:)), keyEquivalent: "O"
         ).target = self
         addPaneResizeItems(to: window)
+        if copyActivity != nil { TerminalDraftMenu.install(in: window, delegate: self) }
         window.addItem(
             withTitle: "Switch Pane…", action: #selector(showPanePicker(_:)), keyEquivalent: "P"
         ).target = self

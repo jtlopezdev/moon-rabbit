@@ -12,8 +12,13 @@ final class TerminalWindow: NSWindow {
     private var automaticTitle = TerminalTabTitle.standard(label: "", toolTip: "")
     private let chrome = NSView()
     private let titlebarBackground = TerminalTitlebarBackground()
-    private let titlebar = TerminalTitlebar()
+    let titlebar = TerminalTitlebar()
     private let split = TerminalSplitView()
+    private var rightEdge: NSLayoutConstraint?
+    var sharingSidebar: TerminalSharingSidebar?
+
+    func insetForSharing(width: CGFloat) { rightEdge?.constant = -width }
+
     var splitDirection: SplitDirection? {
         split.arrangedSubviews.count == 2 ? split.direction : nil
     }
@@ -25,22 +30,9 @@ final class TerminalWindow: NSWindow {
     var onTabSelected: (() -> Void)?
     private weak var observedTabGroup: NSWindowTabGroup?
     private var tabSelectionObservation: NSKeyValueObservation?
+    weak var citationOrigin: TerminalPane?
 
-    override func sendEvent(_ event: NSEvent) {
-        // Focus even on an activation click. AppKit still decides whether to deliver the press.
-        if event.type == .leftMouseDown, splitDirection != nil, attachedSheet == nil,
-            event.modifierFlags.isDisjoint(with: [.command, .control])
-        {
-            split.focusPane(at: event.locationInWindow)
-        }
-        super.sendEvent(event)
-    }
-
-    override func makeKeyAndOrderFront(_ sender: Any?) {
-        let wasVisible = isVisible
-        super.makeKeyAndOrderFront(sender)
-        if !wasVisible && isVisible && !isKeyWindow { onReveal?() }
-    }
+    func focusPane(at point: NSPoint) { split.focusPane(at: point) }
 
     func watchTabSelection() {
         let group = tabGroup
@@ -50,15 +42,19 @@ final class TerminalWindow: NSWindow {
             let groupID = ObjectIdentifier(group)
             // AppKit changes a native tab group on the main thread.
             MainActor.assumeIsolated {
-                guard let self, let current = self.tabGroup, ObjectIdentifier(current) == groupID,
-                    current.selectedWindow === self
+                guard let self, let current = self.tabGroup, ObjectIdentifier(current) == groupID
                 else { return }
+                guard current.selectedWindow === self else {
+                    self.sharingSidebar?.panel?.interruptReview()
+                    return
+                }
                 self.onTabSelected?()
             }
         }
     }
 
     func stopWatchingTabSelection() {
+        titlebar.ask?.track(nil)
         onTabSelected = nil
         tabSelectionObservation = nil
         observedTabGroup = nil
@@ -99,13 +95,9 @@ final class TerminalWindow: NSWindow {
         titlebar.update(title: title, subtitle: status)
     }
 
-    @discardableResult
-    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
-        let accepted = super.makeFirstResponder(responder)
-        if accepted { onFirstResponderChanged?(firstResponder) }
-        return accepted
-    }
+}
 
+extension TerminalWindow {
     func install(_ terminal: NSView) {
         let standardFrame = frame
         styleMask.insert(.fullSizeContentView)
@@ -126,6 +118,7 @@ final class TerminalWindow: NSWindow {
     func attachSplitPane(_ terminal: NSView, direction: SplitDirection) {
         split.isVertical = direction.usesVerticalDivider
         split.addArrangedSubview(TerminalPaneChrome(terminal: terminal))
+        sharingSidebar?.refreshTools()
     }
 
     func layoutTerminalPanes(dividerFraction: Double?, minimumViewportSizes: [CGSize]) {
@@ -155,6 +148,7 @@ final class TerminalWindow: NSWindow {
         guard let pane = terminal.superview, pane.superview === split else { return }
         split.removeArrangedSubview(pane)
         split.adjustSubviews()
+        sharingSidebar?.refreshTools()
     }
 
     private func installContentViews() {
@@ -165,6 +159,8 @@ final class TerminalWindow: NSWindow {
         split.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(split)
         let area = chrome.safeAreaLayoutGuide
+        let right = split.rightAnchor.constraint(equalTo: area.rightAnchor)
+        rightEdge = right
         NSLayoutConstraint.activate([
             titlebarBackground.topAnchor.constraint(equalTo: chrome.topAnchor),
             titlebarBackground.bottomAnchor.constraint(equalTo: area.topAnchor),
@@ -173,7 +169,7 @@ final class TerminalWindow: NSWindow {
             split.topAnchor.constraint(equalTo: area.topAnchor),
             split.bottomAnchor.constraint(equalTo: area.bottomAnchor),
             split.leftAnchor.constraint(equalTo: area.leftAnchor),
-            split.rightAnchor.constraint(equalTo: area.rightAnchor),
+            right,
         ])
     }
 }
@@ -227,24 +223,4 @@ extension TerminalWindow {
         subtitle = content?.label ?? ""
         updateTitlebar()
     }
-}
-
-extension NSWindow {
-    var canRevealTerminalTab: Bool {
-        attachedSheet == nil && tabGroup?.selectedWindow?.attachedSheet == nil
-    }
-
-    func revealTerminalTab() {
-        tabGroup?.selectedWindow = self
-        makeKeyAndOrderFront(nil)
-    }
-}
-
-@MainActor
-func announceTerminalStatus(in window: NSWindow, message: String) {
-    NSAccessibility.post(
-        element: window, notification: .announcementRequested,
-        userInfo: [
-            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-        ])
 }

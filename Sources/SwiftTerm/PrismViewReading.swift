@@ -3,6 +3,47 @@
 
 import AppKit
 
+extension NSAttributedString.Key {
+    static let terminalSeparator = Self("MoonRabbitSeparator")
+}
+
+extension NSAttributedString {
+    // AppKit can normalize or drop characters in RTF. Supply the styled
+    // representation only if its text survives the native conversion.
+    var terminalRTF: Data? {
+        let range = NSRange(location: 0, length: length)
+        guard let data = rtf(from: range, documentAttributes: [:]),
+            let restored = NSAttributedString(rtf: data, documentAttributes: nil),
+            restored.string.utf8.elementsEqual(string.utf8)
+        else { return nil }
+        return data
+    }
+
+    // Only tagged placeholders have a source separator. An actual U+FFFD
+    // from the terminal stays literal, even adjacent to a substitution.
+    fileprivate var terminalSource: NSAttributedString {
+        guard string.utf16.contains(0xFFFD) else { return self }
+        let result = NSMutableAttributedString(attributedString: self)
+        enumerateAttributes(in: NSRange(location: 0, length: length)) { style, range, _ in
+            guard let separator = style[.terminalSeparator] as? String else { return }
+            result.replaceCharacters(
+                in: range, with: String(repeating: separator, count: range.length))
+            result.removeAttribute(.terminalSeparator, range: range)
+        }
+        return result
+    }
+
+    func terminalSpan(_ range: NSRange, removing separators: [Int]) -> NSAttributedString {
+        let part = attributedSubstring(from: range)
+        guard !separators.isEmpty else { return part.terminalSource }
+        let result = NSMutableAttributedString(attributedString: part)
+        for separator in separators.reversed() where NSLocationInRange(separator, range) {
+            result.deleteCharacters(in: NSRange(location: separator - range.location, length: 1))
+        }
+        return result.terminalSource
+    }
+}
+
 /// Remove only the layout separators at soft wraps. A selection containing
 /// just such a separator is empty, distinct from no active selection.
 struct PrismViewReading {
@@ -80,17 +121,19 @@ struct PrismViewReading {
 
     func attributed(_ string: NSAttributedString, in range: NSRange) -> NSAttributedString? {
         guard let layout = physical(range), NSMaxRange(layout) <= string.length else { return nil }
-        let result = NSMutableAttributedString(
-            attributedString: string.attributedSubstring(from: layout))
-        for separator in separators.reversed() where NSLocationInRange(separator, layout) {
-            result.deleteCharacters(in: NSRange(location: separator - layout.location, length: 1))
-        }
-        return result
+        return string.terminalSpan(layout, removing: separators)
     }
 }
 
 extension PrismTerminalView {
-    private var reading: PrismViewReading { PrismViewReading(string, joins: joins) }
+    private var sourceText: String { textStorage?.terminalSource.string ?? string }
+    private var reading: PrismViewReading { PrismViewReading(sourceText, joins: joins) }
+
+    func displaysSameText(as next: NSAttributedString) -> Bool {
+        guard string.utf8.elementsEqual(next.string.utf8) else { return false }
+        return !string.utf16.contains(0xFFFD)
+            || sourceText.utf8.elementsEqual(next.terminalSource.string.utf8)
+    }
 
     // NSTextView normally exposes no descendants, even while the Find field
     // and its feedback advertise this text view as their accessibility parent.
@@ -99,12 +142,7 @@ extension PrismTerminalView {
         return NSAccessibility.unignoredChildren(from: bars)
     }
 
-    var selectedPlainText: String? {
-        let sample = reading
-        let parts = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
-            .compactMap { sample.string(in: sample.logical($0)) }
-        return parts.isEmpty ? nil : parts.joined(separator: "\n")
-    }
+    var selectedPlainText: String? { selectedPassage?.string }
 
     override func accessibilityValue() -> String? { reading.text as String }
     override func accessibilityNumberOfCharacters() -> Int { reading.text.length }
@@ -139,8 +177,7 @@ extension PrismTerminalView {
     }
 
     override func accessibilityRTF(for range: NSRange) -> Data? {
-        guard let text = accessibilityAttributedString(for: range) else { return nil }
-        return text.rtf(from: NSRange(location: 0, length: text.length), documentAttributes: [:])
+        accessibilityAttributedString(for: range)?.terminalRTF
     }
 
     override func accessibilityStyleRange(for index: Int) -> NSRange {

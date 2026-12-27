@@ -26,6 +26,7 @@ final class PrismOutput: Sendable {
     private struct Receiver: Sendable {
         let deliver: Delivery
         let read: @Sendable () -> Origin
+        let observe: @Sendable (TerminalForegroundJob?) -> Origin
     }
 
     private let pending = Mutex(PrismOutputBuffer())
@@ -39,18 +40,28 @@ final class PrismOutput: Sendable {
         deliver: @escaping Delivery
     ) {
         let previous = Mutex<Origin?>(nil)
-        let nextReader = Receiver(deliver: deliver) { [weak login] in
-            let job = read()
-            login?.observeOutput { job }
-            // Reuse the same watch until the foreground job changes or execs.
-            return previous.withLock { last in
+        let observe: @Sendable (TerminalForegroundJob?) -> Origin = { job in
+            previous.withLock { last in
                 if let last, last.job == job, job == nil || last.isCurrent { return last }
                 let next = Origin(job)
                 last = next
                 return next
             }
         }
-        replaceReceiver(nextReader)
+        let sample: @Sendable () -> Origin = { [weak login] in
+            let job = read()
+            login?.observeOutput { job }
+            return observe(job)
+        }
+        replaceReceiver(Receiver(deliver: deliver, read: sample, observe: observe))
+    }
+
+    /// Share the observed generation with explicit draft choices. An observed
+    /// intervening job retires the old choice even if its group returns. A
+    /// menu check must never count as output from the login shell.
+    func generation(for job: TerminalForegroundJob?) -> Origin? {
+        let snapshot = reader.withLock { $0 }
+        return snapshot?.observe(job)
     }
 
     func stop() { replaceReceiver(nil) }

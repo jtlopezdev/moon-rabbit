@@ -131,21 +131,17 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct PaneClickFixture {
+struct PaneClickFixture {
     let app: AppFixture
     private let board = NSPasteboard.withUniqueName()
     private let input = FindInput(prompt: "ready")
 
     init() {
-        #if MOON_RABBIT_EXPERIMENTAL
-            let activity = TerminalCopyActivity(
-                defaults: AppFixture.isolatedDefaults(), pasteboard: board)
-        #endif
+        let activity = TerminalCopyActivity(
+            defaults: AppFixture.isolatedDefaults(), pasteboard: board)
         app = AppFixture(input.shell) { [board] in
             let session = SwiftTermSession(frame: $0, clipboardPasteboard: board)
-            #if MOON_RABBIT_EXPERIMENTAL
-                session.terminal.copyActivity = activity
-            #endif
+            session.terminal.copyActivity = activity
             return session
         }
     }

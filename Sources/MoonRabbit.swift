@@ -3,31 +3,6 @@
 
 import AppKit
 
-@main
-@MainActor
-enum MoonRabbit {
-    static func main() {
-        let application = NSApplication.shared
-        NSWindow.allowsAutomaticWindowTabbing = false
-        if ProcessInfo.processInfo.environment["MOON_RABBIT_TEST_HOST"] == "1" {
-            application.run()
-            return
-        }
-        #if MOON_RABBIT_ACCESSIBILITY_TESTS
-            if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
-        #endif
-        let delegate = startupDelegate()
-        let notificationCenter = TerminalNotificationCenter()
-        delegate.installNotifications(using: notificationCenter)
-        delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
-        notificationCenter.registerForSystemResponses()
-        application.delegate = delegate
-        withExtendedLifetime(delegate) {
-            application.run()
-        }
-    }
-}
-
 @MainActor
 final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private enum Lifecycle {
@@ -47,6 +22,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     var panePicker: TerminalPanePicker?
     var updater: TerminalUpdater?
     var copyActivity: TerminalCopyActivity?
+    var codexInstallation = { CodexInstallation.locate() }
     lazy var readers = TerminalReadingWindows()
     private(set) var secureKeyboard: TerminalSecureKeyboard?
     let buildRevision = readBuildRevision()
@@ -148,6 +124,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         case .launching, .terminating: return
         }
         lifecycle = .terminating
+        readers.closeAll()
         secureKeyboard?.stop()
         workspace.save(snapshot)
         directoryTitlePolling.stop()
@@ -185,6 +162,10 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         guard isRunning, let direction = sender.representedObject as? SplitDirection else { return }
         activeController?.split(direction, plan: launchPlan, make: makeSession)
     }
+
+    func openCodex(in controller: TerminalWindowController, plan: ShellLaunchPlan) {
+        controller.split(.right, plan: plan, make: makeSession)
+    }
 }
 
 extension TerminalApplicationDelegate {
@@ -218,6 +199,7 @@ extension TerminalApplicationDelegate {
             isUnoccluded: directoryTitlePolling.isUnoccluded,
             notify: { [weak self] pane, event in self?.receivePaneNotification(event, from: pane) })
         controller.terminalAttention = terminalAttention
+        if copyActivity != nil { connectEvidence(to: controller) }
         controller.onKeyboardFocusChanged = { [weak self] excluded in
             self?.secureKeyboard?.refresh(excluding: excluded)
             self?.refreshPanePicker()
@@ -237,11 +219,15 @@ extension TerminalApplicationDelegate {
         controller.open(startup.launchPlan, restoring: startup.split.map { ($0, makeSession) })
         directoryTitlePolling.start { [weak self] in
             guard let self else { return }
-            for controller in controllers { controller.refreshVisibleDirectoryTitle() }
+            for controller in controllers {
+                controller.draftPairing?.refresh()
+                controller.refreshVisibleDirectoryTitle()
+            }
         }
     }
 
     private func removeController(_ controller: TerminalWindowController) {
+        if isRunning { controller.terminalWindow?.sharingSidebar?.detachAll() }
         controllers.removeAll { $0 === controller }
         if controllers.isEmpty { directoryTitlePolling.stop() }
     }

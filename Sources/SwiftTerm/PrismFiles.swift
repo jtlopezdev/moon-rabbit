@@ -59,14 +59,18 @@ extension PrismTerminalView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        liveFind?.cancel()
         linkPress = nil
         if event.modifierFlags.contains(.command), let session = fileSession {
             let point = convert(event.locationInWindow, from: nil)
-            if let index = linkIndex(at: point), let token = session.links.link(at: index),
-                window?.makeFirstResponder(self) == true
-            {
-                linkPress = (token, false)
-                return
+            if let index = linkIndex(at: point) {
+                if session.links.follow(at: index) { return }
+                if let token = session.links.link(at: index),
+                    window?.makeFirstResponder(self) == true
+                {
+                    linkPress = (token, false)
+                    return
+                }
             }
         }
         trackSelection(with: event)

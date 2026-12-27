@@ -71,7 +71,7 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             ("Sources/SwiftTerm", "import class SwiftTerm.Nested.LocalProcess"),
             ("Sources/SwiftTermHelpers", "internal import SwiftTerm"),
             ("Sources/Other", "@preconcurrency import class SwiftTerm.TerminalView"),
-            ("Sources", "#if MOON_RABBIT_EXPERIMENTAL\nimport MoonPrism\n#endif"),
+            ("Sources", "#if MOON_RABBIT_ACCESSIBILITY_TESTS\nimport MoonPrism\n#endif"),
             ("Sources/SwiftTerm", "import struct MoonPrism.Reading"),
             ("Sources", "import `Sparkle`"),
             ("Sources/SwiftTerm", "#if os(macOS)\nimport Sparkle\n#endif"),

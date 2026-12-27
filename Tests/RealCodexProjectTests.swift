@@ -14,70 +14,53 @@ extension TerminalWindowTests {
         let project = CodexProject(directory: URL(filePath: path, directoryHint: .isDirectory))
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
+        try #require(board.setString("\nAsk the fixture question.\nCafé 🐇", forType: .string))
+        let changes = board.changeCount
         let app = project.open(using: board)
         defer { app.close() }
-        let workflow = try CodexWindow(app: app, project: project)
-        try await workflow.startPlan()
-        try #require(board.setString("Ask the fixture question.\nCafé 🐇", forType: .string))
+        let workflow = try await CodexWindow(app: app, project: project)
+        let shared = try await workflow.startPlan()
+        try await shared.insert(in: workflow.controller)
+        try #require(board.changeCount == changes)
+        try #require(try project.events.isEmpty)
         try pasteThroughMenu(in: workflow.window, app: app)
         try await workflow.submitPrompt()
+        let runs = try await shared.rerun()
 
-        let draft = try await workflow.splitAndTypeDraft()
-        try await workflow.receiveQuestion(whileEditing: draft)
-        try await workflow.chooseStop(whileEditing: draft)
-        try await workflow.left.verifyCodexScroll(in: workflow.controller)
+        let draft = try await workflow.prepareSibling(for: shared)
+        try await workflow.checkAnswer(to: shared, runs: runs, whileEditing: draft)
+        #expect(board.changeCount == changes)
         try await workflow.resumeLoginShell()
-        try await workflow.finishDraft(draft)
+        try await workflow.finishDraft(draft, runs: runs)
     }
 }
 
-@MainActor
-private struct CodexProject {
-    let directory: URL
-    var root: URL { directory.deletingLastPathComponent() }
-    var home: URL { root.appending(path: "home") }
-    var events: [String] {
-        get throws {
-            let text = try String(contentsOf: root.appending(path: "events"), encoding: .utf8)
-            return text.components(separatedBy: "\n").filter { !$0.isEmpty }
+extension CodexWindow {
+    fileprivate func prepareSibling(for shared: AgentSharedSelection) async throws -> SiblingDraft {
+        if ProcessInfo.processInfo.environment["MOON_RABBIT_LIVE_RERUN"] == "1" {
+            try #require(window.makeFirstResponder(shared.human))
+            return SiblingDraft(pane: shared.human, recording: nil)
         }
+        // Close the original source while the answer is pending. The CLI is
+        // now the left pane and must check a citation beside a new live job.
+        try shared.closeSource()
+        return try await splitAndTypeDraft()
     }
 
-    func open(using board: NSPasteboard) -> AppFixture {
-        let plan = ShellLaunchPlan.login(shell: "/bin/zsh", homeDirectory: home.path)
-            .enablingHistory(.bundled(), zshDirectory: nil)
-        let delegate = TerminalApplicationDelegate(
-            launchPlan: plan, defaults: AppFixture.isolatedDefaults()
-        ) { frame in
-            let session = PrismSession(frame: frame, parentEnvironment: ["HOME": home.path])
-            session.terminal.clipboard = board
-            return session
+    fileprivate func checkAnswer(
+        to shared: AgentSharedSelection, runs: SharingRerun, whileEditing draft: SiblingDraft
+    ) async throws {
+        try await receiveQuestion(whileEditing: draft, runs: runs)
+        try await chooseStop(whileEditing: draft)
+        // Inspect the first answer before another turn moves its link offscreen.
+        if ProcessInfo.processInfo.environment["MOON_RABBIT_KEEP_EVIDENCE"] == "1" {
+            try await agent.compareCodexTranscript(in: app, project: project)
+            try draft.check()
         }
-        let app = AppFixture(unlaunched: delegate)
-        delegate.application(app.application, open: [directory])
-        app.finishLaunching()
-        return app
-    }
-
-    func verifyLogin(_ pane: PrismTerminalView) async throws {
-        try await waitFor("login shell in the Unicode project") { pane.shellPrompt == "shell[0]>" }
-        let record = home.appending(path: "login-\(pane.smokeSession.process.shellPid)")
-        let login = try String(contentsOf: record, encoding: .utf8)
-        try #require(login == "\(directory.path)\n\(home.path)/bin/codex\nlogin-hook\n")
-        try #require(pane.smokeSession.process.directorySample().current == directory.path)
-    }
-}
-
-@MainActor
-private struct SiblingDraft {
-    let pane: PrismTerminalView
-    let screen: [String]
-    let capture: URL
-
-    func check() throws {
-        #expect(pane.smokeSession.process.running)
-        #expect(pane.projectRows == screen)
-        #expect(try Data(contentsOf: capture) == Data("echo rabbit".utf8))
+        try await agent.verifyCodexScroll(in: controller)
+        try draft.check()
+        try await shared.checkReply(runs, finishSourceCommand: false)
+        try draft.check()
     }
 }
 
@@ -87,46 +70,51 @@ private struct CodexWindow {
     let project: CodexProject
     let controller: TerminalWindowController
     let window: NSWindow
-    let left: PrismTerminalView
+    let agent: PrismTerminalView
 
-    init(app: AppFixture, project: CodexProject) throws {
+    init(app: AppFixture, project: CodexProject) async throws {
         self.app = app
         self.project = project
         try #require(app.delegate.controllers.count == 1)
         controller = try #require(app.delegate.controllers.first)
         window = try #require(controller.window)
-        left = controller.prism
-        window.makeKeyAndOrderFront(nil)
+        try await project.verifyLogin(controller.prism)
+        try AgentSharedSelection.split(controller, app: app)
+        agent = controller.prism
     }
 
-    func startPlan() async throws {
-        try await project.verifyLogin(left)
-        try #require(!left.shows("project-scrollback"))
-        try #require(left.hasScrollbackMarker)
-        try type("codex\r", in: left)
+    func startPlan() async throws -> AgentSharedSelection {
+        try await project.verifyLogin(agent)
+        try #require(!agent.shows("project-scrollback"))
+        try #require(agent.hasScrollbackMarker)
+        try type("codex\r", in: agent)
         try await waitForAgentSmoke("Codex in the alternate buffer", in: controller) {
-            left.smokeSession.alternate == true
-                && left.sessionStatuses.contains { $0.app == "codex" && $0.state == .idle }
+            agent.smokeSession.alternate == true
+                && agent.sessionStatuses.contains { $0.app == "codex" && $0.state == .idle }
         }
-        try type("/plan ", in: left)
-        try await waitFor("plan input") { left.shows("/plan") }
+        try type("/plan ", in: agent)
+        try await waitFor("plan input") { agent.shows("/plan") }
+        return try await AgentSharedSelection(
+            app: app, agent: controller, question: "/Why did the cache retry?",
+            writes: project.writes)
     }
 
     func submitPrompt() async throws {
         try await waitFor("both pasted lines") {
-            left.shows("Ask the fixture question.") && left.shows("Café 🐇")
+            agent.shows("Ask the fixture question.") && agent.shows("Café 🐇")
         }
         // A premature submission cannot include this separately typed final character.
-        try type(".", in: left)
-        try await waitFor("the last character in the composer") { left.shows("Café 🐇.") }
+        try type(".", in: agent)
+        try await waitFor("the last character in the composer") { agent.shows("Café 🐇.") }
         try #require(try project.events.isEmpty)
-        try type("\r", in: left)
+        try type("\r", in: agent)
         try await waitForAgentSmoke("the first response event", in: controller) {
             (try? project.events) == ["prompt", "paused"]
         }
     }
 
     func splitAndTypeDraft() async throws -> SiblingDraft {
+        try #require(try project.events == ["prompt", "paused"])
         try app.press("d", keyCode: 2, in: window)
         let right = controller.prism
         try await project.verifyLogin(right)
@@ -134,74 +122,85 @@ private struct CodexWindow {
         try await waitFor("the sibling's input reader") { right.shows("draft>") }
         try type("echo rabbit", in: right)
         try await waitFor("the echoed draft") { right.shows("draft> echo rabbit") }
-        try requireFocus(on: right, awayFrom: left)
+        try requireFocus(on: right, awayFrom: agent)
         return SiblingDraft(
-            pane: right, screen: right.projectRows, capture: project.home.appending(path: "bytes"))
+            pane: right, recording: (right.projectRows, project.home.appending(path: "bytes")))
     }
 
-    func receiveQuestion(whileEditing draft: SiblingDraft) async throws {
+    func receiveQuestion(whileEditing draft: SiblingDraft, runs: SharingRerun) async throws {
         try draft.check()
         try #require(try project.events == ["prompt", "paused"])
         try Data().write(to: project.root.appending(path: "release"))
         try await waitFor("the question in the inactive pane", timeout: .seconds(20)) {
-            controller.needsInput && left.shows("Continue the terminal test?")
-                && left.shows("› 1. Continue") && left.shows("2. Stop")
-                && window.tab.accessoryView?.accessibilityLabel() == "Needs Input · Left pane"
+            controller.needsInput && agent.shows("Continue the terminal test?")
+                && agent.shows("› 1. Continue")
+                && window.tab.accessoryView?.accessibilityLabel() == draft.waiting
         }
-        try requireFocus(on: draft.pane, awayFrom: left)
+        try requireFocus(on: draft.pane, awayFrom: agent)
         try draft.check()
-        #expect(left.sessionStatuses.contains { $0.app == "codex" && $0.state == .blocked })
+        #expect(agent.sessionStatuses.contains { $0.app == "codex" && $0.state == .blocked })
         #expect(draft.pane.sessionStatuses.isEmpty)
-        #expect(window.subtitle == "Needs Input · Left pane")
-        try app.press("U", keyCode: UInt16(kVK_ANSI_U), in: window, modifiers: [.command, .shift])
-        try requireFocus(on: left, awayFrom: draft.pane)
+        #expect(window.subtitle == draft.waiting)
+        if draft.recording == nil {
+            try await runs.exposeQuestion(in: agent, writes: project.writes)
+        } else {
+            try await waitFor("the second option") { agent.shows("2. Stop") }
+            try app.press(
+                "U", keyCode: UInt16(kVK_ANSI_U), in: window, modifiers: [.command, .shift])
+        }
+        try requireFocus(on: agent, awayFrom: draft.pane)
         #expect(controller.needsInput)
     }
 
     func chooseStop(whileEditing draft: SiblingDraft) async throws {
         try app.type(
-            "\u{f701}", keyCode: UInt16(kVK_DownArrow), in: left,
+            "\u{f701}", keyCode: UInt16(kVK_DownArrow), in: agent,
             modifiers: [.function, .numericPad])
-        try await waitFor("the non-default option") { left.shows("› 2. Stop") }
+        try await waitFor("the non-default option") { agent.shows("› 2. Stop") }
         try #require(try project.events == ["prompt", "paused", "released"])
-        try type("\r", in: left)
+        try type("\r", in: agent)
         try await waitForAgentSmoke("Stop acknowledged", in: controller) {
-            left.shows("Fixture accepted Stop.") && !controller.needsInput
+            agent.shows("Fixture accepted Stop.") && !controller.needsInput
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
         try draft.check()
     }
 
     func resumeLoginShell() async throws {
-        try type("/exit", in: left)
-        try await waitFor("exit command") { left.shows("/exit") }
-        try type("\r", in: left)
+        try type("/exit", in: agent)
+        try await waitFor("exit command") { agent.shows("/exit") }
+        try type("\r", in: agent)
         try await waitForAgentSmoke("the original shell to resume", in: controller) {
-            left.smokeSession.alternate == false
-                && left.shellPrompt != nil && left.sessionStatuses.isEmpty
+            agent.smokeSession.alternate == false
+                && agent.shellPrompt != nil && agent.sessionStatuses.isEmpty
         }
         // The status on the restored command line predates the CLI. Check the fresh prompt.
-        try #require(left.shellPrompt == "shell[0]>")
-        #expect(left.shows("shell[0]> codex"))
-        #expect(left.hasScrollbackMarker)
+        try #require(agent.shellPrompt == "shell[0]>")
+        #expect(agent.shows("shell[0]> codex"))
+        #expect(agent.hasScrollbackMarker)
         #expect(!controller.needsInput)
-        try type("echo rabbit\r", in: left)
+        try type("echo rabbit\r", in: agent)
         try await waitFor("shell output distinct from command echo") {
-            left.projectRows.contains("rabbit")
+            agent.projectRows.contains("rabbit")
         }
     }
 
-    func finishDraft(_ draft: SiblingDraft) async throws {
+    func finishDraft(_ draft: SiblingDraft, runs: SharingRerun) async throws {
         try draft.check()
-        try requireFocus(on: left, awayFrom: draft.pane)
+        try requireFocus(on: agent, awayFrom: draft.pane)
         try app.pressFocusPaneShortcut(in: window)
-        try requireFocus(on: draft.pane, awayFrom: left)
+        try requireFocus(on: draft.pane, awayFrom: agent)
+        let expected = ["prompt", "paused", "released", "stop", "fact"]
+        try #require(try project.events == expected)
+        guard let recording = draft.recording else {
+            return try await runs.finishCommand(in: draft.pane)
+        }
         try type("z", in: draft.pane)
         try await waitFor("the sibling to consume all prior input") {
             draft.pane.shows("reader-done")
         }
-        #expect(try Data(contentsOf: draft.capture) == Data("echo rabbitz".utf8))
-        #expect(try project.events == ["prompt", "paused", "released", "stop"])
+        #expect(try Data(contentsOf: recording.capture) == Data("echo rabbitz".utf8))
+        #expect(try project.events == expected)
     }
 
     private func requireFocus(
@@ -224,26 +223,5 @@ private struct CodexWindow {
             let code = try #require(keys[character])
             try app.type(String(character), keyCode: UInt16(code), in: pane)
         }
-    }
-}
-
-extension PrismTerminalView {
-    fileprivate var projectRows: [String] { string.components(separatedBy: "\n") }
-
-    fileprivate var shellPrompt: String? {
-        let row = projectRows.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard let prompt = row?.trimmingCharacters(in: .whitespaces),
-            prompt.hasPrefix("shell["), prompt.hasSuffix("]>")
-        else { return nil }
-        return prompt
-    }
-
-    fileprivate func shows(_ text: String) -> Bool {
-        projectRows.contains { $0.contains(text) }
-    }
-
-    fileprivate var hasScrollbackMarker: Bool {
-        String(decoding: smokeSession.scrollbackExportData(), as: UTF8.self).contains(
-            "project-scrollback")
     }
 }

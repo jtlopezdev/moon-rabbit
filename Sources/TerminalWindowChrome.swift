@@ -35,6 +35,13 @@ final class TerminalTitlebarBackground: NSView {
 
 final class TerminalTitlebar: NSView {
     private let label = NSTextField(labelWithString: "")
+    private(set) var ask: TerminalAskButton?
+
+    func enableSharing(in application: TerminalApplicationDelegate) {
+        let button = TerminalAskButton(application)
+        ask = button
+        addSubview(button)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -62,14 +69,24 @@ final class TerminalTitlebar: NSView {
         // AppKit places the accessory beside the traffic lights. Use equal space on
         // either side of the window midpoint within that accessory.
         let midpoint = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil).x
-        let halfWidth = max(0, min(midpoint - bounds.minX, bounds.maxX - midpoint))
+        var right = bounds.maxX
+        if let ask, !ask.isHidden {
+            let width = min(
+                max(0, bounds.width - 12), max(66, ceil(ask.intrinsicContentSize.width) + 8))
+            ask.frame = NSRect(x: right - width - 7, y: bounds.midY - 12, width: width, height: 24)
+            right -= width + 12
+        }
+        let halfWidth = max(0, min(midpoint - bounds.minX, right - midpoint))
         let height = label.intrinsicContentSize.height
         label.frame = NSRect(
             x: midpoint - halfWidth, y: bounds.midY - height / 2,
             width: halfWidth * 2, height: height)
     }
 
-    override func hitTest(_: NSPoint) -> NSView? { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let ask, super.hitTest(point) === ask else { return nil }
+        return ask
+    }
 }
 
 final class TerminalPaneChrome: NSView {
@@ -91,6 +108,7 @@ final class TerminalPaneChrome: NSView {
     }
 
     private let terminal: NSView
+    private var drafts: TerminalDraftPanel?
 
     init(terminal: NSView) {
         self.terminal = terminal
@@ -123,15 +141,53 @@ final class TerminalPaneChrome: NSView {
         return terminal
     }
 
+    func mountDrafts(_ sidebar: TerminalSharingSidebar) {
+        let panel = TerminalDraftPanel(sidebar: sidebar, terminal: terminal)
+        drafts = panel
+        addSubview(panel)
+        needsLayout = true
+    }
+
+    func removeDrafts() {
+        drafts?.removeFromSuperview()
+        drafts = nil
+        terminal.isHidden = false
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
     override func layout() {
         super.layout()
+        var viewport = bounds
+        var retainedHeight: CGFloat?
+        if let drafts {
+            let layout = drafts.placement(in: bounds.size)
+            let below = drafts.keepsAnswerTop
+            let edge: CGRectEdge = below ? .minYEdge : .maxYEdge
+            let parts = bounds.divided(atDistance: layout.height, from: edge)
+            if drafts.frame != parts.slice { drafts.frame = parts.slice }
+            terminal.isHidden = !layout.showsTerminal
+            guard layout.showsTerminal else { return }
+            viewport = parts.remainder
+            if below {
+                retainedHeight = bounds.height - DraftPaneLayout.bar - 2 * Self.verticalInset
+            }
+        }
+        placeTerminal(in: viewport, retaining: retainedHeight)
+    }
+
+    private func placeTerminal(in viewport: CGRect, retaining retainedHeight: CGFloat?) {
         // Give Find and one line of feedback room before adding padding.
-        let horizontalPadding = max(0, (bounds.width - Self.findViewport.width) / 2)
-        let verticalPadding = max(0, (bounds.height - Self.findViewport.height) / 2)
-        let frame = bounds.insetBy(
+        let horizontalPadding = max(0, (viewport.width - Self.findViewport.width) / 2)
+        let verticalPadding = max(0, (viewport.height - Self.findViewport.height) / 2)
+        let frame = viewport.insetBy(
             dx: min(Self.horizontalInset, horizontalPadding),
             dy: min(Self.verticalInset, verticalPadding))
-        if terminal.frame != frame { terminal.frame = frame }
+        if let view = terminal as? TerminalViewport {
+            view.placeViewport(in: frame, retaining: retainedHeight)
+        } else if terminal.frame != frame {
+            terminal.frame = frame
+        }
     }
 }
 

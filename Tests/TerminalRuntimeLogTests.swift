@@ -16,11 +16,12 @@ struct TerminalRuntimeLogTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         let secret = "synthetic /a/b 🐇"
         let result = log.measure(.keepVisibleText) { (secret, .retained) }
         #expect(result == secret)
         let domain = try #require(defaults.persistentDomain(forName: suite))
-        #expect(Array(domain.keys) == [key])
+        #expect(Set(domain.keys) == [key, "copyActivity.paused"])
         let bytes = try #require(domain[key] as? Data)
         #expect(!String(decoding: bytes, as: UTF8.self).contains("synthetic"))
         let rows = try #require(JSONSerialization.jsonObject(with: bytes) as? [[String: Any]])
@@ -41,6 +42,7 @@ struct TerminalRuntimeLogTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         for index in 1...257 {
             log.record(.findPrevious, outcome: .dispatched, duration: .microseconds(index))
         }
@@ -58,6 +60,7 @@ struct TerminalRuntimeLogTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         log.measure(.copy) {
             log.isPaused = true
             let value = log.measure(.keepVisibleText) { ("still works", .retained) }
@@ -84,6 +87,7 @@ struct TerminalRuntimeLogTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         var calls = 0
         log.measure(.keepVisibleText) {
             for _ in 0..<2 {
@@ -105,6 +109,7 @@ struct TerminalRuntimeLogTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         defaults.set(19, forKey: "copyActivity.writeAccepted")
         log.record(.copy, outcome: .emptySelection, duration: .zero)
         log.isPaused = true
@@ -132,6 +137,7 @@ struct TerminalRuntimeLogTests {
         for badData in [duplicate, invalid, Data([0xff]), Data(repeating: 32, count: 100_000)] {
             defaults.set(badData, forKey: key)
             let log = TerminalRuntimeLog(defaults: defaults)
+            log.isPaused = false
             #expect(log.events.isEmpty)
             let result = log.measure(.copy) { (180, .noSelection) }
             #expect(result == 180)
@@ -145,6 +151,7 @@ struct TerminalRuntimeLogTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         log.record(.copy, outcome: .noSelection, duration: .seconds(-3))
         log.record(.copy, outcome: .writeFailed, duration: .seconds(Int.max))
         #expect(log.events.map(\.microseconds) == [0, Int.max])
@@ -163,6 +170,7 @@ extension TerminalRuntimeLogTests {
                 .utf8)
         defaults.set(data, forKey: legacy)
         let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         #expect(log.events.map(\.sequence) == [7])
         log.record(.keepSelection, outcome: .retained, duration: .zero)
         #expect(defaults.object(forKey: legacy) == nil)

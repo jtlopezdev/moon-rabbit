@@ -35,6 +35,13 @@ SECONDS = {
     "testCopyAtTheMarginPreservesTheLastWriteAcrossAnEmptySelection": 16,
     "testFindSwitchCloseAndReturnToLive": 23,
     "testSwitchPaneRestoresFocusOnEscapeAndRoutesReturnToTheExactPane": 20,
+    # Foreground shared-selection journeys, local macOS 27.3.1.
+    "testSharedSelectionQuestionCopyAndReveal": 22,
+    "testChoosingAPaneInsideTheDraftKeepsTheQuestion": 16,
+    "testPairedDraftAfterRedrawReturnsToTheInvokingPane": 44,
+    "testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI": 18,
+    "testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts": 19,
+    "testCheckARecordedCommandAndAskAboutOneRow": 35,
 }
 DEFAULT_SECONDS = 12
 TARGET_SECONDS = 180

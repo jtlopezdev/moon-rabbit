@@ -52,7 +52,7 @@ class PrismLinkageTests(unittest.TestCase):
 
     def test_every_app_must_link_prism(self):
         for name in ("regular", "static", "dynamic"):
-            for config in ("Debug", "Accessibility", "Experimental", "Release"):
+            for config in ("Debug", "Accessibility", "Release"):
                 with self.subTest(name=name, config=config):
                     result = self.inspect(name, config)
                     expected = name != "regular"

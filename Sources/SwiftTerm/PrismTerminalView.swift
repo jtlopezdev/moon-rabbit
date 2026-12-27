@@ -20,12 +20,16 @@ final class PrismTerminalView: NSTextView {
     let filePromises = TerminalFilePromises()
     weak var fileSession: PrismSession?
     var findPasteboard = NSPasteboard(name: .find)
-    private lazy var liveFind = PrismFind(view: self)
-    var findDocument: () -> PrismFindDocument? = { nil }
+    private(set) var liveFind: PrismFind?
+    var findSource: () -> PrismFindSource? = { nil }
     private(set) var joins = [Bool]()
+    private(set) var restoringSelection = false
+    private(set) var displayedRevision: UInt64?
+    weak var selectedReferenceWatch: PrismSelectedReference?
+    private(set) var rowBreaks: [Int] = []
     var clipboard = NSPasteboard.general
 
-    private let composition = PrismViewComposition(frame: .zero)
+    let composition = PrismViewComposition(frame: .zero)
     override var inputContext: NSTextInputContext? { composition.context }
 
     private(set) var columns = 2
@@ -33,6 +37,7 @@ final class PrismTerminalView: NSTextView {
     private var theme = TerminalTheme.moonRabbit
     private var lines = [[PrismViewCell]]()
     private var cursor: (row: Int, column: Int)?
+    private var retainedGridHeight: CGFloat?
     var selectionDrag = TerminalSelectionDrag.idle
     var linkPress: (link: PrismLink, dragged: Bool)?
     private var wheelRemainder: CGFloat = 0
@@ -69,11 +74,18 @@ final class PrismTerminalView: NSTextView {
     func applyFont(_ font: NSFont) {
         paint = PrismViewPaint(
             font: font, theme: theme, dark: effectiveAppearance.usesDarkPalette)
+        if retainedGridHeight != nil { superview?.needsLayout = true }
         self.font = font
         backgroundColor = theme.backgroundColor
-        selectedTextAttributes = [
-            .foregroundColor: theme.backgroundColor, .backgroundColor: theme.foregroundColor,
-        ]
+        // AppKit replaces the fill when focus moves to the inspector.
+        // Match the native ink for inactive selections in the reader.
+        selectedTextAttributes =
+            copyActivity == nil
+            ? [.foregroundColor: theme.backgroundColor, .backgroundColor: theme.foregroundColor]
+            : [
+                .foregroundColor: NSColor.selectedTextColor,
+                .backgroundColor: NSColor.selectedTextBackgroundColor,
+            ]
         updateGrid()
         refresh()
     }
@@ -90,39 +102,51 @@ final class PrismTerminalView: NSTextView {
 
     private func updateGrid() {
         let columns = Int(min(1_000, max(2, bounds.width / paint.cell.width)))
-        let rows = Int(min(500, max(1, bounds.height / paint.cell.height)))
+        let height = retainedGridHeight ?? bounds.height
+        let rows = Int(min(500, max(1, height / paint.cell.height)))
         guard (columns, rows) != (self.columns, self.rows) else { return }
+        selectedReferenceWatch = nil
         self.columns = columns
         self.rows = rows
         onResize?(columns, rows)
     }
 
     func show(
-        _ lines: [[PrismViewCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = []
+        _ lines: [[PrismViewCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = [],
+        revision: UInt64? = nil
     ) {
+        displayedRevision = nil
         self.cursor = cursor
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
-        if self.joins != joins {
+        let rewrapped = self.joins != joins
+        if rewrapped {
             cancelSelectionDrag()
             self.joins = joins
+            selectedReferenceWatch = nil
             setSelectedRange(NSRange(location: 0, length: 0))
         }
         if self.lines != lines {
             self.lines = lines
             refresh()
         }
+        displayedRevision = revision
         needsDisplay = true
     }
 
     private func refresh() {
-        let next = paint.text(lines)
+        rowBreaks.removeAll(keepingCapacity: true)
+        let next = paint.text(lines, breaks: &rowBreaks)
         let selected = selectedRanges
-        let sameText = string.utf8.elementsEqual(next.string.utf8)
+        let sameText = displaysSameText(as: next)
         selectionDrag = selectionDrag.invalidated(if: !sameText)
+        let preserve = sameText || (selectionDrag == .idle && keepsReference(in: next))
+        restoringSelection = true
+        defer { restoringSelection = false }
         textStorage?.setAttributedString(next)
-        if sameText {
+        if preserve {
             selectedRanges = selected
         } else {
+            selectedReferenceWatch = nil
             setSelectedRange(NSRange(location: 0, length: 0))
         }
         needsDisplay = true
@@ -149,12 +173,6 @@ final class PrismTerminalView: NSTextView {
         cursorRect.fill()
     }
 
-    override func resignFirstResponder() -> Bool {
-        cancelSelectionDrag()
-        linkPress = nil
-        composition.cancel()
-        return super.resignFirstResponder()
-    }
 }
 
 extension PrismTerminalView {
@@ -204,39 +222,26 @@ extension PrismTerminalView {
 
     override func performFindPanelAction(_ sender: Any?) {
         guard canCopy(), let item = sender as? NSMenuItem else { return }
-        liveFind.perform(item, in: self)
+        if liveFind == nil { liveFind = PrismFind(view: self) }
+        liveFind?.perform(item, in: self)
     }
+}
 
-    private var acceptsTerminalPaste: Bool {
-        guard onPaste != nil else { return false }
-        guard let window else { return true }
-        return window.firstResponder === self && window.attachedSheet == nil
-    }
-
-    override func paste(_ sender: Any?) {
-        // A lazy pasteboard owner can run AppKit callbacks during a read.
-        let source = window
-        let board = clipboard
-        guard acceptsTerminalPaste, let deliver = preparePaste() else { return }
-        let count = board.changeCount
-        guard let text = board.string(forType: .string),
-            clipboard === board, board.changeCount == count, window === source, acceptsTerminalPaste
-        else { return }
-        deliver(text)
-    }
-
-    private func preparePaste() -> (@MainActor (String) -> Void)? {
-        guard let fileSession else { return onPaste }
-        return fileSession.preparePaste()
-    }
-
-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(paste(_:)) {
-            return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
+extension PrismTerminalView: TerminalViewport {
+    // Keep Prism's grid and scrollback offset intact for a temporary look
+    // at the upper rows. Restore the entire view before accepting input.
+    func placeViewport(in frame: CGRect, retaining height: CGFloat?) {
+        var visible = frame
+        if height != nil {
+            visible.size.height = DraftPaneLayout.wholeRows(
+                in: frame.height, cell: paint.cell.height)
         }
-        if item.action == #selector(copy(_:)), selectionDrag == .cancelled || !canCopy() {
-            return false
+        let changed = retainedGridHeight != height
+        retainedGridHeight = height
+        if self.frame != visible { self.frame = visible }
+        if changed {
+            clipsToBounds = height != nil
+            updateGrid()
         }
-        return super.validateUserInterfaceItem(item)
     }
 }

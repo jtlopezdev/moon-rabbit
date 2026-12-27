@@ -10,29 +10,27 @@ For fast feedback, run `make test-policy` to test the Swift policy directly. Run
 
 `make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. App builds in GitHub Actions use Xcode 26.6.
 
-You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The optimized hosts use `local.moonrabbit.optimized-tests` and `local.moonrabbit.experimental-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
+You can leave the installed app open during checks. Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The optimized test host uses `local.moonrabbit.optimized-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
 
-`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. The check matches the recorded results against every selected test before merging coverage.
+`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. Debug and optimized runs share the [partitioner](../scripts/partition_tests.py). A window test reserves at least two of the 48 slots in its host, since AppKit animations can outlast a method and exhaust the workers serving PTY writes. The check matches the recorded results against every selected test before merging coverage.
 
 Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
 
-After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session factory. The window and pane code and the process watch used by close confirmation must compile in all four configurations. A negative control checks that the compiler rejects an adapter-only view.
+After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session and private server factories. The window and pane code and the process watch used by close confirmation must compile in Debug, Release and the accessibility fixture. A negative control checks that the compiler rejects an adapter-only view.
 
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
-The full check launches each optimized app in its own sandbox with in-memory preferences and a fixture shell. It verifies the menu, legacy theme behavior, workspace access and terminal title. Both bundles must have the correct identity, folder type, single-instance setting, category, icon, microphone purpose, architecture and minimum macOS version. Two disposable apps with distinct identities exercise explicit folder routing and reuse of the correct process when opening another copy. The probe does not request notification permission or change Finder's default handlers.
+The full check launches the Release app in a sandbox with in-memory preferences and a fixture shell. It verifies the update menu against the configured feed, legacy theme migration, workspace access, terminal title and shared selection commands. It checks the bundle identity, folder type, single-instance setting, category, icon, microphone purpose, architecture and minimum macOS version. A disposable test app exercises folder routing and verifies that opening another copy reuses the running process. The probe leaves notification permissions and Finder’s default handlers unchanged.
 
-### Experimental Moon Rabbit
+### Run Moon Rabbit
 
-Use the **MoonRabbitExperimental** scheme and press **⌘R**, or run `make experimental` after `make tools`. Open the exact app path it prints. Each build goes into a fresh directory. If an older experimental build is running, macOS can reuse it. Check **About Experimental Moon Rabbit** for the source revision. Let your commands finish before switching builds.
+After `make tools`, use the **MoonRabbit** scheme and press **⌘R** for Debug, or run `make build` for Release. Both include Keep, Ask and Check. The command prints the paths to **Moon Rabbit.app** and its dSYM. It runs the packaging checks. Run `make check` for the full test suite.
 
-The same application target builds both apps. The optimized Experimental configuration has its own bundle ID, `local.moonrabbit.experimental`, preferences, saved workspace and notification permissions. It skips legacy theme migration. The shared target links Sparkle, but the experimental app has no feed, updater or update menu. Only regular Release goes through packaging and signing.
-
-Keep the installed Moon Rabbit available for fresh sessions. Each process owns its sessions. Switching apps never transfers a shell, restarts a command or repeats a write. Both apps still use your Mac's files, shell configuration, system clipboard and Find pasteboard. Secure Keyboard Entry affects the system while active.
+The Release app uses the installed app’s identity, settings and saved workspace. Let your commands finish and quit Moon Rabbit before opening a new build, since macOS can reuse a running copy. Check **About Moon Rabbit** for the source revision. Restoring a layout starts fresh shells.
 
 With the terminal focused, **Edit > Copy** and **⌘C** read the current selection at dispatch, even after the shell exits. Copy preserves printed spaces, joins soft wraps and masks concealed cells. It does not use the reading size limit.
 
-Selecting only a layout separator at a wrap can yield no text. Experimental Moon Rabbit explains an empty selection with **Nothing Copied** and a rejected pasteboard write with **Copy Failed**. The app never retries or restores stale data over another writer.
+Selecting only a layout separator at a wrap can yield no text. Moon Rabbit explains an empty selection with **Nothing Copied** and a rejected pasteboard write with **Copy Failed**. The app never retries or restores stale data over another writer.
 
 #### Keep a reading while a command runs
 
@@ -45,9 +43,47 @@ Moon Prism accepts at most 1 MiB of UTF-8 per reading and rejects larger samples
 
 Use ⌘F, ⌘G, ⇧⌘G, ⌘E and ⌘C for case-sensitive literal search and Copy within a reader. For wide tables, turn off **Wrap lines** (⌥⌘L) to scroll horizontally in that window. This changes only how the reader lays out the text. Line breaks already present in the sample remain. Close the reader with ⌘W.
 
-#### Inspect the experiment
+You can ask about a smaller part of a kept reading. Select one passage or press Return on a search result, then choose **Edit > Ask About Selection…** (⇧⌘A). The question opens in the original terminal tab. Use **Show in Kept Text** to see that passage in its original context. Closing the reader leaves the draft intact. If the tab has closed or cannot host a draft, use Copy. Keep separate selections available for Copy and start with a continuous reading for Ask.
 
-**Experimental Moon Rabbit > Engine Activity…** shows a snapshot at opening. Recording starts enabled for a new experimental profile and honors the existing pause setting. This Mac keeps the latest 256 completed events in experimental preferences across launches. New events replace the oldest. Each event has exactly four fields, in completion order, with elapsed time measured on a monotonic clock and truncated to whole microseconds. The panel shows the count, median and 95th percentile per action in that window of events. Both percentiles use nearest rank. **Copy Events** replaces the system clipboard with the snapshot as tab-separated values, oldest first.
+#### Share a selection with an agent
+
+1. **Select a few lines.** Click **Ask** in the title bar or press **⇧⌘A**. The question is optional. **Share Selection…** in Edit or the selection menu opens the same draft with focus on the excerpt. Both actions freeze just the selected text. Neither sends input or changes the clipboard.
+2. **Check the contents.** Look for secrets. **Exact prompt** shows the complete question, instructions, local reference and numbered lines. **Escape** returns to the terminal. **⌥⌘A** moves between the current draft's question and the terminal. You can keep typing in the shell while the draft remains open.
+3. **Choose how to share.** **Copy for Agent** (⌘Return) copies the prompt. Ordinary **Copy** (⌘C) still copies the selected text. In a split, **Choose Pane** lets you pick a running job without pasting anything. If you were editing the question, continue typing where you left off. You can also focus the receiving CLI and choose **Window > Use This Pane for Drafts**. Use the destination menu to change panes or disconnect.
+4. **Review and insert.** With a pane selected, press Return in the question or click **Review Draft**. Check the named pane and its current input. Click **Insert Draft** or press Space when that button has focus. Escape on the focused confirmation returns to the question. Moon Rabbit queues a single bracketed paste without Return. Check the CLI, then submit it yourself. For a one-time insertion without pairing, focus the agent and use **Edit > Insert Shared Selection**. Choose the matching draft.
+5. **Check a claim.** Select a citation such as `MR7A31BFC0:2-4` and click **Show lines 2–4**. The saved excerpt highlights those lines. The compact check can appear above or below the reply. Scroll the saved text to inspect longer ranges. A bare ID opens the whole excerpt. A line number without the ID stays ordinary text. You can also ⌘-click a reference in either pane or select it and choose **Edit > Reveal Evidence** (⇧⌘R). Escape returns to the pane where you were typing. If you were editing another draft, **Show Draft** reopens that draft. For a reply in another app, use **Find** (⌘F) inside the matching draft and press Return.
+
+**Paste queued** briefly confirms that the local writer accepted the paste. Its disappearance tells you nothing about submission. **Last paste** reopens the exact text queued from this draft, even when the CLI collapses a multiline paste. After editing, **Show current** switches back to the new prompt. Tab from the question reaches the primary action, Copy, Exact prompt and any previous version in order.
+
+**Show Terminal** uncovers the receiving job without discarding your work. **Show Draft** opens the current question, which can belong to another run. A completed citation identifies the evidence for a specific claim. In the compact check, **Prompt** shows the exact prompt, or **Last paste** shows the queued version after edits. **Edit Draft** chooses the cited draft for editing. **Done** and Escape keep your previous draft available.
+
+Ask again to offer another fact. Each new draft has its own reference. Use the draft menu, for example **Draft 2 of 2**, to switch between them. The menu lists short questions or excerpts with their IDs. In a split, open the selection count menu for **Copy Reference**, **Find text or a reference**, **Wrap lines**, **Show in Terminal** or **Close Shared Selection**. Select lines in the saved excerpt to copy a narrower reference. **Copy for Agent** always includes the entire excerpt.
+
+**Show in Terminal** restores the original selection while its screen is current. Output, scrolling, resizing or closing a pane can invalidate that location. The saved text stays available. If there is too little room for the sidebar or you close its terminal window, the reading can open in a separate window.
+
+Press **⌘W** with focus inside the draft to close it and retire its local reference. In the terminal, **⌘W** retains its usual behavior. Closing a draft cannot retract a copy or paste.
+
+**What leaves Moon Rabbit.** The draft uses your optional question and selected output. Moon Rabbit adds a local reference, line numbers and instructions to treat the excerpt as data. Numbering starts at 1 and follows line feeds. The 1 MiB selection limit and plain-text rules above apply. Moon Rabbit adds no surrounding output, paths or titles. The draft stays in memory and out of restoration and activity records.
+
+**What the CLI can do.** A CLI may transform text after receiving it. For example, in a [controlled comparison](shared-context-verification.md#check-what-the-client-submitted) Claude Code converted Unicode line and paragraph separators to ordinary line feeds. Codex preserved them. The receiving CLI keeps its existing conversation history, tools and file permissions. It can run its own commands, consult files or send information to its provider under its own settings. Selecting two lines limits the terminal text Moon Rabbit inserts. It gives the CLI no new access and does not restrict its existing access. The recipient and clipboard can retain what you give them.
+
+Direct insertion requires a focused pane at the live viewport, a foreground process group separate from the launching shell and bracketed paste. Moon Rabbit checks the recipient again at insertion, applies the normal paste safety checks and sends no extra Return. It declines while an earlier write is queued or in progress. The complete paste must fit the 1 MiB input queue, including numbering and delimiters. A job can change after the write, and a running program controls how it interprets input. Verify the destination, especially inside a multiplexer or remote session. A declined insertion never falls back to the clipboard or an ordinary paste.
+
+#### Inspect the commands in a Codex reply
+
+In an unsplit tab, use **Window → Pair with Codex…** to open a new Codex pane. Moon Rabbit looks for `codex` in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in that order. The [live Release trial](shared-context-verification.md#follow-both-commands-in-the-foreground) used version 0.179.0.
+
+Read the folder and permissions on the sheet. The new TUI uses a private local server and your Codex account. It starts in read-only mode. Review and submission check turn identifiers. **Check** can read a whole candidate turn, including other messages and tool output, before confirming a match. A checked paste can be at most 16 KiB with framing. The pairing keeps up to 16 receipts and reads up to 128 KiB of item pages per requested turn. **Disconnect Drafts** ends access. The client keeps running until you close it. Pairing an existing pane for ordinary pastes never enables these reads.
+
+Ask, review, insert and press Return in Codex. For a rerun, edit the question in the same draft. Choose **Check** beside **Last paste** or focus it with **⌥⌘A** and press Space. Use **Next** for the next quoted line, the source menu for a named run or command, and **Done** or Escape to return. For a new question, select part of the command output and use **Ask**. Check **Exact prompt** before sharing. See the [access rules and limits](shared-context.md#check-a-command-result) and [native regression checks](shared-context-verification.md#native-regression-checks).
+
+When a quote shows only status, use ⌘F within the selected command. Press Return on the match to see nearby lines. For a practice run without a model, try [the two offline release decisions](shared-context-handoff.md#can-a-person-catch-the-wrong-region). They use the dedicated test app, a scripted peer and private pasteboards.
+
+See the [design decisions](shared-context.md), [verification log](shared-context-verification.md) and [implementation handoff](shared-context-handoff.md) for ownership, test evidence and next steps.
+
+#### Inspect local activity
+
+**Moon Rabbit > Engine Activity…** shows a snapshot at opening. Recording and Copy totals start paused. Choose **Resume Recording** to enable both. Moon Rabbit remembers the setting and keeps the latest 256 completed events in local preferences across launches. New events replace the oldest. Each event has exactly four fields, in completion order, with elapsed time measured on a monotonic clock and truncated to whole microseconds. The panel shows the count, median and 95th percentile per action in that window of events. Both percentiles use nearest rank. **Copy Events** replaces the system clipboard with the snapshot as tab-separated values, oldest first.
 
 | Action | Meaning of duration and result |
 |---|---|
@@ -62,11 +98,11 @@ The recorder reads an existing v1 history and continues its sequence in v2 on th
 
 No input, terminal or clipboard text, search terms, paths, hashes, wall-clock timestamps, user or session identifiers enter the log. The app sends no usage data. Action patterns and durations can still reveal activity. Share an export only if comfortable with that information. The report excludes menu validation, logging overhead and time spent reading. It cannot establish user intent, a successful later paste or end-to-end latency.
 
-**Pause Recording** stops new events and Copy totals together. Commands still work. **Clear Events** removes the recent history and restarts ordering without changing the pause setting. **Experimental Moon Rabbit > Copy Activity…** separately shows four cumulative live Copy totals. A write counts as accepted when the pasteboard accepts it. A stale target counts under missing selections there. **Reset Counts** clears those four totals. Neither reset clears the other view, normal saved workspace directories or any report already copied to the system clipboard.
+**Pause Recording** stops new events and Copy totals together. Commands still work. **Clear Events** removes the recent history and restarts ordering without changing the pause setting. **Moon Rabbit > Copy Activity…** separately shows four cumulative live Copy totals. A write counts as accepted when the pasteboard accepts it. A stale target counts under missing selections there. **Reset Counts** clears those four totals. Neither reset clears the other view, normal saved workspace directories or any report already copied to the system clipboard.
 
-For a focused trial, keep a viewport immediately before a redraw. Find and copy the same passage in the reader after the shell advances. Compare outcomes separately from timings. Record the source revision from **About Experimental Moon Rabbit** alongside a report when comparing builds. The ring can span revisions, so clear it at the start of a controlled measurement.
+For a focused trial, keep a viewport immediately before a redraw. Find and copy the same passage in the reader after the shell advances. Compare outcomes separately from timings. Record the source revision from **About Moon Rabbit** alongside a report when comparing builds. The ring can span revisions, so clear it at the start of a controlled measurement.
 
-**⌘U** uses the Debug host. Run `bash scripts/check --release-only` to test both optimized configurations, including a deliberately supplied feed that must stay out of Experimental. The accessibility fixture uses disposable preferences for the same native controls.
+**⌘U** uses the Debug host. Run `bash scripts/check --release-only` for the optimized app, startup probes and Release tests. The accessibility fixture uses disposable preferences for the same native controls.
 
 ### Quality in GitHub Actions
 
@@ -83,11 +119,11 @@ Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux 
 
 Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. On these runs, `quality` waits for the accessibility build and every UI test group. A preview runs the full app suite inline before packaging. To reproduce the split locally, run `bash scripts/check --debug-without-accessibility` and `bash scripts/check --accessibility-only` one at a time so their windows do not compete for focus. Both `make check` and `bash scripts/check --debug-only` include the UI audits.
 
-On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify both optimized configurations and their test hosts. A manual preview has 60 minutes for the combined checks and packaging.
+On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
 
 Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon `macos-15` job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
-Debug, Release and Experimental share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
+Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
 | Automated gate | Requirement |
 | --- | --- |
@@ -107,7 +143,7 @@ The two Moon Prism imports are [the Copy and reading adapter](../Sources/SwiftTe
 
 The [startup factory](../Sources/SwiftTerm/StartupSession.swift) always creates a Prism session. The previous SwiftTerm emulator adapter lives in [test fixtures](../Tests/Support/Legacy/) for regression comparisons. Some older AppKit tests still instantiate it directly. The native UI audits, real agent runs and live terminal checks exercise Moon Prism.
 
-[The linkage check](../scripts/check-prism-linkage) requires Moon Prism in the Debug, Accessibility, Release and Experimental hosts and rejects the old adapter. [Optimized startup](../scripts/quality/ReleaseStartupProbe.m) also verifies the first responder after the child sets the terminal title.
+[The linkage check](../scripts/check-prism-linkage) requires Moon Prism in the Debug, Accessibility and Release hosts and rejects the old adapter. [Optimized startup](../scripts/quality/ReleaseStartupProbe.m) also verifies the first responder after the child sets the terminal title.
 
 Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. It compares SwiftPM’s target file lists with the Swift files under `Sources/` and `Tests/`. This catches a test file omitted from both builds and a library file placed outside coverage. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
 
@@ -241,7 +277,9 @@ Keep visible integration tests for application shortcuts, menus, sheets, key-win
 
 The accessibility check runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, use `bash scripts/check --accessibility-only` or choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
 
-On macOS 27.3, XCTest flagged high-contrast text even in a standalone `NSAlert` sheet. For Rename Tab, local file confirmation, Nothing Copied and Copy Activity, [the sheet audit](../UITests/TerminalAccessibilityFixture.swift) can verify a reported static label against its rendered pixels. The expected text must match exactly one label inside the sheet at the reported frame. Other macOS versions use the standard audit for these labels.
+On macOS 27.3, XCTest flagged high-contrast text even in a standalone `NSAlert` sheet. For Rename Tab, local file confirmation, Nothing Copied, Copy Activity and the Codex consent sheet, [the sheet audit](../UITests/TerminalAccessibilityFixture.swift) can verify a reported static label against its rendered pixels. The expected text must match exactly one label inside the sheet at the reported frame. Other macOS versions use the standard audit for these labels.
+
+The Codex sheet uses a fixed project name containing spaces in the UI runner’s temporary folder. A random UUID can have a word-sized gap between two glyphs. Create the folder exclusively and fail if it already exists. The [Codex audit](../UITests/TerminalCodexAuditTests.swift) verifies the full folder name and the wrapped text. It also tests ⌘F inside a checked command, a miss, both Find arrows, a successful Return, and the next quoted source. Keep the feedback and query visible when the field editor resigns for the full hierarchy audit.
 
 Both test targets compile the same [contrast measurement](../UITests/SheetTextContrast.swift). The [synthetic bitmap tests](../Tests/SheetTextContrastTests.swift) run with Swift Testing in MoonRabbitTests. The UI audits supply screenshots from the running app.
 
@@ -299,20 +337,28 @@ In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smo
 
 New commits cancel the previous run for the same pull request. The Debug job summary shows first-party coverage when the coverage check passes. Failed jobs keep available logs and test result bundles for seven days.
 
+The paired Claude and Codex journeys use [the same two-run scenario](../Tests/Support/SharingRerun.swift) in a 720 × 482 point window. A test-only writer checks the actual submissions during review. It allows complete cursor-position replies during resize and requires one framed paste exactly matching the preview. A separate Return submits the question. While the service holds its reply, the human finishes a private command, runs a second version, edits A's question and leaves B's new draft local. Both loopback services reject duplicates, surrounding output, private input and later-run text. Both supply the observations, citations and follow-up. These tests measure transport and navigation. They cannot measure model accuracy.
+
+After Escape, [the clarification test](../Tests/Support/AgentClarification.swift) types `timeout 12s` in the CLI. Both clients must show those 11 bytes in the composer before a separate Return. The loopback fixtures verify that the new text answers a request about A, keep checking all blocks for private markers and distinguish the new fact from the saved lines. A second Check must still open `retry later` in A, with B unsent. Codex’s transcript checks run on the first answer, before more output moves its link away.
+
+To repeat the paired checks with a selection from a kept reading, run `TEST_RUNNER_MOON_RABBIT_KEEP_EVIDENCE=1 make test-codex test-claude` with the same binaries. The test leaves a different private selection active in the live pane and closes the reader before review. On Codex it also compares Control-T, Page Up, Keep Visible Text and Control-T again with scrolling the client transcript by wheel. Both paths must return to the question in the latest response. Check the captured line and the exact keyboard input while the other split has an unfinished command. To keep both original panes until the end on Codex, set `TEST_RUNNER_MOON_RABBIT_LIVE_RERUN=1` independently. It uses **Show Terminal** beside the unsent question. Leaving this variable unset tests a closed source and a new sibling. See [the side-by-side results](shared-context-verification.md#check-a-live-question-in-the-original-split). Both switches are confined to the test host.
+
 ### Codex
 
 Run `make test-codex` with Python 3 and the native Codex CLI. Set `MOON_RABBIT_CODEX_BIN` to select an executable outside your path. The command requires both tests to pass and prints their log directory under `.build/`. Each test uses a temporary Codex configuration and a loopback model.
 
 - The stock zsh test covers startup badges, screenshot attachments, turn completion and acknowledgment, **⌘⇧U** across tabs, answering and canceling questions, and returning to the shell.
-- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration and runs `codex` by name. It pastes a multiline prompt and splits while the model holds the response open. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After **Stop**, the test checks a web address and scrolls to an earlier paragraph of a long response and back. After exiting Codex, the original scrollback and shell must work.
+- The login zsh test opens `project 🐇` with Moon Rabbit’s history integration. It runs `codex` by name in a right split, inserts the reviewed selection into Plan mode, appends a separate paste and a final character, and verifies the exact submission on loopback. It closes the source and makes a new split while the response is paused. The question must leave the sibling draft alone. **⌘⇧U** must move keyboard and accessibility focus to the question. After **Stop**, **Show line 2** must reveal A, **Last paste** must match the original request and Escape must return to Codex. The test checks the visible web address and scrolls to an earlier paragraph of the same long response and back. The sibling command, original scrollback and login shell must still work.
 
-For a failed login test, check `project-events.log`. A successful run records `prompt`, `paused`, `released`, then `stop`. The model handles auxiliary title generation separately. The pause makes the split reproducible during a response. Continuous token streaming and first-install discovery need separate checks.
+For a failed login test, check `project-events.log`. A successful run records `prompt`, `paused`, `released`, `stop`, then `fact`. The model handles auxiliary title generation separately. The pause makes the split reproducible during a response. Continuous token streaming and first-install discovery need separate checks.
 
 ### Claude Code
 
 Run `make test-claude` with Python 3 and the native Claude Code 2.1.337 binary. Set `MOON_RABBIT_CLAUDE_BIN` if the pinned executable is outside your path. [Claude Code versioned installation](https://code.claude.com/docs/en/setup#install-a-specific-version)
 
-The test runs Claude Code in stock zsh with a temporary profile and a loopback Messages API fixture. It exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
+The test runs Claude Code beside stock zsh with a temporary profile and a loopback Messages API fixture. Claude must show a collapsed paste before Return. The fixture validates the exact question and numbered selection inside Claude's paste wrapper. Another native tab remains selected when the question arrives. After the answer, **Show line 2** must reveal A, **Last paste** must match the original prompt and Escape must return to Claude. The original shell must finish its second partial command. The private pasteboard must be unchanged.
+
+The same test exercises the OSC 7501 handshake, the **Needs Input** badge on an unselected tab, **⌘⇧U** terminal focus, answering a question, the **Result Ready** badge, and returning to zsh. The test prints its log directory under `.build/`.
 
 ### OpenCode
 

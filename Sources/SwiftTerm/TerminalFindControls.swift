@@ -16,8 +16,18 @@ enum TerminalFindCommand {
 }
 
 enum TerminalFindFeedback {
-    case clear, notFound
+    case clear, notFound, changed, queueFull
     case message(String)
+
+    func label(regex: Bool) -> String {
+        switch self {
+        case .notFound: "No matches"
+        case .changed: "Output changed. Find again."
+        case .queueFull: "Find is busy. Try again."
+        case .message(let message): regex ? "\(message). Turn it off." : message
+        case .clear: ""
+        }
+    }
 }
 
 @MainActor
@@ -27,6 +37,7 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
     private let feedback = TerminalTextLabel.wrapping("")
     private let windowIsKey: @MainActor (NSWindow) -> Bool
     private let announce: @MainActor (NSWindow, String) -> Void
+    var onEndEditing: (() -> Void)?
     var onCommand: ((TerminalFindCommand) -> Void)?
     private(set) var settings = TerminalFindOptions()
 
@@ -100,12 +111,7 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
     }
 
     func showFeedback(_ status: TerminalFindFeedback) {
-        let message =
-            switch status {
-            case .notFound: "No matches"
-            case .message(let message): settings.regex ? "\(message). Turn it off." : message
-            case .clear: ""
-            }
+        let message = status.label(regex: settings.regex)
         guard feedback.stringValue != message else { return }
         feedback.stringValue = message
         feedback.isHidden = message.isEmpty
@@ -116,6 +122,10 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
 
     func focusSearchField() {
         field.selectText(nil)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        onEndEditing?()
     }
 
     func controlTextDidChange(_ notification: Notification) {

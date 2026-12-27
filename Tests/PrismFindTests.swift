@@ -75,7 +75,7 @@ extension TerminalWindowTests {
         let prefix = literal ? "C " : "C"
         view.show(
             [prismLine(prefix), prismLine("A")], cursor: nil, joins: [false, true])
-        view.findDocument = {
+        view.useFindDocument {
             PrismFindDocument(
                 rows: [(prefix, literal ? 0 : 1, false, false), ("A", 1, true, false)],
                 first: 0, height: 2)
@@ -116,7 +116,7 @@ extension TerminalWindowTests {
         let text = "one one"
         view.show([prismLine(text)], cursor: nil)
         var history = ["longer than the occurrence"]
-        view.findDocument = {
+        view.useFindDocument {
             PrismFindDocument(
                 rows: (history + [text]).map { ($0, 0, false, false) }, first: history.count,
                 height: 1)
@@ -151,7 +151,7 @@ extension TerminalWindowTests {
         text.map { PrismViewCell(text: String($0)) }
     }
 
-    private func prismFindItem(_ action: NSFindPanelAction) -> NSMenuItem {
+    func prismFindItem(_ action: NSFindPanelAction) -> NSMenuItem {
         let item = NSMenuItem()
         item.tag = Int(action.rawValue)
         return item
@@ -160,7 +160,7 @@ extension TerminalWindowTests {
 
 extension TerminalWindowTests {
     @Test
-    func prismFindFieldNavigatesAndDismissesWithoutTerminalInput() throws {
+    func prismFindFieldNavigatesAndDismissesWithoutTerminalInput() async throws {
         let view = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 124, height: 180))
         let window = NSWindow(
             contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -174,20 +174,20 @@ extension TerminalWindowTests {
         window.contentView = view
         try #require(window.makeFirstResponder(view))
         view.show([prismLine("one TWO one")], cursor: nil)
-        view.findDocument = {
+        view.useFindDocument {
             PrismFindDocument(rows: [("one TWO one", 0, false, false)], first: 0, height: 1)
         }
         view.onInput = { _ in Issue.record("Find reached the child") }
         view.performFindPanelAction(prismFindItem(.next))
         let bar = try #require(view.subviews.compactMap { $0 as? TerminalFindControls }.first)
         let field = try #require(findSearchField(in: bar))
-        try checkPrismFindOptions(view: view, field: field, bar: bar)
+        try await checkPrismFindOptions(view: view, field: field, bar: bar)
         try checkPrismFindNavigation(view: view, field: field, bar: bar)
     }
 
     private func checkPrismFindOptions(
         view: PrismTerminalView, field: NSSearchField, bar: TerminalFindControls
-    ) throws {
+    ) async throws {
         try replaceFindQuery("zzz", in: field)
         #expect(view.selectedPlainText == nil)
         #expect(view.findPasteboard.string(forType: .string) == "zzz")
@@ -204,15 +204,7 @@ extension TerminalWindowTests {
             - feedback.convert(feedback.bounds, to: bar).maxY
         #expect(gap >= 6)
         try expectFeedbackContrast(feedback, in: bar)
-        try chooseFindItem("Regular Expression", in: field)
-        try replaceFindQuery("[", in: field)
-        #expect(visibleFindFeedback(in: bar).map(\.stringValue) == [invalidPatternMessage])
-        try replaceFindQuery("T.O", in: field)
-        #expect(view.selectedPlainText == "TWO")
-        try chooseFindItem("Regular Expression", in: field)
-        #expect(view.selectedPlainText == nil)
-        try replaceFindQuery("", in: field)
-        #expect(visibleFindFeedback(in: bar).isEmpty)
+        try await checkPrismFindPattern(view, field: field, bar: bar)
     }
 
     private func checkPrismFindNavigation(

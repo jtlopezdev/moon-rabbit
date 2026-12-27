@@ -30,6 +30,8 @@ To find a pane across windows, press **⌘⇧P**. You can combine search terms. 
 | Toggle Option as Meta for text in this pane | ⌘⌥O |
 | Find text in this pane | ⌘F |
 | Use selected text as the search query | ⌘E |
+| Ask about selected output | ⇧⌘A |
+| Switch between terminal and agent | ⌥⌘A |
 | Find the next or previous match | ⌘G or ⌘⇧G |
 | Scroll through earlier output | Trackpad, mouse wheel, ⇧Page Up or ⇧Page Down |
 | Open a web link | ⌘-click |
@@ -55,6 +57,16 @@ Each pane keeps up to 20,000 lines of scrollback, even after its shell exits. Pr
 When you’re scrolled back, choose **View > Return to Live** to see the latest output and follow new lines in the focused terminal. This preserves scrollback and sends nothing to the program. You can also use it to see the final output after the shell exits. Copy a selection before moving away from it. A change to the displayed text can clear it.
 
 To save the output as text, choose **File > Export Scrollback…** before closing the pane.
+
+## Ask about output and check a reply
+
+Select the lines you want to share and press **⇧⌘A**. To keep output for later, choose **Edit > Keep Selection**. You can select a smaller passage in the saved text.
+
+Add your question and open **Exact prompt** to see what the agent will receive. Use **Copy for Agent** with any app. In a split, use **Choose Pane**, **Review Draft** and **Insert Draft** to paste into a running agent. Review the paste in the other pane and press Return there when you’re ready.
+
+⌘-click a line reference in the reply to reopen the saved lines. Escape returns you to the terminal.
+
+To check commands Codex runs, start in an unsplit tab and choose **Window > Pair with Codex…**. Review the folder and access before continuing. **Check** beside **Last paste** can read a matching Codex turn, including other messages and tool output. Choose **Window > Disconnect Drafts** to end access. [How pairing works](shared-context.md#check-a-command-result)
 
 ## Close panes and restore windows
 

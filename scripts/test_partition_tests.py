@@ -3,7 +3,7 @@
 
 import unittest
 
-from partition_tests import TESTS_PER_HOST, partition_tests
+from partition_tests import TESTS_PER_HOST, partition_tests, selected_tests
 
 
 def enumeration(identifiers):
@@ -14,15 +14,38 @@ def enumeration(identifiers):
 
 
 class TestBatches(unittest.TestCase):
+    def test_optimized_selection_uses_the_same_hosts_and_validation(self):
+        identifiers = [
+            f"MoonRabbitTests/TerminalWindowTests/test{index}(argument:)"
+            for index in range(TESTS_PER_HOST * 2)
+        ]
+        self.assertEqual(selected_tests("\n".join(identifiers) + "\n"), partition_tests(enumeration(identifiers)))
+        for text in ("", "test()\n\ntest2()", "test()\ntest()"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                selected_tests(text)
+
     def test_every_discovered_test_runs_once_in_order(self):
         identifiers = [
-            f"MoonRabbitTests/TerminalWindowTests/test{index}()"
+            f"MoonRabbitTests/PolicyTests/test{index}()"
             for index in range(2 * TESTS_PER_HOST + 1)
         ]
         self.assertEqual(
             partition_tests(enumeration(identifiers)),
             [identifiers[:TESTS_PER_HOST], identifiers[TESTS_PER_HOST:-1], identifiers[-1:]],
         )
+
+    def test_even_single_window_methods_share_the_appkit_budget(self):
+        # Two observed stalls involved 40 and 34 methods, respectively.
+        for total, repeated in [(40, 8), (34, 14)]:
+            identifiers = [
+                f"MoonRabbitTests/TerminalWindowTests/test{index}({'value:' if index < repeated else ''})"
+                for index in range(total)
+            ]
+            with self.subTest(total=total):
+                half = TESTS_PER_HOST // 2
+                expected = [identifiers[:half], identifiers[half:]]
+                self.assertEqual(partition_tests(enumeration(identifiers)), expected)
+                self.assertEqual(selected_tests("\n".join(identifiers)), expected)
 
     def test_parameterized_window_tests_reserve_space_for_repeated_fixtures(self):
         identifiers = [

@@ -58,10 +58,10 @@ private final class FolderProbe: NSObject, NSApplicationDelegate {
 enum NotificationActivation {
     static func main() async {
         let arguments = CommandLine.arguments.dropFirst()
-        guard (1...2).contains(arguments.count) else {
-            fail(Failure(message: "Expected the regular and optionally experimental Info.plists."))
+        guard arguments.count == 1, let argument = arguments.first else {
+            fail(Failure(message: "Expected the release Info.plist."))
         }
-        if arguments.first == "--fixture" {
+        if argument == "--fixture" {
             let app = NSApplication.shared
             let delegate = FolderProbe()
             app.delegate = delegate
@@ -70,46 +70,26 @@ enum NotificationActivation {
             return
         }
         do {
-            try await verifyActivation(using: arguments.map { URL(fileURLWithPath: $0) })
+            try await verifyActivation(using: URL(fileURLWithPath: argument))
         } catch {
             fail(error)
         }
     }
 
-    private static func readBundles(_ infoURLs: [URL]) throws -> [[String: Any]] {
-        let bundles = try infoURLs.map { try readInfo(at: $0) }
-        let identifiers = bundles.compactMap { $0["CFBundleIdentifier"] as? String }
-        guard Set(identifiers).count == bundles.count else {
-            throw Failure(message: "Each built app must have its own bundle identifier.")
-        }
-        return bundles
-    }
-
-    private static func verifyActivation(using infoURLs: [URL]) async throws {
-        let bundles = try readBundles(infoURLs)
+    private static func verifyActivation(using infoURL: URL) async throws {
+        let info = try readInfo(at: infoURL)
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let ids = infoURLs.indices.map {
-            "local.moonrabbit.activation-test.\(directory.lastPathComponent).\($0)"
-        }
+        let id = "local.moonrabbit.activation-test.\(directory.lastPathComponent)"
         defer {
-            for app in ids.flatMap(NSRunningApplication.runningApplications(withBundleIdentifier:))
-            {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
                 app.forceTerminate()
             }
             try? FileManager.default.removeItem(at: directory)
         }
-        var running: [(NSRunningApplication, URL)] = []
-        for (info, id) in zip(bundles, ids) {
-            running.append(try await launch(using: info, in: directory, bundleID: id))
-        }
-        if running.count == 2 {
-            for (app, _) in running { try await FolderProbe.verify(in: directory, using: app) }
-            print("Both running identities received their own folder.")
-        }
-        for ((app, alternate), id) in zip(running, ids) {
-            try await verifyReuse(of: app, opening: alternate, bundleID: id)
-        }
-        print("Opening the alternate copy reused the running app.")
+        let (app, alternate) = try await launch(using: info, in: directory, bundleID: id)
+        try await FolderProbe.verify(in: directory, using: app)
+        try await verifyReuse(of: app, opening: alternate, bundleID: id)
+        print("The running app received the folder and opening the alternate copy reused it.")
     }
 
     private static func launch(using info: [String: Any], in directory: URL, bundleID: String)

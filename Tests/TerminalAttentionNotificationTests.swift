@@ -6,6 +6,31 @@ import UserNotifications
 
 extension TerminalWindowTests {
     @Test
+    func startupInstallsApplicationServicesBeforeRunningTheEventLoop() throws {
+        let app = NSApplication.shared
+        let previous = app.delegate
+        let center = UNUserNotificationCenter.current()
+        let system = center.delegate
+        let suite = UUID().uuidString
+        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defer {
+            app.delegate = previous
+            center.delegate = system
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let delegate = MoonRabbit.startupDelegate(defaults: defaults, legacyDomain: suite)
+        var calls = 0
+        MoonRabbit.run(app, with: delegate) {
+            calls += 1
+            #expect(app.delegate === delegate)
+            #expect(center.delegate is TerminalNotificationCenter)
+            #expect(delegate.notifications != nil && delegate.secureKeyboard != nil)
+            #expect(delegate.controllers.isEmpty)
+        }
+        #expect(calls == 1)
+    }
+
+    @Test
     func desktopAttentionRegistersItsNativeNotificationDelegate() {
         let system = UNUserNotificationCenter.current()
         let previous = system.delegate

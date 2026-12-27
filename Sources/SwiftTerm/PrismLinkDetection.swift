@@ -43,11 +43,12 @@ extension PrismLinks {
     static func webAddress(
         in display: String, at index: Int, joins: [Bool], clips: [RowClip]
     ) -> URL? {
-        guard let (word, offset) = visibleToken(in: display, at: index, joins: joins, clips: clips)
+        guard let visible = visibleWord(in: display, at: index, joins: joins, clips: clips)
         else { return nil }
+        let word = visible.text
         let range = NSRange(location: 0, length: word.utf16.count)
         let matches = detector?.matches(in: word, range: range)
-        guard let match = matches?.first(where: { NSLocationInRange(offset, $0.range) })
+        guard let match = matches?.first(where: { NSLocationInRange(visible.offset, $0.range) })
         else { return nil }
         return terminalWebURL((word as NSString).substring(with: match.range))
     }
@@ -57,14 +58,20 @@ extension PrismLinks {
     static func token(
         in display: String, at index: Int, joins: [Bool] = [], clips: [RowClip] = []
     ) -> String? {
-        guard let (value, _) = visibleToken(in: display, at: index, joins: joins, clips: clips)
+        guard let value = visibleWord(in: display, at: index, joins: joins, clips: clips)?.text
         else { return nil }
         return value.hasPrefix("./") || value.hasPrefix("../") || value.hasPrefix("/") ? value : nil
     }
 
-    private static func visibleToken(
+    struct Word {
+        let text: String
+        let range: NSRange
+        let offset: Int
+    }
+
+    static func visibleWord(
         in display: String, at index: Int, joins: [Bool], clips: [RowClip]
-    ) -> (String, Int)? {
+    ) -> Word? {
         guard index >= 0, index < display.utf16.count else { return nil }
         let sample = PrismViewReading(display, joins: joins)
         let position = sample.logical(NSRange(location: index, length: 0)).location
@@ -80,7 +87,9 @@ extension PrismLinks {
         guard let visible = sample.physical(NSRange(range, in: text)),
             !clipped(visible, in: display, clips: clips)
         else { return nil }
-        return (String(text[range]), position - range.lowerBound.utf16Offset(in: text))
+        return Word(
+            text: String(text[range]), range: visible,
+            offset: position - range.lowerBound.utf16Offset(in: text))
     }
 
     // Check both ends and every intermediate wrap. A narrowed alternate

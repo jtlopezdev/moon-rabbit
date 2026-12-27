@@ -8,7 +8,6 @@
 static NSString *const workspaceKey = @"terminalWorkspace";
 static NSString *const isolationKey = @"MoonRabbit.ReleaseStartup.Isolated";
 static NSString *const releaseID = @"io.github.jtlopezdev.moonrabbit";
-static NSString *const experimentalID = @"local.moonrabbit.experimental";
 static NSString *const legacyTheme = @"mercuryMist";
 
 @interface StartupDefaults : NSUserDefaults
@@ -73,11 +72,6 @@ static NSString *const legacyTheme = @"mercuryMist";
         self.readLegacyDomain = YES;
         return @{@"terminalTheme": legacyTheme};
     }
-    if ([domainName isEqualToString:releaseID] &&
-        [NSBundle.mainBundle.bundleIdentifier isEqualToString:experimentalID]) {
-        fprintf(stderr, "Experimental startup read the regular app's preferences.\n");
-        exit(1);
-    }
     return nil;
 }
 
@@ -126,34 +120,33 @@ static BOOL hasTerminalWindow(NSApplication *application) {
     return NO;
 }
 
-static void checkVariant(NSMenu *menu, StartupDefaults *defaults) {
+static void requireItems(NSMenu *menu, NSArray<NSString *> *titles) {
+    for (NSString *title in titles) {
+        if ([menu itemWithTitle:title] == nil) {
+            fprintf(stderr, "Missing Release menu item %s.\n", title.UTF8String);
+            exit(1);
+        }
+    }
+}
+
+static void checkRelease(NSMenu *menu, StartupDefaults *defaults) {
     NSString *identity = NSBundle.mainBundle.bundleIdentifier;
     NSString *feed = [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
     BOOL updates = [menu itemWithTitle:@"Check for Updates…"] != nil;
-    BOOL activity = [menu itemWithTitle:@"Copy Activity…"] != nil;
-    BOOL engine = [menu itemWithTitle:@"Engine Activity…"] != nil;
-    NSMenu *edit = [NSApp.mainMenu itemWithTitle:@"Edit"].submenu;
-    BOOL reader = [edit itemWithTitle:@"Keep Visible Text"] != nil;
-    BOOL experimental = [identity isEqualToString:experimentalID];
-    if (edit == nil || engine != experimental || reader != experimental) {
-        fprintf(stderr, "Experimental commands do not match the app identity.\n");
+    NSString *theme = [defaults stringForKey:@"terminalTheme"];
+    if (![identity isEqualToString:releaseID] || updates != (feed.length > 0) ||
+        !defaults.readLegacyDomain || ![theme isEqualToString:legacyTheme]) {
+        fprintf(stderr, "Expected release identity, update menu matching feed and legacy theme.\n");
         exit(1);
     }
-    NSString *theme = [defaults stringForKey:@"terminalTheme"];
-    if (experimental) {
-        if (feed != nil || updates || !activity || defaults.readLegacyDomain || theme != nil) {
-            fprintf(stderr, "Expected Copy Activity, no update feed or command and no theme migration.\n");
-            exit(1);
-        }
-        fprintf(stderr, "Experimental startup confirmed Moon Prism, Copy Activity and isolated preferences.\n");
-    } else {
-        if (![identity isEqualToString:releaseID] || updates != (feed.length > 0) || activity ||
-            !defaults.readLegacyDomain || ![theme isEqualToString:legacyTheme]) {
-            fprintf(stderr, "Expected regular identity, update menu matching feed and legacy theme.\n");
-            exit(1);
-        }
-        fprintf(stderr, "Release startup confirmed the app menu and Moon Prism terminal window.\n");
-    }
+    requireItems(menu, @[@"Copy Activity…", @"Engine Activity…", @"Quit Moon Rabbit"]);
+    requireItems([NSApp.mainMenu itemWithTitle:@"Edit"].submenu,
+                 @[@"Keep Visible Text", @"Keep Selection", @"Share Selection…",
+                   @"Ask About Selection…", @"Insert Shared Selection", @"Reveal Evidence",
+                   @"Switch Between Terminal and Agent"]);
+    requireItems([NSApp.mainMenu itemWithTitle:@"Window"].submenu,
+                 @[@"Pair with Codex…", @"Use This Pane for Drafts"]);
+    fprintf(stderr, "Release startup confirmed shared context and the Moon Prism terminal window.\n");
 }
 
 static void observeStartup(unsigned attempt) {
@@ -162,7 +155,7 @@ static void observeStartup(unsigned attempt) {
     BOOL isolated = [NSUserDefaults.standardUserDefaults objectForKey:isolationKey] != nil;
     if (isolated && defaults.readWorkspace && application.isRunning && application.delegate != nil &&
         [application.mainMenu itemWithTitle:@"File"] != nil && hasTerminalWindow(application)) {
-        checkVariant(application.mainMenu.itemArray.firstObject.submenu, defaults);
+        checkRelease(application.mainMenu.itemArray.firstObject.submenu, defaults);
         [application terminate:nil];
     } else if (attempt == 100) {
         fprintf(stderr, "Release startup did not publish the menu and fixture shell's window.\n");

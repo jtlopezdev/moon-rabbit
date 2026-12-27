@@ -58,7 +58,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func expectVisibleInk(_ label: NSTextField, in name: NSAppearance.Name) throws {
+    func expectVisibleInk(_ label: NSTextField, in name: NSAppearance.Name) throws {
         try #require(!label.isHiddenOrHasHiddenAncestor && !label.visibleRect.isEmpty)
         // Cached drawings omit opacity applied when compositing ancestors.
         let views = sequence(first: label as NSView, next: \.superview)

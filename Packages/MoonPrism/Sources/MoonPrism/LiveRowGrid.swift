@@ -15,6 +15,16 @@ struct LiveRowGrid: Sendable {
     var joined: Bool { origin == .wrapped }
     var cells = [LiveCell]()
 
+    // Swift String equality can fold different UTF-8 spellings. Shared
+    // immutable cells give a stricter, sufficient comparison. Neither
+    // address escapes the two overlapping reads.
+    func sharesLayout(with other: Self) -> Bool {
+        guard joined == other.joined, cells.count == other.cells.count else { return false }
+        return cells.withUnsafeBufferPointer { current in
+            other.cells.withUnsafeBufferPointer { current.baseAddress == $0.baseAddress }
+        }
+    }
+
     mutating func detach() {
         if joined { origin = cells.isEmpty ? .independent : .detached }
     }
@@ -98,24 +108,38 @@ struct LiveRowGrid: Sendable {
     }
 
     func append(to output: inout String) {
-        append(cells[...], to: &output)
+        output += projected(cells[...])
     }
 
     func textRow(_ columns: Int) -> LiveTextRow {
-        let visible = visiblePrefix(columns)
-        var text = ""
-        append(visible, to: &text)
+        var visible = visiblePrefix(columns)
+        if cells.count > columns {
+            // Offscreen ink can leave unwritten cells at the visible edge.
+            // Keep printed spaces, masks and visible wide continuations.
+            while let cell = visible.last, cell.width == 1 && cell.text.isEmpty {
+                visible.removeLast()
+            }
+        }
+        let text = projected(visible)
         return (text, columns - visible.count, joined, visible.first?.width == 2)
     }
 
-    private func append(_ prefix: ArraySlice<LiveCell>, to output: inout String) {
+    // Build one row at a time. A short log entry is usually one byte per
+    // cell. Keep each longer glyph's exact spelling and mask by cell width.
+    private func projected(_ prefix: ArraySlice<LiveCell>) -> String {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(prefix.count)
         for cell in prefix where cell.width != 0 {
             if cell.style.concealed {
-                output += cell.width == 2 ? "  " : " "
+                bytes.append(0x20)
+                if cell.width == 2 { bytes.append(0x20) }
+            } else if cell.text.utf8.count <= 1 {
+                bytes.append(cell.text.utf8.first ?? 0x20)
             } else {
-                output += cell.text.isEmpty ? " " : cell.text
+                bytes.append(contentsOf: cell.text.utf8)
             }
         }
+        return String(decoding: bytes, as: UTF8.self)
     }
 }
 

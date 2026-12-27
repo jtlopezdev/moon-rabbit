@@ -15,14 +15,14 @@ private let mixedFileDragScript = #"""
     """#
 
 enum TerminalFixtureMode {
-    case terminal, picker, mixedDrag, copyActivity
+    case terminal, picker, mixedDrag
 }
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
-    func temporaryFolder() throws -> URL {
+    func temporaryFolder(named name: String = UUID().uuidString) throws -> URL {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
         return folder
@@ -51,7 +51,8 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func auditSheet(
-        _ sheet: XCUIElement, in app: XCUIApplication, verifying labels: Set<String> = []
+        _ sheet: XCUIElement, in app: XCUIApplication, verifying labels: Set<String> = [],
+        wrappingFolder folder: String? = nil
     ) throws {
         let sheetFrame = sheet.frame
         XCTAssertFalse(sheetFrame.isEmpty)
@@ -76,7 +77,8 @@ extension TerminalAccessibilityAuditTests {
                 )
                 return true
             }
-            return self.verifiedSheetText(element, in: sheet, app: app, labels: labels)
+            return self.verifiedSheetText(
+                element, in: sheet, app: app, labels: labels, folder: folder)
         }
     }
 
@@ -103,13 +105,23 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func fixtureApplication() throws -> XCUIApplication {
+    private func fixtureApplication(clipboardName: String?) throws -> XCUIApplication {
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
         let fixture = try XCTUnwrap(
             Bundle(url: fixtureURL), "Build the MoonRabbitAccessibility scheme.")
         XCTAssertEqual(fixture.bundleIdentifier, "local.moonrabbit.accessibility")
         let app = XCUIApplication(url: fixtureURL)
+        let suite = UUID().uuidString
+        app.launchEnvironment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"] = suite
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        if let clipboardName {
+            app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
+        } else {
+            let board = NSPasteboard.withUniqueName()
+            app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = board.name.rawValue
+            addTeardownBlock { @MainActor in board.releaseGlobally() }
+        }
         let findBoard = NSPasteboard.withUniqueName()
         app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"] = findBoard.name.rawValue
         addTeardownBlock { @MainActor in findBoard.releaseGlobally() }
@@ -120,24 +132,19 @@ extension TerminalAccessibilityAuditTests {
     @MainActor
     func launchFixture(
         _ mode: TerminalFixtureMode = .terminal, script: String? = nil,
-        clipboardName: String? = nil, existingExport: URL? = nil
+        clipboardName: String? = nil, existingExport: URL? = nil, codexFolder: URL? = nil
     ) throws
         -> XCUIApplication
     {
         continueAfterFailure = false
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(clipboardName: clipboardName)
         app.launchArguments = [
             "-terminalWorkspace", "", "-terminalWorkspace.recovery.v2", "",
             "-terminalTheme", "moonRabbit", "-ApplePersistenceIgnoreState", "YES",
         ]
         if mode == .picker { app.launchEnvironment["MOON_RABBIT_AUDIT_PANE_PICKER"] = "1" }
-        if mode == .copyActivity {
-            let suite = UUID().uuidString
-            app.launchEnvironment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"] = suite
-            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        }
         app.launchEnvironment["MOON_RABBIT_ACCESSIBILITY_SCRIPT"] = script
-        app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
+        app.launchEnvironment["MOON_RABBIT_AUDIT_CODEX_FOLDER"] = codexFolder?.path
         app.launchEnvironment["MOON_RABBIT_AUDIT_EXISTING_EXPORT"] = existingExport?.path
         if mode == .mixedDrag {
             app.launchEnvironment["MOON_RABBIT_MIXED_DRAG"] = "1"
@@ -177,8 +184,26 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
+    func verifyCheckedLineContrast(in app: XCUIApplication) throws {
+        let label = app.staticTexts["Showing line 2"]
+        XCTAssertEqual(label.value as? String, "Line 2")
+        guard app.state == .runningForeground else { return XCTFail("Check lost focus") }
+        let screenshot = label.screenshot()
+        XCTAssertEqual(app.state, .runningForeground)
+        let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
+        let sample = try XCTUnwrap(SheetTextContrast(image, text: "Line 2"))
+        let evidence = XCTAttachment(screenshot: screenshot)
+        evidence.name = String(format: "Checked line contrast %.2f to 1.png", sample.minimumRatio)
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        print("Checked line measured \(sample.minimumRatio):1")
+        XCTAssertTrue(sample.passes)
+    }
+
+    @MainActor
     private func verifiedSheetText(
-        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: Set<String>
+        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: Set<String>,
+        folder: String?
     ) -> Bool {
         // Stock NSAlert text produced contrast findings in a standalone 27.3 app.
         // Require the same unique label in this sheet before sampling its pixels.
@@ -193,9 +218,10 @@ extension TerminalAccessibilityAuditTests {
         // Element screenshots can capture the window covering the sheet.
         guard app.state == .runningForeground else { return false }
         let screenshot = element.screenshot()
+        let rendered = wrappedFolder(in: text, folder: folder, width: element.frame.width)
         guard app.state == .runningForeground,
             let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
-            let contrast = SheetTextContrast(image, text: text)
+            let contrast = SheetTextContrast(image, text: rendered)
         else { return false }
         let evidence = XCTAttachment(screenshot: screenshot)
         evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)

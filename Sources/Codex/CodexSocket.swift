@@ -1,0 +1,92 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Darwin
+import Foundation
+
+/// A request connects only to the app server launched for this pane. The
+/// directory is private. Check the kernel's peer identity before sending data.
+/// All blocking calls run on a worker, never on the main actor.
+struct CodexEndpoint: Sendable {
+    let path: String
+    let server: pid_t
+
+    // Darwin has no atomic close-on-exec socket option. Create and mark
+    // the descriptor in one turn of the same actor that launches PTY jobs.
+    // Connection, handshakes and all traffic stay on the request worker.
+    @MainActor
+    func prepareSocket() throws -> FileHandle {
+        try Task.checkCancellation()
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { throw CodexIssue.unavailable }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let flags = fcntl(descriptor, F_GETFD, 0)
+        guard flags >= 0, fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) == 0
+        else { throw CodexIssue.unavailable }
+        return file
+    }
+
+    func connect(_ file: FileHandle) throws {
+        let descriptor = file.fileDescriptor
+        try configure(descriptor, SO_NOSIGPIPE, Int32(1))
+        try configure(descriptor, SO_SNDTIMEO, timeval(tv_sec: 1, tv_usec: 0))
+        try configure(descriptor, SO_RCVTIMEO, timeval(tv_sec: 1, tv_usec: 0))
+        try connectSocket(descriptor)
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout.size(ofValue: pid))
+        guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
+            pid == server, pid > 0
+        else { throw CodexIssue.unavailable }
+    }
+
+    private func configure<T>(_ fd: Int32, _ key: Int32, _ option: T) throws {
+        let result = withUnsafeBytes(of: option) {
+            setsockopt(fd, SOL_SOCKET, key, $0.baseAddress, socklen_t($0.count))
+        }
+        guard result == 0 else { throw CodexIssue.unavailable }
+    }
+
+    private func connectSocket(_ fd: Int32) throws {
+        var address = sockaddr_un()
+        let length = MemoryLayout.size(ofValue: address)
+        address.sun_len = UInt8(length)
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8) + [0]
+        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+            throw CodexIssue.unavailable
+        }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(length))
+            }
+        }
+        guard result == 0 else { throw CodexIssue.unavailable }
+    }
+}
+
+final class CodexSocket {
+    private let file: FileHandle
+    private let deadline = ContinuousClock.now + .seconds(4)
+
+    init(_ file: FileHandle) throws {
+        self.file = file
+        try upgrade()
+    }
+
+    func write(_ bytes: Data) throws {
+        guard ContinuousClock.now < deadline else { throw CodexIssue.unavailable }
+        try file.write(contentsOf: bytes)
+    }
+
+    func read(_ count: Int) throws -> Data {
+        var bytes = Data()
+        while bytes.count < count {
+            guard ContinuousClock.now < deadline,
+                let part = try file.read(upToCount: count - bytes.count), !part.isEmpty
+            else { throw CodexIssue.unavailable }
+            bytes.append(part)
+        }
+        return bytes
+    }
+}

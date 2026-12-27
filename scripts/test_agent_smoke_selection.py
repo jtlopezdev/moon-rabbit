@@ -84,6 +84,7 @@ class AgentSmokeSelectionTests(unittest.TestCase):
             "scripts/mock-codex-responses.py",
             "scripts/fixtures/codex-project.zsh",
             "scripts/test_codex_project.py",
+            "scripts/shared_evidence.py",
             "Tests/RealClaudeAttentionTests.swift",
             "scripts/mock-claude-responses.py",
             "Tests/RealOpenCodeAttentionTests.swift",

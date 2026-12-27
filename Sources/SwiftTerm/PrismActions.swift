@@ -59,17 +59,29 @@ extension PrismSession {
     }
 
     @discardableResult
-    private func send(input: PrismInput, bracketed: Bool? = nil) -> Bool {
+    func send(input: PrismInput, bracketed: Bool? = nil, idleOnly: Bool = false) -> Bool {
         guard isRunning, process.shellPid > 0 else { return false }
-        guard admit(input, bracketed: bracketed) else {
+        guard admit(input, bracketed: bracketed, idleOnly: idleOnly) else {
             NSSound.beep()
             return false
         }
-        writer.drain()
+        terminal.liveFind?.cancel()
         targets.invalidate()
+        drainInput(key: input)
         attention.acknowledge()
         if isScrolledBack && !isClosed { render() }
         return true
+    }
+
+    // A file drop can preserve the target for another promised file. A wheel
+    // report (no key) can bypass send. Both change the recipient's input.
+    // Local scrolling and automatic terminal replies do neither.
+    func drainInput(key: PrismInput?) {
+        inputRevision &+= 1
+        writer.drain()
+        guard let observer = afterDraft else { return }
+        afterDraft = nil
+        if case .bytes([13])? = key { observer(true) } else { observer(false) }
     }
 
     @discardableResult
@@ -114,12 +126,7 @@ extension PrismSession {
 
     func connectView() {
         terminal.fileSession = self
-        terminal.findDocument = { [weak self] in
-            guard let self, !isClosed else { return nil }
-            return PrismFindDocument(
-                rows: machine.textRows(), first: machine.historyCount - machine.scrolledBack,
-                height: machine.rows)
-        }
+        terminal.findSource = { [weak self] in self?.findSource() }
         terminal.canCopy = { [weak self] in self?.isClosed == false }
         terminal.onResize = { [weak self] in self?.resize(columns: $0, rows: $1) }
         terminal.onScroll = { [weak self] in self?.scroll(by: $0) }
@@ -128,6 +135,7 @@ extension PrismSession {
     }
 
     func disconnectView() {
+        terminal.liveFind?.cancel()
         terminal.cancelSelectionDrag()
         clipboard.deactivate()
         links.deactivate()

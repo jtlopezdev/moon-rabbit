@@ -3,6 +3,7 @@
 
 """Split Xcode's discovered tests across fresh AppKit test hosts."""
 
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -13,10 +14,11 @@ TESTS_PER_HOST = 48
 
 
 def fixture_slots(identifier):
-    # Xcode enumerates a parameterized method once. Multi-argument window tests
-    # currently run up to ten cases, each of which can create windows and sheets.
-    if "/TerminalWindowTests/" not in identifier or ":" not in identifier:
+    if "/TerminalWindowTests/" not in identifier:
         return 1
+    # Window and sheet animations can outlive even a single test. Reserve
+    # at least two slots per window method to keep PTY writes serviceable.
+    # Xcode enumerates multi-argument matrices of up to ten cases only once.
     return 10 if identifier.count(":") > 1 else 2
 
 
@@ -25,7 +27,10 @@ def discovered_tests(enumeration):
     if enumeration["errors"] or len(values) != 1:
         raise ValueError("Expected one successful test enumeration.")
 
-    identifiers = [test["identifier"] for test in values[0]["enabledTests"]]
+    return checked_tests([test["identifier"] for test in values[0]["enabledTests"]])
+
+
+def checked_tests(identifiers):
     if not identifiers or any(
         not isinstance(identifier, str) or not identifier or "\n" in identifier
         for identifier in identifiers
@@ -38,6 +43,10 @@ def discovered_tests(enumeration):
 
 def partition_tests(enumeration):
     return host_batches(discovered_tests(enumeration))
+
+
+def selected_tests(text):
+    return host_batches(checked_tests(text.splitlines()))
 
 
 def host_batches(identifiers):
@@ -54,9 +63,15 @@ def host_batches(identifiers):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selection", action="store_true", help="Read a list of optimized test identifiers")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("destination", type=Path)
+    arguments = parser.parse_args()
     try:
-        batches = partition_tests(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
-        destination = Path(sys.argv[2])
+        text = arguments.source.read_text(encoding="utf-8")
+        batches = selected_tests(text) if arguments.selection else partition_tests(json.loads(text))
+        destination = arguments.destination
         destination.mkdir()
         for index, batch in enumerate(batches, start=1):
             (destination / f"Tests-{index:03}").write_text(

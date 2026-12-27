@@ -28,14 +28,43 @@ extension PrismTerminalView {
         selectionDrag = selectionDrag.invalidated(if: true)
     }
 
+    override func resignFirstResponder() -> Bool {
+        liveFind?.cancel()
+        cancelSelectionDrag()
+        selectedReferenceWatch = nil
+        linkPress = nil
+        composition.cancel()
+        return super.resignFirstResponder()
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if window !== newWindow { cancelSelectionDrag() }
+        if window !== newWindow {
+            liveFind?.cancel()
+            cancelSelectionDrag()
+            selectedReferenceWatch = nil
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func cancelOperation(_ sender: Any?) {
         guard selectionDrag != .idle else { return super.cancelOperation(sender) }
         cancelSelectionDrag()
+    }
+
+    override func setSelectedRanges(
+        _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
+    ) {
+        // TextKit can replace the selection during presentation. Only an
+        // independent change retires Find and any held reference to that span.
+        if !restoringSelection && displayedRevision != nil {
+            liveFind?.cancel()
+            if let watch = selectedReferenceWatch,
+                ranges.count != 1 || ranges.first?.rangeValue != watch.range
+            {
+                selectedReferenceWatch = nil
+            }
+        }
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
     }
 
     // A second drag can put a range back in TextKit before mouse-up. Keep
@@ -78,14 +107,74 @@ extension PrismTerminalView {
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
 
+    private var serviceSelection: NSAttributedString? {
+        guard canExportSelection, let text = selectedPassage, text.length > 0 else { return nil }
+        return text
+    }
+
     override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType])
         -> Bool
     {
-        canExportSelection && super.writeSelection(to: board, types: types)
+        guard let text = serviceSelection else { return false }
+        let formats = types.compactMap { PrismServiceText(text, type: $0) }
+        // Do not replace the board or advertise RTF until the exact
+        // representations the caller requested are available.
+        guard !formats.isEmpty else { return false }
+        board.declareTypes(formats.map(\.type), owner: nil)
+        return formats.allSatisfy { $0.write(board) }
     }
 
     override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool
     {
-        canExportSelection && super.writeSelection(to: board, type: type)
+        guard let text = serviceSelection else { return false }
+        return PrismServiceText(text, type: type)?.write(board) == true
+    }
+}
+
+/// NSTextView still advertises legacy names to Services. Freeze a
+/// representation of the same passage before declaring the available types.
+@MainActor
+private struct PrismServiceText {
+    let type: NSPasteboard.PasteboardType
+    let write: (NSPasteboard) -> Bool
+
+    init?(_ text: NSAttributedString, type: NSPasteboard.PasteboardType) {
+        self.type = type
+        switch type {
+        case .string, NSPasteboard.PasteboardType("NSStringPboardType"):
+            let value = text.string
+            write = { $0.setString(value, forType: type) }
+        case .rtf, NSPasteboard.PasteboardType("NeXT Rich Text Format v1.0 pasteboard type"):
+            guard let data = text.terminalRTF else { return nil }
+            write = { $0.setData(data, forType: type) }
+        default: return nil
+        }
+    }
+}
+
+extension PrismTerminalView {
+    // Read only the chosen spans. The break offsets belong to the same
+    // paint as the selected coordinates. Hard returns stay literal.
+    func passage(in range: NSRange) -> NSAttributedString? {
+        guard let storage = textStorage, range.location >= 0, range.length > 0,
+            range.location <= storage.length - range.length
+        else { return nil }
+        let breaks = rowBreaks.enumerated().compactMap { row, offset in
+            NSLocationInRange(offset, range) && joins.indices.contains(row + 1) && joins[row + 1]
+                ? offset : nil
+        }
+        return storage.terminalSpan(range, removing: breaks)
+    }
+
+    var selectedPassage: NSAttributedString? {
+        let parts = selectedRanges.compactMap { passage(in: $0.rangeValue) }
+        guard let first = parts.first else { return nil }
+        guard parts.count > 1 else { return first }
+        let combined = NSMutableAttributedString(attributedString: first)
+        for part in parts.dropFirst() {
+            combined.append(NSAttributedString(string: "\n"))
+            combined.append(part)
+        }
+        return combined
     }
 }

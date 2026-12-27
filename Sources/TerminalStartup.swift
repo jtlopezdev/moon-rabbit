@@ -3,19 +3,42 @@
 
 import AppKit
 
+@main
+@MainActor
+enum MoonRabbit {
+    static func main() {
+        let application = NSApplication.shared
+        NSWindow.allowsAutomaticWindowTabbing = false
+        if ProcessInfo.processInfo.environment["MOON_RABBIT_TEST_HOST"] == "1" {
+            application.run()
+            return
+        }
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            if TerminalPanePickerAuditFixture.runIfRequested(in: application) { return }
+        #endif
+        run(application, with: startupDelegate(), eventLoop: application.run)
+    }
+
+    static func run(
+        _ application: NSApplication, with delegate: TerminalApplicationDelegate,
+        eventLoop: () -> Void
+    ) {
+        let notificationCenter = TerminalNotificationCenter()
+        delegate.installNotifications(using: notificationCenter)
+        delegate.installSecureKeyboard(using: TerminalSecureKeyboard.applySystem)
+        notificationCenter.registerForSystemResponses()
+        application.delegate = delegate
+        withExtendedLifetime(delegate, eventLoop)
+    }
+}
+
 extension MoonRabbit {
-    #if MOON_RABBIT_EXPERIMENTAL
-        static let displayName = "Experimental Moon Rabbit"
-    #else
-        static let displayName = "Moon Rabbit"
-    #endif
+    static let displayName = "Moon Rabbit"
 
     static func startupDelegate(
         defaults: UserDefaults = .standard, legacyDomain: String = "local.moonrabbit.app"
     ) -> TerminalApplicationDelegate {
-        #if !MOON_RABBIT_EXPERIMENTAL
-            TerminalThemePreference.migrateLegacySelection(in: defaults, from: legacyDomain)
-        #endif
+        TerminalThemePreference.migrateLegacySelection(in: defaults, from: legacyDomain)
         let activity = startupCopyActivity(in: defaults)
         let delegate = TerminalApplicationDelegate(
             launchPlan: startupLaunchPlan(), defaults: defaults
@@ -23,30 +46,40 @@ extension MoonRabbit {
             startupSession($0, copyActivity: activity)
         }
         delegate.copyActivity = activity
-        #if !MOON_RABBIT_EXPERIMENTAL
-            delegate.updater = TerminalUpdater(
-                feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            delegate.codexInstallation = auditCodex
         #endif
+        delegate.updater = TerminalUpdater(
+            feedURL: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)
         return delegate
     }
 
-    private static func startupCopyActivity(in defaults: UserDefaults) -> TerminalCopyActivity? {
-        #if MOON_RABBIT_EXPERIMENTAL
-            return TerminalCopyActivity(defaults: defaults)
-        #elseif MOON_RABBIT_ACCESSIBILITY_TESTS
-            guard
-                let suite = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"],
-                let id = UUID(uuidString: suite),
-                let isolated = UserDefaults(suiteName: id.uuidString)
-            else { return nil }
+    private static func startupCopyActivity(in defaults: UserDefaults) -> TerminalCopyActivity {
+        #if MOON_RABBIT_ACCESSIBILITY_TESTS
+            let suite = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"]
+            let id = suite.flatMap(UUID.init(uuidString:)) ?? UUID()
+            let isolated = UserDefaults(suiteName: id.uuidString) ?? defaults
             return TerminalCopyActivity(defaults: isolated, pasteboard: auditClipboard ?? .general)
         #else
-            return nil
+            return TerminalCopyActivity(defaults: defaults)
         #endif
     }
 }
 
 #if MOON_RABBIT_ACCESSIBILITY_TESTS
+    private var auditFolder: String? {
+        ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_CODEX_FOLDER"]
+    }
+
+    /// Accessibility fixtures may only pair with their disposable test peer.
+    private func auditCodex() -> CodexInstallation? {
+        guard let folder = auditFolder else { return nil }
+        return CodexInstallation(
+            executable: URL(fileURLWithPath: "/usr/bin/python3"),
+            arguments: ["-B", "-I", folder + "/peer.py"],
+            environment: ["HOME": folder, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"])
+    }
+
     @MainActor
     var auditClipboard: NSPasteboard? {
         ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_CLIPBOARD"].map {
@@ -62,7 +95,7 @@ func startupLaunchPlan() -> ShellLaunchPlan {
             ?? accessibilityShellScript
         return ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
-            directory: FileManager.default.temporaryDirectory.path)
+            directory: auditFolder ?? FileManager.default.temporaryDirectory.path)
     #else
         return LoginAccount.launchPlan()
     #endif

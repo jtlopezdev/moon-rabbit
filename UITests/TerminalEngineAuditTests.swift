@@ -36,6 +36,7 @@ extension TerminalAccessibilityAuditTests {
     func testEngineActivitySnapshotAndRecordingControls() throws {
         let (app, board) = try launchEngineFixture()
         let before = board.changeCount
+        try resumeAfterUnrecordedAction(in: app)
         app.typeKey("k", modifierFlags: [.command, .shift])
         try closeReader(in: app)
         let sheet = try openEngineActivity(in: app, paused: false)
@@ -81,11 +82,11 @@ extension TerminalAccessibilityAuditTests {
     }
 
     @MainActor
-    private func launchEngineFixture() throws -> (XCUIApplication, NSPasteboard) {
+    func launchEngineFixture() throws -> (XCUIApplication, NSPasteboard) {
         let board = NSPasteboard.withUniqueName()
         addTeardownBlock { @MainActor in board.releaseGlobally() }
         XCTAssertTrue(board.setString("sentinel", forType: .string))
-        let app = try launchFixture(.copyActivity, clipboardName: board.name.rawValue)
+        let app = try launchFixture(clipboardName: board.name.rawValue)
         expectTerminalOutput("review target 314159", in: app)
         return (app, board)
     }
@@ -136,6 +137,18 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.textViews["Engine activity snapshot"].exists)
         try auditSheet(sheet, in: app)
         return sheet
+    }
+
+    @MainActor
+    private func resumeAfterUnrecordedAction(in app: XCUIApplication) throws {
+        app.typeKey("k", modifierFlags: [.command, .shift])
+        try closeReader(in: app)
+        let sheet = try openEngineActivity(in: app, paused: true)
+        let value = sheet.textViews["Engine activity snapshot"].value as? String
+        XCTAssertEqual(value, "No recorded events.")
+        XCTAssertFalse(sheet.buttons["Copy Events"].isEnabled)
+        sheet.buttons["Resume Recording"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

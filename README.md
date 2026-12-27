@@ -54,7 +54,7 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 [Moon Prism](Packages/MoonPrism/) is the terminal engine in every build. It interprets the session, maintains the screen and scrollback, and reflows text on resize. AppKit displays the cells and handles input. The pinned [SwiftTerm fork](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) still starts the local shell and supplies the PTY.
 
-The engine builds and tests independently on macOS and Linux. See [live sessions and compatibility](docs/development.md#live-moon-prism-sessions) for the supported behavior. [Experimental Moon Rabbit](docs/development.md#experimental-moon-rabbit) adds searchable retained readings and optional activity tracking. The regular app has no recorder.
+The engine builds and tests independently on macOS and Linux. See [live sessions and compatibility](docs/development.md#live-moon-prism-sessions) for the supported behavior.
 
 Install Git and the full version of Xcode, then run the following commands.
 
@@ -65,9 +65,15 @@ make tools
 open MoonRabbit.xcodeproj
 ```
 
-Select the **MoonRabbit** scheme and press **⌘R**.
+Select the **MoonRabbit** scheme and press **⌘R**. To build the Release app from the command line, run `make build`. It prints the path to [Moon Rabbit.app](docs/development.md#run-moon-rabbit).
 
-To try the separate developer build, run `make experimental` and open the **Experimental Moon Rabbit.app** it prints. [Using the two apps together](docs/development.md#experimental-moon-rabbit)
+### Ask about terminal output
+
+Select a few lines and click **Ask** (⇧⌘A). Add a question if useful. Open **Exact prompt** to see what will leave. **Copy for Agent** works with any app. In a split, **Choose Pane** lets you select a running CLI. **Review Draft** checks the destination. **Insert Draft** queues a paste without Return. **Last paste** reopens exactly what was queued. Check the CLI before submitting it yourself.
+
+When a reply cites a saved line, select the reference and click **Show line 2** or ⌘-click the reference. You can check the original lines even after a rerun. **Escape** returns to the invoking pane. To check a command Codex ran, use [Window → Pair with Codex…](docs/shared-context.md#check-a-command-result) in an unsplit tab.
+
+[Walkthrough](docs/development.md#share-a-selection-with-an-agent) · [Design decisions](docs/shared-context.md)
 
 ## Development checks
 

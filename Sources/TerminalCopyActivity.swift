@@ -81,7 +81,8 @@ extension TerminalApplicationDelegate {
     var copyActivityWindow: NSWindow? {
         guard isRunning, pendingClosePrompt == nil, let copyActivity,
             !copyActivity.isPresenting, !copyActivity.panel.isPresenting,
-            let window = focusedReader ?? activeController?.window, window.canPresentSheet
+            let window = focusedReader?.hostWindow ?? activeController?.window,
+            window.canPresentSheet
         else { return nil }
         return window
     }

@@ -4,12 +4,21 @@
 import AppKit
 
 extension TerminalWindowController {
+    func applyTheme(_ theme: TerminalTheme) {
+        guard !activePane.session.isClosed, let window = terminalWindow, window.theme != theme
+        else { return }
+        window.applyTheme(theme)
+        for pane in terminalPanes { pane.session.applyTheme(theme) }
+        updateBackground(for: activePane)
+    }
+
     func receive(_ event: TerminalSessionEvent, from pane: TerminalPane) {
         pane.receive(event) { update in
             // Apply the badge before notifying the picker so a nested update wins.
             updateTabBadge(using: update)
             return attentionPresentation(for: pane)
         }
+        draftPairing?.checkExit(of: pane)
         switch event {
         case .bell:
             receiveBell(from: pane)
@@ -70,9 +79,15 @@ extension TerminalWindowController {
         acknowledgeViewedPane()
     }
 
-    func windowDidResignKey(_: Notification) { onKeyboardFocusChanged?(terminalWindow) }
+    func windowDidResignKey(_: Notification) {
+        terminalWindow?.sharingSidebar?.panel?.interruptReview()
+        onKeyboardFocusChanged?(terminalWindow)
+    }
 
-    func windowWillBeginSheet(_: Notification) { onKeyboardFocusChanged?(terminalWindow) }
+    func windowWillBeginSheet(_: Notification) {
+        terminalWindow?.sharingSidebar?.panel?.interruptReview()
+        onKeyboardFocusChanged?(terminalWindow)
+    }
 
     func windowDidEndSheet(_: Notification) { onKeyboardFocusChanged?(nil) }
 

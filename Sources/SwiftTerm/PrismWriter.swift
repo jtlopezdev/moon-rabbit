@@ -10,7 +10,7 @@ import class SwiftTerm.LocalProcess
 /// A synchronous transport completion may enqueue again. Neither the session nor
 /// the writer holds a lock during submission, completion notification or a beep.
 final class PrismWriter: Sendable {
-    static let byteLimit = 1_048_576
+    static let byteLimit = TerminalPastePolicy.inputByteLimit
     typealias Submit = @Sendable ([UInt8], @escaping @Sendable (Bool) -> Void) -> Void
 
     private final class Submission: Sendable {
@@ -23,6 +23,7 @@ final class PrismWriter: Sendable {
         var active: Submission?
         var draining = false
         var closed = false
+        var isIdle: Bool { active == nil && pending.isEmpty && !draining }
 
         mutating func take() -> (Submission, [UInt8])? {
             guard active == nil, !pending.isEmpty else {
@@ -47,6 +48,8 @@ final class PrismWriter: Sendable {
     private let submit: Submit
     private let state = Mutex(State())
 
+    var isIdle: Bool { state.withLock { !$0.closed && $0.isIdle } }
+
     convenience init(process: LocalProcess, failed: @escaping @MainActor @Sendable () -> Void) {
         let send = process.makeSessionWriter()
         self.init(
@@ -67,8 +70,10 @@ final class PrismWriter: Sendable {
     }
 
     /// Reserve in the same turn as the decoder transition. Call drain after unlocking.
-    func admit(_ bytes: [UInt8]) -> Bool {
+    func admit(_ bytes: [UInt8], idleOnly: Bool = false) -> Bool {
         state.withLock { value in
+            // A share's foreground job could change while an earlier write stalls.
+            guard !idleOnly || value.isIdle else { return false }
             let available = limit - (value.active?.count ?? 0) - value.pending.count
             guard !value.closed, !bytes.isEmpty, bytes.count <= available else { return false }
             value.pending.append(contentsOf: bytes)

@@ -21,7 +21,7 @@ extension TerminalWindowTests {
         }
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
-        reader.window.searchField.stringValue = "first"
+        reader.window.reading.searchField.stringValue = "first"
         reader.find(.next)
         let selected = reader.selection
         try #require(selected == NSRange(location: prefix.utf16.count, length: 5))
@@ -30,20 +30,20 @@ extension TerminalWindowTests {
         try wrap.exactlyOne().press(requiringCenterHit: true)
         #expect(try wrap.read().checkState == .off)
         #expect(reader.selection == selected)
-        #expect(reader.window.searchField.stringValue == "first")
-        #expect(reader.window.firstResponder === reader.window.textView)
-        #expect(sibling.window.textView.enclosingScrollView?.hasHorizontalScroller == false)
+        #expect(reader.window.reading.searchField.stringValue == "first")
+        #expect(reader.window.firstResponder === reader.window.reading.textView)
+        #expect(sibling.window.reading.textView.enclosingScrollView?.hasHorizontalScroller == false)
         try checkColumnSearch(reader, text: text, host: host)
     }
 
     private func checkColumnSearch(_ reader: KeptTextFixture, text: String, host: AppKitHost) throws
     {
-        let view = reader.window.textView
+        let view = reader.window.reading.textView
         let scroll = try #require(view.enclosingScrollView)
         #expect(scroll.documentVisibleRect.minX > 0)
         view.scroll(.zero)
         try #require(scroll.documentVisibleRect.minX == 0)
-        reader.window.searchField.stringValue = "second"
+        reader.window.reading.searchField.stringValue = "second"
         reader.find(.next)
         let selected = NSRange(location: text.utf16.count - 6, length: 6)
         #expect(reader.selection == selected)
@@ -74,14 +74,14 @@ extension TerminalWindowTests {
         let wrap = host.byRole(.checkBox, name: "Wrap lines")
         #expect(window.performKeyEquivalent(with: event))
         #expect(try wrap.read().checkState == .off)
-        #expect(window.firstResponder === window.textView)
+        #expect(window.firstResponder === window.reading.textView)
         reader.find(.showFindPanel)
-        let editor = try #require(window.searchField.currentEditor())
+        let editor = try #require(window.reading.searchField.currentEditor())
         try host.typePrintableASCII("column")
         #expect(window.performKeyEquivalent(with: event))
         #expect(try wrap.read().checkState == .on)
         #expect(window.firstResponder === editor)
-        #expect(window.searchField.stringValue == "column")
+        #expect(window.reading.searchField.stringValue == "column")
     }
 
     @Test(arguments: [false, true])
@@ -94,7 +94,7 @@ extension TerminalWindowTests {
         defer { host.close() }
         window.setContentSize(window.contentMinSize)
         window.contentView?.layoutSubtreeIfNeeded()
-        let view = window.textView
+        let view = window.reading.textView
         let width = row.utf16.count
         if hasDistantSelection { view.setSelectedRange(NSRange(location: 5, length: 3)) }
         let selection = view.selectedRange()
@@ -121,10 +121,10 @@ extension TerminalWindowTests {
         let window = reader.window
         let host = try AppKitHost(window: window)
         defer { host.close() }
-        let view = window.textView
+        let view = window.reading.textView
         window.setContentSize(window.contentMinSize)
         #expect(window.contentLayoutRect.width == 340)
-        window.searchField.stringValue = "missing"
+        window.reading.searchField.stringValue = "missing"
         reader.find(.next)
         let tail = NSRange(location: text.utf16.count - 4, length: 4)
         try #require(try sameRow(view, tail) == false)

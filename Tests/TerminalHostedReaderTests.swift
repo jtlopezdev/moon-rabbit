@@ -9,6 +9,68 @@ import Testing
 
 extension TerminalHostedAccessibilityTests {
     @Test
+    func hostedSharedSelectionAtMinimumSize() throws {
+        let excerpt = SharedExcerpt(id: "MR12345678", text: "first\nsecond")
+        let reader = KeptTextFixture(sharing: excerpt.text)
+        defer { reader.close() }
+        let board = reader.board
+        try #require(board.setString("sentinel", forType: .string))
+        let before = board.changeCount
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
+        try host.resize(to: reader.window.contentMinSize)
+        try enterSharedQuestion(in: host)
+        #expect(board.changeCount == before)
+        try host.button("Copy for Agent").press(requiringCenterHit: true)
+        #expect(board.string(forType: .string) == excerpt.prompt(question: "Why?"))
+        _ = try host.staticText("Prompt copied")
+        try host.button("Show in Terminal").press(requiringCenterHit: true)
+        let unavailable = "Original unavailable. Showing saved text."
+        #expect(try host.staticText(unavailable).textLayout.fitsWithoutClipping)
+        #expect(try host.textArea("Shared selection").atLookup.value == excerpt.text)
+        try reader.recorder.expectMessages(["Prompt copied", unavailable], in: host)
+    }
+
+    private func enterSharedQuestion(in host: AppKitHost) throws {
+        let document = try host.textArea("Shared selection")
+        try #require(try document.isFocused)
+        let field = host.byRole(.textField, name: "Question for agent")
+        let hint = try host.staticText("This draft uses your question and selected output.")
+        #expect(try hint.textLayout.fitsWithoutClipping)
+        #expect(try !hint.overlaps(field.exactlyOne()))
+        #expect(try !hint.overlaps(host.button("Show in Terminal")))
+        #expect(try !hint.overlaps(host.button("Copy for Agent")))
+        try field.exactlyOne().focus(requiringCenterHit: true)
+        try host.typePrintableASCII("Why!")
+        try host.pressKey(.delete)
+        try host.typePrintableASCII("?")
+        #expect(try field.read().value == "Why?")
+        try host.pressKey(.escape)
+        #expect(try document.isFocused)
+        #expect(try field.read().value == "Why?")
+    }
+
+    @Test
+    func hostedSharedSelectionReportsCopyFailure() throws {
+        let excerpt = SharedExcerpt(id: "MR12345678", text: "first")
+        let reader = KeptTextFixture(sharing: excerpt.text, rejectCopy: true)
+        defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
+        try host.resize(to: reader.window.contentMinSize)
+        try host.button("Copy for Agent").press(requiringCenterHit: true)
+        let failure = "Copy failed. Check the clipboard."
+        #expect(try host.staticText(failure).textLayout.fitsWithoutClipping)
+        try host.button("Copy Reference").press(requiringCenterHit: true)
+        #expect(try host.staticText(failure).textLayout.fitsWithoutClipping)
+        try host.byRole(.textField, name: "Question for agent").exactlyOne().focus()
+        try host.typePrintableASCII("why")
+        #expect(reader.window.reading.status.isHidden)
+        #expect(reader.window.reading.status.stringValue.isEmpty)
+        try reader.recorder.expectMessages([failure], in: host)
+    }
+
+    @Test
     func hostedKeptSelectionWrap() throws {
         let reader = KeptTextFixture("314159", visible: false, title: "Kept Selection")
         defer { reader.close() }
@@ -48,7 +110,7 @@ extension TerminalHostedAccessibilityTests {
         try #require(try text.isFocused)
         #expect(try text.textSelection.text == "314159")
         #expect(reader.board.changeCount == before)
-        reader.window.textView.copy(nil)
+        reader.window.reading.textView.copy(nil)
         #expect(reader.board.string(forType: .string) == "314159")
         reader.find(.showFindPanel)
         try host.typePrintableASCII("absent")

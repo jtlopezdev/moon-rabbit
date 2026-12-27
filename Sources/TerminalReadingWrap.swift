@@ -3,15 +3,19 @@
 
 import AppKit
 
-extension TerminalReadingWindow {
+extension TerminalReading {
     func makeReadingOptions() -> NSStackView {
-        let wrap = NSButton(
+        NSStackView(views: [status, NSView(), makeWrapButton()])
+    }
+
+    func makeWrapButton() -> NSButton {
+        let wrap = SharingButton(
             checkboxWithTitle: "Wrap lines", target: self, action: #selector(wrapLines))
         wrap.keyEquivalent = "l"
         wrap.keyEquivalentModifierMask = [.command, .option]
         wrap.toolTip = "Wrap lines (⌥⌘L)"
         wrap.state = .on
-        return NSStackView(views: [status, NSView(), wrap])
+        return wrap
     }
 
     @objc private func wrapLines(_ sender: NSButton) {
@@ -36,10 +40,10 @@ extension TerminalReadingWindow {
 
     private func readingAnchor() -> NSRange {
         // A retained selection can be many pages away from the current reading position.
-        if hasTextSelection {
+        if hasTextSelection, let hostWindow {
             let range = textView.selectedRange()
             let bounds = textView.firstRect(forCharacterRange: range, actualRange: nil)
-            let match = textView.convert(convertFromScreen(bounds), from: nil)
+            let match = textView.convert(hostWindow.convertFromScreen(bounds), from: nil)
             if match.intersects(textView.visibleRect) { return range }
         }
         // A point inside the top inset can resolve to the end of the document.
@@ -57,8 +61,41 @@ extension TerminalReadingWindow {
         // Realign it to avoid walking up the document on successive toggles.
         guard anchor.length == 0, anchor.location > 0 else { return }
         let caret = textView.firstRect(forCharacterRange: anchor, actualRange: nil)
-        guard caret.height > 0 else { return }
-        let line = textView.convert(convertFromScreen(caret), from: nil)
+        guard caret.height > 0, let hostWindow else { return }
+        let line = textView.convert(hostWindow.convertFromScreen(caret), from: nil)
         textView.scroll(NSPoint(x: textView.visibleRect.minX, y: line.minY))
+    }
+}
+
+// Measure just the two ends of each candidate in the frozen reading.
+// Reuse laid-out fragments, leaving long passages at their cited start.
+extension KeptTextView {
+    func completeVisibleContext(_ passages: [NSRange]) {
+        guard !passages.isEmpty, let manager = textLayoutManager else { return }
+        manager.textViewportLayoutController.layoutViewport()
+        guard let visible = enclosingScrollView?.documentVisibleRect else { return }
+        for range in passages {
+            guard let span = passageBounds(range, in: manager), span.height <= visible.height
+            else { continue }
+            if span.minY < visible.minY || span.maxY > visible.maxY {
+                scroll(NSPoint(x: visible.minX, y: span.midY - visible.height / 2))
+            }
+            return
+        }
+    }
+
+    private func passageBounds(_ range: NSRange, in manager: NSTextLayoutManager) -> CGRect? {
+        let start = manager.documentRange.location
+        func fragment(at position: Int) -> CGRect? {
+            guard let location = manager.location(start, offsetBy: position),
+                let fragment = manager.textLayoutFragment(for: location),
+                fragment.state == .layoutAvailable
+            else { return nil }
+            return fragment.layoutFragmentFrame
+        }
+        guard let first = fragment(at: range.location),
+            let last = fragment(at: NSMaxRange(range) - 1)
+        else { return nil }
+        return first.union(last).offsetBy(dx: 0, dy: textContainerOrigin.y)
     }
 }

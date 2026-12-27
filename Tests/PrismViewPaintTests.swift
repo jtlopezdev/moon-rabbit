@@ -125,6 +125,24 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func onlyTheSoftWrapDisappearsBesideALiteralSeparator() {
+        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 340, height: 160))
+        let first = [PrismViewCell(text: "A"), PrismViewCell(text: "\u{2028}")]
+        let second = [PrismViewCell(text: "\u{2029}", underline: true), PrismViewCell(text: "B")]
+        view.show([first, second], cursor: nil, joins: [false, true])
+        #expect(view.string == "A�\n�B")
+        let span = NSRange(location: 1, length: 2)
+        view.setAccessibilitySelectedTextRange(span)
+        #expect(view.selectedRange() == NSRange(location: 1, length: 3))
+        #expect(view.accessibilitySelectedText() == "\u{2028}\u{2029}")
+        let styled = view.accessibilityAttributedString(for: span)
+        #expect(styled?.string == "\u{2028}\u{2029}")
+        #expect(styled?.attribute(.underlineStyle, at: 1, effectiveRange: nil) as? Int == 1)
+        #expect(styled?.attribute(.terminalSeparator, at: 1, effectiveRange: nil) == nil)
+        #expect(view.accessibilityRange(forLine: 0) == NSRange(location: 0, length: 4))
+    }
+
+    @Test
     func livePrismKeepsUnicodeSeparatorsInsidePhysicalCells() {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 340, height: 160))
         let row = [
@@ -133,6 +151,18 @@ extension TerminalWindowTests {
         ]
         view.show([row], cursor: nil)
         #expect(view.string == "A��B")
+        view.setSelectedRange(NSRange(location: 1, length: 2))
+        #expect(view.selectedPlainText == "\u{2028}\u{2029}")
+        var replaced = row
+        replaced[1] = PrismViewCell(text: "\u{2029}")
+        view.show([replaced], cursor: nil)
+        #expect(view.string == "A��B")
+        #expect(view.selectedPlainText == nil)
+        view.setSelectedRange(NSRange(location: 1, length: 1))
+        replaced[1] = PrismViewCell(text: "�")
+        view.show([replaced], cursor: nil)
+        #expect(view.selectedPlainText == nil)
+        #expect(view.accessibilityValue() == "A�\u{2029}B")
     }
 
     private func prismPixels(in view: NSView) throws -> NSBitmapImageRep {

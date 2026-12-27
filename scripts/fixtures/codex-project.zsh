@@ -14,6 +14,11 @@ export PATH="$HOME/bin:/usr/bin:/bin"
 # Put a line outside the viewport before the TUI enters its alternate buffer.
 print project-scrollback
 repeat 80 print
+# Only the middle two lines belong in the shared selection.
+print private-sentinel
+print 'cache miss'
+print 'retry later'
+print private-sentinel
 PROMPT='shell[%?]> '
 
 # Capture the actual sibling input, including stray control keys. A final z

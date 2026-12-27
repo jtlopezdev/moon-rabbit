@@ -7,7 +7,8 @@ import XCTest
 extension TerminalAccessibilityAuditTests {
     @MainActor
     func testCopyActivityControlsAndKeyboardFocus() throws {
-        let app = try launchFixture(.copyActivity)
+        let app = try launchFixture()
+        try resumeCounting(in: app)
         let sheet = app.sheets.firstMatch
         try openActivity(in: app, paused: false)
         sheet.buttons["Pause Counting"].click()
@@ -33,7 +34,8 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(board.setString("sentinel", forType: .string))
         let before = board.changeCount
         let app = try launchFixture(
-            .copyActivity, script: marginScript, clipboardName: board.name.rawValue)
+            script: marginScript, clipboardName: board.name.rawValue)
+        try resumeCounting(in: app)
         // Wait for the scroller to settle before the child measures the margin.
         app.typeKey(.return, modifierFlags: [])
         expectTerminalOutput("C A", in: app)
@@ -103,6 +105,14 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         try expectReplies(["after space", "after gap"], in: app.textViews.element)
         try audit(app)
+    }
+
+    @MainActor
+    private func resumeCounting(in app: XCUIApplication) throws {
+        let sheet = app.sheets.firstMatch
+        try openActivity(in: app, paused: true)
+        sheet.buttons["Resume Counting"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

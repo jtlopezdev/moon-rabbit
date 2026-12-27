@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// One recorder for the entire experimental app. Sequence numbers describe completion order,
+/// One recorder for the application. Sequence numbers describe completion order,
 /// including when an AppKit action dispatches another action before it returns.
 @MainActor
 final class TerminalRuntimeLog {
@@ -42,7 +42,14 @@ final class TerminalRuntimeLog {
     }
 
     var isPaused: Bool {
-        get { defaults.bool(forKey: Self.pauseKey) }
+        get {
+            // Only an explicit Resume writes a Boolean false. UserDefaults'
+            // bool(forKey:) would also return false for a missing or damaged value.
+            guard let setting = defaults.object(forKey: Self.pauseKey) as? NSNumber,
+                CFGetTypeID(setting) == CFBooleanGetTypeID()
+            else { return true }
+            return setting.boolValue
+        }
         set {
             if newValue { pauses &+= 1 }
             defaults.set(newValue, forKey: Self.pauseKey)

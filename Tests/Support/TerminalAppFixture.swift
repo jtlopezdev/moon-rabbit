@@ -24,12 +24,22 @@ func alertButton(_ title: String, in view: NSView) -> NSButton? {
 }
 
 @MainActor
-func makeAgentSmokeApp(in directory: String) -> AppFixture {
+func makeAgentSmokeApp(
+    in directory: String, pasteboard: NSPasteboard? = nil, writes: AgentSmokeWrites? = nil
+) -> AppFixture {
+    let defaults = AppFixture.isolatedDefaults()
+    let activity = pasteboard.map { TerminalCopyActivity(defaults: defaults, pasteboard: $0) }
     let delegate = TerminalApplicationDelegate(
         launchPlan: ShellLaunchPlan(
             executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
             directory: directory),
-        defaults: AppFixture.isolatedDefaults(), makeSession: startupSession)
+        defaults: defaults
+    ) { frame in
+        let session = startupSession(frame, copyActivity: activity)
+        if let prism = session as? PrismSession { writes?.attach(to: prism) }
+        return session
+    }
+    delegate.copyActivity = activity
     // Native tab selection models the user's view in the isolated test host.
     delegate.terminalAttention = TerminalAttentionEnvironment(
         isApplicationActive: { true },
@@ -137,6 +147,7 @@ struct AppFixture {
     }
 
     func close() {
+        delegate.readers.closeAll()
         for controller in delegate.controllers { controller.window?.close() }
         findPasteboard.releaseGlobally()
         application.mainMenu = previousMenu

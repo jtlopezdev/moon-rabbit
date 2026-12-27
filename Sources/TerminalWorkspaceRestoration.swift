@@ -118,7 +118,7 @@ struct TerminalWorkspaceRestoration {
         return TerminalWorkspaceSnapshot.Group(
             directories: tabs.map { $0.terminalPanes.first?.captureWorkspaceDirectory() },
             selectedTab: selectedTab, customTabTitles: customTabTitles, splits: splits,
-            frame: group.selected.frame)
+            frame: (group.selected as? TerminalWindow)?.workspaceFrame ?? group.selected.frame)
     }
 
     private func savedSplit(in controller: TerminalWindowController) -> TerminalWorkspaceSnapshot

@@ -18,6 +18,7 @@ extension TerminalHostedAccessibilityTests {
         }
         let activity = TerminalCopyActivity(
             defaults: AppFixture.isolatedDefaults(suiteName: suite), pasteboard: board)
+        activity.isPaused = false
         try exerciseCopyDecisions(activity)
     }
 

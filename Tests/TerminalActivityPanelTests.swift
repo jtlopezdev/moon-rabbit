@@ -118,6 +118,7 @@ private struct EngineActivityFixture {
     init() throws {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
         panel = TerminalActivityPanel(log: log, pasteboard: board)
         let fixture = AppFixture(shellFixture("IFS= read -r input"))
         do {

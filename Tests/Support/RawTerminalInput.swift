@@ -36,6 +36,12 @@ extension TerminalWindowTests {
         }
         await drainTerminalCallbacks()
         let recorded = try Data(contentsOf: bytes)
-        #expect(recorded == expected)
+        if recorded != expected {
+            let offset = zip(recorded, expected).prefix { $0 == $1 }.count
+            try #require(
+                recorded == expected,
+                "First difference at byte \(offset) of \(recorded.count). Stop before further input."
+            )
+        }
     }
 }

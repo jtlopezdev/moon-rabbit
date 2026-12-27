@@ -15,6 +15,7 @@ extension TerminalWindowTests {
         let defaults = AppFixture.isolatedDefaults(suiteName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let activity = TerminalCopyActivity(defaults: defaults, pasteboard: board)
+        activity.isPaused = false
         let probe = ShellProbe(makeSession: {
             startupSession($0, copyActivity: activity)
         })

@@ -32,7 +32,10 @@ struct LivePage: Sendable {
     var cells: [[LiveCell]] { viewport(back: 0) }
     var historyCount: Int { retained.count }
     var cursor: Cursor { Cursor(row: row, column: column, pending: pending) }
+}
 
+// Read the displayed rows and retained history without changing the page.
+extension LivePage {
     private func visibleRows(back: Int) -> Range<Int> {
         let start = historyCount - min(historyCount, max(0, back))
         return start..<(start + rows)
@@ -48,6 +51,14 @@ struct LivePage: Sendable {
 
     func viewportJoins(back: Int) -> [Bool] {
         visibleRows(back: back).map { physicalRow(at: $0).joined }
+    }
+
+    func sharesRows(_ rows: Range<Int>, back: Int, with old: Self, previousBack: Int) -> Bool {
+        let first = visibleRows(back: back).lowerBound
+        let previous = old.visibleRows(back: previousBack).lowerBound
+        return rows.allSatisfy { row in
+            physicalRow(at: first + row).sharesLayout(with: old.physicalRow(at: previous + row))
+        }
     }
 
     func viewportClips(back: Int) -> [LiveRowClip] {
@@ -85,7 +96,9 @@ struct LivePage: Sendable {
         if !result.isEmpty { result.append("\n") }
         return result
     }
+}
 
+extension LivePage {
     mutating func move(row: Int, column: Int) {
         self.row = min(max(0, row), rows - 1)
         self.column = min(max(0, column), columns - 1)

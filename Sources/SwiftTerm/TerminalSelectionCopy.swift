@@ -93,10 +93,82 @@ extension PrismSession: TerminalReadingSource {
 
     func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture {
         guard !isClosed else { return .unavailable }
-        let sample =
-            scope == .selection
-            ? Reading.capture(terminal.selectedPlainText, byteLimit: byteLimit)
-            : machine.captureViewport(byteLimit: byteLimit)
-        return sample.terminalCapture
+        if scope == .viewport {
+            return machine.captureViewport(byteLimit: byteLimit).terminalCapture
+        }
+        // Painted substitutions occupy exactly one BMP code unit each.
+        // Check scalar boundaries without expanding the whole source.
+        let text = terminal.string
+        guard
+            terminal.selectedRanges.allSatisfy({ $0.rangeValue.terminalTextRange(in: text) != nil })
+        else { return .partialCharacter }
+        return Reading.capture(terminal.selectedPlainText, byteLimit: byteLimit).terminalCapture
+    }
+}
+
+extension PrismSession: TerminalEvidenceSource {
+    /// Read only the selected span. A painted separator at a soft wrap is
+    /// layout, while a hard line break is part of the client's literal text.
+    func selectedReference() -> String? {
+        let range = terminal.selectedRange()
+        guard !isClosed, terminal.selectedRanges.count == 1, (10...128).contains(range.length),
+            let token = terminal.passage(in: range)?.string
+        else { return nil }
+        return token.utf8.count <= 128 ? token : nil
+    }
+
+    func selectionEvidence() -> TerminalSelectionEvidence? {
+        guard selectionIsActive, let revision = terminal.displayedRevision,
+            isCurrent(revision)
+        else { return nil }
+        let ranges = terminal.selectedRanges
+        return TerminalSelectionEvidence(
+            current: { [weak self] in self?.isCurrent(revision) == true },
+            restore: { [weak terminal] in
+                terminal?.selectedRanges = ranges
+                return terminal?.selectedRanges == ranges
+            })
+    }
+
+    // Every presentation (including scroll and resize) and each incoming
+    // byte slice advance the same counter. A repaint can reproduce identical
+    // text and a newer live document can be waiting for the next draw.
+    private func isCurrent(_ revision: UInt64) -> Bool {
+        !isClosed && terminal.displayedRevision == revision && liveRevision == revision
+    }
+}
+
+extension PrismTerminalView {
+    private var acceptsTerminalPaste: Bool {
+        guard onPaste != nil else { return false }
+        guard let window else { return true }
+        return window.firstResponder === self && window.attachedSheet == nil
+    }
+
+    override func paste(_ sender: Any?) {
+        // A lazy pasteboard owner can run AppKit callbacks during a read.
+        let source = window
+        let board = clipboard
+        guard acceptsTerminalPaste, let deliver = preparePaste() else { return }
+        let count = board.changeCount
+        guard let text = board.string(forType: .string),
+            clipboard === board, board.changeCount == count, window === source, acceptsTerminalPaste
+        else { return }
+        deliver(text)
+    }
+
+    private func preparePaste() -> (@MainActor (String) -> Void)? {
+        guard let fileSession else { return onPaste }
+        return fileSession.preparePaste()
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)) {
+            return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
+        }
+        if item.action == #selector(copy(_:)), selectionDrag == .cancelled || !canCopy() {
+            return false
+        }
+        return super.validateUserInterfaceItem(item)
     }
 }
