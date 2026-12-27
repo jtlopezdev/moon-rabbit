@@ -18,6 +18,14 @@ The initial tests used `bedac75` on `codex/shared-context-evidence`. Use the [sa
 
 At `16189e6` the reader preserves literal file labels and keeps command titles in their previous sentence case. Four background Debug checks passed. Switch all five themes with the cited row selected. Check the text and background colors, visible glyphs, first responder and accessible file name. Find `policy` on line 1, then choose Done. The journal still showed one read, the next `z` went to the original shell and the clipboard was unchanged. The two Codex Find checks and the existing question and review theme test passed in the same run. The [signed-in results](#signed-in-codex-results) below predate this integration.
 
+### Verify the integrated reader on Xcode 26.6
+
+At `a282cb6`, 82 selected methods passed in each local background host, including 25 hosted accessibility methods. [The first hosted workflow](https://github.com/jtlopezdev/moon-rabbit/actions/runs/52111192722) passed all 31 UI audits, 327 optimized methods and 312 policy mutations. Sequoia launched the checked Release artifact. One [Debug attempt](https://github.com/jtlopezdev/moon-rabbit/actions/runs/52111192722/job/161145526005) passed 1,112 methods and 98.89% coverage before timeout. The four CLI methods still needed their separate runs.
+
+Four Debug attempts reached the 20-minute limit at different stages. Tooling and source checks used 113–140 seconds before the Debug build. Release completed in 23 minutes against a 35-minute limit. The [paired CI phases](development.md#quality-in-github-actions) move those checks and the isolated host compilation to Release. Keep the scheme for native test batches. A local direct `.xctestrun` comparison passed the same 47 methods with identical per-file coverage, but Xcode reported ambiguous destinations.
+
+Use the [PR checks](https://github.com/jtlopezdev/moon-rabbit/pull/250/checks) for the result on the revised workflow. Match the four agent methods to the ordinary Debug skips. Check the selected Release methods against the executed tests and verify that Sequoia opens that same artifact.
+
 ### Deterministic trials
 
 [The second client](../Tests/Support/FileEvidenceClient.swift) has an append-only journal and file results. It has no Codex thread, turn, command or exit code. The [native fixture](../Tests/Support/FileEvidencePair.swift) records every byte at a real recipient PTY and keeps a half-typed command in a separate zsh. The journal is scripted.

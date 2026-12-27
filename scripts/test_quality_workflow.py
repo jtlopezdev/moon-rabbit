@@ -64,7 +64,7 @@ class RunnerSelectionTests(unittest.TestCase):
         self.assertIn("fromJSON(needs.accessibility_build.outputs.plan).groups", tests)
         self.assertIn("TEST_PLAN: ${{ needs.accessibility_build.outputs.plan }}", tests)
         self.assertIn('--accessibility-group "$RUNNER_TEMP" "$TEST_GROUP"', tests)
-        self.assertIn('arguments+=(--debug-without-accessibility)', before)
+        self.assertIn('arguments+=(--ci-debug)', before)
         self.assertNotIn("if: github.event_name != 'push'", before)
         self.assertIn("needs: release", after)
 
@@ -124,6 +124,24 @@ class MutationWorkflowTests(unittest.TestCase):
 
 
 class QualityWorkflowTests(unittest.TestCase):
+    def test_split_checks_use_both_ci_phases_and_keep_full_preview(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "scripts/check").write_text('echo "$*"\nexit "$CHECK_STATUS"\n')
+            for step, preview, smoke, expected in (
+                ("Run Debug checks or full preview checks", "false", "false", "--ci-debug"),
+                ("Run Debug checks or full preview checks", "false", "true", "--ci-debug --retain-debug-build"),
+                ("Run source and Release checks", "false", "false", "--ci-release"),
+                ("Run Debug checks or full preview checks", "true", "true", "--retain-debug-build"),
+            ):
+                for code in (0, 1):
+                    with self.subTest(step=step, preview=preview, smoke=smoke, code=code):
+                        result = run_step(step, cwd=root, RUNNER_TEMP=directory, CHECK_STATUS=str(code),
+                                          PREVIEW_REQUESTED=preview, SMOKE_SELECTED=smoke)
+                        self.assertEqual(result.stdout.strip(), expected, result.stderr)
+                        self.assertEqual(result.returncode, code)
+
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
