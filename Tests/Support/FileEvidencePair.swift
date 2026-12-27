@@ -91,6 +91,19 @@ final class FileEvidencePair {
         try #require(split.fixture.board.changeCount == split.changes)
     }
 
+    func verifyNoQuotedResult() async throws {
+        try press("Check")
+        try await waitFor("the reply without a literal quote") {
+            self.panel?.visit?.reader?.textView.string
+                == "No exact quote. Choose a source to read."
+        }
+        let visit = try #require(panel?.visit)
+        try #require(visit.displayed == nil && visit.selectedView == nil)
+        try #require(client.reads == [0])
+        try await verifyInput()
+        try press("Done")
+    }
+
     func inspect(_ action: String, _ name: String, file: String) async throws {
         try press(action)
         try await waitFor("the checked file") { self.panel?.visit?.displayed != nil }

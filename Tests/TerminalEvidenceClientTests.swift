@@ -50,6 +50,26 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func anInputCitationWithoutAQuoteStillOffersShowLine() async throws {
+        try await withFileEvidence { pair in
+            let token = "[\(pair.draft.excerpt.id):1]"
+            let answer = "The cache missed. \(token)"
+            try await pair.submit([], answer: answer)
+            try await pair.verifyNoQuotedResult()
+            let split = pair.split
+            try await split.recipient.presentUpdate("\r\n\(answer)\r\n")
+            let view = split.recipient.terminal
+            try #require(view.string.contains(token))
+            view.setSelectedRange((view.string as NSString).range(of: token))
+            try split.fixture.app.pressSelectionButton("Show line 1", in: split.window)
+            let reader = try #require(pair.draft.reader)
+            #expect(reader.textView.accessibilitySelectedText() == "cache miss")
+            #expect(reader.status.stringValue == "Line 1" && pair.client.reads == [0])
+            try await pair.verifyInput()
+        }
+    }
+
+    @Test
     func reviewedFilesOpenSecondFirstSecondAndRestoreTheUnfinishedCommand() async throws {
         try await withFileEvidence { pair in
             try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
