@@ -32,7 +32,7 @@ To find a pane across windows, press **⌘⇧P**. You can combine search terms. 
 | Use selected text as the search query | ⌘E |
 | Find the next or previous match | ⌘G or ⌘⇧G |
 | Ask about selected output | ⌘⇧A |
-| Switch between the terminal and the draft | ⌘⌥A |
+| Switch between the terminal and the draft or Check | ⌘⌥A |
 | Copy the prompt from a draft | ⌘Return |
 | Reveal the saved lines for a selected reference | ⌘⇧R |
 | Scroll through earlier output | Trackpad, mouse wheel, ⇧Page Up or ⇧Page Down |
@@ -83,9 +83,9 @@ To paste directly into a running command-line agent in a split, follow these ste
 
 **Paste queued** briefly confirms the local paste. **Last paste** shows exactly what Moon Rabbit queued, even if you’ve edited the draft since. The agent can still change the text before submission. If the program can’t accept a bracketed paste, use **Copy for Agent** instead.
 
-To keep editing, choose **Cancel Review** in the expanded draft or **Show Draft** in the compact bar. If **Insert Draft** has focus, press Escape to return to the question.
+To keep editing after clicking **Review Draft**, choose **Cancel Review** in the expanded draft or **Show Draft** in the compact bar. If you started review with Return, press Escape while **Insert Draft** has focus.
 
-**Show Terminal** uncovers the pane without discarding the question. **⌘⌥A** switches between the draft and terminal. Each new selection you ask about gets its own draft. Use the draft menu to switch between them.
+**Show Terminal** uncovers the pane without discarding the question. **Show Draft** brings it back. Each new selection you ask about gets its own draft. Use the draft menu to switch between them.
 
 ### Follow a reference back to the original output
 
@@ -100,15 +100,21 @@ You can also select the reference. A magnifying glass and **Show lines 2–3** r
 
 If the reply is in another app, paste the reference into **Find** (⌘F) in the matching draft and press Return.
 
-Press Escape to return to the terminal. In the split shown above, **Done** returns to the agent and **Edit Draft** opens the draft that the reference came from. Keep the draft open while you need its references. **⌘W** with focus inside the draft closes it and retires its references.
+Once the [saved lines appear](../README.md#check-a-reply-against-the-original-lines), compare them with the claim. A reference can point to the wrong lines. Press Escape to return to the terminal. In a split, **Done** also returns you to the terminal and **Edit Draft** opens the cited draft.
+
+Keep the draft open while you need its references. **⌘W** with focus inside the draft closes it and retires its references.
 
 ### Check a command Codex ran
 
-Choosing an existing pane as a destination gives Moon Rabbit no access to the agent’s conversation. To inspect command results from a new Codex session, start in an unsplit tab with the Codex CLI installed.
+Choosing an existing pane as a destination doesn’t grant access to the agent’s conversation history. To inspect command results from a new Codex session, start in an unsplit tab with the Codex CLI installed.
 
 1. Choose **Window > Pair with Codex…**. Review the folder and permissions, then choose **Open and Pair**. Codex opens in a new pane in read-only mode using your account.
-2. Review and insert a draft as above. Press Return in Codex without editing the paste. Editing it cancels the lookup for that paste.
+2. Review and insert a draft as above. Check the pasted text. For Moon Rabbit to match the reply, Return must be your next input in Codex. If you need to edit the text, do so and use the Codex transcript for that reply.
 3. Once Codex replies, choose **Check** beside **Last paste**. Use the source menu to inspect the command, exit status or your original lines. **Next** follows the quoted lines in reply order.
+
+If Moon Rabbit can’t match the latest paste, **Check** may name an earlier run. For example, **Check Run 1** opens the first run while **Last paste** shows the newest text Moon Rabbit queued. If there’s no earlier match, **Check** stays disabled.
+
+From the terminal, **⌘⌥A** moves to **Check** when it’s available in the compact bar. Press Space to open it. Otherwise the shortcut focuses the draft’s question. From the draft or a command result, **⌘⌥A** returns to the terminal.
 
 Moon Rabbit checks turn IDs at review and submission. **Check** can read an entire turn, including other messages and tool output, before confirming that it matches the draft. **Window > Disconnect Drafts** ends access and leaves the CLI running. [How pairing works](shared-context.md#check-a-command-result)
 

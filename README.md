@@ -56,20 +56,20 @@ For alerts while you’re in another app, choose **Moon Rabbit > Enable Desktop 
 
 1. **Select the lines you want to share.** Click **Ask** beside the crescent in the title bar or press **⌘⇧A**. Moon Rabbit opens a local draft without sending anything.
 2. **Review the contents.** Add a question if you like. Expand **Exact prompt** to see the instructions, numbered lines and reference that go with it.
-3. **Copy or paste.** Use **Copy for Agent** (⌘Return) with any app. In a split, use **Choose Pane** to select a running agent, then click **Review Draft**. Check the destination and click **Insert Draft** to paste.
+3. **Choose how to share.** Use **Copy for Agent** (⌘Return) and paste into any app. To paste directly into a split, open **Choose Pane** and select the pane running the agent. The screenshot shows **Right pane** already selected.
 
-Check the text in the agent and press Return there when you’re ready to submit. **Last paste** shows what Moon Rabbit queued. [See the draft controls and shortcuts](docs/using-moon-rabbit.md#copy-or-insert-the-draft)
+For direct insertion, click **Review Draft**, check the destination, then click **Insert Draft**. Moon Rabbit queues a paste without pressing Return. **Last paste** shows what it queued. Check the text in the agent before submitting it yourself. [See the draft controls and shortcuts](docs/using-moon-rabbit.md#copy-or-insert-the-draft)
 
 ### Check a reply against the original lines
 
-The Trail Notes test expected 2.4 km and got 2400 km. The next run passed. **⌘-click** the reference in the reply to see the original values alongside the explanation. You can also select the reference and click **Show lines 2–3** where **Ask** appeared. Press Escape to return to the terminal.
+The Trail Notes test expected 2.4 km and got 2400 km. The next run passed. The agent’s reply cites `MR093C4339:2-3` from the failed run. **⌘-click** a reference in your terminal to compare the reply with the saved lines. You can also [select the reference](docs/using-moon-rabbit.md#follow-a-reference-back-to-the-original-output) and click **Show lines 2–3** where **Ask** appeared. Press Escape to return to the terminal.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/moon-rabbit-check-light.png">
   <img src="docs/images/moon-rabbit-check.png" alt="The rerun passes on the left. Below the reply on the right, Moon Rabbit highlights the two cited lines from the earlier failure, showing 2.4 km expected and 2400 km received.">
 </picture>
 
-Keep the draft open to use its references. This works with any agent that cites the supplied lines. Choosing a destination pane gives Moon Rabbit no access to the agent’s conversation.
+Keep the draft open to use its references. These work whenever a reply includes the reference from the prompt. Choosing a destination pane doesn’t grant access to the agent’s conversation history.
 
 To inspect commands run by Codex, start in an unsplit tab and choose **Window > Pair with Codex…**. Review the folder and permissions before opening the new session. [How command checks work](docs/using-moon-rabbit.md#check-a-command-codex-ran)
 
