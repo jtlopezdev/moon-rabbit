@@ -19,6 +19,7 @@ extension TerminalWindowTests {
         #expect(
             tint.usingColorSpace(.sRGB)
                 == TerminalTheme.mercuryMist.actionColor.usingColorSpace(.sRGB))
+        fixture.defaults.set("moonRabbit", forKey: "terminalTheme")
         let reader = try fixture.open("Ask About Selection…")
         let draft = try #require(reader.sharing)
         let surface = try #require(reader.view as? NSBox)

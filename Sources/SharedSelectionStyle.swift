@@ -6,6 +6,7 @@ import AppKit
 /// Each surface resolves light and dark colors in its own window.
 @MainActor
 struct SharedSelectionStyle {
+    let theme: TerminalTheme
     let ink: NSColor
     let paper: NSColor
     let panel: NSColor
@@ -18,6 +19,7 @@ struct SharedSelectionStyle {
     let buttonText: NSColor
 
     init(_ theme: TerminalTheme) {
+        self.theme = theme
         let palette = SharedSelectionPalette(theme.palette)
         ink = theme.foregroundColor
         paper = theme.backgroundColor

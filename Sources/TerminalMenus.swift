@@ -70,9 +70,7 @@ extension TerminalApplicationDelegate {
     }
 
     @objc private func chooseTheme(_ sender: NSMenuItem) {
-        guard let theme = sender.representedObject as? TerminalTheme,
-            theme != themePreference.selected
-        else { return }
+        guard let theme = sender.representedObject as? TerminalTheme else { return }
         themePreference.select(theme)
         for controller in controllers { controller.applyTheme(theme) }
         readers.applyTheme(theme)

@@ -30,7 +30,7 @@ final class TerminalReadingWindows: NSObject, NSWindowDelegate {
     func applyTheme(_ theme: TerminalTheme) {
         guard !drafts.isEmpty else { return }
         let style = SharedSelectionStyle(theme)
-        for draft in drafts {
+        for draft in drafts where draft.sharing?.style.theme != theme {
             draft.applyStyle(style)
             (draft.view.window as? TerminalReadingWindow)?.backgroundColor = style.paper
         }
@@ -40,7 +40,13 @@ final class TerminalReadingWindows: NSObject, NSWindowDelegate {
         guard reader.owner == nil, reader.sharing?.reader === reader else { return }
         drafts.append(reader)
         reader.owner = self
-        if let terminal { return terminal.dock(reader) }
+        if let terminal {
+            // A preference change can leave an older window on its original theme.
+            if reader.sharing?.style.theme != terminal.theme {
+                reader.applyStyle(SharedSelectionStyle(terminal.theme))
+            }
+            return terminal.dock(reader)
+        }
         detach(reader, activate: true)
     }
 
