@@ -9,6 +9,28 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func checkStopsAtSixteenTurnsEvenWhenNewerMessagesAndResultsAreIdentical() async throws {
+        let pair = try makeCodexPair()
+        defer { pair.close() }
+        try await pair.pair()
+        let draft = try pair.ask()
+        let receipt = try await pair.offerFailure(draft)
+        let grant = try #require(receipt.codexGrant)
+        for number in 2...16 { try pair.appendUnreviewedCopy(number) }
+        let before = pair.headerPageCount
+        _ = try await pair.inspect(
+            "Check", name: "Run 1", line: 9, item: "c1", text: "AssertionError: 7 != 25")
+        try #require(pair.headerPageCount == before + 8)
+        try #require(pair.requests == [grant.turn, grant.turn])
+        try pair.press("Done")
+        try pair.appendUnreviewedCopy(17)
+        try await pair.expectRefusal(.limit)
+        #expect(pair.headerPageCount == before + 16)
+        #expect(pair.requests == [grant.turn, grant.turn])
+        try await pair.verifyLastPaste(of: draft)
+    }
+
+    @Test
     func reviewedTurnsRefuseWrongPromptsAndChangesWithoutLoadingUnrelatedPages() async throws {
         let pair = try makeCodexPair()
         defer { pair.close() }
@@ -83,6 +105,19 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
+    fileprivate var headerPageCount: Int {
+        trace.split(separator: "\n").count { $0.hasPrefix("thread/turns/list ") }
+    }
+
+    fileprivate func appendUnreviewedCopy(_ number: Int) throws {
+        // Only the server's history changes. No paste or Return grants access to these copies.
+        for prefix in ["turn-", "reply-turn-"] {
+            try FileManager.default.copyItem(
+                at: home.appending(path: prefix + "01"),
+                to: home.appending(path: prefix + String(format: "%02d", number)))
+        }
+    }
+
     func replyWithAccent(_ word: String) throws {
         let task = CodexReply.Command(item: "output", command: "./test", output: word, exit: 0)
         try reply(1, [task], "Run 1 \u{60}café\u{60}")
