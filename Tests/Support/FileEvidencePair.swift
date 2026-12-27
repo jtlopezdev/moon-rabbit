@@ -6,7 +6,6 @@ import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 /// Use real terminal input on both sides. Only the file client's journal
 /// is scripted. No production menu can launch this client.
@@ -87,13 +86,8 @@ final class FileEvidencePair {
     }
 
     func verifyInput() async throws {
-        try await waitFor("the exact client input") {
-            (try? Data(contentsOf: self.split.bytes).count) ?? -1 >= self.expected.count
-        }
+        try await split.recipient.verifyRecordedInput(expected, writes: writes, at: split.bytes)
         try split.fixture.keyboard.check()
-        try #require(try Data(contentsOf: split.bytes) == expected)
-        try #require(split.recipient.process.sendCount == writes)
-        try #require(split.recipient.process.total == expected.count)
         try #require(split.fixture.board.changeCount == split.changes)
     }
 

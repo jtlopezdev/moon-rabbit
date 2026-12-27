@@ -6,7 +6,6 @@ import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 @MainActor
 final class CodexPairFixture {
@@ -151,13 +150,8 @@ final class CodexPairFixture {
     func verifyInput() async throws {
         try fixture.keyboard.check()
         let cli = try #require(client)
-        let bytes = home.appending(path: "bytes")
-        try await waitFor("all approved bytes") {
-            (try? Data(contentsOf: bytes).count) ?? -1 >= self.expected.count
-        }
-        try #require(try Data(contentsOf: bytes) == expected)
-        try #require(cli.process.total == expected.count)
-        try #require(cli.process.sendCount == writes)
+        try await cli.verifyRecordedInput(
+            expected, writes: writes, at: home.appending(path: "bytes"))
         try #require(fixture.board.changeCount == initialChanges)
     }
 }

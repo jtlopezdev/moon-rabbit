@@ -33,6 +33,23 @@ extension TerminalWindowTests {
 
 extension TerminalWindowTests {
     @Test
+    func leavingReviewBeforePreparationSkipsTheClient() async throws {
+        try await withFileEvidence { pair in
+            try pair.press("Review Draft")
+            let pending = try #require(pair.panel?.preflight)
+            try #require(pair.split.window.makeFirstResponder(pair.split.human.terminal))
+            try #require(pending.isCancelled)
+            await pending.value
+            #expect(pair.client.preparations.isEmpty)
+            #expect(pair.panel?.insertButton == nil && pair.panel?.approval == nil)
+            #expect(pair.draft.lastQueued == nil)
+            try pair.split.checkUndisclosed()
+            try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
+            #expect(pair.client.preparations.count == 1 && pair.client.observed == [0])
+        }
+    }
+
+    @Test
     func reviewedFilesOpenSecondFirstSecondAndRestoreTheUnfinishedCommand() async throws {
         try await withFileEvidence { pair in
             try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")

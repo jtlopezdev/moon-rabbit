@@ -28,6 +28,7 @@ final class EvidenceReview {
     }
 
     func prepare(_ draft: SharedDraft) async throws -> EvidenceSubmission {
+        try Task.checkCancellation()
         guard isCurrent, draft.run == nextRun else { throw EvidenceIssue.changed }
         guard pending == nil else { throw capture == nil ? EvidenceIssue.unsubmitted : .unfinished }
         guard receipts.count < 16 else { throw EvidenceIssue.full }
