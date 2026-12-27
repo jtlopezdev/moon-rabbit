@@ -19,7 +19,7 @@ final class TerminalAskButton: NSButton {
         font = .systemFont(ofSize: 12, weight: .medium)
         imagePosition = .imageLeading
         isBordered = false
-        contentTintColor = SharedSelectionStyle.accent
+        contentTintColor = application.themePreference.selected.actionColor
         isHidden = true
         target = self
         action = #selector(activateSelection)
@@ -59,8 +59,10 @@ final class TerminalAskButton: NSButton {
         let next = label ?? "Ask"
         guard isHidden || title != next else { return }
         title = next
-        let symbol = label == nil ? "bubble.left" : "text.magnifyingglass"
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        image =
+            label == nil
+            ? TerminalBadgePixels.ask.image()
+            : NSImage(systemSymbolName: "text.magnifyingglass", accessibilityDescription: nil)
         setAccessibilityLabel(label ?? "Ask About Selection")
         toolTip =
             label.map { "\($0) in the saved selection (⇧⌘R). You can also ⌘-click a reference." }

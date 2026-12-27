@@ -4,6 +4,25 @@ import Testing
 @testable import MoonRabbit
 
 struct TerminalContrastTests {
+    @Test(arguments: TerminalTheme.allCases, [false, true])
+    func agentQuestionsKeepTheirTextLegible(_ theme: TerminalTheme, dark: Bool) {
+        let colors = theme.palette
+        let draft = SharedSelectionPalette(colors)
+        let title = SharedSelectionPalette.buttonText
+        func contrast(_ ink: TerminalThemePalette.Ink) -> TerminalContrast {
+            TerminalContrast(dark ? ink.dark : ink.light)
+        }
+        for (text, surface) in [
+            (colors.action, colors.background), (colors.action, draft.panel),
+            (colors.foreground, draft.panel), (colors.foreground, draft.highlight),
+            (draft.muted, draft.panel), (draft.review, colors.background),
+            (title, draft.review), (title, draft.insert),
+        ] {
+            let ratio = contrast(text).ratio(against: contrast(surface))
+            #expect(ratio >= TerminalContrast.textMinimum, "\(text) over \(surface)")
+        }
+    }
+
     @Test
     func contrastUsesWCAGRelativeLuminanceAndUnroundedRatios() {
         let white = TerminalContrast(0xffffff)

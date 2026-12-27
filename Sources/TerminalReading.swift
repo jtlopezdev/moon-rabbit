@@ -54,6 +54,7 @@ final class TerminalReading: NSObject {
         sharing?.reader = self
         sharing?.disclosure.reader = self
         view = makeContent(text)
+        if let style = sharing?.style ?? visit?.panel?.style { applyStyle(style) }
         sharing?.updateSizeWarning()
     }
 

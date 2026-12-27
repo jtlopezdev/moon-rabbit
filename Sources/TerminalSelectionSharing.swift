@@ -5,7 +5,7 @@ import AppKit
 
 /// The reader owns the draft. Closing it also retires the reference.
 @MainActor
-final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
+final class TerminalSelectionSharing: NSObject {
     typealias Style = SharedSelectionStyle
     let excerpt: SharedExcerpt
     weak var reader: TerminalReading?
@@ -23,16 +23,26 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     let search = NSStackView()
     let disclosure = SharedPromptPreview()
     let actions = SharedDraftActions()
-    let privacy = Style.label("This draft uses your question and selected output.")
+    let privacy = Style.label(
+        "This draft uses your question and selected output.", color: .labelColor)
+    let promptRule = Style.line()
+    let bottomRule = Style.line()
+    let actionRule: DraftRule
+    var style: Style
+    var toolbarIcons: [NSButton] = []
+    weak var toolbarTitle: NSTextField?
     let sourceTitle: String
     private let showSource: () -> Bool
     private let copyText: (String) -> Bool
 
     init(
-        excerpt: SharedExcerpt, sourceTitle: String = "Show in Terminal",
+        excerpt: SharedExcerpt, theme: TerminalTheme = .moonRabbit,
+        sourceTitle: String = "Show in Terminal",
         showSource: @escaping () -> Bool, copy: @escaping (String) -> Bool
     ) {
         self.excerpt = excerpt
+        style = Style(theme)
+        actionRule = DraftRule(style: style)
         self.sourceTitle = sourceTitle
         self.showSource = showSource
         copyText = copy
@@ -70,10 +80,8 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
     }
 
     private func configureQuestion() {
-        question.placeholderString = "Ask a question (optional)"
         question.cell?.setAccessibilityLabel("Question for agent")
         question.font = .systemFont(ofSize: 15, weight: .semibold)
-        question.textColor = Style.ink
         question.isBezeled = false
         question.drawsBackground = false
         question.lineBreakMode = .byWordWrapping
@@ -136,6 +144,9 @@ final class TerminalSelectionSharing: NSObject, NSTextFieldDelegate {
         }
     }
 
+}
+
+extension TerminalSelectionSharing: NSTextFieldDelegate {
     func controlTextDidBeginEditing(_ notification: Notification) {
         reader?.textView.returnFromCitation = nil
         (question.currentEditor() as? NSTextView)?.enabledTextCheckingTypes = 0
@@ -177,7 +188,6 @@ extension TerminalSelectionSharing: NSTextViewDelegate {
         reference.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         reference.imagePosition = .imageOnly
         reference.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        reference.contentTintColor = Style.accent
         reference.isBordered = false
         reference.target = self
         reference.action = #selector(copyReference)

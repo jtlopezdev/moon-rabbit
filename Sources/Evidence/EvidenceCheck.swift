@@ -77,9 +77,6 @@ extension EvidenceVisit {
     func layout(in reading: TerminalReading, scroll: NSScrollView) -> NSView {
         typealias Style = SharedSelectionStyle
         reading.textView.textContainerInset = NSSize(width: 9, height: 6)
-        reading.textView.backgroundColor = Style.paper
-        reading.textView.textColor = Style.ink
-        scroll.backgroundColor = Style.paper
         configureFind(in: reading)
         let menu = menuButton()
         let next = EvidenceActionButton(
@@ -97,7 +94,7 @@ extension EvidenceVisit {
         menu.nextKeyView = hasNext ? next : done
         if hasNext { next.nextKeyView = done }
         done.nextKeyView = reading.textView
-        return Style.surface(Style.panel, containing: Style.column([search, scroll, row]))
+        return Style.surface(.clear, containing: Style.column([search, scroll, row]))
     }
 }
 
@@ -109,7 +106,6 @@ extension EvidenceVisit {
         reading.nextButton.title = "Find next"
         reading.useFindArrows()
         reading.status.drawsBackground = false
-        reading.status.textColor = SharedSelectionStyle.ink
         reading.status.font = SharedSelectionStyle.statusFont(checking: true)
         search = SharedSelectionStyle.row(
             [reading.searchField, reading.status, reading.previousButton, reading.nextButton],

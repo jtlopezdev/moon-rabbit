@@ -6,6 +6,7 @@ import AppKit
 extension TerminalTheme {
     var foregroundColor: NSColor { color(palette.foreground) }
     var backgroundColor: NSColor { color(palette.background) }
+    var actionColor: NSColor { color(palette.action) }
     var attentionColor: NSColor { color(palette.attention) }
     var accentColor: NSColor { color(palette.accent) }
 
@@ -21,7 +22,7 @@ extension TerminalTheme {
         return (Self.color(rgb: colors.fill), Self.color(rgb: colors.text))
     }
 
-    private func color(_ ink: TerminalThemePalette.Ink) -> NSColor {
+    func color(_ ink: TerminalThemePalette.Ink) -> NSColor {
         NSColor(name: nil) { appearance in
             Self.color(rgb: appearance.usesDarkPalette ? ink.dark : ink.light)
         }

@@ -200,7 +200,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func themeMenu(in app: AppFixture) throws -> NSMenu {
+    func themeMenu(in app: AppFixture) throws -> NSMenu {
         let view = app.application.mainMenu?.item(withTitle: "View")?.submenu
         return try #require(view?.item(withTitle: "Theme")?.submenu)
     }
@@ -209,7 +209,7 @@ extension TerminalWindowTests {
         menu.items.filter { $0.state == .on }.map(\.title)
     }
 
-    private func selectTheme(_ theme: TerminalTheme, in menu: NSMenu) throws {
+    func selectTheme(_ theme: TerminalTheme, in menu: NSMenu) throws {
         let item = try #require(menu.item(withTitle: theme.title))
         menu.performActionForItem(at: menu.index(of: item))
     }

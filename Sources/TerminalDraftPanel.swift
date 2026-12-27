@@ -14,7 +14,10 @@ final class TerminalDraftPanel: NSScrollView {
     let sidebar: TerminalSharingSidebar
     weak var terminal: NSView?
     private let document = DraftDocument()
-    private var bar: NSView?
+    private(set) var bar: NSBox?
+    var style: SharedSelectionStyle
+    weak var barTitle: NSTextField?
+    weak var insertSurface: NSBox?
     private var confirmation: Task<Void, Never>?
     private weak var priorDraft: TerminalReading?
     private(set) var keepsAnswerTop = false
@@ -28,9 +31,10 @@ final class TerminalDraftPanel: NSScrollView {
     init(sidebar: TerminalSharingSidebar, terminal: NSView) {
         self.sidebar = sidebar
         self.terminal = terminal
+        style = SharedSelectionStyle((terminal.window as? TerminalWindow)?.theme ?? .moonRabbit)
         super.init(frame: .zero)
         sidebar.panel = self
-        backgroundColor = SharedSelectionStyle.panel
+        backgroundColor = style.panel
         hasVerticalScroller = true
         hasHorizontalScroller = true
         autohidesScrollers = true
@@ -224,7 +228,7 @@ extension TerminalDraftPanel {
         if let passage { visit.open(passage) } else { visit.begin() }
     }
 
-    func showBar(_ view: NSView?, resize: Bool = true) {
+    func showBar(_ view: NSBox?, resize: Bool = true) {
         confirmation?.cancel()
         confirmation = nil
         bar?.removeFromSuperview()

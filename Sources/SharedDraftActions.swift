@@ -34,22 +34,37 @@ final class SharedDraftActions: NSObject {
     private weak var draft: TerminalSelectionSharing?
     private weak var destination: TerminalDraftRecipient?
     private weak var review: SharingButton?
-    private weak var reviewSurface: NSBox?
+    private weak var primarySurface: NSBox?
 
     func update(issue: DraftInsertionIssue?, inspecting: Bool) {
         let title = inspecting ? "Copy Current" : "Copy for Agent"
-        if copy.title != title {
-            copy.title = title
-            copy.attributedTitle = titleForButton(
-                copy, color: destination == nil ? Style.onAccent : Style.accent)
-        }
         let enabled = issue == nil && !inspecting
-        review?.isEnabled = enabled
+        if copy.title != title || (review?.isEnabled ?? enabled) != enabled {
+            copy.title = title
+            review?.isEnabled = enabled
+            refreshColors()
+        }
         let hint =
             inspecting
             ? "Show the current prompt first" : "Review without pasting (Return in the question)"
         review?.toolTip = issue?.message ?? hint
-        reviewSurface?.fillColor = enabled ? Style.accent : Style.muted
+    }
+
+    func refreshColors() {
+        guard let style = draft?.style else { return }
+        copy.attributedTitle = titleForButton(
+            copy, color: review == nil ? style.buttonText : style.ink)
+        primarySurface?.fillColor = style.review
+        guard let review else { return }
+        let cancelling = review.action == #selector(TerminalDraftPanel.cancelReview)
+        review.contentTintColor = style.buttonText
+        review.attributedTitle = titleForButton(
+            review, color: cancelling ? style.review : style.buttonText)
+        if cancelling {
+            primarySurface?.fillColor = style.paper
+        } else if !review.isEnabled {
+            primarySurface?.fillColor = style.muted
+        }
     }
 
     func makeRow(_ draft: TerminalSelectionSharing) -> NSStackView {
@@ -67,36 +82,43 @@ final class SharedDraftActions: NSObject {
     func configure(for recipient: TerminalDraftRecipient?) {
         for view in row.arrangedSubviews { view.removeFromSuperview() }
         copy.removeFromSuperview()
+        review = nil
         destination = recipient
         if let recipient {
             let title = "Review Draft"
             let button = SharingButton(title: title, target: self, action: #selector(reviewDraft))
             button.setAccessibilityLabel("Review Draft in \(recipient.position.capitalized)")
-            button.image = NSImage(systemSymbolName: "return", accessibilityDescription: nil)
+            button.image = returnKey()
             button.imagePosition = .imageTrailing
-            button.contentTintColor = Style.onAccent
             review = button
-            let surface = primary(button, width: 136)
-            reviewSurface = surface
-            row.addArrangedSubview(surface)
-            copy.attributedTitle = titleForButton(copy, color: Style.accent)
+            row.addArrangedSubview(primary(button, width: 136))
             row.addArrangedSubview(copy)
         } else {
             row.addArrangedSubview(primary(copy, width: 146))
         }
         row.addArrangedSubview(NSView())
+        refreshColors()
+    }
+
+    private func returnKey() -> NSImage {
+        let key = NSImage(size: NSSize(width: 28, height: 16), flipped: false) { _ in
+            let symbol = NSImage(systemSymbolName: "return", accessibilityDescription: nil)
+            symbol?.draw(in: NSRect(x: 1, y: 1, width: 15, height: 14))
+            return true
+        }
+        key.isTemplate = true
+        return key
     }
 
     func reviewing(in panel: TerminalDraftPanel) {
         // Keep Copy and Insert away from where the user just clicked.
         guard let review else { return }
-        reviewSurface?.fillColor = Style.paper
         review.image = nil
         review.title = "Cancel Review"
         review.setAccessibilityLabel(review.title)
-        review.attributedTitle = titleForButton(review, color: Style.accent)
         review.target = panel
         review.action = #selector(TerminalDraftPanel.cancelReview)
+        refreshColors()
         review.toolTip = "Keep editing without inserting this draft"
     }
 
@@ -111,8 +133,8 @@ final class SharedDraftActions: NSObject {
 
     private func primary(_ button: SharingButton, width: CGFloat) -> NSBox {
         button.isBordered = false
-        button.attributedTitle = titleForButton(button, color: Style.onAccent)
-        let surface = Style.surface(Style.accent, containing: button, radius: 8)
+        let surface = Style.surface(.clear, containing: button, radius: 5)
+        primarySurface = surface
         surface.widthAnchor.constraint(equalToConstant: width).isActive = true
         surface.heightAnchor.constraint(equalToConstant: 34).isActive = true
         return surface
