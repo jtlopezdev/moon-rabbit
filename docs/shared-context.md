@@ -2,11 +2,14 @@
 
 **Decision record · 26 December 2026** · [Product thesis](shared-evidence.md) · [Implementation handoff](shared-context-handoff.md) · [Verification log](shared-context-verification.md) · [Competitor review and measurements](shared-context-research.md)
 
-**Ask → Check.** Select a few lines, ask a question and follow a claim in the reply back to the exact lines that support it. The first run remains verifiable after the second one scrolls by. Someone who never uses an agent should get the same fast shell, keyboard behavior and working space. Someone who does should be able to use their existing CLI without configuring Moon Rabbit.
+**Ask → Check.** Select a few lines, ask a question and compare the reply with the lines it cites. The first run remains verifiable after the second one scrolls by. Someone who never uses an agent should get the same fast shell, keyboard behavior and working space. Someone who does should be able to use their existing CLI without configuring Moon Rabbit.
 
-![A paired draft in the right pane with three selected lines, a question, a destination menu and the Review Draft action.](images/shared-context/paired-light.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="images/moon-rabbit-terminal-light.png">
+  <img src="images/moon-rabbit-terminal.png" alt="Three lines from a failed test are selected on the left. The draft on the right shows the same lines, a question, a destination menu and Review Draft.">
+</picture>
 
-*Native AppKit views with synthetic jobs.* [Dark](images/shared-context/paired-dark.png) · [Narrow](images/shared-context/paired-narrow.png) · [Checking a delayed 429 after a successful rerun](images/shared-context/checking-first-upload.png) · [Original prototype](images/shared-context-light.png)
+*Native AppKit views with synthetic jobs.* [Light](images/moon-rabbit-terminal-light.png) · [Dark](images/moon-rabbit-terminal.png) · [Narrow](images/shared-context/ask-narrow.png) · [Checking a delayed 429 after a successful rerun](images/shared-context/revisit-upload.png) · [Original prototype](images/shared-context-light.png)
 
 **The selection comes first.** Find, the visible highlight, accessibility, Copy, Keep and the Ask draft must agree about the chosen run. A citation can name the wrong passage perfectly. [Check the whole route](shared-context-handoff.md#trust-the-selection-first) after a resize, during output and with separate selections.
 
