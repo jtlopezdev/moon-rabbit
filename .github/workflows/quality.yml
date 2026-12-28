@@ -19,6 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  MOON_RABBIT_ALLOW_DESKTOP: '1'
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   PREVIEW_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.package_preview }}
 
@@ -142,6 +143,7 @@ jobs:
           fi
           arguments=()
           if [[ "$PREVIEW_REQUESTED" == true ]]; then
+            arguments+=(--full)
             if [[ "$SMOKE_SELECTED" != true ]]; then
               echo '::error::Preview checks require all agent smoke tests.'
               exit 1

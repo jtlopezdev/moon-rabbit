@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import Carbon.HIToolbox
+import AppKitTesting
 import SwiftTerm
 import Testing
 
@@ -11,22 +11,22 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func accessibilityFollowsInPlaceRedrawsAndReturnsToThePrompt() async throws {
-        let app = AppFixture(shellFixture(redrawScript))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let fixture = try HostedSwiftTerm(redrawScript)
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await expectTable(in: terminal, counts: (1, 2), inverseRow: nil)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try fixture.host.pressKey(.return)
         try await expectTable(in: terminal, counts: (3, 2), inverseRow: 1)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try fixture.host.pressKey(.return)
         try await expectTable(in: terminal, counts: (3, 4), inverseRow: 2)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try fixture.host.pressKey(.return)
         try await waitFor("the normal screen to return") { terminal.window?.title == "Prompt" }
         #expect(terminal.terminalContentSnapshot(region: .viewport)?.bufferKind == .normal)
         #expect(terminal.accessibilityValue() as? String == "ready> ")
         #expect(terminal.accessibilityInsertionPointLineNumber() == 0)
         #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 7, length: 0))
-        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: terminal)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try fixture.host.typePrintableASCII("x")
+        try fixture.host.pressKey(.return)
         try await waitFor("input to reach the restored shell") {
             terminal.accessibilityValue() as? String == "ready> received x"
         }
@@ -91,22 +91,22 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func accessibilityTracksEditsBesideAWideCharacterAfterWrapping() async throws {
-        let app = AppFixture(shellFixture(wrappedInputScript))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let fixture = try HostedSwiftTerm(wrappedInputScript)
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await waitFor("the shell to accept input") { terminal.window?.title == "Editing" }
         let columns = terminal.terminalDimensions.cols
         let prefix = String(repeating: "a", count: columns) + "界"
-        terminal.insertText(prefix, replacementRange: NSRange(location: NSNotFound, length: 0))
-        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: terminal)
+        try fixture.host.insertText(prefix)
+        try fixture.host.typePrintableASCII("x")
         let original = try await editedCell("x", after: prefix, in: terminal)
 
-        try app.type("\u{7f}", keyCode: UInt16(kVK_Delete), in: terminal)
+        try fixture.host.pressKey(.delete)
         try await expectErasedCharacter(after: prefix, at: original, in: terminal)
-        try app.type("y", keyCode: UInt16(kVK_ANSI_Y), in: terminal)
+        try fixture.host.typePrintableASCII("y")
         let replacement = try await editedCell("y", after: prefix, in: terminal)
         #expect(replacement == original)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try fixture.host.pressKey(.return)
         try await waitFor("the shell to receive the edited line") {
             (terminal.accessibilityValue() as? String)?.hasSuffix("received " + prefix + "y")
                 == true
