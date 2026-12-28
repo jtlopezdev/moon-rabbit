@@ -52,35 +52,26 @@ class RunnerSelectionTests(unittest.TestCase):
              "&& 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_recovery_is_bound_to_one_same_repository_pr_job_and_attempt(self):
+    def test_getmac_is_limited_to_same_repo_pr_startup_and_existing_group_retries(self):
         workflow = WORKFLOW.read_text()
-        ordinary, trials = workflow.split("\n  trial_budget:\n")
-        before, tests = ordinary.split("\n  accessibility:\n")
-        tests, after = tests.split("\n  release:\n")
-        self.assertNotIn("ACCESSIBILITY_RUNNER", workflow)
-        self.assertEqual(ordinary.count("vars.GETMAC_RETRY"), 2)
-        for job, key, label, default in (
-            (tests, "'{0}/{1}/ui-{2}', github.run_id, github.run_attempt, matrix.group", "tahoe", "macos-26"),
-            (after.split("\n  sequoia:\n")[1], "'{0}/{1}/sequoia', github.run_id, github.run_attempt",
-             "sequoia", "macos-15"),
+        self.assertEqual(workflow.lower().count("getmac"), 2)
+        same_repo_pr = ("github.event_name == 'pull_request' && "
+                        "github.event.pull_request.head.repo.full_name == github.repository")
+        build = workflow.split("\n  accessibility_build:\n")[1].split("\n  accessibility:\n")[0]
+        self.assertIn("attempt: ${{ github.run_attempt }}", build)
+        for job, condition in (
+            ("sequoia", "github.run_attempt == '1' && 'getmac-sequoia' || 'macos-15'"),
+            ("accessibility", "github.run_attempt == '2' && needs.accessibility_build.outputs.attempt == '1' "
+             "&& 'getmac-tahoe' || 'macos-26'"),
         ):
-            self.assertIn(
-                "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && "
-                "github.run_attempt != '1' && vars.GETMAC_RECOVERY == 'enabled' && "
-                f"vars.GETMAC_RETRY == format({key}) && 'getmac-{label}' || '{default}' " + "}}",
-                " ".join(job.split()),
-            )
-        self.assertNotIn("GETMAC_USAGE_TOKEN", ordinary)
-        self.assertNotIn("trial_", after.split("\n  quality:\n")[1])
-        self.assertIn("github.event_name == 'workflow_dispatch'", trials)
-        self.assertIn("github.ref == 'refs/heads/main' && !inputs.package_preview", trials)
-        for name in ("accessibility", "release", "sequoia"):
-            trial = trials.split(f"\n  trial_{name}:\n")[1].split("\n\n")[0]
-            self.assertIn("trial_budget", trial)
-            self.assertIn("github.run_attempt == '1'", trial)
-            self.assertIn(f"steps: *{name}_steps", trial)
-            self.assertIn(f"steps: &{name}_steps", ordinary)
-        self.assertEqual(after.count("if: github.job != 'trial_release'"), 3)
+            with self.subTest(job=job):
+                block = workflow.split(f"\n  {job}:\n")[1].split("\n    timeout-minutes:")[0]
+                expression = block.split("runs-on: >-")[1]
+                self.assertEqual(" ".join(expression.split()), "${{ " + same_repo_pr + " && " + condition + " }}")
+
+    def test_accessibility_runs_every_planned_group(self):
+        before, tests = WORKFLOW.read_text().split("\n  accessibility:\n")
+        tests, after = tests.split("\n  release:\n")
         self.assertIn("fail-fast: false", tests)
         self.assertIn("fromJSON(needs.accessibility_build.outputs.plan).groups", tests)
         self.assertIn("TEST_PLAN: ${{ needs.accessibility_build.outputs.plan }}", tests)
