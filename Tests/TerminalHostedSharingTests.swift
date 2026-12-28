@@ -16,7 +16,7 @@ extension TerminalHostedAccessibilityTests {
         let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: reader)
         defer { host.close() }
-        let before = fixture.board.changeCount
+        let before = HostedPasteboardState(fixture.board)
         let initial = reader.frame.size
         let disclosure = try host.button("Exact prompt")
         try #require(draft.disclosure.scroll.isHidden)
@@ -25,7 +25,7 @@ extension TerminalHostedAccessibilityTests {
         #expect(prompt.atLookup.value == draft.prompt)
         #expect(reader.frame.height > initial.height)
         try editQuestion(in: host, draft: draft)
-        #expect(fixture.board.changeCount == before)
+        #expect(HostedPasteboardState(fixture.board) == before)
         try host.button("Copy for Agent").press(requiringCenterHit: true)
         #expect(fixture.board.string(forType: .string) == draft.prompt)
         #expect(try host.staticText("Prompt copied").textLayout.fitsWithoutClipping)
@@ -38,7 +38,7 @@ extension TerminalHostedAccessibilityTests {
     private func editQuestion(in host: AppKitHost, draft: TerminalSelectionSharing) throws {
         let field = try host.byRole(.textField, name: "Question for agent").exactlyOne()
         try field.focus(requiringCenterHit: true)
-        try host.typePrintableASCII("Why?")
+        try field.typePrintableASCII("Why?")
         #expect(try host.textArea("Exact prompt for agent").atLookup.value == draft.prompt)
         try host.pressKey(.delete)
         #expect(try host.textArea("Exact prompt for agent").atLookup.value == draft.prompt)
@@ -57,10 +57,10 @@ extension TerminalHostedAccessibilityTests {
         let original = draft.prompt
         try host.button("Copy Reference").press(requiringCenterHit: true)
         #expect(fixture.board.string(forType: .string) == draft.excerpt.id)
-        let before = fixture.board.changeCount
+        let before = HostedPasteboardState(fixture.board)
         fixture.window.reading.textView.setSelectedRange(NSRange(location: 6, length: 10))
         #expect(draft.reference.title == "MR12345678:2-3")
-        #expect(fixture.board.changeCount == before)
+        #expect(HostedPasteboardState(fixture.board) == before)
         try host.button("Copy Reference").press(requiringCenterHit: true)
         #expect(fixture.board.string(forType: .string) == "MR12345678:2-3")
         #expect(try host.staticText("Reference copied").textLayout.fitsWithoutClipping)
@@ -103,7 +103,7 @@ extension TerminalHostedAccessibilityTests {
         try host.button("Find text or a reference").press(requiringCenterHit: true)
         let field = try host.searchField("Find text or a reference")
         #expect(try field.isFocused)
-        try host.typePrintableASCII("second")
+        try field.typePrintableASCII("second")
         try host.button("Next").press(requiringCenterHit: true)
         let document = try host.textArea("Shared selection")
         #expect(try document.textSelection.text == "second")

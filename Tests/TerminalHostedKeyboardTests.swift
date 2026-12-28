@@ -39,7 +39,7 @@ struct TerminalHostedAccessibilityTests {
         let host = fixture.host
         let field = try fixture.openFind()
         #expect(try fixture.left.element.geometry.frame.maxX < field.geometry.frame.minX)
-        try host.typePrintableASCII("zzzz")
+        try field.typePrintableASCII("zzzz")
         #expect(try host.searchField("Find in Terminal").atLookup.value == "zzzz")
         #expect(try host.staticText("No matches").atLookup.value == "No matches")
         try #require(try field.isFocused)
@@ -48,7 +48,7 @@ struct TerminalHostedAccessibilityTests {
         try host.pressKey(.return)
         #expect(try host.staticText("No matches").atLookup.value == "No matches")
         #expect(try field.textSelection.text == "zzzz")
-        try host.typePrintableASCII("oo")
+        try field.typePrintableASCII("oo")
         #expect(try host.searchField("Find in Terminal").atLookup.value == "oo")
         #expect(fixture.find.string(forType: .string) == "oo")
         try fixture.dismissFind()
@@ -82,9 +82,9 @@ struct TerminalHostedAccessibilityTests {
         #expect(activity.count(.writeAccepted) == (literal ? 1 : 0))
         #expect(activity.count(.emptySelection) == (literal ? 0 : 1))
         #expect(activity.count(.noSelection) == 0 && activity.count(.writeFailed) == 0)
-        let after = board.changeCount
+        let after = HostedPasteboardState(board)
         try await fixture.submit("after copy", to: fixture.left, expecting: ["after copy"])
-        #expect(board.changeCount == after)
+        #expect(HostedPasteboardState(board) == after)
     }
 
     @Test
@@ -93,8 +93,8 @@ struct TerminalHostedAccessibilityTests {
             setup: "printf 'archive marker\\n'; /usr/bin/jot 140; echo live-tail")
         defer { fixture.close() }
         try await fixture.waitForOutput("live-tail")
-        _ = try fixture.openFind()
-        try fixture.host.typePrintableASCII("archive")
+        let field = try fixture.openFind()
+        try field.typePrintableASCII("archive")
         try fixture.dismissFind()
         try await fixture.waitForOutput("archive marker")
         fixture.controller.performHistoryAction(.returnToLive)
@@ -109,12 +109,12 @@ struct HostedTerminal {
     let prepared: PreparedWindow
     var host: AppKitHost { prepared.host }
     let controller: TerminalWindowController
-    let window: NSWindow
+    let window: TerminalWindow
     let left: HostedPane
     let find: NSPasteboard
     let plan: ShellLaunchPlan
 
-    init(setup: String = "") throws {
+    init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
         plan = shellFixture(
             """
             /bin/stty -echo || exit 1
@@ -122,12 +122,14 @@ struct HostedTerminal {
             \(setup)
             while IFS= read -r command; do printf 'fixture received %s\\n' "$command"; done
             """)
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        application = TerminalApplicationDelegate(
-            launchPlan: plan, defaults: AppFixture.isolatedDefaults(), makeSession: { _ in session }
-        )
+        application =
+            delegate
+            ?? TerminalApplicationDelegate(
+                launchPlan: plan, defaults: AppFixture.isolatedDefaults(),
+                makeSession: { PrismSession(frame: $0) })
         controller = application.makeTerminalTab(nil)
-        window = try #require(controller.window)
+        let session = try #require(controller.activePane.session as? PrismSession)
+        window = try #require(controller.terminalWindow)
         prepared = try PreparedWindow(window)
         application.windowSelection = { [window] in
             TerminalWindowSelection(key: window, main: window, ordered: [])
@@ -177,18 +179,20 @@ struct HostedTerminal {
 
     func copyMargin(literal: Bool, board: NSPasteboard) throws {
         try #require(board.setString("sentinel", forType: .string))
-        let before = board.changeCount
+        let before = HostedPasteboardState(board)
         try #require(find.setString(" ", forType: .string))
         try verify(
             "Find Previous", in: "Find",
             shortcut: .init("G", keyCode: 5, modifiers: [.command, .shift])
         ) { left.terminal.selectedRange().length == 1 }
-        #expect(board.changeCount == before)
+        #expect(HostedPasteboardState(board) == before)
         try #require(try left.element.isFocused)
         #expect(left.terminal.selectedRange().length == 1)
-        #expect(left.terminal.accessibilitySelectedText() == (literal ? " " : ""))
+        let selection = try left.element.textSelection
+        #expect(selection.range.length == (literal ? 1 : 0))
+        #expect(selection.text == (literal ? " " : ""))
         left.terminal.copy(nil)
-        #expect(board.changeCount == before + (literal ? 1 : 0))
+        #expect(board.changeCount == before.changeCount + (literal ? 1 : 0))
         #expect(board.string(forType: .string) == (literal ? " " : "sentinel"))
     }
 
@@ -211,9 +215,7 @@ struct HostedTerminal {
     }
 
     func submit(_ command: String, to pane: HostedPane, expecting replies: [String]) async throws {
-        try #require(try pane.element.isFocused)
-        try host.typePrintableASCII(command)
-        try host.pressKey(.return)
+        try enter(command, in: pane)
         try await waitFor(command) { pane.output.contains("fixture received " + command) }
         expectReplies(replies, in: pane)
     }

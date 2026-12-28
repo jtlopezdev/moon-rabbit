@@ -3,10 +3,21 @@
 
 import AppKit
 import AppKitTesting
-import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
+
+extension KeptTextFixture {
+    func verifyWrap(in panel: PreparedWindow, expecting state: NSControl.StateValue) throws {
+        let content = try #require(window.contentView)
+        let button = try #require(alertButton("Wrap lines", in: content))
+        let wrap = panel.host.byRole(.checkBox, name: "Wrap lines")
+        try #require(button.state != state)
+        try panel.verify(
+            .init("l", keyCode: 37, modifiers: [.command, .option], characters: "¬"), button: button
+        ) { try wrap.read().checkState == state && button.state == state }
+    }
+}
 
 extension TerminalWindowTests {
     @Test
@@ -64,22 +75,21 @@ extension TerminalWindowTests {
         let reader = KeptTextFixture(String(repeating: "column ", count: 40), visible: false)
         defer { reader.close() }
         let window = reader.window
-        let host = try AppKitHost(window: window)
-        defer { host.close() }
-        let event = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [.command, .option], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: "¬",
-                charactersIgnoringModifiers: "l", isARepeat: false, keyCode: UInt16(kVK_ANSI_L)))
-        let wrap = host.byRole(.checkBox, name: "Wrap lines")
-        #expect(window.performKeyEquivalent(with: event))
-        #expect(try wrap.read().checkState == .off)
+        let panel = try PreparedWindow(window)
+        defer { panel.host.close() }
+        try reader.verifyWrap(in: panel, expecting: .off)
         #expect(window.firstResponder === window.reading.textView)
         reader.find(.showFindPanel)
         let editor = try #require(window.reading.searchField.currentEditor())
-        try host.typePrintableASCII("column")
-        #expect(window.performKeyEquivalent(with: event))
-        #expect(try wrap.read().checkState == .on)
+        let search = try panel.host.searchField("Find in kept text")
+        try search.typePrintableASCII("column")
+        let before = try search.textSelection
+        try #require(before.range == NSRange(location: 6, length: 0))
+        let samples = try search.sampleSelection {
+            try reader.verifyWrap(in: panel, expecting: .on)
+        }
+        #expect(!samples.observedRangeChange && !samples.observedAffinityChange)
+        #expect(try search.textSelection == before)
         #expect(window.firstResponder === editor)
         #expect(window.reading.searchField.stringValue == "column")
     }

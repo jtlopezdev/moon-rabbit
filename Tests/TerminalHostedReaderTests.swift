@@ -15,12 +15,12 @@ extension TerminalHostedAccessibilityTests {
         defer { reader.close() }
         let board = reader.board
         try #require(board.setString("sentinel", forType: .string))
-        let before = board.changeCount
+        let before = HostedPasteboardState(board)
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
         try host.resize(to: reader.window.contentMinSize)
         try enterSharedQuestion(in: host)
-        #expect(board.changeCount == before)
+        #expect(HostedPasteboardState(board) == before)
         try host.button("Copy for Agent").press(requiringCenterHit: true)
         #expect(board.string(forType: .string) == excerpt.prompt(question: "Why?"))
         _ = try host.staticText("Prompt copied")
@@ -40,10 +40,11 @@ extension TerminalHostedAccessibilityTests {
         #expect(try !hint.overlaps(field.exactlyOne()))
         #expect(try !hint.overlaps(host.button("Show in Terminal")))
         #expect(try !hint.overlaps(host.button("Copy for Agent")))
-        try field.exactlyOne().focus(requiringCenterHit: true)
-        try host.typePrintableASCII("Why!")
+        let question = try field.exactlyOne()
+        try question.focus(requiringCenterHit: true)
+        try question.typePrintableASCII("Why!")
         try host.pressKey(.delete)
-        try host.typePrintableASCII("?")
+        try question.typePrintableASCII("?")
         #expect(try field.read().value == "Why?")
         try host.pressKey(.escape)
         #expect(try document.isFocused)
@@ -63,8 +64,9 @@ extension TerminalHostedAccessibilityTests {
         #expect(try host.staticText(failure).textLayout.fitsWithoutClipping)
         try host.button("Copy Reference").press(requiringCenterHit: true)
         #expect(try host.staticText(failure).textLayout.fitsWithoutClipping)
-        try host.byRole(.textField, name: "Question for agent").exactlyOne().focus()
-        try host.typePrintableASCII("why")
+        let question = try host.byRole(.textField, name: "Question for agent").exactlyOne()
+        try question.focus()
+        try question.typePrintableASCII("why")
         #expect(reader.window.reading.status.isHidden)
         #expect(reader.window.reading.status.stringValue.isEmpty)
         try reader.recorder.expectMessages([failure], in: host)
@@ -78,20 +80,16 @@ extension TerminalHostedAccessibilityTests {
         defer { panel.host.close() }
         let board = reader.board
         try #require(board.setString("sentinel", forType: .string))
-        let before = board.changeCount
+        let before = HostedPasteboardState(board)
         let wrap = panel.host.byRole(.checkBox, name: "Wrap lines")
         let text = try panel.host.textArea("Kept selection")
         try #require(try wrap.read().checkState == .on)
         try wrap.exactlyOne().press(requiringCenterHit: true)
         try #require(try wrap.read().checkState == .off)
-        let content = try #require(reader.window.contentView)
-        let button = try #require(alertButton("Wrap lines", in: content))
-        try panel.verify(
-            .init("l", keyCode: 37, modifiers: [.command, .option], characters: "¬"), button: button
-        ) { try wrap.read().checkState == .on }
+        try reader.verifyWrap(in: panel, expecting: .on)
         #expect(try text.isFocused)
         #expect(try panel.host.textArea("Kept selection").atLookup.value == "314159")
-        #expect(board.changeCount == before)
+        #expect(HostedPasteboardState(board) == before)
     }
 
     @Test
@@ -99,27 +97,35 @@ extension TerminalHostedAccessibilityTests {
         let value = "review 🐇 target 314159"
         let reader = KeptTextFixture(value, visible: false)
         defer { reader.close() }
-        let panel = try PreparedWindow(reader.window)
-        defer { panel.host.close() }
-        let host = panel.host
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         let text = try host.textArea("Kept visible text")
-        let before = reader.board.changeCount
+        let before = HostedPasteboardState(reader.board)
         reader.find(.showFindPanel)
-        try host.typePrintableASCII("314159")
+        let search = try host.searchField("Find in kept text")
+        try search.typePrintableASCII("314159")
         try host.pressKey(.return)
         try #require(try text.isFocused)
-        #expect(try text.textSelection.text == "314159")
-        #expect(reader.board.changeCount == before)
+        try checkKeptMatch(in: text, reader: reader)
+        #expect(HostedPasteboardState(reader.board) == before)
         reader.window.reading.textView.copy(nil)
         #expect(reader.board.string(forType: .string) == "314159")
         reader.find(.showFindPanel)
-        try host.typePrintableASCII("absent")
+        try search.typePrintableASCII("absent")
         #expect(try host.searchField("Find in kept text").atLookup.value == "absent")
         try host.button("Previous").press(requiringCenterHit: true)
         _ = try host.staticText("No matches")
         try host.pressKey(.escape)
         #expect(try text.isFocused)
         #expect(try host.textArea("Kept visible text").atLookup.value == value)
+    }
+
+    private func checkKeptMatch(in text: Element, reader: KeptTextFixture) throws {
+        let match = try text.textSelection
+        let expected = NSRange(location: "review 🐇 target ".utf16.count, length: 6)
+        #expect(reader.selection == expected)
+        #expect(match.range == expected)
+        #expect(match.text == "314159")
     }
 
     @Test
@@ -129,7 +135,7 @@ extension TerminalHostedAccessibilityTests {
         let right = try await fixture.split()
         try fixture.host.resize(to: NSSize(width: 260, height: 450))
         let field = try fixture.openFind()
-        try fixture.host.typePrintableASCII("z")
+        try field.typePrintableASCII("z")
         #expect(try fixture.left.element.geometry.frame.maxX < field.geometry.frame.minX)
         _ = try fixture.host.staticText("No matches")
         try fixture.switchToLeft()
