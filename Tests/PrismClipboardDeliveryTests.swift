@@ -6,7 +6,6 @@ import Synchronization
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test

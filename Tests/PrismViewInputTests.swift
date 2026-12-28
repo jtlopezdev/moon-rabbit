@@ -3,6 +3,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import MoonPrism
 import Testing
 
 @testable import MoonRabbit
@@ -15,8 +16,8 @@ extension TerminalWindowTests {
         defer { window.close() }
         let left = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELALTKEYMASK)).union(.option)
         let right = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERALTKEYMASK)).union(.option)
-        var input = [[UInt8]]()
-        view.onInput = { input.append($0.encoded()) }
+        var input = [LiveInput]()
+        view.onInput = { input.append($0) }
         view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: left))
         view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: right))
         view.keyDown(
@@ -31,7 +32,8 @@ extension TerminalWindowTests {
             with: try prismOption("\u{7f}", base: "\u{7f}", code: kVK_Delete, flags: right))
         #expect(
             input == [
-                [27, 98], Array("∫".utf8), [27, 102], Array("∫".utf8), [27, 98], [27, 127],
+                .bytes([27, 98]), .bytes(Array("∫".utf8)), .bytes([27, 102]),
+                .bytes(Array("∫".utf8)), .bytes([27, 98]), .bytes([27, 127]),
             ])
     }
 
@@ -43,8 +45,8 @@ extension TerminalWindowTests {
         view.clipboard = clipboard
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
-        var input = [[UInt8]]()
-        view.onInput = { input.append($0.encoded()) }
+        var input = [LiveInput]()
+        view.onInput = { input.append($0) }
         view.show([[PrismViewCell(text: "X")]], cursor: nil)
         view.selectAll(nil)
         let cut = NSMenuItem(
@@ -121,8 +123,8 @@ extension TerminalWindowTests {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
-        var input = [[UInt8]]()
-        view.onInput = { input.append($0.encoded()) }
+        var input = [LiveInput]()
+        view.onInput = { input.append($0) }
         view.show([[PrismViewCell(text: "$"), PrismViewCell(text: "")]], cursor: (0, 1))
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
@@ -141,7 +143,7 @@ extension TerminalWindowTests {
         let pixels = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: pixels)
         client.insertText(NSAttributedString(string: "你"), replacementRange: unset)
-        #expect(input == [Array("你".utf8)])
+        #expect(input == [.bytes(Array("你".utf8))])
         #expect(!client.hasMarkedText() && view.string == "$")
     }
 
@@ -150,9 +152,9 @@ extension TerminalWindowTests {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 370, height: 180))
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
-        var input = [[UInt8]]()
+        var input = [LiveInput]()
         var paste = [String]()
-        view.onInput = { input.append($0.encoded()) }
+        view.onInput = { input.append($0) }
         view.onPaste = { paste.append($0) }
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
@@ -172,8 +174,8 @@ extension TerminalWindowTests {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
-        var input = [[UInt8]]()
-        view.onInput = { input.append($0.encoded()) }
+        var input = [LiveInput]()
+        view.onInput = { input.append($0) }
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
         #expect(client.validAttributesForMarkedText().isEmpty)
@@ -194,8 +196,8 @@ extension TerminalWindowTests {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
-        var input = [[UInt8]]()
-        view.onInput = { input.append($0.encoded()) }
+        var input = [LiveInput]()
+        view.onInput = { input.append($0) }
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
         client.setMarkedText("pre", selectedRange: unset, replacementRange: unset)
@@ -204,10 +206,10 @@ extension TerminalWindowTests {
         #expect(!client.hasMarkedText())
         #expect(input.isEmpty)
         view.keyDown(with: escape)
-        #expect(input == [[27]])
+        #expect(input == [.bytes([27])])
         try #require(window.makeFirstResponder(nil))
         view.keyDown(with: escape)
-        #expect(input == [[27]])
+        #expect(input == [.bytes([27])])
     }
 
     private func prismOption(

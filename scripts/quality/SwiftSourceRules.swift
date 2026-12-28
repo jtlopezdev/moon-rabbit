@@ -61,20 +61,22 @@ private final class SourceRuleVisitor: SyntaxVisitor {
             report("Keep Moon Prism independent of \(module).", .prismImport, at: node)
         } else if isPolicy, !Self.policyModules.contains(module) {
             report("Pass data into policy from \(module) at the boundary.", .policyImport, at: node)
-        } else if isAppSource, let restriction = appImportRestriction(module, node) {
+        } else if isAppSource, let restriction = appImportRestriction(module) {
             report("Import \(module) only \(restriction).", .appDependencyImport, at: node)
         }
         return .visitChildren
     }
 
-    private func appImportRestriction(_ module: String, _ node: ImportDeclSyntax) -> String? {
+    private func appImportRestriction(_ module: String) -> String? {
         switch module {
-        case "SwiftTerm" where !node.isTransportImport(file: file, sources: sourceDirectory):
-            return "by naming PTY declarations in Sources/SwiftTerm/"
+        case "SwiftTerm":
+            return "in tests"
         case "MoonPrism":
-            let adapters = ["TerminalSelectionCopy.swift", "PrismSession.swift"]
-            guard adapters.contains(where: { file == sourceDirectory + "SwiftTerm/" + $0 })
-            else { return "in the Copy or live session adapter in Sources/SwiftTerm/" }
+            let adapters = [
+                "TerminalSelectionCopy.swift", "PrismSession.swift", "PrismViewKey.swift",
+            ]
+            guard adapters.contains(where: { file == sourceDirectory + "Prism/" + $0 })
+            else { return "in the Copy, keyboard or live session adapter in Sources/Prism/" }
             return nil
         case "Sparkle" where file != sourceDirectory + "TerminalUpdater.swift":
             return "in Sources/TerminalUpdater.swift"
@@ -212,17 +214,6 @@ private enum SourceRule: String {
     case prismImport = "prism_import"
     case sharedMutation = "shared_mutation"
     case uncheckedConcurrency = "unchecked_concurrency"
-}
-
-extension ImportDeclSyntax {
-    fileprivate func isTransportImport(file: String, sources: String) -> Bool {
-        guard file.hasPrefix(sources + "SwiftTerm/"), path.count == 2 else { return false }
-        return switch (importKindSpecifier?.name, path.last?.name.name) {
-        case ("class", "LocalProcess"), ("protocol", "LocalProcessDelegate"): true
-        case ("enum", "LocalProcessError"), ("enum", "LocalProcessLaunchDirectory"): true
-        default: false
-        }
-    }
 }
 
 private enum PrismTarget {

@@ -5,7 +5,6 @@ import AppKit
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [false, true], [false, true])

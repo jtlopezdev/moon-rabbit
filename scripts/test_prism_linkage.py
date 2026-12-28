@@ -36,6 +36,13 @@ class PrismLinkageTests(unittest.TestCase):
         for name in ("SwiftTermSession", "SystemAppearanceTerminalView"):
             (cls.root / "Host.swift").write_text(host + f"public class {name} {{}}\nhost()")
             compile_swift("-module-name", "MoonRabbit", "-I", ".", "Host.swift", "Prism.o", "-o", name)
+        (cls.root / "Transport.swift").write_text("public final class LocalProcess {}")
+        compile_swift("-module-name", "SwiftTerm", "-emit-object", "-parse-as-library",
+                      "Transport.swift", "-o", "Transport.o")
+        compile_swift("-emit-library", "Transport.o", "-o", "libSwiftTerm.dylib")
+        (cls.root / "Host.swift").write_text(host + "host()")
+        for name, product in (("linked", "Transport.o"), ("loaded", "libSwiftTerm.dylib")):
+            compile_swift("-module-name", "MoonRabbit", "-I", ".", "Host.swift", "Prism.o", product, "-o", name)
         (cls.root / "Host.swift").write_text(host)
         compile_swift("-emit-library", "-module-name", "MoonRabbit", "-I", ".", "Host.swift", "Prism.o",
                       "-Xlinker", "-install_name", "-Xlinker", "@rpath/Moon Rabbit.debug.dylib",
@@ -70,6 +77,13 @@ class PrismLinkageTests(unittest.TestCase):
             result = self.inspect(name, "Release")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("legacy SwiftTerm adapter", result.stderr)
+
+    def test_even_the_old_transport_must_stay_in_the_test_bundle(self):
+        for name in ("linked", "loaded"):
+            with self.subTest(name=name):
+                result = self.inspect(name, "Release")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("SwiftTerm linkage", result.stderr)
 
     def test_missing_host_symbols_cannot_pass_as_release(self):
         result = self.inspect("Prism.o", "Release")

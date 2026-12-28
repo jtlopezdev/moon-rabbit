@@ -184,7 +184,7 @@ check_host() {
     echo '==> Compile the app host without Moon Prism or SwiftTerm'
     while IFS= read -r -d '' path; do
         case "$path" in
-            Sources/SwiftTerm/*) ;;
+            Sources/Prism/*|Sources/PTY/*) ;;
             Sources/*) [[ ! -f "$path" ]] || host+=("$path") ;;
         esac
     done < "$results/swift-files"
@@ -287,7 +287,8 @@ check_debug() {
     xcrun xccov view --report --json "$results/merged.xccovreport" > "$results/coverage.json"
     check_microphone_usage "$debug_info"
     check_folder_open_type "$debug_info"
-    coverage_summary=$(python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/swift-files")
+    git ls-files --cached --others --exclude-standard -z -- 'Sources/*.swift' 'Sources/*.c' > "$results/coverage-files"
+    coverage_summary=$(python3 -B scripts/check_coverage.py "$results/coverage.json" "$results/coverage-files")
     printf '%s\n' "$coverage_summary"
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         printf '## Coverage\n\n%s\n' "$coverage_summary" >> "$GITHUB_STEP_SUMMARY"
@@ -431,6 +432,17 @@ MoonRabbitTests/PrismRecordTests/aTitleDoesNotRetainAProcessWatch()
 MoonRabbitTests/PrismRecordTests/tinyRecordsStayBoundedAndWakeOnlyAfterReleasingABatch()
 MoonRabbitTests/TerminalWindowTests/prismOrdersAKeyBetweenRepliesAcrossResize()
 MoonRabbitTests/TerminalWindowTests/prismEncodesCursorKeysAtAdmission()
+MoonRabbitTests/TerminalWindowTests/prismLaunchReportsTheFallbackEvenWhenTheProgramExits127()
+MoonRabbitTests/TerminalWindowTests/prismRejectsMissingProgramsAndEmbeddedNULBeforeRunningAShell()
+MoonRabbitTests/TerminalWindowTests/prismCloseEscalatesAgainstTheSameChildAndReapsItOnce()
+MoonRabbitTests/TerminalWindowTests/prismSamplesNewPasteControlsBeforeAdmittingThePayload()
+MoonRabbitTests/TerminalWindowTests/finalDrainFollowsTheBlockedReadAndPreservesExitStatus(expire:)
+MoonRabbitTests/TerminalWindowTests/terminalLaunchReleasesAcquiredDescriptorsOnDuplicationFailure()
+MoonRabbitTests/TerminalWindowTests/finalDrainReadsPendingBytesAndStopsAtAnIdleDescriptor()
+MoonRabbitTests/TerminalWindowTests/prismCloseStopsTheUnwrittenTailOfAStalledPaste()
+MoonRabbitTests/TerminalWindowTests/prismNeverPassesAnUnrelatedDescriptorToTheShell()
+MoonRabbitTests/TerminalWindowTests/prismCoalescesOnlyConsecutiveBellsAcrossReadBoundaries()
+MoonRabbitTests/TerminalWindowTests/defaultBellCoalescesABurstWithoutFlashing()
 MoonRabbitTests/TerminalWindowTests/paneShowsDrainUncertaintyAlongsideTheExitStatus()
 MoonRabbitTests/PrismOutputBufferTests/plainTextCrossesSixtyNineObservationsWithoutAMainTurn()
 MoonRabbitTests/PrismOutputBufferTests/closeReleasesTheProducerWithoutAnotherMainTurn()

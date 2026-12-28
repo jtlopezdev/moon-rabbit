@@ -61,6 +61,12 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
     def test_app_dependency_imports_are_restricted_to_their_owners(self):
         for directory, declaration in (
             ("Sources", "import SwiftTerm"),
+            ("Sources/PTY", "import class SwiftTerm.LocalProcess"),
+            ("Sources/Prism", "#if DEBUG\nimport SwiftTerm\n#endif"),
+            ("Sources/SwiftTerm", "import enum SwiftTerm.LocalProcessLaunchDirectory"),
+            ("Sources/SwiftTerm", "import enum SwiftTerm.LocalProcessError"),
+            ("Sources/SwiftTerm/Nested", "import protocol SwiftTerm.LocalProcessDelegate"),
+            ("Sources/SwiftTerm", "import class SwiftTerm.LocalProcess"),
             ("Sources", "import class SwiftTerm.LocalProcess"),
             ("Sources/SwiftTerm", "import SwiftTerm"),
             ("Sources/SwiftTerm", "import class SwiftTerm.Terminal"),
@@ -81,12 +87,9 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
 
     def test_import_boundary_accepts_its_owners_and_test_targets(self):
         for directory, filename, declaration in (
-            ("Sources/SwiftTerm", "Fixture.swift", "import class SwiftTerm.LocalProcess"),
-            ("Sources/SwiftTerm/Nested", "Fixture.swift", "import protocol SwiftTerm.LocalProcessDelegate"),
-            ("Sources/SwiftTerm", "Fixture.swift", "import enum SwiftTerm.LocalProcessError"),
-            ("Sources/SwiftTerm", "Fixture.swift", "import enum SwiftTerm.LocalProcessLaunchDirectory"),
-            ("Sources/SwiftTerm", "TerminalSelectionCopy.swift", "import MoonPrism"),
-            ("Sources/SwiftTerm", "PrismSession.swift", "import MoonPrism"),
+            ("Sources/Prism", "TerminalSelectionCopy.swift", "import MoonPrism"),
+            ("Sources/Prism", "PrismSession.swift", "import MoonPrism"),
+            ("Sources/Prism", "PrismViewKey.swift", "import MoonPrism"),
             ("Tests", "Fixture.swift", "import MoonPrism"),
             ("Sources", "TerminalUpdater.swift", "import Sparkle"),
             ("Tests", "Fixture.swift", "import SwiftTerm\nimport Sparkle"),
@@ -98,9 +101,9 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_moon_prism_adapters_require_the_full_relative_path(self):
-        for name in ("TerminalSelectionCopy.swift", "PrismSession.swift"):
+        for name in ("TerminalSelectionCopy.swift", "PrismSession.swift", "PrismViewKey.swift"):
             result = self.check(
-                "import MoonPrism", directory="Sources/SwiftTerm/Nested", filename=name,
+                "import MoonPrism", directory="Sources/Prism/Nested", filename=name,
             )
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn("(app_dependency_import)", result.stderr)

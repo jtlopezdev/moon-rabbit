@@ -107,7 +107,7 @@ def evaluate(coverage, source_files):
 
 def main():
     if len(sys.argv) != 3:
-        print("usage: check_coverage.py xccov.json git-swift-files", file=sys.stderr)
+        print("usage: check_coverage.py xccov.json git-source-files", file=sys.stderr)
         return 2
 
     try:

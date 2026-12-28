@@ -3,8 +3,6 @@
 
 import AppKit
 
-import class SwiftTerm.LocalProcess
-
 extension PrismSession: TerminalSharedInsertion {
     func watchDraftJob() -> (@MainActor () -> Bool)? {
         guard isRunning, let job = process.foregroundJob(), !job.isShell,

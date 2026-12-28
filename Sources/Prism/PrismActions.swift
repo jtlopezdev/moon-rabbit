@@ -3,8 +3,6 @@
 
 import AppKit
 
-import class SwiftTerm.LocalProcess
-
 extension PrismSession {
     var canLaunch: Bool { machine.phase == .ready }
     var isClosed: Bool { machine.phase == .closed }

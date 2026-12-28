@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Darwin
+import SwiftTerm
 
-import class SwiftTerm.LocalProcess
-import enum SwiftTerm.LocalProcessLaunchDirectory
-
-extension TerminalForegroundJob {
-    var hasExited: Bool {
-        // Signal zero tests group existence without delivering a signal.
-        Darwin.kill(-group, 0) == -1 && errno == ESRCH
-    }
-}
+@testable import MoonRabbit
 
 extension LocalProcess {
+    func foregroundSample() -> TerminalProcessGroup {
+        TerminalProcessGroup(job: foregroundJob(), running: running, pid: shellPid)
+    }
+
+    func closeActivity(login: TerminalLoginShell?) -> TerminalCloseActivity {
+        foregroundSample().closeActivity(login: login)
+    }
+
     func makeForegroundJobReader() -> @Sendable () -> TerminalForegroundJob? {
         let readForeground = makeForegroundProcessReader()
         return {
@@ -28,17 +29,8 @@ extension LocalProcess {
     func foregroundJob() -> TerminalForegroundJob? { makeForegroundJobReader()() }
 
     func directorySample() -> ShellDirectorySample {
-        ShellDirectorySample.read(launch: launchDirectory, pid: shellPid, current: Self.directory)
-    }
-
-    private static func directory(of pid: pid_t) -> String? {
-        // The local shell can change directory even when it doesn't report OSC 7.
-        var info = proc_vnodepathinfo()
-        let size = Int32(MemoryLayout.size(ofValue: info))
-        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
-        return withUnsafeBytes(of: info.pvi_cdir.vip_path) { bytes in
-            String(bytes: bytes.prefix { $0 != 0 }, encoding: .utf8)
-        }
+        ShellDirectorySample.read(
+            launch: launchDirectory, pid: shellPid, current: ShellDirectorySample.directory)
     }
 }
 

@@ -20,7 +20,7 @@ private func aboutCredits(revision: String) -> NSAttributedString {
 
 
         © 2026 James Lopez · GPL-3.0-or-later
-        Moon Prism terminal · SwiftTerm PTY
+        Moon Prism terminal
 
         Source revision
         \(revision)
