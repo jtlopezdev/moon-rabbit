@@ -8,8 +8,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-from check_test_results import read_report, test_outcomes
-
 
 def inventory(identifiers, source):
     # GitHub reserves stdout for the matrix. Hash names independently of order and sharding.
@@ -20,6 +18,8 @@ def inventory(identifiers, source):
 
 
 def report_cloud_results(bundle):
+    from check_test_results import read_report, test_outcomes
+
     # Only GitHub has the independent discovery. A green Apple check alone cannot prove completeness.
     identifiers = set()
     failures = []
