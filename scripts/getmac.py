@@ -93,7 +93,8 @@ def retry_key(run, job, history, annotations):
     failures = [item["message"] for item in annotations if item["annotation_level"] == "failure"]
     if failures != [NO_RUNNER]:
         raise ValueError("GitHub did not confirm a runner acquisition failure.")
-    same = [item for item in history if item["name"] == job["name"]]
+    # A missing upstream artifact leaves a skipped Sequoia job with a null runner ID.
+    same = [item for item in history if item["name"] == job["name"] and item["conclusion"] != "skipped"]
     if not any(item["id"] == job["id"] for item in same) or any(
         item["labels"] != [label] or item["runner_id"] != 0 or item["steps"] for item in same
     ):

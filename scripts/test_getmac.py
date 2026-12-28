@@ -81,7 +81,8 @@ class RecoveryTests(unittest.TestCase):
     def test_binds_next_attempt_to_one_group_or_startup(self):
         self.assertEqual(getmac.retry_key(RUN, JOB, [JOB], ANNOTATIONS), ("25/4/ui-2", 15))
         startup = dict(JOB, name="Release startup on macOS Sequoia", labels=["macos-15"])
-        self.assertEqual(getmac.retry_key(RUN, startup, [JOB, startup], ANNOTATIONS), ("25/4/sequoia", 5))
+        skipped = dict(startup, id=12, run_attempt=1, conclusion="skipped", runner_id=None, runner_name=None)
+        self.assertEqual(getmac.retry_key(RUN, startup, [skipped, JOB, startup], ANNOTATIONS), ("25/4/sequoia", 5))
 
     def test_refuses_untrusted_wrong_or_outdated_runs(self):
         for change in [dict(event="push"), dict(event="workflow_dispatch"), dict(path="release.yml"),
