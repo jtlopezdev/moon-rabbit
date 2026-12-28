@@ -52,42 +52,54 @@ class RunnerSelectionTests(unittest.TestCase):
              "&& 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_recovery_is_bound_to_one_same_repository_pr_job_and_attempt(self):
+    def test_getmac_requires_a_recorded_first_attempt_on_a_same_repo_pr(self):
         workflow = WORKFLOW.read_text()
-        ordinary, trials = workflow.split("\n  trial_budget:\n")
-        before, tests = ordinary.split("\n  accessibility:\n")
+        prepare, jobs = workflow.split("\n  moon_prism:\n")
+        self.assertIn("github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.repo.full_name == github.repository && "
+                      "github.run_attempt == '1' && !github.event.pull_request.draft", " ".join(prepare.split()))
+        self.assertIn("steps.reserve.outputs.artifact-id != ''", prepare)
+        self.assertIn("if: steps.capacity.outputs.getmac == 'true'", prepare)
+        self.assertNotIn("secrets.", prepare)
+        condition = "needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1'"
+        selectors = [line.strip() for line in jobs.splitlines() if "runs-on:" in line and "getmac" in line]
+        self.assertCountEqual(selectors, [
+            "runs-on: ${{ " + condition + " && matrix.os == 'macos-26' && 'getmac-tahoe' || matrix.os }}",
+            "runs-on: ${{ " + condition + " && 'getmac-sequoia' || 'macos-15' }}",
+            "runs-on: ${{ " + condition + " && 'getmac-tahoe' || 'macos-26' }}",
+        ])
+        self.assertIn("getmac: ${{ " + condition + " }}", jobs)
+        mutation = WORKFLOW.with_name("policy-mutation.yml").read_text()
+        self.assertIn("github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.repo.full_name == github.repository && "
+                      "inputs.getmac && 'getmac-tahoe' || 'macos-26'", mutation)
+
+    def test_accessibility_runs_every_planned_group(self):
+        before, tests = WORKFLOW.read_text().split("\n  accessibility:\n")
         tests, after = tests.split("\n  release:\n")
-        self.assertNotIn("ACCESSIBILITY_RUNNER", workflow)
-        self.assertEqual(ordinary.count("vars.GETMAC_RETRY"), 2)
-        for job, key, label, default in (
-            (tests, "'{0}/{1}/ui-{2}', github.run_id, github.run_attempt, matrix.group", "tahoe", "macos-26"),
-            (after.split("\n  sequoia:\n")[1], "'{0}/{1}/sequoia', github.run_id, github.run_attempt",
-             "sequoia", "macos-15"),
-        ):
-            self.assertIn(
-                "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && "
-                "github.run_attempt != '1' && vars.GETMAC_RECOVERY == 'enabled' && "
-                f"vars.GETMAC_RETRY == format({key}) && 'getmac-{label}' || '{default}' " + "}}",
-                " ".join(job.split()),
-            )
-        self.assertNotIn("GETMAC_USAGE_TOKEN", ordinary)
-        self.assertNotIn("trial_", after.split("\n  quality:\n")[1])
-        self.assertIn("github.event_name == 'workflow_dispatch'", trials)
-        self.assertIn("github.ref == 'refs/heads/main' && !inputs.package_preview", trials)
-        for name in ("accessibility", "release", "sequoia"):
-            trial = trials.split(f"\n  trial_{name}:\n")[1].split("\n\n")[0]
-            self.assertIn("trial_budget", trial)
-            self.assertIn("github.run_attempt == '1'", trial)
-            self.assertIn(f"steps: *{name}_steps", trial)
-            self.assertIn(f"steps: &{name}_steps", ordinary)
-        self.assertEqual(after.count("if: github.job != 'trial_release'"), 3)
         self.assertIn("fail-fast: false", tests)
+        self.assertIn("runs-on: macos-26", tests)
+        self.assertIn("bash scripts/check --accessibility-only", before)
         self.assertIn("fromJSON(needs.accessibility_build.outputs.plan).groups", tests)
         self.assertIn("TEST_PLAN: ${{ needs.accessibility_build.outputs.plan }}", tests)
         self.assertIn('--accessibility-group "$RUNNER_TEMP" "$TEST_GROUP"', tests)
         self.assertIn('arguments+=(--ci-debug)', before)
         self.assertNotIn("if: github.event_name != 'push'", before)
-        self.assertIn("needs: release", after)
+        self.assertIn("needs: [prepare, release]", after)
+
+    def test_single_machine_ui_runs_all_tests_and_propagates_failures(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "scripts/check").write_text('echo "$*"\nexit "$CHECK_STATUS"\n')
+            timings = root / ".build/check.stub/accessibility-timings"
+            timings.parent.mkdir(parents=True)
+            timings.write_text("timings")
+            for code in (0, 1):
+                result = run_step("Run all accessibility tests on the Debug Mac", cwd=root, RUNNER_TEMP=directory,
+                                  CHECK_STATUS=str(code), GITHUB_STEP_SUMMARY=str(root / "summary"))
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout.strip(), "--accessibility-only")
 
     def test_accessibility_uploads_are_limited_to_failure_diagnostics(self):
         jobs = WORKFLOW.read_text().split("\n  accessibility_build:\n")[1].split("\n  release:\n")[0]
@@ -104,7 +116,7 @@ class RunnerSelectionTests(unittest.TestCase):
         ])
 
     def test_other_workflows_do_not_depend_on_getmac(self):
-        for name in ("policy-mutation.yml", "signed-build.yml", "release-label.yml"):
+        for name in ("signed-build.yml", "release-label.yml"):
             with self.subTest(workflow=name):
                 workflow = WORKFLOW.with_name(name).read_text()
                 self.assertNotIn("getmac", workflow.lower())
@@ -163,13 +175,26 @@ class QualityWorkflowTests(unittest.TestCase):
                         self.assertEqual(result.stdout.strip(), expected, result.stderr)
                         self.assertEqual(result.returncode, code)
 
+    def test_shared_desktop_splits_the_release_build_and_optimized_tests(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "scripts/check").write_text('echo "$*"\nexit "$CHECK_STATUS"\n')
+            for step, phase in (("Run source and Release checks", "--ci-release-app"),
+                                ("Run optimized tests on the Debug Mac", "--ci-release-tests")):
+                for code in (0, 1):
+                    result = run_step(step, cwd=root, RUNNER_TEMP=directory, SHARED_DESKTOP="true",
+                                      CHECK_STATUS=str(code))
+                    self.assertEqual(result.stdout.strip(), phase)
+                    self.assertEqual(result.returncode, code)
+
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
             "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "success", "PRISM_RESULT": "success",
             "ACCESSIBILITY_BUILD_RESULT": "success", "ACCESSIBILITY_RESULT": "success",
             "RELEASE_RESULT": "success",
-            "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
+            "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "success",
             "POLICY_SELECTED": "", "POLICY_MUTATION_RESULT": "skipped",
         }
         result = run_step("Require the expected job results", **(environment | changes))
@@ -205,6 +230,19 @@ class QualityWorkflowTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.gate(1, **(pr | {key: "skipped"}), POLICY_SELECTED="false")
 
+    def test_shared_desktop_requires_successful_inline_audits_and_no_duplicate_matrix(self):
+        pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/1/merge",
+                  POLICY_SELECTED="false", SHARED_DESKTOP="true", INLINE_AUDITS="success", INLINE_OPTIMIZED="success",
+                  ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
+        self.gate(0, **pr)
+        for result in ("skipped", "failure", "cancelled", ""):
+            self.gate(1, **(pr | dict(INLINE_AUDITS=result)))
+            self.gate(1, **(pr | dict(INLINE_OPTIMIZED=result)))
+        for key in ("ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
+            self.gate(1, **(pr | {key: "success"}))
+        self.gate(1, SHARED_DESKTOP="true", INLINE_AUDITS="success", INLINE_OPTIMIZED="success",
+                  ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
+
     def test_only_manual_main_preview_skips_release_and_sequoia(self):
         manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success",
                       ACCESSIBILITY_RESULT="success")
@@ -223,7 +261,6 @@ class QualityWorkflowTests(unittest.TestCase):
                 for result in ("", "failure", "cancelled", "skipped"):
                     with self.subTest(event=event, key=key, result=result):
                         self.gate(1, GITHUB_EVENT_NAME=event, DEBUG_RESULT="success",
-                                  POLICY_SELECTION_RESULT="success" if event == "pull_request" else "skipped",
                                   POLICY_SELECTED="false", **{key: result})
 
     def test_accessibility_matrix_must_cover_every_assignment(self):

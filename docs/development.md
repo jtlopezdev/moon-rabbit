@@ -106,9 +106,9 @@ For a focused trial, keep a viewport immediately before a redraw. Find and copy 
 
 ### Quality in GitHub Actions
 
-GitHub-hosted runners handle the required checks by default, plus release verification, signing and distribution. [Xcode Cloud](#xcode-cloud-compatibility-builds) checks compatibility with newer SDKs and compilers. The advisory [typing benchmark](#performance-diagnostics) runs on GitHub by default and can use GetMac independently of Quality.
+GitHub-hosted runners handle release verification, signing and distribution. [Xcode Cloud](#xcode-cloud-compatibility-builds) checks compatibility with newer SDKs and compilers. The advisory [typing benchmark](#performance-diagnostics) runs on GitHub by default and can use GetMac independently of Quality.
 
-| Trigger | GitHub Tahoe | GitHub Sequoia |
+| Trigger | macOS Tahoe | macOS Sequoia |
 | --- | --- | --- |
 | Pull request | Debug with selected agent smokes, accessibility, Release and selected policy mutations | Checked Release app startup |
 | Push to `main` | Release, Debug and accessibility in parallel | Checked Release app startup |
@@ -117,15 +117,15 @@ GitHub-hosted runners handle the required checks by default, plus release verifi
 
 Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux in parallel with the app jobs. The required `quality` check waits for both platforms.
 
-Pull requests, pushes to `main` and regular manual runs start Debug, accessibility and Release in parallel on separate `macos-26` runners. The required `quality` job waits for both app jobs, the accessibility build and every UI test group. A preview runs the full app suite inline before packaging.
+Quality normally starts Debug, accessibility and Release in parallel on macOS Tahoe. When Mac queues are long, Debug, optimized tests and accessibility can share one PR runner. The required `quality` job waits for both app jobs and the full accessibility suite. A preview runs the full app suite inline before packaging.
 
 The two CI phases work together. `bash scripts/check --ci-debug` runs the Debug build and tests, checks coverage against the full source list and can retain the build for CLI tests. `bash scripts/check --ci-release` runs the tooling tests, formatting, lint, policy checks, isolated host compilation and Release checks. The host check uses the Release framework directory and still type-checks all three sets of compilation conditions.
 
 For local development, `make check` runs the combined suite. Both `bash scripts/check --debug-only` and `bash scripts/check --debug-without-accessibility` still include the source and host checks. Run `bash scripts/check --accessibility-only` separately if you used the latter. Run interactive suites one at a time so their windows do not compete for focus.
 
-On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
+On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 25 minutes, or 65 when it also runs optimized and accessibility tests. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
 
-Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon `macos-15` job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
+Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon Sequoia job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
 Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the SwiftTerm revision and SwiftPM lockfile in version control. Every enabled lint finding and build warning fails the check. Apply the same rules to app and test code. For a reviewed SwiftLint false positive, scope the exception to `this`, `next`, or `previous` and follow the directive with ` - ` and the reason.
 
@@ -138,29 +138,6 @@ Debug and Release share [Quality.xcconfig](../Config/Quality.xcconfig). Keep the
 Read the clock and home directory at the app boundary and pass the values into policy. For example, `Date.timeIntervalSinceReferenceDate` reads the clock, while `date.timeIntervalSinceReferenceDate` converts a supplied date. The source rules inspect syntax, so aliases can hide reads and local names that shadow Foundation APIs can trigger findings.
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
-
-### GetMac trials and recovery
-
-**Compare a commit.** In repository Actions settings, store Moon Rabbit’s [usage-only token](https://getmac.io/docs/usage-api/getting-started) as the secret `GETMAC_USAGE_TOKEN` and its project ID as the variable `GETMAC_PROJECT_ID`. Leave `GETMAC_RECOVERY` unset. In **Actions → Quality → Run workflow**, choose `main`, leave preview off and select a trial. Dispatch a fresh run for each comparison. Reruns never repeat the trial.
-
-| Trial | Additional work on GetMac | Maximum job minutes reserved in the estimate |
-| --- | --- | ---: |
-| `accessibility` | Same plan, local builds and all UI groups on Tahoe | 60 |
-| `release` | Unsigned Release checks on Tahoe and startup of the GitHub-built app on Sequoia | 40 |
-| `all` | Both comparisons | 100 |
-
-The first 150 project minutes of a billing period are available for trials. Admission requires a matching 2,000-minute project with both machines idle and room for the entire estimate. The trial jobs share the baseline steps and never satisfy the required gate. Compare the job links, waiting times, execution times and before/after usage in the trial summary. Compare the **Run source and Release checks** step directly because only GitHub packages the app. Cross-check usage in GetMac. The API caches results for about 30 seconds, and concurrent or queued work can change the total. These checks are estimates, not a billing cap.
-
-**Retry an unassigned job.** After successful native comparisons across representative commits, a maintainer can set the repository variable `GETMAC_RECOVERY` to `enabled`. Use a trusted checkout of `main`, a local `GETMAC_USAGE_TOKEN` for the same project, and a GitHub CLI account that can set repository variables and rerun jobs. Find the job ID in the latest failed Quality run.
-
-```sh
-gh run view RUN_ID --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion]'
-python3 -B scripts/getmac.py retry JOB_ID
-```
-
-The helper checks GitHub’s failure annotation and job history, then requests one group or one startup job on the next attempt of the same PR run. It refuses forks, previously started tests, a previous GetMac attempt, unknown usage or a projected total above 1,500 minutes. Run one recovery at a time. The `GETMAC_RETRY` variable holds a single run, attempt and job key. Check the requested runner label in Actions. Ordinary reruns default to GitHub. If a request is interrupted, clear the key before rerunning. Remove `GETMAC_RECOVERY` to stop new recoveries. For a stuck GetMac job, cancel it and rerun on GitHub. Changing variables cannot move a queued job.
-
-**Review after a full billing period.** Record the trial and retry URLs, exact revisions, outcomes, time to green including reruns, and actual project minutes. Separate acquisition failures from test failures and compare busy and quiet weeks. Keep Release on GitHub unless a later review shows repeatable end-to-end savings within the budget.
 
 ### Moon Prism
 
@@ -328,11 +305,11 @@ Both test targets compile the same [contrast measurement](../UITests/SheetTextCo
 
 The check estimates the background from the top and bottom margins and includes matching interior pixels in the least favorable contrast calculation. It rejects unexplained line gaps, checks the Copy totals separately from the wrapped introduction and estimates the word count from spacing relative to letter height. In each detected run of ink separated by blank columns, at least a third of the ink pixels must reach 4.5:1. This allows softened edges on these uniformly styled labels. The spacing estimate depends on the stock alert typography. Missing or ambiguous samples leave the audit failure in place. Inspect the screenshots and measured ratios in the test result.
 
-Quality builds the accessibility app and UI test runner on each Mac. Xcode enumerates the tests in the built suite, so a new UI test joins CI automatically. Disabled tests and empty or duplicate discoveries fail the build. The first Mac shares only a JSON plan of group numbers and test identifiers. Each worker checks the app’s revision against the workflow commit and compares its entire plan with the first Mac’s plan before running its own group with `test-without-building`. Every assigned test must pass exactly once. The job summary lists individual times.
+Quality builds the accessibility app and UI test runner on each Mac. Xcode enumerates the tests in the built suite, so a new UI test joins CI automatically. Disabled tests and empty or duplicate discoveries fail the build. When Mac capacity is limited, one worker runs all the UI tests. For parallel runs, the first Mac shares only a JSON plan of group numbers and test identifiers. Each worker checks the app’s revision against the workflow commit and compares its entire plan with the first Mac’s plan before running its own group with `test-without-building`. Every assigned test must pass exactly once. The job summary lists individual times.
 
 [The scheduler](../scripts/partition_accessibility.py) assigns the longest estimated tests first to the least loaded group. It targets three minutes of tests per Mac and uses up to four Macs. New cases start at 12 seconds. Update estimates from the timing summaries as workloads change. To reproduce a group locally, run `bash scripts/check --accessibility-build`, then `bash scripts/check --accessibility-group DIR 1` with the printed directory and group number. Keep the same commit, Xcode build and architecture.
 
-UI workers use `macos-26` and require Apple silicon and Xcode 26.6 (17F113). The [GetMac trial and recovery procedure](#getmac-trials-and-recovery) keeps the planning job and fork PRs on GitHub.
+UI workers require Apple silicon and Xcode 26.6 (17F113).
 
 The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button. The audit visits every window, including the terminal behind a reader, so the check uses the actual system button frames from all windows. The description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
 

@@ -14,6 +14,9 @@ struct LivePage: Sendable {
     var saved = Cursor(row: 0, column: 0, pending: false)
     var scrollCount: UInt64 = 0
     var retained: LivePageHistory
+    // A reader points into history. Keep the column when widening joins the
+    // first visible glyph to an earlier row, so narrowing can find it again.
+    private(set) var reader: Cursor?
     var lines: [LiveRowGrid]
     var unused: Int
     // A reflow can split the preceding glyph from the insertion cursor.
@@ -29,44 +32,57 @@ struct LivePage: Sendable {
         retained = LivePageHistory(limit: alternate ? 0 : historyLimit)
     }
 
-    var cells: [[LiveCell]] { viewport(back: 0) }
     var historyCount: Int { retained.count }
     var cursor: Cursor { Cursor(row: row, column: column, pending: pending) }
 }
 
-// Read the displayed rows and retained history without changing the page.
 extension LivePage {
-    private func visibleRows(back: Int) -> Range<Int> {
-        let start = historyCount - min(historyCount, max(0, back))
-        return start..<(start + rows)
+    private var firstVisible: Int { reader?.row ?? historyCount }
+    private var visibleRows: Range<Int> { firstVisible..<(firstVisible + rows) }
+    var scrolledBack: Int { historyCount - firstVisible }
+
+    mutating func followOutput() { reader = nil }
+
+    mutating func scrollViewport(by lines: Int) {
+        let movement = min(max(lines, -scrolledBack), firstVisible)
+        guard movement != 0 else { return }
+        let row = firstVisible - movement
+        reader = row == historyCount ? nil : Cursor(row: row, column: 0, pending: false)
+    }
+
+    // The layout counts rows before eviction. A point lost above the retained
+    // range lands on the oldest row. A point on the live screen follows output.
+    mutating func placeReader(_ point: Cursor?, dropping count: Int) {
+        guard let point else { return followOutput() }
+        let row = max(0, point.row - count)
+        guard row < historyCount else { return followOutput() }
+        reader = Cursor(row: row, column: point.row < count ? 0 : point.column, pending: false)
     }
 
     private func physicalRow(at index: Int) -> LiveRowGrid {
         index < historyCount ? retained[index] : lines[index - historyCount]
     }
 
-    func viewport(back: Int) -> [[LiveCell]] {
-        visibleRows(back: back).map { physicalRow(at: $0).visible(columns) }
+    var cells: [[LiveCell]] {
+        visibleRows.map { physicalRow(at: $0).visible(columns) }
     }
 
-    func viewportJoins(back: Int) -> [Bool] {
-        visibleRows(back: back).map { physicalRow(at: $0).joined }
+    var viewportJoins: [Bool] {
+        visibleRows.map { physicalRow(at: $0).joined }
     }
 
-    func sharesRows(_ rows: Range<Int>, back: Int, with old: Self, previousBack: Int) -> Bool {
-        let first = visibleRows(back: back).lowerBound
-        let previous = old.visibleRows(back: previousBack).lowerBound
-        return rows.allSatisfy { row in
-            physicalRow(at: first + row).sharesLayout(with: old.physicalRow(at: previous + row))
+    func sharesRows(_ rows: Range<Int>, with old: Self) -> Bool {
+        rows.allSatisfy { row in
+            physicalRow(at: firstVisible + row).sharesLayout(
+                with: old.physicalRow(at: old.firstVisible + row))
         }
     }
 
-    func viewportClips(back: Int) -> [LiveRowClip] {
-        let visible = visibleRows(back: back)
-        let below = visible.upperBound
+    var viewportClips: [LiveRowClip] {
+        let below = visibleRows.upperBound
         let continues = below < historyCount + rows && physicalRow(at: below).joined
         var previousHidden = true
-        return visible.map { index in
+        return visibleRows.map { index in
             let line = physicalRow(at: index)
             let start = line.origin == .detached || (line.joined && previousHidden)
             previousHidden = line.cells.count > columns
@@ -79,8 +95,8 @@ extension LivePage {
         (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
     }
 
-    func captureViewport(back: Int, byteLimit: Int) -> ReadingCapture {
-        let sample = visibleRows(back: back).lazy.map { index in
+    func captureViewport(byteLimit: Int) -> ReadingCapture {
+        let sample = visibleRows.lazy.map { index in
             physicalRow(at: index).reading(columns)
         }
         return Reading.capture(rows: sample, byteLimit: byteLimit)
@@ -152,14 +168,18 @@ extension LivePage {
 
     mutating func scroll(_ lines: Int) {
         let keep = top == 0 && bottom == rows - 1
-        if keep && lines > 0 { recordDepartures(min(lines, rows)) }
+        if keep && lines > 0 {
+            let amount = min(lines, rows)
+            scrollCount &+= UInt64(amount)
+            retainTopRows(amount)
+        }
         shift(from: top, by: lines, keep: keep)
     }
 
-    private mutating func recordDepartures(_ amount: Int) {
-        scrollCount &+= UInt64(amount)
-        guard retained.limit > 0 else { return }
-        for line in lines.prefix(amount) { retained.append(line) }
+    mutating func retainTopRows(_ amount: Int) {
+        let total = historyCount + amount
+        for line in lines.prefix(amount).suffix(retained.limit) { retained.append(line) }
+        if let reader { placeReader(reader, dropping: total - historyCount) }
     }
 
     mutating func editLines(_ count: Int) {

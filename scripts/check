@@ -15,7 +15,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only | --ci-debug | --ci-release] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only | --ci-debug | --ci-release | --ci-release-app | --ci-release-tests] [--retain-debug-build]"
 }
 
 check_bundle_identifier() {
@@ -740,6 +740,7 @@ MoonRabbitTests/TerminalWindowTests/findEditorOwnsCopyWhileSearching()
 MoonRabbitTests/TerminalWindowTests/copyCannotBorrowAnotherDocumentAfterClose()
 MoonRabbitTests/TerminalWindowTests/copyReportsSelectionLossBetweenValidationAndDispatch()
 MoonRabbitTests/TerminalWindowTests/rejectedCopyReportsFailureWithoutRetryOrRollback()
+MoonRabbitTests/TerminalWindowTests/prismResizeKeepsTheTextUnderTheReaderWhileTheChildRuns()
 TESTS
     # Unfinished AppKit animations can exhaust the host's dispatch workers
     # and stall PTY writes. Use the same fresh hosts as the Debug selection.
@@ -778,11 +779,17 @@ check_release() {
     fi
     release_options+=("MOON_RABBIT_UPDATE_FEED_URL=$update_feed")
 
+    # The optimized XCTest host is built separately from the distributable app.
+    if [[ "$phase" == ci-release-tests ]]; then
+        test_release "${release_options[@]}"
+        return
+    fi
+
     echo '==> Release build and bundle'
     # Apply the app's architecture to SwiftPM dependencies as well.
     check_log "$results/release.log" xcodebuild "${release_options[@]}" \
         -destination 'generic/platform=macOS' ARCHS=arm64 build
-    if [[ "$phase" == ci-release ]]; then check_host "$products/Release"; fi
+    if [[ "$phase" == ci-release || "$phase" == ci-release-app ]]; then check_host "$products/Release"; fi
     release_app="$products/Release/Moon Rabbit.app"
     release_info="$release_app/Contents/Info.plist"
     [[ "$(plutil -extract SUFeedURL raw -expect string -o - "$release_info")" == "$update_feed" ]] ||
@@ -805,7 +812,7 @@ check_release() {
 
     mv "$release_app" "$checked_app"
     mv "$release_app.dSYM" "$checked_symbols"
-    [[ "$phase" != release-build-only ]] || return 0
+    [[ "$phase" != release-build-only && "$phase" != ci-release-app ]] || return 0
 
     test_release "${release_options[@]}"
 }
@@ -815,7 +822,7 @@ audit_group=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only|--ci-debug|--ci-release)
+        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only|--ci-debug|--ci-release|--ci-release-app|--ci-release-tests)
             [[ "$phase" == all ]] || usage
             phase="${1#--}"
             ;;
@@ -842,7 +849,8 @@ case "$phase" in
     debug-only) run_debug=true; run_accessibility=true ;;
     debug-without-accessibility|ci-debug) run_debug=true ;;
     accessibility-only|accessibility-build|accessibility-group) run_accessibility=true ;;
-    release-only|release-build-only|ci-release) run_release=true ;;
+    release-only|release-build-only|ci-release|ci-release-app) run_release=true ;;
+    ci-release-tests) ;;
 esac
 if "$retain_debug_build" && ! "$run_debug"; then
     usage
@@ -853,7 +861,7 @@ results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
 
 # CI requires both jobs. Release runs the source and isolated host checks.
 # Debug still needs the entire checkout's source list to validate coverage.
-if "$run_debug" || [[ "$phase" == lint || "$phase" == ci-release ]]; then
+if "$run_debug" || [[ "$phase" == lint || "$phase" == ci-release || "$phase" == ci-release-app ]]; then
     git ls-files --cached --others --exclude-standard -z -- '*.swift' > "$results/swift-files"
     if [[ "$phase" != ci-debug ]]; then check_sources; fi
 fi
@@ -908,8 +916,10 @@ if "$run_accessibility"; then
         test_accessibility "$results/accessibility" "$audit_group"
     fi
 fi
-if "$run_release"; then
+if "$run_release" || [[ "$phase" == ci-release-tests ]]; then
     check_release
+fi
+if "$run_release"; then
     printf 'Checked Release app: %s\nRelease symbols: %s\n' "$checked_app" "$checked_symbols"
 fi
 

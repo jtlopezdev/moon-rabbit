@@ -23,8 +23,7 @@ extension LivePage {
             }
             return change.place(location)
         }
-        var next = retained.takeNewest(change.restored)
-        for line in lines.prefix(change.kept.lowerBound) { retained.append(line) }
+        var next = transferRows(for: change)
         next += lines[change.kept]
         next += repeatElement(LiveRowGrid(), count: change.fill)
         unused = unused - (self.rows - change.kept.upperBound) + change.fill
@@ -39,6 +38,16 @@ extension LivePage {
         saved = project(saved)
     }
 
+    private mutating func transferRows(for change: HeightChange) -> [LiveRowGrid] {
+        guard change.restored > 0 else {
+            retainTopRows(change.kept.lowerBound)
+            return []
+        }
+        let restored = retained.takeNewest(change.restored, replacingWith: LiveRowGrid())
+        placeReader(reader, dropping: 0)
+        return restored
+    }
+
     private mutating func place(_ point: Cursor) {
         row = point.row
         column = point.column
@@ -46,12 +55,12 @@ extension LivePage {
     }
 
     private mutating func reflow(columns: Int, rows: Int) {
-        var layout = LivePageLayout(columns: columns, rows: rows, history: retained)
+        var layout = LivePageLayout(columns: columns, rows: rows, history: retained, reader: reader)
         var current = cursor
         var previous = saved
         var printed: Cursor?
         for (index, line) in lines.dropLast(unused).enumerated() {
-            layout.append(line.cells, origin: line.origin) { piece in
+            layout.append(line) { piece in
                 current = piece.project(cursor, on: index) ?? current
                 previous = piece.project(saved, on: index) ?? previous
                 if let lastPrint {
@@ -60,15 +69,16 @@ extension LivePage {
             }
         }
         let used = self.rows - unused
-        place(layout.place(current, used: used, rows: rows, source: cursor))
-        saved = layout.place(previous, used: used, rows: rows, source: saved)
-        lastPrint = printed.flatMap { layout.survivingGlyph($0, rows: rows) }
+        place(layout.place(current, used: used, source: cursor))
+        saved = layout.place(previous, used: used, source: saved)
+        lastPrint = printed.flatMap { layout.survivingGlyph($0) }
         unused = max(0, rows - layout.total)
         layout.finish()
-        lines = layout.output.takeNewest(rows - unused)
+        lines = layout.output.takeNewest(rows - unused, replacingWith: LiveRowGrid())
         lines += repeatElement(LiveRowGrid(), count: unused)
         retained = LivePageHistory(limit: retained.limit)
         for line in layout.output { retained.append(line) }
+        placeReader(layout.reader, dropping: layout.top - historyCount)
     }
 }
 
@@ -76,15 +86,35 @@ extension LivePage {
 // must not allocate a row for each evicted character.
 struct LivePageLayout {
     let columns: Int
+    let rows: Int
     var output: LivePageHistory
     private(set) var total = 0
+    private(set) var reader: Cursor?
+    var top: Int { max(0, total - rows) }
     private var line = LiveRowGrid()
 
-    init(columns: Int, rows: Int, history: LivePageHistory) {
+    init(columns: Int, rows: Int, history: LivePageHistory, reader: Cursor? = nil) {
         self.columns = columns
+        self.rows = rows
         let limit = min(history.limit, Int.max - rows) + rows
         output = LivePageHistory(limit: limit)
-        for line in history { append(line.cells, origin: line.origin) { _ in } }
+        var projected: Cursor?
+        for (index, line) in history.enumerated() {
+            append(line) { piece in
+                if let reader { projected = piece.project(reader, on: index) ?? projected }
+            }
+        }
+        self.reader = projected
+    }
+
+    // A row that starts a line and fits already has the required layout.
+    // A later continuation can still extend it by copy-on-write.
+    mutating func append(_ source: LiveRowGrid, emit: (Piece) -> Void) {
+        guard !source.joined, source.cells.count <= columns else {
+            return append(source.cells, origin: source.origin, emit: emit)
+        }
+        begin(source)
+        emit(piece(source.cells.indices, final: true))
     }
 
     mutating func append(
@@ -92,14 +122,14 @@ struct LivePageLayout {
     ) {
         // The first retained row may continue a line whose beginning was evicted.
         // Starting a new layout must not turn that suffix into an independent line.
-        if total == 0 || origin != .wrapped { begin(origin) }
+        if total == 0 || origin != .wrapped { begin(LiveRowGrid(origin: origin)) }
         var start = 0
         var end = 0
         for cell in cells {
             // The head decides fit for the whole glyph. Its styled tail follows unchanged.
             if cell.width > 0 && line.cells.count + cell.width > columns {
                 emit(piece(start..<end, final: false))
-                begin(.wrapped)
+                begin(LiveRowGrid(origin: .wrapped))
                 start = end
             }
             line.cells.append(cell)
@@ -108,9 +138,9 @@ struct LivePageLayout {
         emit(piece(start..<end, final: true))
     }
 
-    private mutating func begin(_ origin: LiveRowGrid.Origin) {
+    private mutating func begin(_ next: LiveRowGrid) {
         if total > 0 { finish() }
-        line = LiveRowGrid(origin: origin)
+        line = next
         total += 1
     }
 
@@ -144,8 +174,7 @@ struct LivePageLayout {
         }
     }
 
-    func place(_ point: Cursor, used: Int, rows: Int, source: Cursor) -> Cursor {
-        let top = max(0, total - rows)
+    func place(_ point: Cursor, used: Int, source: Cursor) -> Cursor {
         if source.row >= used {
             let row = min(rows - 1, total - top + source.row - used)
             return Cursor(row: row, column: min(columns - 1, source.column), pending: false)
@@ -155,8 +184,7 @@ struct LivePageLayout {
             pending: point.row >= top && point.pending)
     }
 
-    func survivingGlyph(_ point: Cursor, rows: Int) -> Cursor? {
-        let top = max(0, total - rows)
+    func survivingGlyph(_ point: Cursor) -> Cursor? {
         guard point.row >= top else { return nil }
         return Cursor(row: point.row - top, column: point.column, pending: false)
     }
