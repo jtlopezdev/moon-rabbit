@@ -74,18 +74,28 @@ extension HostedTerminal {
         try prepared.verify(shortcut, in: root, item: item, target: application, effect: effect)
     }
 
-    func enter(_ command: String, in pane: HostedPane) throws {
+    func observeFocus(in pane: HostedPane, requireActiveWindow: Bool = false) throws
+        -> (watch: FocusWatch, stop: () -> Void)
+    {
         try #require(try pane.element.isFocused)
         try #require(controller.terminalView === pane.terminal)
-        let watch = try pane.element.watchFocus { [weak controller] in controller?.activePane }
-        // A borrowed window can switch panes and return inside one keyDown.
+        let watch = try pane.element.watchFocus { [weak controller, weak application] in
+            if requireActiveWindow && application?.activeController !== controller { return nil }
+            return controller?.activePane
+        }
+        // A borrowed window can switch panes and return inside one callback.
         // Keep the controller's own focus tracking in the route.
         let notify = window.onFirstResponderChanged
         window.onFirstResponderChanged = { [weak watch] responder in
             notify?(responder)
             watch?.sample()
         }
-        defer { window.onFirstResponderChanged = notify }
+        return (watch, { [weak window] in window?.onFirstResponderChanged = notify })
+    }
+
+    func enter(_ command: String, in pane: HostedPane) throws {
+        let (watch, stop) = try observeFocus(in: pane)
+        defer { stop() }
         try pane.element.typePrintableASCII(command)
         try watch.verify()
         try host.pressKey(.return)

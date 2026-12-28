@@ -114,7 +114,7 @@ struct HostedTerminal {
     let find: NSPasteboard
     let plan: ShellLaunchPlan
 
-    init(setup: String = "") throws {
+    init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
         plan = shellFixture(
             """
             /bin/stty -echo || exit 1
@@ -122,11 +122,13 @@ struct HostedTerminal {
             \(setup)
             while IFS= read -r command; do printf 'fixture received %s\\n' "$command"; done
             """)
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        application = TerminalApplicationDelegate(
-            launchPlan: plan, defaults: AppFixture.isolatedDefaults(), makeSession: { _ in session }
-        )
+        application =
+            delegate
+            ?? TerminalApplicationDelegate(
+                launchPlan: plan, defaults: AppFixture.isolatedDefaults(),
+                makeSession: { PrismSession(frame: $0) })
         controller = application.makeTerminalTab(nil)
+        let session = try #require(controller.activePane.session as? PrismSession)
         window = try #require(controller.terminalWindow)
         prepared = try PreparedWindow(window)
         application.windowSelection = { [window] in
