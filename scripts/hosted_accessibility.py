@@ -93,6 +93,7 @@ HIDDEN_WINDOW_TESTS = (
     "prismFindMarginGapSelectsACellWithoutCopyingLayout(literal:)",
     "prismFindRebasesItsOccurrenceWhenHistoryLeavesThePage()",
     "prismFindSkipsTallerOccurrencesOnBothSidesOfAVisibleMatch()",
+    "prismReplaysWheelRoutingBeforeTheNextFrame()",
     "prismViewReadingUsesLogicalTextAndUTF16Ranges()",
     "retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused()",
     "retainedFindRespectsLiteralSelectionAndUnsuccessfulSearches()",
