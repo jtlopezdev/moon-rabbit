@@ -44,6 +44,27 @@ extension TerminalWindowTests {
         #expect(view.string.contains("latest"))
     }
 
+    @Test
+    func prismResizeKeepsTheTextUnderTheReaderWhileTheChildRuns() async throws {
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        defer { session.close() }
+        let view = session.terminal
+        let minimum = view.minimumViewportSize
+        let full = CGSize(width: minimum.width * 2, height: minimum.height * 2)
+        view.setFrameSize(full)
+        session.launch(shellFixture(#"printf 'ABCD\r\nEFGH\r\nIJKL\r\nMNOP'; read -r line"#))
+        try await waitFor("last two rows") { view.string == "IJKL\nMNOP" }
+        try view.turnWheel(2)
+        try #require(view.string == "ABCD\nEFGH")
+        view.setFrameSize(CGSize(width: minimum.width, height: full.height))
+        #expect(view.string == "AB\nCD")
+        #expect(session.machine.scrolledBack == 6)
+        view.setFrameSize(full)
+        #expect(view.string == "ABCD\nEFGH")
+        try view.turnWheel(-2)
+        #expect(view.string == "IJKL\nMNOP" && session.isRunning)
+    }
+
     private var wheelReader: ShellLaunchPlan {
         shellFixture(
             #"""

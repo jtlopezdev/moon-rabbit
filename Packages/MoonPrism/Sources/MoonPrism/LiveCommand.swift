@@ -94,7 +94,7 @@ extension LiveTerminal {
 
     private mutating func updatePage(_ value: LiveCommand) {
         switch value.action {
-        case "J": eraseDisplay(value.first)
+        case "J": page.eraseDisplay(value.first)
         case "K": page.eraseLine(value.first)
         case "X": page.eraseCells(value.count)
         case "r": setMargins(value)

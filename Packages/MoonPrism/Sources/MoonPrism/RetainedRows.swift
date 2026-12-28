@@ -1,12 +1,12 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-// Branching copies only the page directory and the changed pages. Growing
-// the board takes the newest rows even after the ring has wrapped.
-struct RetainedRows: Sendable, RandomAccessCollection {
-    private static let pageSize = 128
+// A displayed frame, a Find sample or a replay branch can share the ring.
+// A write then copies the page directory and only the pages it touches.
+struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
+    private static var pageSize: Int { 128 }
     let limit: Int
-    private var pages = [[RetainedRow]]()
+    private var pages = [[Row]]()
     private(set) var count = 0
     private var oldest = 0
 
@@ -22,12 +22,13 @@ struct RetainedRows: Sendable, RandomAccessCollection {
         return position < tail ? oldest + position : position - tail
     }
 
-    subscript(position: Int) -> RetainedRow {
+    subscript(position: Int) -> Row {
         let index = slot(position)
         return pages[index / Self.pageSize][index % Self.pageSize]
     }
 
-    mutating func append(_ row: RetainedRow) {
+    mutating func append(_ row: Row) {
+        guard limit > 0 else { return }
         let index = slot(count)
         let page = index / Self.pageSize
         let cell = index % Self.pageSize
@@ -44,13 +45,12 @@ struct RetainedRows: Sendable, RandomAccessCollection {
         }
     }
 
-    mutating func takeNewest(_ amount: Int) -> [RetainedRow] {
+    mutating func takeNewest(_ amount: Int, replacingWith blank: Row) -> [Row] {
         let rows = Array(suffix(amount))
         // Vacated slots can be in the middle of a page. Release their text.
         for position in (count - amount)..<count {
             let index = slot(position)
-            pages[index / Self.pageSize][index % Self.pageSize] = RetainedRow(
-                bytes: [], joined: false, mask: nil)
+            pages[index / Self.pageSize][index % Self.pageSize] = blank
         }
         count -= amount
         return rows
