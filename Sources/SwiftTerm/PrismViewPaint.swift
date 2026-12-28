@@ -70,6 +70,18 @@ struct PrismViewCell: Equatable {
     }
 }
 
+extension NSTextStorage {
+    // Replacing the characters also moves TextKit's selection. Replaying a
+    // saved range afterwards can discard a newer selection made by an observer.
+    func applyPrismAttributes(from text: NSAttributedString) {
+        beginEditing()
+        defer { endEditing() }
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { style, range, _ in
+            setAttributes(style, range: range)
+        }
+    }
+}
+
 extension TerminalContrast {
     fileprivate var prismColor: NSColor {
         NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
