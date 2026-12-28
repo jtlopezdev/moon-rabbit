@@ -3,6 +3,7 @@
 
 """Agree on test assignments across independently built UI test suites."""
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -83,7 +84,12 @@ def main():
         raise SystemExit("Worker discovered a different accessibility test plan.")
     for index, tests in zip(indices, groups):
         (directory / f"group-{index}").write_text("\n".join(tests) + "\n", encoding="utf-8")
-    (directory / "all").write_text("\n".join(sorted(sum(groups, []))) + "\n", encoding="utf-8")
+    identifiers = sorted(sum(groups, []))
+    selection = ("\n".join(identifiers) + "\n").encode("utf-8")
+    (directory / "all").write_bytes(selection)
+    # Keep stdout reserved for the GitHub matrix. Compare suites independent of grouping.
+    print(f"Accessibility discovery: {len(identifiers)} tests, SHA-256 {hashlib.sha256(selection).hexdigest()}",
+          file=sys.stderr)
     print(json.dumps(indices))
 
 
