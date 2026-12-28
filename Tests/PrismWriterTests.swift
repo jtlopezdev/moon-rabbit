@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
+import MoonPrism
 import Synchronization
 import Testing
 
@@ -32,6 +33,31 @@ private final class ControlledWrite: Sendable {
 
 @MainActor
 struct PrismWriterTests {
+    @Test
+    func refusingAMultiLineWheelPreservesHistoryAndWriterCapacity() throws {
+        let press = Array("\u{1b}[<64;3;2M".utf8)
+        let transport = ControlledWrite()
+        let writer = transport.writer(limit: press.count)
+        let size = try #require(LiveSize(columns: 6, rows: 2))
+        var state = PrismState(machine: LiveSession(size: size), writer: writer)
+        try #require(state.machine.start() == true)
+        _ = state.machine.receive(Array("A\r\nB\r\nC\u{1b}[?1000;1006h".utf8)[...])
+        let version = state.mutation
+        let refused = state.machine.replay([.wheel(lines: 2, column: 2, row: 1, admitted: false)])
+        #expect(refused.effects == [[.input(press + press)]])
+        #expect(refused.state.scrolledBack == 0)
+        let result = state.scroll(by: 2, wheel: (2, 1))
+        #expect(result == false)
+        #expect(state.mutation == version && state.machine.scrolledBack == 0)
+        #expect(writer.isIdle && transport.writes.isEmpty)
+        let accepted = state.scroll(by: 1, wheel: (2, 1))
+        try #require(accepted == true)
+        writer.drain()
+        try #require(transport.writes == [press])
+        transport.completions[0](true)
+        #expect(writer.isIdle)
+    }
+
     @Test
     func idleOnlyAdmissionRejectsPendingAndActiveWritesWithoutDeferringInput() throws {
         let transport = ControlledWrite()

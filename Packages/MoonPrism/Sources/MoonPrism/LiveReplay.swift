@@ -7,7 +7,11 @@ public enum LiveObservation: Equatable, Sendable {
     case output([UInt8])
     case input([UInt8], admitted: Bool)
     case key(LiveKey, modifiers: LiveKey.Modifiers = [], admitted: Bool)
+    /// Signed whole lines (positive up) at a zero-based cell. Admission
+    /// applies only if the current session proposes a mouse report.
+    case wheel(lines: Int, column: Int, row: Int, admitted: Bool)
     case resize(LiveSize)
+    /// Always move the local viewport, even when mouse reporting is active.
     case scroll(by: Int)
     case clearHistory
 
@@ -39,7 +43,7 @@ extension LiveSession {
         switch observation {
         case .output(let bytes):
             return receive(bytes[...])
-        case .input, .key:
+        case .input, .key, .wheel:
             return proposeInput(observation)
         case .resize(let size):
             _ = resize(size)
@@ -58,6 +62,12 @@ extension LiveSession {
             proposal = input(bytes, admitted: admitted)
         case .key(let key, let modifiers, let admitted):
             proposal = input(encode(.key(key, modifiers: modifiers)), admitted: admitted)
+        case .wheel(let lines, let column, let row, let admitted):
+            guard let bytes = wheelReport(lines: lines, column: column, row: row) else {
+                scroll(by: lines)
+                return []
+            }
+            proposal = input(bytes, admitted: admitted)
         default: return []
         }
         return proposal.map { [$0] } ?? []
