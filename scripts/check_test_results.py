@@ -20,14 +20,30 @@ AGENT_SMOKE_TESTS = frozenset({
 })
 
 
-def test_outcomes(nodes, bundle=None):
+def test_cases(nodes, bundle=None):
     for node in nodes:
         kind = node["nodeType"]
         if kind == "Test Case":
-            yield f"{bundle}/{node['nodeIdentifier']}", node["result"], node.get("durationInSeconds")
+            yield f"{bundle}/{node['nodeIdentifier']}", node
         else:
             target = node["name"] if kind in {"Unit test bundle", "UI test bundle"} else bundle
-            yield from test_outcomes(node.get("children", []), target)
+            yield from test_cases(node.get("children", []), target)
+
+
+def test_outcomes(nodes, bundle=None):
+    for test, node in test_cases(nodes, bundle):
+        yield test, node["result"], node.get("durationInSeconds")
+
+
+def read_report(result_bundle):
+    info = result_bundle / "Info.plist"
+    if not info.is_file() or info.stat().st_size == 0:
+        raise ValueError(f"Missing or empty test record {info}")
+    result = subprocess.check_output(
+        ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", result_bundle],
+        text=True,
+    )
+    return json.loads(result)
 
 
 def verify_batch(expected, report, *, allow_agent_smoke_skips=False):
@@ -56,14 +72,7 @@ def main():
         expected = args.selection.read_text(encoding="utf-8").splitlines()
         if not expected:
             raise ValueError(f"No tests selected in {args.selection}")
-        info = args.result_bundle / "Info.plist"
-        if not info.is_file() or info.stat().st_size == 0:
-            raise ValueError(f"Missing or empty test record {info}")
-        result = subprocess.check_output(
-            ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", args.result_bundle],
-            text=True,
-        )
-        report = json.loads(result)
+        report = read_report(args.result_bundle)
         issues = verify_batch(expected, report, allow_agent_smoke_skips=args.allow_agent_smoke_skips)
         if args.timings:
             for test, _, seconds in test_outcomes(report["testNodes"]):

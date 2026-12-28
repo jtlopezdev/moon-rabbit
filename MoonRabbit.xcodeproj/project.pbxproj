@@ -214,7 +214,8 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Programs you run in Moon Rabbit can use your microphone for voice input.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.debug;
+				MOON_RABBIT_DEBUG_BUNDLE_ID = local.moonrabbit.debug;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOON_RABBIT_DEBUG_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = MoonRabbit;
 				SWIFT_OBJC_BRIDGING_HEADER = Sources/PTY/TerminalSpawn.h;
 				PRODUCT_NAME = "Moon Rabbit";
@@ -339,7 +340,7 @@
 		100000000000000000000067 /* AppKit Testing Library package */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/jtlopezdev/appkit-testing-library.git";
-			requirement = {kind = upToNextMinorVersion; minimumVersion = 0.8.0; };
+			requirement = {kind = upToNextMinorVersion; minimumVersion = 0.9.0; };
 		};
 		100000000000000000000068 /* AppKitTesting product */ = {
 			isa = XCSwiftPackageProductDependency;

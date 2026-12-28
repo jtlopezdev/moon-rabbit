@@ -87,10 +87,10 @@ extension TerminalHostedAccessibilityTests {
         let sheet = ActivitySheet(report: report, paused: false, pasteboard: board)
         let panel = try PreparedWindow(sheet)
         defer { panel.host.close() }
-        let before = board.changeCount
+        let before = HostedPasteboardState(board)
         let value = try #require(try panel.host.textArea("Engine activity snapshot").atLookup.value)
         #expect(value.contains("keepVisibleText") && value.contains("retained"))
-        #expect(board.changeCount == before)
+        #expect(HostedPasteboardState(board) == before)
         try panel.host.button("Copy Events").press(requiringCenterHit: true)
         _ = try panel.host.staticText("Events copied as tab-separated text.")
         #expect(

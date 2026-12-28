@@ -44,11 +44,8 @@ extension TerminalApplicationDelegate {
 
     @objc func exportScrollback(_ item: NSMenuItem) {
         guard let source = focusedSheetSource else { return }
-        let snapshot =
-            copyActivity?.runtime.measure(.exportScrollback) {
-                (source.session.scrollbackExportData(), .captured)
-            } ?? source.session.scrollbackExportData()
-        scrollbackExports.present(snapshot, in: source.window)
+        scrollbackExports.capture(
+            from: source.session, in: source.window, log: copyActivity?.runtime)
     }
 
     @objc func insertFilePaths(_ item: NSMenuItem) {

@@ -25,12 +25,7 @@ test-opencode:
 
 test-hosted-accessibility:
 	@bash scripts/prepare-swiftterm
-	@xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbit -configuration Debug \
-		-destination "platform=macOS,arch=$$(uname -m)" -parallel-testing-enabled NO \
-		-derivedDataPath .build/HostedAccessibility -clonedSourcePackagesDirPath .build/SourcePackages \
-		-disableAutomaticPackageResolution -enableCodeCoverage NO ONLY_ACTIVE_ARCH=YES \
-		CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual INFOPLIST_KEY_LSUIElement=YES \
-		-only-testing:MoonRabbitTests/TerminalHostedAccessibilityTests test
+	@python3 -B scripts/hosted_accessibility.py
 
 test-moon-prism:
 	@python3 -B scripts/check_moon_prism.py

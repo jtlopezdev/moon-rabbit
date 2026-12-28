@@ -149,7 +149,7 @@ extension TerminalWindowTests {
         try #require(try search.isFocused)
         #expect(editor.enabledTextCheckingTypes == 0 && !editor.usesFindPanel)
         #expect(reader.window.reading.searchField.recentsAutosaveName == nil)
-        try host.typePrintableASCII("two")
+        try search.typePrintableASCII("two")
         try host.pressKey(.return)
         #expect(reader.selection == NSRange(location: 4, length: 3))
         #expect(try document.isFocused, "Return should focus the matched document")
