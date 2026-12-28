@@ -1,6 +1,6 @@
 # Developing Moon Rabbit
 
-Moon Rabbit uses Moon Prism for every terminal session, AppKit for presentation and interaction, and SwiftTerm’s local process API for PTY transport. See the project’s [design and review rules](../AGENTS.md).
+Moon Rabbit uses Moon Prism for every terminal session, AppKit for presentation and interaction, and a [native macOS transport](../Sources/PTY/) for the shell and PTY. See the project’s [design and review rules](../AGENTS.md).
 
 ## Development checks
 
@@ -16,7 +16,7 @@ You can leave the installed app open during checks. Debug runs and tests use `lo
 
 Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
 
-After building the Debug tests, `scripts/check` type-checks the app without `Sources/SwiftTerm/` or access to either SwiftTerm or MoonPrism. It substitutes only the session and private server factories. The window and pane code and the process watch used by close confirmation must compile in Debug, Release and the accessibility fixture. A negative control checks that the compiler rejects an adapter-only view.
+After building the Debug tests, `scripts/check` type-checks the app without `Sources/Prism/`, `Sources/PTY/` or access to either SwiftTerm or MoonPrism. It substitutes only the session and private server factories. The window and pane code and the process watch used by close confirmation must compile in Debug, Release and the accessibility fixture. A negative control checks that the compiler rejects an adapter-only view.
 
 `scripts/check` disables coverage for Release builds. It inspects the shipping executable for LLVM profile counters and coverage maps before moving the app for packaging, including in `--release-build-only` mode. The optimized terminal tests build a separate host at the same path, so the check inspects that executable again. Find the two section listings in `release-executable.log` and `release-test-executable.log`.
 
@@ -143,11 +143,11 @@ SwiftLint counts body lengths according to its rule definitions. Coverage uses X
 
 Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory.
 
-The two Moon Prism imports are [the Copy and reading adapter](../Sources/SwiftTerm/TerminalSelectionCopy.swift) and [the live session](../Sources/SwiftTerm/PrismSession.swift). The former uses `Reading.capture` with `Int.max` for live Copy and a 1 MiB limit for the optional `TerminalReadingSource` capability. The reader owns the accepted string independently of the live session. AppKit chooses the responder and owns the pasteboard operation.
+The [keyboard adapter](../Sources/Prism/PrismViewKey.swift) translates native events into bytes or symbolic keys. The [live session](../Sources/Prism/PrismSession.swift) resolves each key using the engine’s current modes at admission. The [Copy and reading adapter](../Sources/Prism/TerminalSelectionCopy.swift) uses `Reading.capture` with `Int.max` for live Copy and a 1 MiB limit for the optional `TerminalReadingSource` capability. The reader owns the accepted string independently of the live session. AppKit chooses the responder and owns the pasteboard operation.
 
-The [startup factory](../Sources/SwiftTerm/StartupSession.swift) always creates a Prism session. The previous SwiftTerm emulator adapter lives in [test fixtures](../Tests/Support/Legacy/) for regression comparisons. Some older AppKit tests still instantiate it directly. The native UI audits, real agent runs and live terminal checks exercise Moon Prism.
+The [startup factory](../Sources/Prism/StartupSession.swift) always creates a Prism session. The previous SwiftTerm emulator adapter lives in [test fixtures](../Tests/Support/Legacy/) for regression comparisons. Some older AppKit tests still instantiate it directly. The native UI audits, real agent runs and live terminal checks exercise Moon Prism.
 
-[The linkage check](../scripts/check-prism-linkage) requires Moon Prism in the Debug, Accessibility and Release hosts and rejects the old adapter. [Optimized startup](../scripts/quality/ReleaseStartupProbe.m) also verifies the first responder after the child sets the terminal title.
+[The linkage check](../scripts/check-prism-linkage) requires Moon Prism in the Debug, Accessibility and Release hosts and rejects both the legacy adapter and static or dynamic SwiftTerm linkage. [Optimized startup](../scripts/quality/ReleaseStartupProbe.m) also verifies the first responder after the child sets the terminal title.
 
 Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This check copies the package to a temporary directory without build products, checks the evaluated manifest before dependency resolution, builds it and runs Swift Testing in Debug and optimized Release. It compares SwiftPM’s target file lists with the Swift files under `Sources/` and `Tests/`. This catches a test file omitted from both builds and a library file placed outside coverage. Both runs must exercise the same nonempty set of tests. SwiftPM's Debug coverage is evaluated against all engine sources separately from application coverage. The same thresholds and integer comparisons apply. For a Swift-only checkout, use the [standalone commands](../Packages/MoonPrism/README.md#run-independently).
 
@@ -157,7 +157,7 @@ Run `make test-moon-prism` with Swift 6 and Python 3.10+ on macOS or Linux. This
 
 Run the **MoonRabbit** scheme normally or open the checked Release app. No preference, environment setting or alternate build is needed. Each new pane gets its own session. A running process keeps its original session until it exits.
 
-Each pane has one Moon Prism continuation and one native AppKit text view. SwiftTerm’s `LocalProcess` starts and reaps the child and supplies the PTY. Its private serial queue observes the foreground job and advances Moon Prism in steps of at most 64 KiB. A session lock orders each step with input, scrolling and resize. A successful PTY resize and its matching grid change share a turn. The session admits replies during the step, then releases the lock before submitting writes. Transport completions can advance the writer without a main-actor turn. The [controlled child tests](../Tests/PrismProgressTests.swift) check the actual answers while drawing is stalled.
+Each pane has one Moon Prism continuation and one native AppKit text view. [TerminalProcess](../Sources/PTY/TerminalProcess.swift) starts and reaps the child and supplies the PTY. Its private serial queue observes the foreground job and advances Moon Prism in steps of at most 64 KiB. A session lock orders each step with input, scrolling and resize. A successful PTY resize and its matching grid change share a turn. The session admits replies during the step, then releases the lock before submitting writes. Transport completions can advance the writer without a main-actor turn. The [controlled child tests](../Tests/PrismProgressTests.swift) check the actual answers while drawing is stalled.
 
 The main actor takes a snapshot of the latest state when it draws. Only one redraw request needs to be pending. Find, reading and link hit tests use the displayed snapshot. A paste rechecks the live bracketed-paste mode at admission. Input and replies share a 1 MiB ordered writer. Excess submissions are rejected whole with a beep. A failed write stops the writer because a prefix may already have reached the child. A reply never acknowledges a result badge or cancels pending user input.
 
@@ -167,7 +167,9 @@ The queue charges at least 64 bytes per record against a 1 MiB budget. Each of u
 
 The pane applies each title immediately. Its [window controller](../Sources/TerminalWindowPresentation.swift) schedules at most one native title update and reads the current active pane when it runs. Focus changes, exit and Rename Tab use the current title synchronously. The [pane picker](../Sources/TerminalPanePicker.swift) filters and ranks every change because a temporary loss of a match must clear selection. It can update visible labels in place when only titles changed and the same panes remain in the same order. Offscreen rows use the latest values when they appear.
 
-Natural exit waits for admitted records and publishes the final page before the exit event. A sustained stall can still exhaust the PTY’s finite drain, particularly with many host effects. SwiftTerm reports expiry separately from the child status. The shell title then says “Final output may be incomplete” because a timeout alone cannot prove loss. The transcript contains only terminal content.
+A process exit source reaps the child independently of the main actor. Reaping and signaling share one lock, so a delayed kill cannot target a reused PID. Closing sends SIGTERM once and escalates after 500 ms if the same child is still running. The output queue finishes its current read and drains available bytes for up to 500 ms from reaping. A descendant holding the terminal open cannot extend that deadline. The [process tests](../Tests/PrismProcessTests.swift) hold a read across exit and exercise both drain outcomes.
+
+Natural exit waits for admitted records and publishes the final page before the exit event. A sustained stall can still exhaust the PTY’s finite drain, particularly with many host effects. The transport reports expiry separately from the child status. The shell title then says “Final output may be incomplete” because a timeout alone cannot prove loss. The transcript contains only terminal content.
 
 Try typing in each side of a split, resizing a wrapped line, scrolling into earlier output and returning to live text. The [native tests](../Tests/PrismSessionTests.swift) use the startup factory and controlled children. [Interactive zsh](../Tests/PrismInputTests.swift), [Vim](../Tests/PrismChildTests.swift), [split routing](../Tests/PrismPaneTests.swift) and [output during a busy window](../Tests/PrismDeliveryTests.swift) cover different failure modes.
 
@@ -205,11 +207,11 @@ The check fails when a new mutation survives or has no coverage, when a verdict 
 
 For an AppKit or session cleanup, start with the merged `coverage.json` from a successful `make check` at the revision being reviewed. Score a source declaration as `C + C² × (1 − f)³`, where `C` is cyclomatic complexity starting at one and `f` is its executable-line coverage fraction. Confirm the declaration and its uncovered lines in Xcode before acting. Generated functions and ambiguous coverage matches can skew a ranking. Inspect the behavior behind a high score and prioritize tests that establish an observable result. [CRAP formula](https://www.artima.com/weblogs/viewpost.jsp?thread=210575)
 
-For example, [session cleanup](../Sources/SwiftTerm/PrismSession.swift) has different effects before launch, while the child runs and after exit. A controlled child can establish whether a second close attempts another termination and whether the final exit reaches the owner.
+For example, [session cleanup](../Sources/Prism/PrismSession.swift) has different effects before launch, while the child runs and after exit. A controlled child can establish whether a second close attempts another termination and whether the final exit reaches the owner.
 
 ### SwiftTerm integration
 
-Moon Rabbit pins an exact commit on its [SwiftTerm integration branch](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) in [Config/SwiftTermRevision](../Config/SwiftTermRevision). The production import rule allows only the local process declarations in the session adapter directory. Keep new emulation behavior in Moon Prism. Older comparison tests still exercise the pinned emulator. Keep published pins in the fork history. To adopt upstream changes, integrate them on the fork, update the pin, and run `make tools` and `make check`. Release archives include the pinned fork source and its license notices so the SwiftTerm checkout can be prepared offline.
+Moon Rabbit pins an exact commit on its [SwiftTerm integration branch](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) in [Config/SwiftTermRevision](../Config/SwiftTermRevision). Only the unit test target links the fork. The source checker rejects SwiftTerm imports throughout `Sources/`. The project still resolves the local test package, so run `make tools` before opening it. Keep published pins in the fork history. To adopt upstream changes, integrate them on the fork, update the pin, and run `make tools` and `make check`. Release archives include the pinned fork source and its license notices so the SwiftTerm checkout can be prepared offline.
 
 Preparation and packaging check the pinned commit, staged and unstaged edits, and untracked or ignored sources. If a check reports local changes, run `git -C .build/Dependencies/SwiftTerm worktree list` first. Resolve any linked worktrees before moving the checkout outside `.build` and running `make tools` again.
 
@@ -233,9 +235,9 @@ This check can't identify every reader within a process group, changes inside SS
 
 ### Starting in the requested folder
 
-The child of `forkpty` initially shares the app’s working directory. SwiftTerm reports the result of the child's `chdir` through a separate pipe. Until it succeeds, use the requested folder for the title, workspace and new panes or tabs. Only read the live folder of a confirmed child. Without a directory report, relative file links require a live reading.
+The child of `forkpty` initially shares the app’s working directory. The [child launch code](../Sources/PTY/TerminalSpawn.c) reports the result of `chdir` through a separate close-on-exec pipe. It also reports an `execve` failure on that pipe. Until it succeeds, use the requested folder for the title, workspace and new panes or tabs. Only read the live folder of a confirmed child. Without a directory report, relative file links require a live reading.
 
-An explicit folder request must succeed. Restored and inherited folders can fall back once to the default launch plan's home directory. If neither directory works, SwiftTerm reports a launch failure before running the shell. A shell that runs and exits with status 127 still gets a normal exit title.
+An explicit folder request must succeed. Restored and inherited folders can fall back once to the default launch plan's home directory. If neither directory works or the executable cannot start, Moon Rabbit reports a launch failure. A shell that runs and exits with status 127 still gets a normal exit title.
 
 An attention event or exit can arrive before the first title poll. Resolve the launch folder before publishing the pane’s status so a background alert identifies the folder the child entered.
 
@@ -245,7 +247,7 @@ After the first live reading, a failed lookup preserves the last known folder fo
 
 Close and quit sample the local foreground job and the stopped process groups among the shell's direct children. A suspended job can resume with `fg`, so even a responsive prompt can require confirmation. A background helper alone doesn't require one. An active Needs Input indicator still protects the pane. A working report can outlive its command and is insufficient by itself.
 
-SwiftTerm returns from `forkpty` before the initial `exec` is guaranteed to finish. For login sessions, Moon Rabbit checks the executable path and starts watching for replacements once it observes output with the shell or a startup program running. Each approval also watches the observed foreground leaders until the decision completes, including a deferred quit. Ordinary typing leaves the decision valid. Recheck after the old sheet detaches so a new sheet can appear in the same window.
+The parent can return from `forkpty` before the initial `exec` finishes. For login sessions, Moon Rabbit checks the executable path and starts watching for replacements once it observes output with the shell or a startup program running. Each approval also watches the observed foreground leaders until the decision completes, including a deferred quit. Ordinary typing leaves the decision valid. Recheck after the old sheet detaches so a new sheet can appear in the same window.
 
 These observations have limits. A same-image replacement before the watch starts, a reader inside a job group or remote session, and a change after the last sample can escape detection. If a pipeline loses its leader, confirmation can still use the observed groups. An incomplete child list or unknown foreground on a live terminal prompts conservatively.
 

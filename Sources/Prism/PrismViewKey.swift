@@ -3,20 +3,9 @@
 
 import AppKit
 import Carbon.HIToolbox
+import MoonPrism
 
-/// Resolve cursor mode when the session admits the key. AppKit handles
-/// modifiers and composition before the session lock is taken.
-enum PrismInput: Sendable {
-    case bytes([UInt8])
-    case cursor(UInt8)
-
-    func encoded(application: Bool = false) -> [UInt8] {
-        switch self {
-        case .bytes(let bytes): bytes
-        case .cursor(let final): [27, application ? 79 : 91, final]
-        }
-    }
-}
+typealias PrismInput = LiveInput
 
 struct PrismViewKey {
     let event: NSEvent
@@ -38,7 +27,7 @@ struct PrismViewKey {
 
     // Either Option key edits words, independently of the Meta text preference.
     private var wordMotion: String? {
-        guard modifiers == 3 else { return nil }
+        guard modifiers == [.alt] else { return nil }
         switch code {
         case kVK_LeftArrow: return "\u{1b}b"
         case kVK_RightArrow: return "\u{1b}f"
@@ -46,34 +35,26 @@ struct PrismViewKey {
         }
     }
 
-    private static let cursor = [
-        kVK_UpArrow: "A", kVK_DownArrow: "B", kVK_RightArrow: "C", kVK_LeftArrow: "D",
-        kVK_Home: "H", kVK_End: "F",
-    ]
-    private static let function = [kVK_F1: "P", kVK_F2: "Q", kVK_F3: "R", kVK_F4: "S"]
-    private static let numbered = [
-        kVK_ForwardDelete: 3, kVK_PageUp: 5, kVK_PageDown: 6, kVK_F5: 15, kVK_F6: 17,
-        kVK_F7: 18, kVK_F8: 19, kVK_F9: 20, kVK_F10: 21, kVK_F11: 23, kVK_F12: 24,
+    private static let keys: [Int: LiveKey] = [
+        kVK_UpArrow: .up, kVK_DownArrow: .down, kVK_RightArrow: .right, kVK_LeftArrow: .left,
+        kVK_Home: .home, kVK_End: .end, kVK_ForwardDelete: .delete,
+        kVK_PageUp: .pageUp, kVK_PageDown: .pageDown,
+        kVK_F1: .f1, kVK_F2: .f2, kVK_F3: .f3, kVK_F4: .f4,
+        kVK_F5: .f5, kVK_F6: .f6, kVK_F7: .f7, kVK_F8: .f8,
+        kVK_F9: .f9, kVK_F10: .f10, kVK_F11: .f11, kVK_F12: .f12,
     ]
 
-    private var modifiers: Int {
-        let shift = flags.contains(.shift) ? 1 : 0
-        let option = flags.contains(.option) ? 2 : 0
-        return 1 + shift + option + (flags.contains(.control) ? 4 : 0)
+    private var modifiers: LiveKey.Modifiers {
+        var result = LiveKey.Modifiers()
+        if flags.contains(.shift) { result.insert(.shift) }
+        if flags.contains(.option) { result.insert(.alt) }
+        if flags.contains(.control) { result.insert(.control) }
+        return result
     }
 
     private var sequence: PrismInput? {
         if let wordMotion { return .bytes(Array(wordMotion.utf8)) }
-        if let letter = Self.cursor[code] ?? Self.function[code] {
-            if modifiers > 1 { return .bytes(Array("\u{1b}[1;\(modifiers)\(letter)".utf8)) }
-            if let final = Self.cursor[code]?.utf8.first { return .cursor(final) }
-            return .bytes(Array("\u{1b}O\(letter)".utf8))
-        }
-        if let number = Self.numbered[code] {
-            let suffix = modifiers > 1 ? ";\(modifiers)" : ""
-            return .bytes(Array("\u{1b}[\(number)\(suffix)~".utf8))
-        }
-        return nil
+        return Self.keys[code].map { .key($0, modifiers: modifiers) }
     }
 
     private var text: String {

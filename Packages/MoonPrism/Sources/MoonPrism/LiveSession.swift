@@ -134,9 +134,9 @@ public struct LiveSession: Sendable {
         return true
     }
 
-    public mutating func input(_ bytes: [UInt8]) -> LiveEffect? {
+    public mutating func input(_ bytes: [UInt8], admitted: Bool = true) -> LiveEffect? {
         guard phase == .running, !bytes.isEmpty else { return nil }
-        offset = 0
+        if admitted { offset = 0 }
         return .input(bytes)
     }
 

@@ -5,12 +5,8 @@ import AppKit
 import MoonPrism
 import Synchronization
 
-import class SwiftTerm.LocalProcess
-import protocol SwiftTerm.LocalProcessDelegate
-import enum SwiftTerm.LocalProcessError
-
-/// AppKit supplies geometry and keyboard events. LocalProcess owns the PTY
-/// only. A single Moon Prism continuation interprets every byte in both directions.
+/// AppKit supplies geometry and keyboard events. The host owns the PTY.
+/// A single Moon Prism continuation interprets every byte in both directions.
 @MainActor
 final class PrismSession: TerminalSession {
     let terminal: PrismTerminalView
@@ -24,11 +20,14 @@ final class PrismSession: TerminalSession {
     lazy var clipboard = PrismClipboard(session: self)
     lazy var links = PrismLinks(session: self)
     private var login: TerminalLoginShell?
-    private(set) lazy var process = LocalProcess(delegate: self)
+    let process = TerminalProcess()
     nonisolated let output = PrismOutput()
-    lazy var writer = PrismWriter(process: process) { [weak self] in
-        if self?.isRunning == true { NSSound.beep() }
-    }
+    lazy var writer = PrismWriter(
+        failed: { [weak self] in
+            DispatchQueue.main.async {
+                if self?.isRunning == true { NSSound.beep() }
+            }
+        }, submit: process.write)
     lazy var targets = TerminalInputTargets(foregroundJob: process.makeForegroundJobReader())
     lazy var notifications = TerminalNotificationReports { [weak self] message in
         guard let self, !isClosed else { return }
@@ -55,6 +54,8 @@ final class PrismSession: TerminalSession {
         connectView()
     }
 
+    deinit { _ = process.terminate() }
+
     func launch(_ plan: ShellLaunchPlan) {
         guard canLaunch else { return }
         let writer = self.writer
@@ -70,14 +71,16 @@ final class PrismSession: TerminalSession {
         terminal.onPaste = { [weak self] in self?.paste($0) }
         let environment = ShellEnvironment.entries(
             inheriting: parentEnvironment, overriding: plan.environment)
-        process.startProcess(
-            executable: plan.executable, args: plan.arguments, environment: environment,
-            execName: plan.argumentZero, currentDirectory: plan.directory,
-            fallbackDirectory: plan.fallbackDirectory)
+        process.start(
+            plan, environment: environment, size: machine.size.window,
+            receive: { [weak self] in self?.dataReceived(slice: $0) },
+            finish: { [weak self] in self?.processEnded($0) })
         render()
     }
 
-    func closeActivity() -> TerminalCloseActivity { process.closeActivity(login: login) }
+    func closeActivity() -> TerminalCloseActivity {
+        process.foregroundSample().closeActivity(login: login)
+    }
 
     @discardableResult
     func close() -> TerminalChildReaped? {
@@ -90,9 +93,7 @@ final class PrismSession: TerminalSession {
         stopDelivery()
         terminal.onScroll = nil
         terminal.onResize = nil
-        return process.terminateWithEscalation().map { child in
-            { @Sendable in child.isComplete }
-        }
+        return process.terminate()
     }
 
     private func stopDelivery() {
@@ -191,11 +192,7 @@ extension PrismSession {
 
 // The process calls data and termination in order on its serial queue.
 // Rendering can lag. Queue the ending behind every admitted host effect.
-extension PrismSession: LocalProcessDelegate {
-    nonisolated func getWindowSize() -> winsize {
-        MainActor.assumeIsolated { machine.size.window }
-    }
-
+extension PrismSession {
     nonisolated func dataReceived(slice: ArraySlice<UInt8>) {
         output.receive(slice, consume: consume)
         output.invalidate { [weak self] in self?.render() }
@@ -209,15 +206,13 @@ extension PrismSession: LocalProcessDelegate {
         return effects
     }
 
-    nonisolated func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
-        let timedOut = source.outputDrainTimedOut
+    private nonisolated func processEnded(_ end: TerminalProcess.End) {
         output.afterDelivery { [weak self] in
-            self?.finish(.exited(exitCode), timedOut: timedOut)
+            switch end {
+            case .exited(let code, let timedOut): self?.finish(.exited(code), timedOut: timedOut)
+            case .launchFailed: self?.finish(.launchFailed)
+            }
         }
-    }
-
-    nonisolated func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
-        output.afterDelivery { [weak self] in self?.finish(.launchFailed) }
     }
 }
 

@@ -5,10 +5,14 @@
 /// Input is a request and a separate host admission decision. Neither implies echo.
 public enum LiveObservation: Equatable, Sendable {
     case output([UInt8])
-    case input([UInt8], admitted: Bool)
+    case input(LiveInput, admitted: Bool)
     case resize(LiveSize)
     case scroll(by: Int)
     case clearHistory
+
+    public static func input(_ bytes: [UInt8], admitted: Bool) -> Self {
+        .input(.bytes(bytes), admitted: admitted)
+    }
 }
 
 public struct LiveReplay: Sendable {
@@ -31,8 +35,8 @@ extension LiveSession {
         switch observation {
         case .output(let bytes):
             return receive(bytes[...])
-        case .input(let bytes, let admitted):
-            return proposeInput(bytes, admitted: admitted)
+        case .input(let request, let admitted):
+            return proposeInput(encode(request), admitted: admitted)
         case .resize(let size):
             _ = resize(size)
         case .scroll(let lines):
@@ -44,9 +48,7 @@ extension LiveSession {
     }
 
     private mutating func proposeInput(_ bytes: [UInt8], admitted: Bool) -> [LiveEffect] {
-        var candidate = self
-        guard let proposal = candidate.input(bytes) else { return [] }
-        if admitted { self = candidate }
+        guard let proposal = input(bytes, admitted: admitted) else { return [] }
         return [proposal]
     }
 }

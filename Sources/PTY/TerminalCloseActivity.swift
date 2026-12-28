@@ -4,8 +4,6 @@
 import Darwin
 import Synchronization
 
-import class SwiftTerm.LocalProcess
-
 // forkpty returns before the child's initial exec. Start observing replacements
 // when a launched program produces output, and check for startup execs at close.
 final class TerminalLoginShell: Sendable {
@@ -53,26 +51,28 @@ final class TerminalLoginShell: Sendable {
     }
 }
 
-extension LocalProcess {
-    func foregroundSample() -> (activity: TerminalForeground, job: TerminalForegroundJob?) {
-        let job = foregroundJob()
-        guard running else { return (.inactive, nil) }
-        guard let job, shellPid == job.shellPID else { return (.unknown, nil) }
-        let activity = TerminalClosePolicy.foreground(
+struct TerminalProcessGroup {
+    let job: TerminalForegroundJob?
+    let activity: TerminalForeground
+
+    init(job: TerminalForegroundJob?, running: Bool, pid: pid_t) {
+        guard running, let job, job.shellPID == pid else {
+            self.job = nil
+            activity = running ? .unknown : .inactive
+            return
+        }
+        self.job = job
+        activity = TerminalClosePolicy.foreground(
             shellGroup: job.shellGroup, terminalGroup: job.group)
-        return (activity, job)
     }
 
     func closeActivity(login: TerminalLoginShell?) -> TerminalCloseActivity {
-        let sample = foregroundSample()
-        guard let job = sample.job else {
-            return TerminalCloseActivity(foreground: sample.activity)
-        }
+        guard let job else { return TerminalCloseActivity(foreground: activity) }
         guard let stopped = stoppedChildGroups(of: job.shellPID) else {
             return TerminalCloseActivity(foreground: .unknown, job: job)
         }
         return TerminalCloseActivity(
-            foreground: sample.activity, job: job,
+            foreground: activity, job: job,
             shellReplaced: login?.wasReplaced(pid: job.shellPID) == true, stoppedGroups: stopped)
     }
 }

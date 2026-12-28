@@ -4,10 +4,6 @@
 import Foundation
 import Synchronization
 
-import class SwiftTerm.LocalProcess
-import protocol SwiftTerm.LocalProcessDelegate
-import enum SwiftTerm.LocalProcessError
-
 /// Unix-listening Codex does not exit on stdin EOF. Give the server its own
 /// controlling PTY so the kernel sends a hangup even on abrupt app exit.
 /// No input is sent here. Only the pinned socket carries requests and results.
@@ -21,10 +17,10 @@ func launchTerminalServer(
 }
 
 @MainActor
-private final class ServerProcess: TerminalServerProcess, LocalProcessDelegate {
+private final class ServerProcess: TerminalServerProcess {
     private let cleanup: @Sendable () -> Void
     private let finished = Mutex(false)
-    private lazy var child = LocalProcess(delegate: self)
+    private let child = TerminalProcess()
 
     init(cleanup: @escaping @Sendable () -> Void) {
         self.cleanup = cleanup
@@ -39,27 +35,16 @@ private final class ServerProcess: TerminalServerProcess, LocalProcessDelegate {
     func start(_ plan: ShellLaunchPlan) throws {
         guard FileManager.default.isExecutableFile(atPath: plan.executable)
         else { throw CocoaError(.executableNotLoadable) }
-        try child.startProcessChecked(
-            executable: plan.executable, args: plan.arguments,
-            environment: plan.environment.map { "\($0.key)=\($0.value)" },
-            execName: plan.argumentZero, currentDirectory: plan.directory
-        ).get()
+        let environment = plan.environment.map { "\($0.key)=\($0.value)" }.sorted()
+        let size = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
+        guard child.start(
+            plan, environment: environment, size: size,
+            receive: { _ in }, finish: { [self] _ in finish() })
+        else { throw CocoaError(.executableNotLoadable) }
     }
 
     func terminate() {
-        _ = child.terminateWithEscalation()
-    }
-
-    nonisolated func getWindowSize() -> winsize {
-        winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
-    }
-
-    nonisolated func dataReceived(slice: ArraySlice<UInt8>) {}
-
-    nonisolated func processTerminated(_ source: LocalProcess, exitCode: Int32?) { finish() }
-
-    nonisolated func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
-        finish()
+        _ = child.terminate()
     }
 
     private nonisolated func finish() {

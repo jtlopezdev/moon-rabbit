@@ -33,7 +33,7 @@ extension PrismState {
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
         if let bracketed, bracketed != machine.bracketedPaste { return false }
         guard !idleOnly || machine.scrolledBack == 0 else { return false }
-        let bytes = input.encoded(application: machine.applicationCursor)
+        let bytes = machine.encode(input)
         guard machine.phase == .running, let writer else { return false }
         guard writer.admit(bytes, idleOnly: idleOnly) else { return false }
         _ = machine.input(bytes)

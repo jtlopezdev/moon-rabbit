@@ -75,7 +75,7 @@ To inspect commands run by Codex, start in an unsplit tab and choose **Window > 
 
 ## Run locally
 
-[Moon Prism](Packages/MoonPrism/) is the terminal engine in every build. It interprets the session, maintains the screen and scrollback, and reflows text on resize. AppKit displays the cells and handles input. The pinned [SwiftTerm fork](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit) still starts the local shell and supplies the PTY.
+[Moon Prism](Packages/MoonPrism/) is the terminal engine in every build. It interprets output, encodes terminal keys and replies, maintains scrollback, and reflows text on resize. AppKit handles native events and displays the cells. [Moon Rabbit’s macOS PTY](Sources/PTY/) starts the shell and carries the bytes. Only comparison tests link the pinned [SwiftTerm fork](https://github.com/jtlopezdev/SwiftTerm/tree/moon-rabbit).
 
 The engine builds and tests independently on macOS and Linux. See [live sessions and compatibility](docs/development.md#live-moon-prism-sessions) for the supported behavior.
 
@@ -106,6 +106,6 @@ The separate [Moon Prism package](Packages/MoonPrism/README.md#origin-and-licens
 
 Combined builds of Moon Rabbit are GPL-3.0-or-later. Under [MPL §3.3](https://www.mozilla.org/en-US/MPL/2.0/#responsibilities), we also make the incorporated Moon Prism source available under GPL-3.0-or-later while preserving its MPL-2.0 terms and notices. [Source archives and licenses](docs/releases.md#moon-prism-in-source-archives)
 
-Moon Rabbit includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) and [Sparkle](https://sparkle-project.org/) under the MIT license. Downloads include their licenses and [third-party notices](LICENSES/).
+Moon Rabbit includes [Sparkle](https://sparkle-project.org/). The source archive also includes [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for tests. Both upstream projects use the MIT license. Downloads include their licenses and [third-party notices](LICENSES/).
 
 For the source matching a DMG, download **Source code and dependencies (.zip)** from the same release. Preview ZIPs include a `Source` folder. Copy `Source` to a writable location, open it in your terminal, and follow [Run locally](#run-locally) starting at `make tools`.
