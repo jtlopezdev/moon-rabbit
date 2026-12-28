@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Darwin
-import Dispatch
 
 /// A launch report is independent of both terminal output and the program's exit status.
 /// The parent only samples the nonblocking read end, under the process lock.
@@ -29,23 +28,38 @@ struct TerminalLaunch {
     ) -> Child? {
         guard let pipe = reportPipe(duplicate) else { return nil }
         defer { close(pipe.writer) }
-        var primary: Int32 = -1
-        let pid = forkChild(plan, environment, size, pipe.writer, &primary)
+        guard let terminal = openTerminal(size, duplicate) else {
+            close(pipe.reader)
+            return nil
+        }
+        defer { close(terminal.slave) }
+        let pid = forkChild(plan, environment, terminal.slave, pipe.writer)
         guard pid > 0 else {
             close(pipe.reader)
+            close(terminal.primary)
+            close(terminal.writer)
             return nil
         }
+        return (
+            pid, terminal.primary, terminal.writer, TerminalLaunch(reader: pipe.reader, plan: plan)
+        )
+    }
+
+    // Reserve both directions before the child can run any startup files.
+    private static func openTerminal(_ size: winsize, _ duplicate: (Int32) -> Int32)
+        -> (primary: Int32, slave: Int32, writer: Int32)?
+    {
+        var initial = size
+        var primary: Int32 = -1
+        var slave: Int32 = -1
+        guard openpty(&primary, &slave, nil, nil, &initial) == 0 else { return nil }
         let writer = prepare(primary) ? duplicate(primary) : -1
         guard writer >= 0 else {
-            close(pipe.reader)
             close(primary)
-            kill(pid, SIGKILL)
-            DispatchQueue.global().async {
-                while waitpid(pid, nil, 0) < 0 && errno == EINTR {}
-            }
+            close(slave)
             return nil
         }
-        return (pid, primary, writer, TerminalLaunch(reader: pipe.reader, plan: plan))
+        return (primary, slave, writer)
     }
 
     private static func prepare(_ primary: Int32) -> Bool {
@@ -73,8 +87,7 @@ struct TerminalLaunch {
     }
 
     private static func forkChild(
-        _ plan: ShellLaunchPlan, _ environment: [String], _ size: winsize, _ report: Int32,
-        _ primary: inout Int32
+        _ plan: ShellLaunchPlan, _ environment: [String], _ slave: Int32, _ report: Int32
     ) -> pid_t {
         let strings = [plan.executable, plan.directory, plan.fallbackDirectory ?? ""]
         let arguments = [plan.argumentZero] + plan.arguments
@@ -90,7 +103,7 @@ struct TerminalLaunch {
         argv.append(nil)
         env.append(nil)
         return MRSpawnTerminal(
-            &primary, size, report, plan.directory, plan.fallbackDirectory, plan.executable,
+            slave, report, plan.directory, plan.fallbackDirectory, plan.executable,
             &argv, &env)
     }
 

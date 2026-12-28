@@ -106,10 +106,16 @@ extension TerminalWindowTests {
             var attempt = 0
             var owned = [Int32]()
             let launch = TerminalLaunch.start(
-                shellFixture("IFS= read -r never"), environment: [], size: winsize()
+                shellFixture("printf ran; read -r n"), environment: [], size: winsize()
             ) { descriptor in
                 attempt += 1
-                if failure == attempt { return -1 }
+                if failure == attempt {
+                    if failure == 3 {
+                        var source = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+                        #expect(poll(&source, 1, 250) == 0)
+                    }
+                    return -1
+                }
                 let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, 128)
                 owned.append(copy)
                 return copy

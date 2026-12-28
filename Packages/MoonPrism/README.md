@@ -64,11 +64,11 @@ let late = prefix.state.replay([finish, resize])
 #expect(early.state.viewport() == late.state.viewport())
 ```
 
-A key can have different wire bytes at two points in the same stream. The host resolves shortcuts, word motion and composed text. [Moon Prism](Sources/MoonPrism/LiveKey.swift) encodes cursor keys, navigation keys and F1–F12. A bare cursor key uses the last complete application-cursor setting. Modified keys include their xterm modifier parameter in either mode. Existing byte requests still use `.input([120], admitted: true)`.
+A key can have different wire bytes at two points in the same stream. The host resolves shortcuts, word motion and composed text. [Moon Prism](Sources/MoonPrism/LiveKey.swift) encodes cursor keys, navigation keys and F1–F12. A bare cursor key uses the last complete application-cursor setting. Modified keys include their xterm modifier parameter in either mode. Existing byte requests still use `.input([120], admitted: true)` and pattern matches still receive `[UInt8]`. Exhaustive switches over `LiveObservation` must also handle `.key`.
 
 ```swift
 // Given a running session in normal cursor mode.
-let up = LiveObservation.input(.key(.up), admitted: true)
+let up = LiveObservation.key(.up, admitted: true)
 let run = session.replay([
     .output(Array("\u{1b}[?1".utf8)), up, .output([104]), up, up,
 ])

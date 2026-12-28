@@ -6,6 +6,18 @@ import Testing
 
 struct LiveKeyTests {
     @Test
+    func rawObservationStillExposesItsExactBytes() {
+        let raw = LiveObservation.input([27, 91, 65], admitted: true)
+        guard case .input(let bytes, admitted: true) = raw else {
+            Issue.record("Expected the original byte observation")
+            return
+        }
+        #expect(bytes.first == 27 && bytes == [27, 91, 65])
+        #expect(raw != .key(.up, admitted: true))
+        #expect(raw == .input(.bytes([27, 91, 65]), admitted: true))
+    }
+
+    @Test
     func anArrowUsesTheLastCompleteModeAtItsOwnStep() throws {
         var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
         try #require(session.start() == true)
@@ -87,7 +99,7 @@ extension LiveKeyTests {
         #expect(session.replay([key]).effects == [[]])
         try #require(session.start() == true)
         let run = session.replay([.output(Array("\u{1b}[?1h\u{1b}c".utf8)), key])
-        #expect(run.effects == [[], [.input([27, 91, 66])]])
+        #expect(run.effects == [[.reset], [.input([27, 91, 66])]])
         try #require(session.end(.exited(0)) == true)
         #expect(session.replay([key]).effects == [[]])
         try #require(session.close() == true)

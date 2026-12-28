@@ -42,14 +42,9 @@ extension PrismState {
 
     mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
         revision &+= 1
-        var rang = false
         return machine.receive(bytes).compactMap { effect in
             if case .reply(let bytes) = effect {
                 return writer?.admit(bytes) == true ? nil : .event(.refused)
-            }
-            if case .bell = effect {
-                guard !rang else { return nil }
-                rang = true
             }
             return PrismRecord(effect, origin: origin)
         }

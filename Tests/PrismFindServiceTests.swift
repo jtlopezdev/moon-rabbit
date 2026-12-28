@@ -5,7 +5,6 @@ import AppKit
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     /// An independent latency sample. Inject output and request a keystroke

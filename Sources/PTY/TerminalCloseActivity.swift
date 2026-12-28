@@ -4,7 +4,7 @@
 import Darwin
 import Synchronization
 
-// forkpty returns before the child's initial exec. Start observing replacements
+// The parent can return before the child's initial exec. Start observing replacements
 // when a launched program produces output, and check for startup execs at close.
 final class TerminalLoginShell: Sendable {
     private let executable: String

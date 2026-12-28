@@ -118,6 +118,9 @@ final class TerminalProcess: Sendable {
         let sent = state.withLock { value in
             guard value.pid > 0, !value.terminating else { return false }
             value.terminating = true
+            // A child can resume reading during its SIGTERM grace period.
+            value.writer?.close(flags: .stop)
+            value.writer = nil
             kill(value.pid, SIGTERM)
             return true
         }
@@ -135,9 +138,10 @@ extension TerminalProcess {
     // The cancellation handler runs behind any in-flight read. Drain only bytes
     // already available after exit. A descendant can keep the slave open.
     private func observeOutput(_ fd: Int32, receive: @escaping Receive) -> DispatchSourceRead {
+        let stream = TerminalRead(fd: fd)
         let reader = DispatchSource.makeReadSource(fileDescriptor: fd, queue: reads)
         reader.setEventHandler { [self] in
-            if readOnce(fd, receive) == .ended { state.withLock { $0.reader?.cancel() } }
+            if stream.readOnce(receive) == .ended { state.withLock { $0.reader?.cancel() } }
         }
         reader.setCancelHandler { [self] in
             let deadline = state.withLock { value in
@@ -145,7 +149,7 @@ extension TerminalProcess {
                 value.reader = nil
                 return value.deadline
             }
-            if let deadline, !drain(fd, until: deadline, receive: receive) {
+            if let deadline, !stream.drain(until: deadline, receive: receive) {
                 state.withLock { $0.timedOut = true }
             }
             close(fd)
@@ -153,25 +157,6 @@ extension TerminalProcess {
         }
         reader.activate()
         return reader
-    }
-
-    private func drain(_ fd: Int32, until deadline: DispatchTime, receive: Receive) -> Bool {
-        while DispatchTime.now() < deadline {
-            if readOnce(fd, receive) != .received { return true }
-        }
-        return false
-    }
-
-    private enum Read { case received, idle, ended }
-
-    private func readOnce(_ fd: Int32, _ receive: Receive) -> Read {
-        var bytes = [UInt8](repeating: 0, count: 65_536)
-        var count: Int
-        repeat { count = read(fd, &bytes, bytes.count) } while count < 0 && errno == EINTR
-        if count < 0 && errno == EAGAIN { return .idle }
-        guard count > 0 else { return .ended }
-        receive(bytes.prefix(count))
-        return .received
     }
 
     func write(_ bytes: [UInt8], complete: @escaping @Sendable (Bool) -> Void) {

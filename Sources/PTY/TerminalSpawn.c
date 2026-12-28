@@ -8,7 +8,7 @@
 #include <util.h>
 
 // The parent creates the strings and the close-on-exec report pipe. Between
-// forkpty and execve the child must never enter the Swift or Objective-C runtime.
+// fork and execve the child must never enter the Swift or Objective-C runtime.
 static void reportLaunch(int descriptor, unsigned char value) {
     ssize_t count;
     do {
@@ -45,10 +45,18 @@ static _Noreturn void enterChild(int report, const char *directory, const char *
     failLaunch(report);
 }
 
-pid_t MRSpawnTerminal(int *primary, struct winsize size, int report,
+pid_t MRSpawnTerminal(int slave, int report,
                       const char *directory, const char *fallback, const char *executable,
                       char *const arguments[], char *const environment[]) {
-    pid_t pid = forkpty(primary, NULL, NULL, &size);
-    if (pid == 0) enterChild(report, directory, fallback, executable, arguments, environment);
-    return pid;
+    const int limit = getdtablesize();
+    pid_t pid = fork();
+    if (pid != 0) return pid;
+
+    // As in forkpty, create a new session and attach all three standard streams.
+    // Only the launch report may survive in addition to the terminal until exec.
+    if (login_tty(slave) != 0) failLaunch(report);
+    for (int fd = 3; fd < limit; ++fd) {
+        if (fd != report) close(fd);
+    }
+    enterChild(report, directory, fallback, executable, arguments, environment);
 }

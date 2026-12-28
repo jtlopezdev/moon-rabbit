@@ -1,7 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
 import Synchronization
 import Testing
 
@@ -21,15 +20,14 @@ final class AgentSmokeWrites: Sendable {
     @MainActor
     func attach(to session: PrismSession) {
         let identity = ObjectIdentifier(session)
-        let send = session.process.makeSessionWriter()
+        let process = session.process
         session.writer = PrismWriter(
             failed: { Issue.record("Synthetic PTY write failed") },
             submit: { bytes, complete in
                 self.trace.withLock { value in
                     if value.recipient == identity { value.writes.append(bytes) }
                 }
-                let count = bytes.count
-                send(bytes) { result in complete((try? result.get()) == count) }
+                process.write(bytes, complete: complete)
             })
     }
 

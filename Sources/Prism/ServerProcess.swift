@@ -37,9 +37,10 @@ private final class ServerProcess: TerminalServerProcess {
         else { throw CocoaError(.executableNotLoadable) }
         let environment = plan.environment.map { "\($0.key)=\($0.value)" }.sorted()
         let size = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
-        guard child.start(
-            plan, environment: environment, size: size,
-            receive: { _ in }, finish: { [self] _ in finish() })
+        guard
+            child.start(
+                plan, environment: environment, size: size,
+                receive: { _ in }, finish: { [self] _ in finish() })
         else { throw CocoaError(.executableNotLoadable) }
     }
 
@@ -53,7 +54,7 @@ private final class ServerProcess: TerminalServerProcess {
     }
 
     deinit {
-        // Synchronous launch failures have no callback or quit tracker.
+        // Validation can fail before the process installs its completion handler.
         if !finished.withLock({ $0 }) { cleanup() }
     }
 }
