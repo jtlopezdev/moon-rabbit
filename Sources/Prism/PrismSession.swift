@@ -234,6 +234,7 @@ struct PrismState {
         didSet { mutation &+= 1 }
     }
     var writer: PrismWriter?
+    var inBellBurst = false
     var revision: UInt64 = 0
 }
 

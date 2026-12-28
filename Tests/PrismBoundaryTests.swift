@@ -72,23 +72,38 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func prismDeliversEveryBellAcrossReadBoundaries() async throws {
+    func prismCoalescesOnlyConsecutiveBellsAcrossReadBoundaries() async throws {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
         var events = [String]()
         session.sound = {}
-        session.onEvent = { if case .bell = $0 { events.append("bell") } }
-        session.launch(shellFixture("printf ready; IFS= read -r line"))
+        session.onEvent = {
+            if case .bell = $0 { events.append("bell") }
+            if case .titleChanged(let title) = $0 { events.append(title) }
+        }
+        session.launch(shellFixture("/bin/stty -echo; printf ready; IFS= read -r line"))
         try await waitFor("a quiet child") { session.terminal.string.contains("ready") }
-        let stream: [UInt8] = [7, 65, 7]
+        // The first BEL after T terminates the title. The next one must ring.
+        let stream = Array("A\u{7}\u{7}B\u{7}\u{1b}]2;T\u{7}\u{7}\u{7}".utf8)
         for split in 0...stream.count {
             events = []
             session.dataReceived(slice: stream.prefix(split))
-            session.dataReceived(slice: stream.dropFirst(split))
-            await withCheckedContinuation { done in
-                session.output.afterDelivery { done.resume() }
-            }
-            #expect(events == ["bell", "bell"])
+            await deliverAndWait(stream.dropFirst(split), in: session)
+            #expect(events == ["bell", "bell", "T", "bell"])
+        }
+        events = []
+        #expect(!session.admit(.bytes([120]), bracketed: true, idleOnly: false))
+        await deliverAndWait([7], in: session)
+        #expect(events.isEmpty)
+        try #require(session.send([120]))
+        await deliverAndWait([7], in: session)
+        #expect(events == ["bell"])
+    }
+
+    private func deliverAndWait(_ bytes: ArraySlice<UInt8>, in session: PrismSession) async {
+        session.dataReceived(slice: bytes)
+        await withCheckedContinuation { done in
+            session.output.afterDelivery { done.resume() }
         }
     }
 }
