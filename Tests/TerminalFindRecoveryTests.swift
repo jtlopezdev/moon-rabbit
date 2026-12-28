@@ -22,7 +22,7 @@ extension TerminalWindowTests {
         for query in [#"term.*--"log""#, "q"] {
             bar.focusSearchField()
             try expectSelectedQuery(bar.searchText, in: field)
-            try host.typePrintableASCII(query)
+            try field.typePrintableASCII(query)
             let editor = try #require(window.firstResponder as? NSTextView)
             #expect(editor !== shared)
             #expect(editor.enabledTextCheckingTypes == 0)
@@ -56,7 +56,7 @@ extension TerminalWindowTests {
             try expectFindFailure(in: host, recorder: recorder)
             try expectSelectedQuery(query, in: field)
         }
-        try host.typePrintableASCII("oo")
+        try field.typePrintableASCII("oo")
         #expect(try host.searchField("Find in Terminal").atLookup.value == "oo")
         #expect(bar.searchText == "oo")
         #expect(try field.isFocused)

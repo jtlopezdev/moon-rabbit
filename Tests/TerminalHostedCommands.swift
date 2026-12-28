@@ -7,6 +7,58 @@ import Testing
 
 @testable import MoonRabbit
 
+extension TerminalHostedAccessibilityTests {
+    // This offer must have its own fixture. A refusal can still have side effects.
+    @Test
+    func hostedSplitWindowLeavesCommandFForTheMenu() async throws {
+        let fixture = try HostedTerminal()
+        defer { fixture.close() }
+        try await fixture.waitForOutput("latest line")
+        let right = try await fixture.split()
+        let field = fixture.host.byRole(.textField, name: "Find in Terminal")
+        try #require(try field.all().isEmpty)
+        let before = HostedPasteboardState(fixture.find)
+        let leftOutput = fixture.left.output
+        let rightOutput = right.output
+        try right.element.verifyWindowDeclines(command: "f") {
+            try field.all().isEmpty && HostedPasteboardState(fixture.find) == before
+                && fixture.controller.terminalView === right.terminal
+                && fixture.left.output == leftOutput && right.output == rightOutput
+        }
+        // Echo is off. A stray byte can still be waiting in the child's input buffer.
+        try fixture.enter("after decline", in: right)
+        try await waitFor("right shell receipt") { right.output.contains("after decline") }
+        fixture.expectReplies(["after decline"], in: right)
+        fixture.expectReplies([], in: fixture.left)
+    }
+
+    @Test
+    func hostedFindAdvancesBetweenIdenticalMatches() async throws {
+        // With two hits, Previous and Next land on the same occurrence.
+        let fixture = try HostedTerminal(setup: "printf '🐇lthird\\n'")
+        defer { fixture.close() }
+        try await fixture.waitForOutput("🐇lthird")
+        let field = try fixture.openFind()
+        try field.typePrintableASCII("l")
+        try expectSelectedL(in: fixture.left, at: 0)
+        for location in [7, "latest line\n🐇".utf16.count, 0] {
+            try #require(try field.isFocused)
+            try fixture.host.pressKey(.return)
+            try expectSelectedL(in: fixture.left, at: location)
+        }
+        #expect(try field.isFocused)
+        #expect(fixture.find.string(forType: .string) == "l")
+    }
+
+    private func expectSelectedL(in pane: HostedPane, at location: Int) throws {
+        let selected = try pane.element.textSelection
+        let expected = NSRange(location: location, length: 1)
+        #expect(pane.terminal.selectedRange() == expected)
+        #expect(selected.range == expected)
+        #expect(selected.text == "l")
+    }
+}
+
 extension HostedTerminal {
     // Use production menu items with controlled window selection. No global menu installation.
     func verify(
@@ -19,7 +71,25 @@ extension HostedTerminal {
             ? root.item(withTitle: "Edit")?.submenu?.item(withTitle: group)?.submenu
             : root.item(withTitle: group)?.submenu
         let item = try #require(menu?.item(withTitle: title))
-        try prepared.verify(shortcut, item: item, target: application, effect: effect)
+        try prepared.verify(shortcut, in: root, item: item, target: application, effect: effect)
+    }
+
+    func enter(_ command: String, in pane: HostedPane) throws {
+        try #require(try pane.element.isFocused)
+        try #require(controller.terminalView === pane.terminal)
+        let watch = try pane.element.watchFocus { [weak controller] in controller?.activePane }
+        // A borrowed window can switch panes and return inside one keyDown.
+        // Keep the controller's own focus tracking in the route.
+        let notify = window.onFirstResponderChanged
+        window.onFirstResponderChanged = { [weak watch] responder in
+            notify?(responder)
+            watch?.sample()
+        }
+        defer { window.onFirstResponderChanged = notify }
+        try pane.element.typePrintableASCII(command)
+        try watch.verify()
+        try host.pressKey(.return)
+        try watch.verify()
     }
 
     func selectAll(in field: Element) throws {

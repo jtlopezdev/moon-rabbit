@@ -53,7 +53,7 @@ extension TerminalHostedAccessibilityTests {
         let search = try host.searchField("Search panes")
         try search.focus()
         let query = accept ? "Left pane" : "no matching pane"
-        try host.typePrintableASCII(query)
+        try search.typePrintableASCII(query)
         #expect(try search.isFocused)
         #expect(try host.searchField("Search panes").atLookup.value == query)
         try checkSelection(table, count: accept ? 1 : 0)
@@ -62,9 +62,9 @@ extension TerminalHostedAccessibilityTests {
         }
     }
 
-    private func checkSelection(_ table: Element, count: Int) throws {
+    private func checkSelection(_ table: Element, count: Int, selectedRow: Int = 0) throws {
         let snapshot = try table.tableSnapshot
-        let selection = count == 0 ? IndexSet() : IndexSet(integer: 0)
+        let selection = count == 0 ? IndexSet() : IndexSet(integer: selectedRow)
         #expect(snapshot.nativeRowCount == count)
         #expect(snapshot.axRowCount == count)
         #expect(snapshot.nativeSelectedRowIndexes == selection)
@@ -108,8 +108,9 @@ extension TerminalHostedAccessibilityTests {
         defer { host.close() }
         try #require(picker.prepare([choice(id, "Deploy")], from: nil))
         let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
-        try host.searchField("Search panes").focus()
-        try host.typePrintableASCII("deploy")
+        let search = try host.searchField("Search panes")
+        try search.focus()
+        try search.typePrintableASCII("deploy")
         try checkSelection(table, count: 1)
         picker.refresh([choice(id, "Testing")])
         try checkSelection(table, count: 0)
@@ -142,6 +143,34 @@ extension TerminalHostedAccessibilityTests {
         let row = try #require(try table.tableSnapshot.visibleRows.last)
         #expect(row.staticTexts == ["Finished", "Left pane", "~/work"])
         try checkSelection(table, count: other.count + 1)
+    }
+
+    @Test
+    func returnRevealsTheOriginalPaneAfterIdenticalRowsSwap() throws {
+        let first = choice(UUID(), "Deploy")
+        let other = choice(UUID(), "Deploy")
+        var revealed: [UUID] = []
+        let picker = TerminalPanePicker {
+            revealed.append($0)
+            return true
+        }
+        let panel = try #require(picker.window)
+        defer { panel.close() }
+        let host = try AppKitHost(window: panel)
+        defer { host.close() }
+        try #require(picker.prepare([first, other], from: nil))
+        let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
+        let search = try host.searchField("Search panes")
+        try search.focus()
+        try search.typePrintableASCII("Deploy")
+        try checkSelection(table, count: 2)
+        picker.refresh([other, first])
+        try checkSelection(table, count: 2, selectedRow: 1)
+        try #require(try search.isFocused && revealed.isEmpty)
+        try host.pressKey(.return)
+        #expect(revealed == [first.id])
+        #expect(!picker.isOpen)
+        try checkSelection(table, count: 0)
     }
 
     @Test

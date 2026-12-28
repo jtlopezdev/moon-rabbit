@@ -61,7 +61,7 @@ extension TerminalHostedAccessibilityTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         try #require(board.setString("dummy\n", forType: .string))
-        let before = board.changeCount
+        let before = HostedPasteboardState(board)
         let session = try #require(fixture.left.terminal.fileSession)
         let alerts = HostedAlerts(owner: fixture.prepared)
         session.terminal.clipboard = board
@@ -72,21 +72,15 @@ extension TerminalHostedAccessibilityTests {
         try await fixture.waitForOutput("latest line")
         session.terminal.paste(nil)
         try alerts.decline("Paste this text?", action: "Paste")
-        try enter("x", in: fixture)
+        try fixture.enter("x", in: fixture.left)
         try await fixture.waitForOutput("paste cancelled")
-        try enter("query", in: fixture)
+        try fixture.enter("query", in: fixture.left)
         try await waitFor("clipboard read prompt") { alerts.pending }
         try alerts.decline("Let this session read the clipboard?", action: "Allow Once")
-        try enter("x", in: fixture)
+        try fixture.enter("x", in: fixture.left)
         try await fixture.waitForOutput("read cancelled")
         try await fixture.submit("after", to: fixture.left, expecting: ["after"])
-        #expect(!alerts.pending && board.changeCount == before)
-    }
-
-    private func enter(_ command: String, in fixture: HostedTerminal) throws {
-        try #require(try fixture.left.element.isFocused)
-        try fixture.host.typePrintableASCII(command)
-        try fixture.host.pressKey(.return)
+        #expect(!alerts.pending && HostedPasteboardState(board) == before)
     }
 
     // Consume the next input before the fixture's echo loop can replay an OSC 52 reply.
