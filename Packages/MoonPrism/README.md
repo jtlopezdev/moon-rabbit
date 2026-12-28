@@ -79,7 +79,24 @@ let run = session.replay([
 ])
 ```
 
-Run `swift test --filter LiveKeyTests` for the [key examples](Tests/MoonPrismTests/LiveKeyTests.swift) and `swift test --filter LiveReplayTests` for byte scripts. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. Only admission returns a scrolled viewport to live output. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
+A host converts wheel movement to signed whole lines (positive up) and a zero-based cell. Use `.wheel` to let the session choose the route at that step. Use `.scroll(by:)` for an explicitly local action such as Shift-scroll. Exhaustive switches over `LiveObservation` need a `.wheel` case.
+
+```swift
+// Given a running 6×2 session with history, at live output with tracking off.
+let up = LiveObservation.wheel(lines: 1, column: 2, row: 1, admitted: true)
+let pending = session.replay([.output(Array("\u{1b}[?1000;1006".utf8))])
+let enable = LiveObservation.output([104])  // h completes the mode change
+let early = pending.state.replay([up, enable])
+let late = pending.state.replay([enable, up])
+#expect(early.effects == [[], []])
+#expect(early.state.scrolledBack == 1)
+#expect(late.effects == [[], [.input(Array("\u{1b}[<64;3;2M".utf8))]])
+#expect(late.state.scrolledBack == 0)
+```
+
+A gesture that starts in history stays local even if it reaches live output. Otherwise `wheelReport` checks the current modes and clamps the cell to the current rectangle. Each report is one input proposal. Declining it preserves the proposal and leaves the viewport in place. Local movement needs no admission. The [wheel tests](Tests/MoonPrismTests/LiveWheelReplayTests.swift) move the gesture across every byte of the mode change.
+
+Run `swift test --filter LiveKeyTests` for the [key examples](Tests/MoonPrismTests/LiveKeyTests.swift) and `swift test --filter LiveReplayTests` for byte scripts. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. A key returns a scrolled viewport to live output only if admitted. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
 
 Swift string equality treats canonically equivalent spellings as equal. Compare UTF-8 bytes when the exact spelling matters. A prediction can check proposed replies. A separate controlled child must establish receipt.
 

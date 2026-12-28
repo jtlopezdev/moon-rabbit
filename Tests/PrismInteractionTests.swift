@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import MoonPrism
 import Testing
 
 @testable import MoonRabbit
@@ -76,6 +77,38 @@ extension TerminalWindowTests {
             """#)
     }
 
+    @Test
+    func prismReplaysWheelRoutingBeforeTheNextFrame() async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        defer { session.close() }
+        session.launch(rawInputReader(in: home))
+        let view = session.terminal
+        try await waitFor("wheel reader") { view.string.contains("input-ready") }
+        let prefix = Array((String(repeating: "\n", count: view.rows) + "Z\u{1b}[?1000;1006").utf8)
+        let up = LiveObservation.wheel(lines: 1, column: 0, row: 0, admitted: true)
+        let down = LiveObservation.wheel(lines: -1, column: 0, row: 0, admitted: true)
+        let run = session.machine.replay([.output(prefix), up, down, .output([104]), up, up])
+        let press = Array("\u{1b}[<64;1;1M".utf8)
+        #expect(run.effects == [[], [], [], [], [.input(press)], [.input(press)]])
+        session.dataReceived(slice: prefix[...])
+        try view.turnWheel(1)
+        #expect(session.machine.scrolledBack == 1 && !view.string.contains("Z"))
+        try view.turnWheel(-1)
+        #expect(session.inputRevision == 0 && view.string.contains("Z"))
+        // The final h enables reporting before the scheduled draw can present it.
+        session.dataReceived(slice: [104])
+        #expect(session.machine.wheelReport(lines: 1, column: 0, row: 0) == nil)
+        try view.turnWheel(1)
+        try view.turnWheel(1)
+        #expect(session.inputRevision == 2)
+        try await session.verifyRecordedInput(
+            Data(press + press), writes: 2, at: home.appendingPathComponent("bytes"))
+    }
+}
+
+extension TerminalWindowTests {
     @Test
     func prismCommandClickOpensVisibleWebAddress() async throws {
         let app = AppFixture(
