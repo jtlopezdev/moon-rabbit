@@ -105,9 +105,10 @@ jobs:
     name: Debug, agent smokes, and preview
     runs-on: macos-26
     # Share one GitHub desktop for AppKit and XCUITest during Mac queue stalls.
-    timeout-minutes: ${{ inputs.package_preview && 60 || needs.prepare.outputs.getmac == 'true' && 50 || 25 }}
+    timeout-minutes: ${{ inputs.package_preview && 60 || needs.prepare.outputs.getmac == 'true' && 65 || 25 }}
     outputs:
       audits: ${{ steps.audits.outcome }}
+      optimized: ${{ steps.optimized.outcome }}
     steps:
       - name: Check preview source
         if: github.event_name == 'workflow_dispatch' && inputs.package_preview && github.ref != 'refs/heads/main'
@@ -236,6 +237,13 @@ jobs:
             echo '::error::OpenCode smoke did not publish its verified test results directory.'
             exit 1
           fi
+      - name: Run optimized tests on the Debug Mac
+        id: optimized
+        if: needs.prepare.outputs.getmac == 'true'
+        env:
+          MOON_RABBIT_UPDATE_FEED_URL: https://example.invalid/appcast.xml
+        run: |
+          bash scripts/check --ci-release-tests 2>&1 | tee "$RUNNER_TEMP/optimized.log"
       - name: Run all accessibility tests on the Debug Mac
         id: audits
         if: needs.prepare.outputs.getmac == 'true'
@@ -291,6 +299,7 @@ jobs:
             .build/opencode-smoke.*/Tests.xcresult/
             ${{ runner.temp }}/tools.log
             ${{ runner.temp }}/quality.log
+            ${{ runner.temp }}/optimized.log
             ${{ runner.temp }}/codex-smoke.log
             ${{ runner.temp }}/claude-smoke.log
             ${{ runner.temp }}/opencode-smoke.log
@@ -369,7 +378,7 @@ jobs:
     needs: prepare
     name: Release app and optimized tests
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe-rc' || 'macos-26' }}
+    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 35
     outputs:
       sequoia_artifact: ${{ steps.upload_sequoia.outputs.artifact-id }}
@@ -385,9 +394,12 @@ jobs:
       - name: Run source and Release checks
         id: checks
         env:
+          SHARED_DESKTOP: ${{ needs.prepare.outputs.getmac }}
           MOON_RABBIT_UPDATE_FEED_URL: https://example.invalid/appcast.xml
         run: |
-          bash scripts/check --ci-release 2>&1 | tee "$RUNNER_TEMP/release.log"
+          phase=--ci-release
+          if [[ "$SHARED_DESKTOP" == true ]]; then phase=--ci-release-app; fi
+          bash scripts/check "$phase" 2>&1 | tee "$RUNNER_TEMP/release.log"
       - name: Check test result handoff
         env:
           CHECK_RESULTS: ${{ steps.checks.outputs.test_results_dir }}
@@ -480,6 +492,7 @@ jobs:
           DEBUG_RESULT: ${{ needs.debug.result }}
           SHARED_DESKTOP: ${{ needs.prepare.outputs.getmac }}
           INLINE_AUDITS: ${{ needs.debug.outputs.audits }}
+          INLINE_OPTIMIZED: ${{ needs.debug.outputs.optimized }}
           ACCESSIBILITY_BUILD_RESULT: ${{ needs.accessibility_build.result }}
           ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
           RELEASE_RESULT: ${{ needs.release.result }}
@@ -507,8 +520,8 @@ jobs:
             expected_accessibility=skipped
           fi
           if [[ "$SHARED_DESKTOP" == true ]]; then
-            if [[ "$GITHUB_EVENT_NAME" != pull_request || "$INLINE_AUDITS" != success ]]; then
-              echo "::error::Expected all accessibility tests to pass on the Debug Mac."
+            if [[ "$GITHUB_EVENT_NAME" != pull_request || "$INLINE_AUDITS" != success || "$INLINE_OPTIMIZED" != success ]]; then
+              echo "::error::Expected optimized and accessibility tests to pass on the Debug Mac."
               exit 1
             fi
             expected_accessibility=skipped

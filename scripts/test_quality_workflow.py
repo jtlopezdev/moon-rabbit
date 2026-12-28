@@ -66,7 +66,7 @@ class RunnerSelectionTests(unittest.TestCase):
         self.assertCountEqual(selectors, [
             "runs-on: ${{ " + condition + " && matrix.os == 'macos-26' && 'getmac-tahoe' || matrix.os }}",
             "runs-on: ${{ " + condition + " && 'getmac-sequoia' || 'macos-15' }}",
-            "runs-on: ${{ " + condition + " && 'getmac-tahoe-rc' || 'macos-26' }}",
+            "runs-on: ${{ " + condition + " && 'getmac-tahoe' || 'macos-26' }}",
         ])
         self.assertIn("getmac: ${{ " + condition + " }}", jobs)
         mutation = WORKFLOW.with_name("policy-mutation.yml").read_text()
@@ -175,6 +175,19 @@ class QualityWorkflowTests(unittest.TestCase):
                         self.assertEqual(result.stdout.strip(), expected, result.stderr)
                         self.assertEqual(result.returncode, code)
 
+    def test_shared_desktop_splits_the_release_build_and_optimized_tests(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "scripts/check").write_text('echo "$*"\nexit "$CHECK_STATUS"\n')
+            for step, phase in (("Run source and Release checks", "--ci-release-app"),
+                                ("Run optimized tests on the Debug Mac", "--ci-release-tests")):
+                for code in (0, 1):
+                    result = run_step(step, cwd=root, RUNNER_TEMP=directory, SHARED_DESKTOP="true",
+                                      CHECK_STATUS=str(code))
+                    self.assertEqual(result.stdout.strip(), phase)
+                    self.assertEqual(result.returncode, code)
+
     def gate(self, expected, **changes):
         environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
@@ -219,14 +232,15 @@ class QualityWorkflowTests(unittest.TestCase):
 
     def test_shared_desktop_requires_successful_inline_audits_and_no_duplicate_matrix(self):
         pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/1/merge",
-                  POLICY_SELECTED="false", SHARED_DESKTOP="true", INLINE_AUDITS="success",
+                  POLICY_SELECTED="false", SHARED_DESKTOP="true", INLINE_AUDITS="success", INLINE_OPTIMIZED="success",
                   ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
         self.gate(0, **pr)
         for result in ("skipped", "failure", "cancelled", ""):
             self.gate(1, **(pr | dict(INLINE_AUDITS=result)))
+            self.gate(1, **(pr | dict(INLINE_OPTIMIZED=result)))
         for key in ("ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
             self.gate(1, **(pr | {key: "success"}))
-        self.gate(1, SHARED_DESKTOP="true", INLINE_AUDITS="success",
+        self.gate(1, SHARED_DESKTOP="true", INLINE_AUDITS="success", INLINE_OPTIMIZED="success",
                   ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
 
     def test_only_manual_main_preview_skips_release_and_sequoia(self):
