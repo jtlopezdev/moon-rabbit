@@ -8,6 +8,33 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalHostedAccessibilityTests {
+    @Test
+    func hostedFocusWatchSeesRestorationInsideTheResponderCallback() throws {
+        let fixture = try HostedTerminal()
+        defer { fixture.close() }
+        let window = fixture.window
+        let terminal = fixture.left.terminal
+        let notify = window.onFirstResponderChanged
+        defer { window.onFirstResponderChanged = notify }
+        var restored = false
+        window.onFirstResponderChanged = { [weak window] responder in
+            notify?(responder)
+            guard let window, responder === window else { return }
+            restored = window.makeFirstResponder(terminal)
+        }
+        let (watch, stop) = try fixture.observeFocus(in: fixture.left)
+        defer { stop() }
+        try watch.verify()
+        try #require(window.makeFirstResponder(nil))
+        try #require(restored && window.firstResponder === terminal)
+        do {
+            try watch.verify()
+            Issue.record("Restoring focus inside the callback hid a departure")
+        } catch let error as AppKitTestError {
+            #expect(error.reason == .noFocus)
+        }
+    }
+
     // This offer must have its own fixture. A refusal can still have side effects.
     @Test
     func hostedSplitWindowLeavesCommandFForTheMenu() async throws {
@@ -83,10 +110,11 @@ extension HostedTerminal {
             if requireActiveWindow && application?.activeController !== controller { return nil }
             return controller?.activePane
         }
-        // A borrowed window can switch panes and return inside one callback.
-        // Keep the controller's own focus tracking in the route.
+        // The controller can restore the original responder before its callback returns.
+        // Sample the responder on entry and the resulting pane on exit.
         let notify = window.onFirstResponderChanged
         window.onFirstResponderChanged = { [weak watch] responder in
+            watch?.sample()
             notify?(responder)
             watch?.sample()
         }
