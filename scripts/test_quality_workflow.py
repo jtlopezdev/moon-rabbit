@@ -52,24 +52,27 @@ class RunnerSelectionTests(unittest.TestCase):
              "&& 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_getmac_is_limited_to_same_repo_pr_startup_and_selected_first_retries(self):
+    def test_getmac_requires_a_recorded_first_attempt_on_a_same_repo_pr(self):
         workflow = WORKFLOW.read_text()
-        self.assertEqual(workflow.lower().count("getmac"), 4)
-        same_repo_pr = ("github.event_name == 'pull_request' && "
-                        "github.event.pull_request.head.repo.full_name == github.repository")
-        build = workflow.split("\n  accessibility_build:\n")[1].split("\n  accessibility:\n")[0]
-        self.assertIn("attempt: ${{ github.run_attempt }}", build)
-        for job, condition in (
-            ("moon_prism", "github.run_attempt == '2' && matrix.os == 'macos-26' && 'getmac-tahoe' || matrix.os"),
-            ("accessibility_build", "github.run_attempt == '2' && 'getmac-tahoe' || 'macos-26'"),
-            ("sequoia", "github.run_attempt == '1' && 'getmac-sequoia' || 'macos-15'"),
-            ("accessibility", "github.run_attempt == '2' && needs.accessibility_build.outputs.attempt == '1' "
-             "&& 'getmac-tahoe' || 'macos-26'"),
-        ):
-            with self.subTest(job=job):
-                block = workflow.split(f"\n  {job}:\n")[1].split("\n    timeout-minutes:")[0]
-                expression = block.split("runs-on: >-")[1]
-                self.assertEqual(" ".join(expression.split()), "${{ " + same_repo_pr + " && " + condition + " }}")
+        prepare, jobs = workflow.split("\n  moon_prism:\n")
+        self.assertIn("github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.repo.full_name == github.repository && "
+                      "github.run_attempt == '1' && !github.event.pull_request.draft", " ".join(prepare.split()))
+        self.assertIn("steps.reserve.outputs.artifact-id != ''", prepare)
+        self.assertIn("if: steps.capacity.outputs.getmac == 'true'", prepare)
+        self.assertNotIn("secrets.", prepare)
+        condition = "needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1'"
+        selectors = [line.strip() for line in jobs.splitlines() if "runs-on:" in line and "getmac" in line]
+        self.assertCountEqual(selectors, [
+            "runs-on: ${{ " + condition + " && matrix.os == 'macos-26' && 'getmac-tahoe' || matrix.os }}",
+            "runs-on: ${{ " + condition + " && 'getmac-sequoia' || 'macos-15' }}",
+            *(["runs-on: ${{ " + condition + " && 'getmac-tahoe' || 'macos-26' }}"] * 4),
+        ])
+        self.assertIn("getmac: ${{ " + condition + " }}", jobs)
+        mutation = WORKFLOW.with_name("policy-mutation.yml").read_text()
+        self.assertIn("github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.repo.full_name == github.repository && "
+                      "inputs.getmac && 'getmac-tahoe' || 'macos-26'", mutation)
 
     def test_accessibility_runs_every_planned_group(self):
         before, tests = WORKFLOW.read_text().split("\n  accessibility:\n")
@@ -80,7 +83,7 @@ class RunnerSelectionTests(unittest.TestCase):
         self.assertIn('--accessibility-group "$RUNNER_TEMP" "$TEST_GROUP"', tests)
         self.assertIn('arguments+=(--ci-debug)', before)
         self.assertNotIn("if: github.event_name != 'push'", before)
-        self.assertIn("needs: release", after)
+        self.assertIn("needs: [prepare, release]", after)
 
     def test_accessibility_uploads_are_limited_to_failure_diagnostics(self):
         jobs = WORKFLOW.read_text().split("\n  accessibility_build:\n")[1].split("\n  release:\n")[0]
@@ -97,7 +100,7 @@ class RunnerSelectionTests(unittest.TestCase):
         ])
 
     def test_other_workflows_do_not_depend_on_getmac(self):
-        for name in ("policy-mutation.yml", "signed-build.yml", "release-label.yml"):
+        for name in ("signed-build.yml", "release-label.yml"):
             with self.subTest(workflow=name):
                 workflow = WORKFLOW.with_name(name).read_text()
                 self.assertNotIn("getmac", workflow.lower())
@@ -162,7 +165,7 @@ class QualityWorkflowTests(unittest.TestCase):
             "PREVIEW_REQUESTED": "false", "DEBUG_RESULT": "success", "PRISM_RESULT": "success",
             "ACCESSIBILITY_BUILD_RESULT": "success", "ACCESSIBILITY_RESULT": "success",
             "RELEASE_RESULT": "success",
-            "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "skipped",
+            "SEQUOIA_RESULT": "success", "POLICY_SELECTION_RESULT": "success",
             "POLICY_SELECTED": "", "POLICY_MUTATION_RESULT": "skipped",
         }
         result = run_step("Require the expected job results", **(environment | changes))
@@ -216,7 +219,6 @@ class QualityWorkflowTests(unittest.TestCase):
                 for result in ("", "failure", "cancelled", "skipped"):
                     with self.subTest(event=event, key=key, result=result):
                         self.gate(1, GITHUB_EVENT_NAME=event, DEBUG_RESULT="success",
-                                  POLICY_SELECTION_RESULT="success" if event == "pull_request" else "skipped",
                                   POLICY_SELECTED="false", **{key: result})
 
     def test_accessibility_matrix_must_cover_every_assignment(self):
