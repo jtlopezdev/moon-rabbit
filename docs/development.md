@@ -117,7 +117,7 @@ GitHub-hosted runners handle release verification, signing and distribution. [Xc
 
 Every trigger also runs the [Moon Prism checks](#moon-prism) on macOS and Linux in parallel with the app jobs. The required `quality` check waits for both platforms.
 
-Quality normally starts Debug, accessibility and Release in parallel on macOS Tahoe. When Mac queues are long, Debug, optimized tests and accessibility can share one PR runner. The required `quality` job waits for both app jobs and the full accessibility suite. A preview runs the full app suite inline before packaging.
+Quality normally starts Debug, accessibility and Release in parallel on macOS Tahoe. When Mac queues are long, Debug, optimized tests and accessibility can share one runner on pull requests and pushes to `main`. The required `quality` job waits for both app jobs and the full accessibility suite. A preview runs the full app suite inline before packaging.
 
 The two CI phases work together. `bash scripts/check --ci-debug` runs the Debug build and tests, checks coverage against the full source list and can retain the build for CLI tests. `bash scripts/check --ci-release` runs the tooling tests, formatting, lint, policy checks, isolated host compilation and Release checks. The host check uses the Release framework directory and still type-checks all three sets of compilation conditions.
 
