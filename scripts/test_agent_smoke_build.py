@@ -47,6 +47,7 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.stub("codex", "#!/bin/bash\nexit 1\n")
         self.environment = {
             **os.environ,
+            "MOON_RABBIT_ALLOW_DESKTOP": "1",
             "PATH": os.pathsep.join((str(self.bin), os.environ.get("PATH", os.defpath))),
             "TMPDIR": str(self.root),
             "MOON_RABBIT_CODEX_BIN": str(self.bin / "codex"),
@@ -117,6 +118,15 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.assertEqual([a for a in arguments if a.startswith("-only-testing:")],
                          [f"-only-testing:{case}" for case in cases])
         return arguments
+
+    def test_local_smokes_require_desktop_opt_in_before_preparing_or_launching(self):
+        del self.environment["MOON_RABBIT_ALLOW_DESKTOP"]
+        for agent in ("codex", "claude", "opencode"):
+            result = self.run_smoke(agent=agent)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", result.stderr)
+            self.assertFalse(self.prepared.exists())
+            self.assertFalse(self.arguments.exists())
 
     def test_standalone_smoke_builds_and_keeps_the_existing_derived_data_override(self):
         arguments = self.assert_recorded_success(self.run_smoke())

@@ -3,6 +3,7 @@
 
 """Run only reviewed, hidden AppKit tests and check every result."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from tempfile import TemporaryDirectory
 from uuid import NAMESPACE_URL, uuid5
 
 from check_test_results import read_report, test_cases, verify_batch
-from partition_tests import discovered_tests, host_batches
+from partition_tests import checked_tests, discovered_tests, host_batches
 
 
 HOSTED_SUITE = "MoonRabbitTests/TerminalHostedAccessibilityTests"
@@ -29,14 +30,77 @@ EXPORT_CASES = {
 # Other methods in TerminalWindowTests present windows or interact with the desktop.
 # Keep these identifiers explicit. A missing test must fail the run.
 HIDDEN_WINDOW_TESTS = (
+    "accessibilityFollowsInPlaceRedrawsAndReturnsToThePrompt()",
+    "accessibilityLocatesBidirectionalTextInVisualOrder()",
+    "accessibilityMapsWrappedTextToScreenCells()",
+    "accessibilityMasksConcealedTerminalText()",
+    "accessibilityReflectsScrollbackAndAlternateScreenChanges()",
+    "accessibilityReportsNativeBlockSelectionAsSeparateRanges()",
+    "accessibilityTracksEditsBesideAWideCharacterAfterWrapping()",
+    "clipboardReadUsesTheForegroundSnapshotFromPreparation()",
+    "copyCannotBorrowAnotherDocumentAfterClose()",
+    "copyIncludesTheFullSelectionOutsideTheViewport()",
+    "copyRechecksTheBlockEvenWhenCountingIsPaused()",
+    "copyWritesTheCurrentSpellingOncePerDispatch()",
     "findFeedbackKeepsTheQuerySelectedForReplacement()",
     "findKeepsTypedQueriesLiteralWhenFocusLeaves()",
+    "foregroundJobChangeInvalidatesPreparedFileInsertion()",
+    "growingShortPanesNeverShrinksTheFindViewport()",
     "hostedPaneReservesTheMinimumFindViewport()",
+    "identicalCursorBytesOnlyAcknowledgeWhenCommittedAsText(committed:)",
     "inactiveDirectoryReportSamplesOnlyTheReportingPane()",
+    "livePrismClipboardCarriesOnlyVisibleText()",
+    "livePrismCompositionCancelsWhenThePaneLosesFocus()",
+    "livePrismCompositionLeavesDisplayAndSelectionAloneUntilCommit()",
+    "livePrismControlKeysPreserveTheControlByte()",
+    "livePrismCopyRecordsTheExitedDocumentAndRejectsClose()",
+    "livePrismCopyRejectsAClosedDocumentWithoutARecorder()",
+    "livePrismCursorKeysAndModifiedInputFollowTerminalMode()",
+    "livePrismDelayedSelectionCanResolveTheCurrentWindow()",
+    "livePrismDiscardsPendingInputWhenTheChildExits()",
+    "livePrismDiscontiguousSelectionMatchesMenuCopy()",
+    "livePrismDoesNotSubstituteLaterCellContentsOnCopy()",
+    "livePrismDrawsVisibleCursorAndAccessibleText()",
+    "livePrismEscapeCancelsACompositionBeforeTyping()",
+    "livePrismKeepsCommandsAndCutOutOfThePTY()",
+    "livePrismKeepsUnicodeSeparatorsInsidePhysicalCells()",
+    "livePrismMeasuredGridReportsOnlyChangedSizes()",
+    "livePrismPasteMenuEnablesOnlyForTextAndAnInputTarget()",
+    "livePrismPasteRechecksFocusAtDispatch()",
+    "livePrismPreservesStylesAcrossRuns()",
+    "livePrismProjectsReadableColorCombinations()",
+    "livePrismRendersTextUnderTheSameGridAsTheCursor()",
+    "livePrismSeparatesLeftMetaAndRightOptionText()",
+    "livePrismViewIsReadableAndAcceptsRealKeystrokes()",
+    "livePrismViewportKeepsTheLastCellInView()",
+    "livePrismWheelAndShiftPagesMoveHistoryWithoutTyping()",
     "longPickerLabelsLeaveRoomForSplitPositionAndStatus(width:)",
+    "narrowPanesGiveFindRoomBeforeRestoringTheUsualInsets()",
     "newResultBadgeExposesItsMarkInEveryTheme(_:)",
+    "onlyTheSoftWrapDisappearsBesideALiteralSeparator()",
+    "ordinaryCopyDistinguishesTheWrapGapFromASpace(columns:literal:)",
+    "ordinaryCopyRejectsASelectionLostAfterValidation()",
+    "pollingAnExitedJobPreservesTheNextJobsActionTitle()",
+    "prismAccessibilityHandlesMultipleRangesAndRejectsUnknownPositions()",
+    "prismAccessibilityLineAndSelectionUseTheSameJoinedText()",
+    "prismAccessibilityLocatesTextOnTheOtherSideOfASoftWrap()",
+    "prismAccessibilityStyleAndRTFUseTheSameLogicalRange()",
+    "prismEncodesCursorKeysAtAdmission()",
+    "prismFindCountsNonoverlappingMatchesFromTheBeginning()",
+    "prismFindDistinguishesOccurrencesInsideTheSameGrapheme()",
+    "prismFindFieldNavigatesAndDismissesWithoutTerminalInput()",
+    "prismFindMapsWideWrapsAndHardBreaksToTheViewport()",
+    "prismFindMarginGapSelectsACellWithoutCopyingLayout(literal:)",
+    "prismFindRebasesItsOccurrenceWhenHistoryLeavesThePage()",
+    "prismFindSkipsTallerOccurrencesOnBothSidesOfAVisibleMatch()",
+    "prismViewReadingUsesLogicalTextAndUTF16Ranges()",
+    "retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused()",
+    "retainedFindRespectsLiteralSelectionAndUnsuccessfulSearches()",
     "retainedFindReturnsKeyboardFocusToTheDocument()",
     "retainedFindWrapsInBothDirectionsWithoutSharingAQuery()",
+    "retainedSearchFeedbackFitsAndAnnouncesAtMinimumWidth()",
+    "retainedTextCanScrollToTheLastMatch()",
+    "retainedWindowKeepsExactTextAndCopiesOnlyItsSelection()",
     "retainedWrapKeepsTheScrolledRow(hasDistantSelection:)",
     "retainedWrapReflowsOnResize()",
     "retainedWrapShortcutKeepsTheActiveResponder()",
@@ -53,16 +117,16 @@ def selected_tests(enumeration):
     missing = set(WINDOW_METHODS).union(EXPORT_CASES).difference(discovered)
     if missing:
         raise ValueError(f"Missing hidden tests {sorted(missing)}")
-    return hosted + WINDOW_METHODS
+    return checked_tests(hosted + WINDOW_METHODS)
 
 
 def require_agent(info, identifier):
-    if info.get("CFBundleIdentifier") != identifier or info.get("LSUIElement") is not True:
-        raise ValueError("Expected the isolated Moon Rabbit test agent.")
+    if info.get("CFBundleIdentifier") != identifier or info.get("LSBackgroundOnly") is not True:
+        raise ValueError("Expected the isolated background-only Moon Rabbit test host.")
 
 
 def require_test_host(products, identifier):
-    # LSUIElement alone doesn't suppress the app delegate's normal startup.
+    # LSBackgroundOnly alone doesn't suppress the app delegate's normal startup.
     specs = list(products.glob("MoonRabbit_*.xctestrun"))
     if len(specs) != 1:
         raise ValueError("Expected one Moon Rabbit test run in the hosted build.")
@@ -105,7 +169,7 @@ def run(directory, derived=Path(".build/HostedAccessibility")):
         "-parallel-testing-enabled", "NO", "-derivedDataPath", derived,
         "-clonedSourcePackagesDirPath", ".build/SourcePackages", "-disableAutomaticPackageResolution",
         "-enableCodeCoverage", "NO", "ONLY_ACTIVE_ARCH=YES", "CODE_SIGN_IDENTITY=-",
-        "CODE_SIGN_STYLE=Manual", "INFOPLIST_KEY_LSUIElement=YES",
+        "CODE_SIGN_STYLE=Manual", "INFOPLIST_KEY_LSBackgroundOnly=YES",
         f"MOON_RABBIT_DEBUG_BUNDLE_ID={identifier}",
     ]
     subprocess.run([*build, "build-for-testing"], check=True)
@@ -139,6 +203,12 @@ def run_batches(build, directory):
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix="hosted-", dir=".build") as scratch:
-        count = run(Path(scratch))
-    print(f"Verified {count} hidden test methods.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--validate-discovery", type=Path, help="Check a CI test list without launching Xcode")
+    listing = parser.parse_args().validate_discovery
+    if listing:
+        selected_tests(json.loads(listing.read_text(encoding="utf-8")))
+    else:
+        with TemporaryDirectory(prefix="hosted-", dir=".build") as scratch:
+            count = run(Path(scratch))
+        print(f"Verified {count} hidden test methods.")

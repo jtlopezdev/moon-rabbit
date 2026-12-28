@@ -156,6 +156,8 @@ def main(argv=None):
     parser.add_argument("--check-regression", action="store_true",
                         help="Calibrate on the base build and fail on a confirmed p95 slowdown.")
     args = parser.parse_args(argv)
+    if os.getenv("MOON_RABBIT_ALLOW_DESKTOP") != "1":
+        parser.error("The benchmark opens windows. Use CI or explicitly set MOON_RABBIT_ALLOW_DESKTOP=1.")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     apps = {"base": args.base.resolve(), "head": args.head.resolve()}

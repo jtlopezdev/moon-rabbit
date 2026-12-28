@@ -114,7 +114,7 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app.dSYM"
 - For the first Sequoia-compatible release, check keyboard focus in tabs and Find, the Needs Input badge with VoiceOver, and notification activation on Sequoia. Rehearse a Sparkle update between Sequoia-compatible candidates with a test feed and key.
 - Check actual microphone permission and voice input from a supported CLI on the first release and whenever the app’s signing or microphone permissions change.
 - From the second release onward, replace the previous signed app with the new one and check that it still opens and keeps the expected preferences and permissions.
-- For changes to agent integration, run the affected smoke test with `make test-codex`, `make test-claude`, or `make test-opencode` on the selected commit.
+- For changes to agent integration, use the affected Quality smoke result on the selected commit. For a deliberate [desktop replay](development.md#agent-smoke-tests), prefix the affected command with `MOON_RABBIT_ALLOW_DESKTOP=1` and run `make test-codex`, `make test-claude`, or `make test-opencode` on the selected commit.
 
 Publish within the 30-day retention window for the Actions artifacts. The publisher uses the run number in the DMG name to find the successful signing workflow on `main` for the same commit. It requires the original DMG, source, symbols and feed digests to match independently of the editable draft. If any artifact expired, review and retire the old draft and build a new candidate. Published releases can still be rechecked after artifact expiration.
 

@@ -4,17 +4,32 @@ Moon Rabbit uses Moon Prism for every terminal session, AppKit for presentation 
 
 ## Development checks
 
-Find logs, test results, coverage, the successful Release app, and its dSYM under `.build/check.*/`. [Commands and coverage thresholds](../README.md#development-checks)
+Run `make tools` once to install the pinned SwiftLint binary under `.build/`, verify its SHA-256 and prepare SwiftTerm. With Python 3.10 or later, run **`make check`** for local validation. Plain `make` does the same. Neither takes keyboard focus, sends desktop input or opens Moon Rabbit. Find logs under `.build/check.*/`. [Coverage thresholds](../README.md#development-checks)
 
-For fast feedback, run `make test-policy` to test the Swift policy directly. Run `make test-swiftterm` for standalone parser and command-history tests against the pinned SwiftTerm fork. Both commands share their test files with the full suite and reuse local build caches.
+| While working on | Local checks |
+| --- | --- |
+| Policy, engine or parser | `make test-policy`, `make test-moon-prism` or `make test-swiftterm` |
+| Formatting, source rules or independent policy compilation | `make lint` |
+| Local AppKit controls, terminal keys, Find, clipboard or pane behavior | [`make test-hosted-accessibility`](#accessibility-checks) uses hidden windows and local events |
+| A change ready for review | `make check` runs Moon Prism, policy, tooling fixtures and source checks. For app, dependency, resource or test changes it also compiles the Debug and accessibility test targets and checks the isolated host. |
 
-`make tools` installs the pinned SwiftLint binary under `.build/`, verifies its SHA-256, and prepares the pinned SwiftTerm checkout. App builds in GitHub Actions use Xcode 26.6.
+Bare `scripts/check` runs the tooling, source and conditional build steps. Both app builds stop at `build-for-testing`. GitHub Quality runs the full native suite, measures app coverage and runs Release probes on its own desktops. A local pass does not establish app coverage or native focus behavior.
 
-You can leave the installed app open during checks. Ordinary Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The hidden accessibility command builds a separate agent for each checkout. The optimized test host uses `local.moonrabbit.optimized-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `bash scripts/check --debug-only --retain-debug-build`.
+### When a test needs the desktop
 
-`make check` tests the development rules against fixtures, checks all first-party Swift, and type-checks policy independently of the app. The Debug tests run in fresh AppKit test hosts and launch their own child processes. Debug and optimized runs share the [partitioner](../scripts/partition_tests.py). A window test reserves at least two of the 48 slots in its host, since AppKit animations can outlast a method and exhaust the workers serving PTY writes. The check matches the recorded results against every selected test before merging coverage.
+Prefer the hidden host and CI. For a specific keyboard, pointer, focus or accessibility issue that needs local reproduction, run `make desktop-plan`. It only reads Git and lists matching audit methods with the files that selected them. For example, changing `Sources/TerminalPanePickerCell.swift` qualifies the picker audit. When the desktop is free and you want that interaction, run **`make test-desktop TEST=testSwitchPaneAccessibility`**. The test can move the pointer and type into the active app. Run one at a time.
 
-Leave the Mac desktop unlocked for native tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive. The standalone Moon Prism checks need no desktop.
+The [selector](../scripts/local_checks.py) compares the working tree against `HEAD`, including staged and unstaged edits, deletions, both sides of renames and nonignored new files. To include committed changes, set `MOON_RABBIT_BASE` to the same base commit for both commands. Only explicit UI sources and each audit's own test file qualify. Unmapped changes go to CI. An empty plan, missing method or stale selection cannot start the full suite. The check validates the selection again after building and requires the exact method to pass in Xcode's result.
+
+### Full native checks
+
+Reserve broad local runs for a deliberate CI replay on an available desktop. Prefix **only that command** with `MOON_RABBIT_ALLOW_DESKTOP=1`. For example, `MOON_RABBIT_ALLOW_DESKTOP=1 make check-full` runs Moon Prism, Debug, all UI audits and Release, regardless of changed files. This opt-in also applies to the individual interactive phases and agent smokes below. Never export it in a shell profile. Direct Xcode actions such as **⌘U** bypass the command-line safeguards.
+
+Leave the Mac unlocked for foreground tests. Copy routing exercises the installed menu in an active app with a key window. On a locked desktop the terminal can be the first responder in a visible window while the host stays inactive.
+
+You can leave the installed app open during checks. Ordinary Debug runs and tests use `local.moonrabbit.debug` with their own preferences. The hidden accessibility command builds a separate agent for each checkout. The optimized test host uses `local.moonrabbit.optimized-tests`. The packaged app keeps `io.github.jtlopezdev.moonrabbit`. If an older retained build fails the identity check, rebuild it with `MOON_RABBIT_ALLOW_DESKTOP=1 bash scripts/check --debug-only --retain-debug-build`.
+
+Debug tests run in fresh AppKit hosts and launch their own child processes. Debug and optimized runs share the [partitioner](../scripts/partition_tests.py). A window test reserves at least two of the 48 slots in its host, since AppKit animations can outlast a method and exhaust the workers serving PTY writes. The check matches the recorded results against every selected test before merging coverage.
 
 After building the Debug tests, `scripts/check` type-checks the app without `Sources/Prism/`, `Sources/PTY/` or access to either SwiftTerm or MoonPrism. It substitutes only the session and private server factories. The window and pane code and the process watch used by close confirmation must compile in Debug, Release and the accessibility fixture. A negative control checks that the compiler rejects an adapter-only view.
 
@@ -24,7 +39,7 @@ The full check launches the Release app in a sandbox with in-memory preferences 
 
 ### Run Moon Rabbit
 
-After `make tools`, use the **MoonRabbit** scheme and press **⌘R** for Debug, or run `make build` for Release. Both include Keep, Ask and Check. The command prints the paths to **Moon Rabbit.app** and its dSYM. It runs the packaging checks. Run `make check` for the full test suite.
+After `make tools`, use the **MoonRabbit** scheme and press **⌘R** for Debug, or run `make build` for Release. Both include Keep, Ask and Check. The command prints the paths to **Moon Rabbit.app** and its dSYM. It runs the packaging checks. GitHub Quality runs the full test suite.
 
 The Release app uses the installed app’s identity, settings and saved workspace. Let your commands finish and quit Moon Rabbit before opening a new build, since macOS can reuse a running copy. Check **About Moon Rabbit** for the source revision. Restoring a layout starts fresh shells.
 
@@ -102,7 +117,7 @@ No input, terminal or clipboard text, search terms, paths, hashes, wall-clock ti
 
 For a focused trial, keep a viewport immediately before a redraw. Find and copy the same passage in the reader after the shell advances. Compare outcomes separately from timings. Record the source revision from **About Moon Rabbit** alongside a report when comparing builds. The ring can span revisions, so clear it at the start of a controlled measurement.
 
-**⌘U** uses the Debug host. Run `bash scripts/check --release-only` for the optimized app, startup probes and Release tests. The accessibility fixture uses disposable preferences for the same native controls.
+**⌘U** uses the Debug host. For a [desktop replay](#full-native-checks), run `MOON_RABBIT_ALLOW_DESKTOP=1 bash scripts/check --release-only` for the optimized app, startup probes and Release tests. The accessibility fixture uses disposable preferences for the same native controls.
 
 ### Quality in GitHub Actions
 
@@ -121,7 +136,7 @@ Quality normally starts Debug, accessibility and Release in parallel on macOS Ta
 
 The two CI phases work together. `bash scripts/check --ci-debug` runs the Debug build and tests, checks coverage against the full source list and can retain the build for CLI tests. `bash scripts/check --ci-release` runs the tooling tests, formatting, lint, policy checks, isolated host compilation and Release checks. The host check uses the Release framework directory and still type-checks all three sets of compilation conditions.
 
-For local development, `make check` runs the combined suite. Both `bash scripts/check --debug-only` and `bash scripts/check --debug-without-accessibility` still include the source and host checks. Run `bash scripts/check --accessibility-only` separately if you used the latter. Run interactive suites one at a time so their windows do not compete for focus.
+For a [desktop replay](#full-native-checks), prefix the following commands with `MOON_RABBIT_ALLOW_DESKTOP=1`. Both `bash scripts/check --debug-only` and `bash scripts/check --debug-without-accessibility` still include the source and host checks. Run `bash scripts/check --accessibility-only` separately if you used the latter. Run interactive suites one at a time so their windows do not compete for focus.
 
 On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 25 minutes, or 65 when it also runs optimized and accessibility tests. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
 
@@ -194,7 +209,7 @@ Use Xcode Cloud to catch SDK and compiler changes ahead of the pinned GitHub bui
 1. Run `make tools`, open `MoonRabbit.xcodeproj` in Xcode 27 or later and sign in with an Apple Account on the developer team. Open the Report navigator (⌘9) and select **Cloud**. The [shared manifest](../MoonRabbit.xcodeproj/xcshareddata/xcodecloud/manifest.json) identifies the existing MoonRabbit product. See [Apple’s setup guide](https://developer.apple.com/documentation/xcode/getting-started-with-xcode-cloud) for a new product.
 2. **macOS Compatibility** builds `main` daily at 3:17 AM Central and checks pull requests targeting `main` when Swift, project, scheme, xcconfig, shell or dependency setup files change. New pushes cancel superseded PR builds. The workflow has one macOS **Build** action using the shared `MoonRabbitCompatibility` scheme and **Latest Release** for Xcode and macOS. The scheme builds the app without instrumenting SwiftTerm's sandboxed build tool for test coverage. Leave distribution and release credentials out of this workflow.
 3. Check the post-clone log and package resolution. The hook runs `scripts/prepare-swiftterm` to populate `.build/Dependencies/SwiftTerm` from `Config/SwiftTermRevision`. Xcode resolves the other packages using the committed `Package.resolved`. To exercise the hook locally, run `CI_PRIMARY_REPOSITORY_PATH="$PWD" ./ci_scripts/ci_post_clone.sh` from the repository root.
-4. **macOS Accessibility** runs a separate macOS **Test** action with `MoonRabbitAccessibility`. Compare its results with the tests discovered by `bash scripts/check --accessibility-build`. GitHub Quality still verifies each expected test ran and passed. A standard Test action on `MoonRabbit` does not reproduce the fresh test hosts, coverage merge or agent smokes.
+4. **macOS Accessibility** runs a separate macOS **Test** action with `MoonRabbitAccessibility`. Compare its results with the test plan from GitHub Quality. GitHub Quality still verifies each expected test ran and passed. A standard Test action on `MoonRabbit` does not reproduce the fresh test hosts, coverage merge or agent smokes.
 5. Edit [start conditions](https://developer.apple.com/documentation/xcode/configuring-start-conditions) in **Integrate > Manage Workflows**. The manifest identifies the product. Apple stores the triggers. Check [compute usage](https://developer.apple.com/xcode-cloud/get-started/) in App Store Connect. The included 25 hours cover 1,500 task-minutes per month across the team. Count parallel actions separately.
 
 ### Policy mutation testing
@@ -205,7 +220,7 @@ The check fails when a new mutation survives or has no coverage, when a verdict 
 
 ### Prioritizing coverage cleanup
 
-For an AppKit or session cleanup, start with the merged `coverage.json` from a successful `make check` at the revision being reviewed. Score a source declaration as `C + C² × (1 − f)³`, where `C` is cyclomatic complexity starting at one and `f` is its executable-line coverage fraction. Confirm the declaration and its uncovered lines in Xcode before acting. Generated functions and ambiguous coverage matches can skew a ranking. Inspect the behavior behind a high score and prioritize tests that establish an observable result. [CRAP formula](https://www.artima.com/weblogs/viewpost.jsp?thread=210575)
+For an AppKit or session cleanup, start with the merged `coverage.json` from a successful [full Debug run](#full-native-checks) at the revision being reviewed. Score a source declaration as `C + C² × (1 − f)³`, where `C` is cyclomatic complexity starting at one and `f` is its executable-line coverage fraction. Confirm the declaration and its uncovered lines in Xcode before acting. Generated functions and ambiguous coverage matches can skew a ranking. Inspect the behavior behind a high score and prioritize tests that establish an observable result. [CRAP formula](https://www.artima.com/weblogs/viewpost.jsp?thread=210575)
 
 For example, [session cleanup](../Sources/Prism/PrismSession.swift) has different effects before launch, while the child runs and after exit. A controlled child can establish whether a second close attempts another termination and whether the final exit reaches the owner.
 
@@ -255,9 +270,13 @@ These observations have limits. A same-image replacement before the watch starts
 
 ### Accessibility checks
 
-Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs the same source checks and the required accessibility tests.
+Run `make lint` while editing to check formatting, SwiftLint, Swift source rules, and independent policy compilation without building the app. `make check` runs those checks and compiles affected UI tests. GitHub Quality runs the required accessibility audits.
 
-Run `make test-hosted-accessibility` to work on accessibility while using the Mac. This builds a separate Debug agent in `.build/HostedAccessibility`. Before discovery, it checks the agent flag and the checkout-specific bundle identifier. It also checks the generated Xcode test configuration for the expected host, test bundle and `MOON_RABBIT_TEST_HOST=1`. The last setting keeps the app from starting a normal terminal session. It runs `TerminalHostedAccessibilityTests` plus [individually reviewed methods](../scripts/hosted_accessibility.py) from `TerminalWindowTests`. Each batch has to record a pass for every selected method. For exports, discovery must include all six methods and the result must show all ten cases passing exactly once. A passing method can conceal a missing argument. Keep the rest of `TerminalWindowTests` out of this command because many fixtures show a window.
+Run `make test-hosted-accessibility` to work on accessibility while using the Mac. This builds a separate Debug agent in `.build/HostedAccessibility`. Before discovery, it checks the background-only flag and the checkout-specific bundle identifier. It also checks the generated Xcode test configuration for the expected host, test bundle and `MOON_RABBIT_TEST_HOST=1`. The last setting keeps the app from starting a normal terminal session. It runs `TerminalHostedAccessibilityTests` plus [individually reviewed methods](../scripts/hosted_accessibility.py) from `TerminalWindowTests`. Each batch has to record a pass for every selected method. For exports, discovery must include all six methods and the result must show all ten cases passing exactly once. A passing method can conceal a missing argument. Keep the rest of `TerminalWindowTests` out of this command because many fixtures show a window.
+
+The [kept-text fixture](../Tests/TerminalReadingWindowTests.swift) borrows the real reader window without presenting it. It checks focus, copy, scrolling, Find and announcement requests. The same local run covers Moon Prism view input, drawing, composition, selection and search. Add methods from the mixed suite only after checking every helper for window presentation, app activation, shared pasteboards and global input.
+
+[SwiftTerm comparison tests](../Tests/TerminalRedrawAccessibilityTests.swift) launch a fixture shell in a [hidden terminal](../Tests/Support/HostedSwiftTerm.swift) for redraws, wrapped input and accessible cell coordinates. AppKit Testing Library 0.9 reports SwiftTerm’s text area as disabled during element typing. For this view, check both the original accessibility element’s focus and the native first responder before sending each key through the host. Verify the shell’s reply.
 
 [The terminal tests](../Tests/TerminalHostedKeyboardTests.swift) deliver local keys to Moon Prism and check replies from real shells, Find selection and dismissal, Return to Live, and copying a space or an unprinted cell at the margin. [The picker tests](../Tests/TerminalHostedPickerTests.swift) compare native and accessible rows and selections, then check the revealed pane ID or cancellation.
 
@@ -277,7 +296,7 @@ Verify the actual field, pane and shell replies even when AppKit reports success
 
 Use [pasteboard snapshots](../Tests/Support/HostedPasteboardState.swift) only for private boards with locally supplied data. A successful string write can leave `changeCount` unchanged. Compare the items, types and bytes as well as the count before concluding that a shortcut or edit left the contents alone.
 
-The terminal is a read-only text view that accepts keystrokes. Set the initial responder through its window, then type through the original element. The shell fixture checks the active pane and samples a focus watch from the window’s responder callback while delivering the command and Return. Sample before and after the controller’s original callback. It can restore focus before returning. Verify the child’s replies as well. Setting focus again after a split, dismissal or close would hide a routing failure. The foreground tests still exercise menu shortcuts, cross-window focus, sheets and Apple’s audits. Run them separately when the keyboard and pointer are free. Two concurrent accessibility runners can send input to each other’s windows.
+The Moon Prism terminal is a read-only text view that accepts keystrokes. Set the initial responder through its window, then type through the original element. The shell fixture checks the active pane and samples a focus watch from the window’s responder callback while delivering the command and Return. Sample before and after the controller’s original callback. It can restore focus before returning. Verify the child’s replies as well. Setting focus again after a split, dismissal or close would hide a routing failure. The foreground tests still exercise menu shortcuts, cross-window focus, sheets and Apple’s audits. Run them separately when the keyboard and pointer are free. Two concurrent accessibility runners can send input to each other’s windows.
 
 For isolated controls, `MoonRabbitTests` links [AppKit Testing Library 0.9.0](https://github.com/jtlopezdev/appkit-testing-library/tree/0.9.0#use-it-in-a-project). Mount a detached view in an `AppKitHost` on the main actor and close it with `defer { host.close() }`. The host uses a hidden window and needs a Mac windowing session. Before replacing an assertion, [compare both tests](https://github.com/jtlopezdev/appkit-testing-library/blob/0.9.0/Migration.md) in a disposable copy. Run the same methods on working code, with one deliberate defect, and again after restoring the code. Check that both versions fail at the intended assertion.
 
@@ -295,7 +314,7 @@ For [Find](../Tests/TerminalFindTests.swift), [quit feedback](../Tests/TerminalQ
 
 Keep visible integration tests for application shortcuts, menus, sheets, key-window changes and terminal sessions. A hidden host cannot verify routing through the running app or replace a rendered contrast check.
 
-The accessibility check runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. To run the audits alone, use `bash scripts/check --accessibility-only` or choose the same scheme in Xcode and select **Product > Test**. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
+The accessibility check runs the `MoonRabbitAccessibility` XCUITest scheme. App launch, split panes, Find feedback, and a tab with a Needs Input badge must pass Apple's macOS accessibility audit. Every selected test must record a pass. The result bundle is saved as `.build/check.*/Tests-Accessibility.xcresult`. For one affected audit, [preview the desktop plan](#when-a-test-needs-the-desktop). For a deliberate replay of all audits, use `MOON_RABBIT_ALLOW_DESKTOP=1 bash scripts/check --accessibility-only`. [Apple's audit guide](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)
 
 On macOS 27.3, XCTest flagged high-contrast text even in a standalone `NSAlert` sheet. For Rename Tab, local file confirmation, Nothing Copied, Copy Activity and the Codex consent sheet, [the sheet audit](../UITests/TerminalAccessibilityFixture.swift) can verify a reported static label against its rendered pixels. The expected text must match exactly one label inside the sheet at the reported frame. Other macOS versions use the standard audit for these labels.
 
@@ -307,7 +326,7 @@ The check estimates the background from the top and bottom margins and includes 
 
 Quality builds the accessibility app and UI test runner on each Mac. Xcode enumerates the tests in the built suite, so a new UI test joins CI automatically. Disabled tests and empty or duplicate discoveries fail the build. When Mac capacity is limited, one worker runs all the UI tests. For parallel runs, the first Mac shares only a JSON plan of group numbers and test identifiers. Each worker checks the app’s revision against the workflow commit and compares its entire plan with the first Mac’s plan before running its own group with `test-without-building`. Every assigned test must pass exactly once. The job summary lists individual times.
 
-[The scheduler](../scripts/partition_accessibility.py) assigns the longest estimated tests first to the least loaded group. It targets three minutes of tests per Mac and uses up to four Macs. New cases start at 12 seconds. Update estimates from the timing summaries as workloads change. To reproduce a group locally, run `bash scripts/check --accessibility-build`, then `bash scripts/check --accessibility-group DIR 1` with the printed directory and group number. Keep the same commit, Xcode build and architecture.
+[The scheduler](../scripts/partition_accessibility.py) assigns the longest estimated tests first to the least loaded group. It targets three minutes of tests per Mac and uses up to four Macs. New cases start at 12 seconds. Update estimates from the timing summaries as workloads change. Discovery also invokes the Xcode test runner. To reproduce a group on a free desktop, run `MOON_RABBIT_ALLOW_DESKTOP=1 bash scripts/check --accessibility-build`, then `MOON_RABBIT_ALLOW_DESKTOP=1 bash scripts/check --accessibility-group DIR 1` with the printed directory and group number. Keep the same commit, Xcode build and architecture.
 
 UI workers require Apple silicon and Xcode 26.6 (17F113).
 
@@ -352,6 +371,8 @@ Each pane can have up to eight complete terminal messages waiting for the main q
 Moon Rabbit checks pane visibility when the main queue handles each message. Viewing the pane invalidates requests still awaiting authorization or posting. They keep their slots until the system calls finish. Previously delivered alerts remain in Notification Center.
 
 ## Agent smoke tests
+
+These tests open windows and use the desktop. For a deliberate local run, prefix each smoke command below with `MOON_RABBIT_ALLOW_DESKTOP=1`. Prefer the Quality workflow.
 
 In GitHub Actions, choose **Quality > Run workflow** to run the pinned agent smoke tests on demand. The workflow also exercises all three clients on pull requests that change application or Moon Prism sources, shell integration, the SwiftTerm pin, build settings, or the smoke fixtures and harness. The tests share the Debug job's build. For a preview, one runner performs the full check and packages the verified app and symbols after the smokes pass.
 
@@ -401,7 +422,7 @@ On GitHub Actions, four runs of the base build measure the runner's p95 variabil
 To compare two local ad hoc Release builds, run this from a logged-in Mac desktop with Python 3 available and Xcode set to a toolchain that includes Swift 6.3 or later.
 
 ```sh
-python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/head/Moon Rabbit.app" results
+MOON_RABBIT_ALLOW_DESKTOP=1 python3 scripts/latency/compare.py "/path/to/base/Moon Rabbit.app" "/path/to/head/Moon Rabbit.app" results
 ```
 
 Use a new results directory and leave the benchmark windows visible and undisturbed for all four runs. Add `--check-regression` to apply the same check as CI.

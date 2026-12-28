@@ -66,6 +66,11 @@ case "$agent" in
 esac
 shift
 
+if [[ "${MOON_RABBIT_ALLOW_DESKTOP:-}" != 1 ]]; then
+    printf 'error: Agent smokes take over the desktop. Use CI or explicitly set MOON_RABBIT_ALLOW_DESKTOP=1.\n' >&2
+    exit 1
+fi
+
 debug_test_run=
 if [[ "$#" == 0 ]]; then
     bash scripts/prepare-swiftterm

@@ -82,6 +82,8 @@ jobs:
           done
       - name: Check for a repeatable typing slowdown
         shell: bash
+        env:
+          MOON_RABBIT_ALLOW_DESKTOP: '1'
         run: |
           status=0
           python3 -u head/scripts/latency/compare.py --check-regression \

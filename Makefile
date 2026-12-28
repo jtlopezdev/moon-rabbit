@@ -1,12 +1,23 @@
 .DEFAULT_GOAL := check
+.PHONY: desktop-plan test-desktop check-full
 .PHONY: tools lint check build test-codex test-claude test-opencode test-hosted-accessibility test-moon-prism test-policy test-policy-mutations test-swiftterm
 
 tools:
 	@./scripts/install-swiftlint
 	@bash scripts/prepare-swiftterm
 
-check: test-moon-prism
+check: test-moon-prism test-policy
 	@./scripts/check
+
+desktop-plan:
+	@python3 -B scripts/local_checks.py
+
+test-desktop:
+	@test "$(origin TEST)" = "command line" || { echo 'Choose a method with make test-desktop TEST=method. See make desktop-plan.' >&2; exit 1; }
+	@./scripts/check --desktop "$${TEST:-}"
+
+check-full: test-moon-prism
+	@./scripts/check --full
 
 build:
 	@./scripts/check --release-build-only

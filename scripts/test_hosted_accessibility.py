@@ -59,9 +59,9 @@ class HostedLaunchTests(unittest.TestCase):
         self.directory = Path(scratch.name)
         identifier = "local.moonrabbit.hosted-" + uuid5(NAMESPACE_URL, Path.cwd().as_uri()).hex
         products = self.directory / "Build/Products"
-        info = products / "Debug/Moon Rabbit.app/Contents/Info.plist"
-        info.parent.mkdir(parents=True)
-        info.write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier, "LSUIElement": True}))
+        self.info = products / "Debug/Moon Rabbit.app/Contents/Info.plist"
+        self.info.parent.mkdir(parents=True)
+        self.info.write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier, "LSBackgroundOnly": True}))
         self.spec = products / "MoonRabbit_test.xctestrun"
         self.target = {
             "TestHostBundleIdentifier": identifier,
@@ -69,6 +69,16 @@ class HostedLaunchTests(unittest.TestCase):
             "TestBundlePath": "__TESTHOST__/Contents/PlugIns/MoonRabbitTests.xctest",
             "EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": "1"},
         }
+
+    def test_rejects_an_agent_that_can_activate_before_discovery(self):
+        self.spec.write_bytes(plistlib.dumps({"MoonRabbitTests": self.target}))
+        info = {"CFBundleIdentifier": self.target["TestHostBundleIdentifier"], "LSUIElement": True}
+        self.info.write_bytes(plistlib.dumps(info))
+        with patch("hosted_accessibility.subprocess.run") as build, patch.object(hosted, "run_batches") as discover:
+            with self.assertRaisesRegex(ValueError, "background-only"):
+                hosted.run(self.directory, derived=self.directory)
+            self.assertIn("INFOPLIST_KEY_LSBackgroundOnly=YES", build.call_args.args[0])
+            discover.assert_not_called()
 
     def test_refuses_ordinary_startup_or_another_host_before_discovery(self):
         for change in (
@@ -109,13 +119,13 @@ class HostedSelectionTests(unittest.TestCase):
     expected = [local_test, *hosted.EXPORT_CASES, *windows]
 
     def test_rejects_ordinary_debug_builds_before_discovery(self):
-        agent = {"CFBundleIdentifier": "local.test.agent", "LSUIElement": True}
+        agent = {"CFBundleIdentifier": "local.test.agent", "LSBackgroundOnly": True}
         hosted.require_agent(agent, "local.test.agent")
         with self.assertRaises(ValueError):
             hosted.require_agent(agent, "local.test.other")
         for flag in (None, False, "NO"):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                hosted.require_agent(dict(agent, LSUIElement=flag), "local.test.agent")
+                hosted.require_agent(dict(agent, LSBackgroundOnly=flag), "local.test.agent")
 
     def test_excludes_sibling_suites_and_unreviewed_window_tests(self):
         others = [
@@ -133,6 +143,11 @@ class HostedSelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hosted.selected_tests(plan(self.expected[:-1]))
 
+    def test_duplicate_reviewed_methods_cannot_run_twice(self):
+        with patch.object(hosted, "WINDOW_METHODS", [*self.windows, self.windows[0]]):
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                hosted.selected_tests(plan(self.expected))
+
     def test_a_partial_hosted_suite_cannot_silently_omit_export_tests(self):
         for missing in hosted.EXPORT_CASES:
             with self.subTest(missing=missing), self.assertRaises(ValueError):
@@ -140,6 +155,7 @@ class HostedSelectionTests(unittest.TestCase):
 
     def test_discovers_parameters_but_executes_only_the_reviewed_methods(self):
         executed = []
+        reports = {}
 
         def xcode(command, check):
             self.assertTrue(check)
@@ -157,13 +173,17 @@ class HostedSelectionTests(unittest.TestCase):
             else:
                 self.assertTrue(filters)
                 executed.extend(filters)
+                result = command[command.index("-resultBundlePath") + 1]
+                self.assertNotIn(result, reports)
+                reports[result] = report(filters)
 
         with (
             TemporaryDirectory() as scratch,
             patch("hosted_accessibility.subprocess.run", xcode),
-            patch.object(hosted, "read_report", return_value=report(self.expected)) as read,
+            patch.object(hosted, "read_report", side_effect=reports.__getitem__) as read,
         ):
             count = hosted.run_batches(["xcodebuild"], Path(scratch))
-            read.assert_called_once()
+            self.assertGreater(len(reports), 1)
+            self.assertEqual(read.call_count, len(reports))
         self.assertEqual(count, len(self.expected))
         self.assertCountEqual(executed, self.expected)
