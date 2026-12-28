@@ -6,6 +6,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      getmac_trial:
+        description: Compare with GetMac on main (requires a usage token)
+        type: choice
+        default: 'off'
+        options: ['off', accessibility, release, all]
       package_preview:
         description: Upload a preview ZIP from main
         type: boolean
@@ -15,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.event.pull_request.number || github.run_id }}
+  group: quality-${{ github.event_name == 'workflow_dispatch' && inputs.getmac_trial != 'off' && 'trial' || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -284,9 +289,13 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.accessibility_build.outputs.plan).groups }}
-    runs-on: ${{ vars.ACCESSIBILITY_RUNNER == 'getmac-tahoe' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'getmac-tahoe' || 'macos-26' }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.run_attempt != '1' && vars.GETMAC_RECOVERY == 'enabled' &&
+          vars.GETMAC_RETRY == format('{0}/{1}/ui-{2}', github.run_id, github.run_attempt, matrix.group) &&
+          'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 15
-    steps:
+    steps: &accessibility_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -309,7 +318,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quality-accessibility-diagnostics-${{ matrix.group }}-${{ github.run_attempt }}
+          name: quality-${{ github.job }}-diagnostics-${{ matrix.group }}-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           path: |
@@ -325,7 +334,7 @@ jobs:
     outputs:
       sequoia_artifact: ${{ steps.upload_sequoia.outputs.artifact-id }}
       sequoia_archive: ${{ steps.archive_sequoia.outputs.name }}
-    steps:
+    steps: &release_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -348,6 +357,7 @@ jobs:
             exit 1
           fi
       - name: Archive the checked Release app for Sequoia
+        if: github.job != 'trial_release'
         id: archive_sequoia
         env:
           RELEASE_APP: ${{ steps.checks.outputs.release_app }}
@@ -356,6 +366,7 @@ jobs:
           bash scripts/package-app "$RELEASE_APP" "$RUNNER_TEMP/$archive"
           printf 'name=%s\n' "$archive" >> "$GITHUB_OUTPUT"
       - name: Upload the Release app for Sequoia
+        if: github.job != 'trial_release'
         id: upload_sequoia
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -364,6 +375,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Check Sequoia artifact handoff
+        if: github.job != 'trial_release'
         env:
           ARTIFACT_ID: ${{ steps.upload_sequoia.outputs.artifact-id }}
           ARCHIVE: ${{ steps.archive_sequoia.outputs.name }}
@@ -376,7 +388,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quality-release-diagnostics-${{ github.run_attempt }}
+          name: quality-${{ github.job }}-diagnostics-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           path: |
@@ -391,11 +403,15 @@ jobs:
     name: Release startup on macOS Sequoia
     needs: release
     if: needs.release.outputs.sequoia_artifact != '' && needs.release.outputs.sequoia_archive != ''
-    runs-on: macos-15
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.run_attempt != '1' && vars.GETMAC_RECOVERY == 'enabled' &&
+          vars.GETMAC_RETRY == format('{0}/{1}/sequoia', github.run_id, github.run_attempt) &&
+          'getmac-sequoia' || 'macos-15' }}
     timeout-minutes: 5
     env:
       DEVELOPER_DIR: ''
-    steps:
+    steps: &sequoia_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -485,3 +501,73 @@ jobs:
             echo "::error::Policy mutation finished as $POLICY_MUTATION_RESULT. Expected $expected_mutation."
             exit 1
           fi
+
+  # The GitHub jobs above remain the baseline. Trial results are never gate inputs.
+  trial_budget:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.getmac_trial != 'off' &&
+      github.ref == 'refs/heads/main' && !inputs.package_preview && github.run_attempt == '1'
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    outputs:
+      before: ${{ steps.check.outputs.before }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GETMAC_USAGE_TOKEN: ${{ secrets.GETMAC_USAGE_TOKEN }}
+          GETMAC_PROJECT_ID: ${{ vars.GETMAC_PROJECT_ID }}
+          SUITE: ${{ inputs.getmac_trial }}
+        run: python3 -B scripts/getmac.py trial "$SUITE" | tee -a "$GITHUB_OUTPUT"
+
+  trial_accessibility:
+    name: GetMac accessibility (group ${{ matrix.group }})
+    needs: [trial_budget, accessibility_build]
+    if: github.run_attempt == '1' && (inputs.getmac_trial == 'accessibility' || inputs.getmac_trial == 'all')
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        group: ${{ fromJSON(needs.accessibility_build.outputs.plan).groups }}
+    runs-on: getmac-tahoe
+    timeout-minutes: 15
+    steps: *accessibility_steps
+
+  trial_release:
+    name: GetMac unsigned Release
+    needs: trial_budget
+    if: github.run_attempt == '1' && (inputs.getmac_trial == 'release' || inputs.getmac_trial == 'all')
+    runs-on: getmac-tahoe
+    timeout-minutes: 35
+    steps: *release_steps
+
+  trial_sequoia:
+    name: GetMac Sequoia startup
+    needs: [trial_budget, release]
+    if: github.run_attempt == '1' && (inputs.getmac_trial == 'release' || inputs.getmac_trial == 'all')
+    runs-on: getmac-sequoia
+    timeout-minutes: 5
+    steps: *sequoia_steps
+
+  trial_report:
+    needs: [trial_budget, trial_accessibility, trial_release, trial_sequoia, accessibility, release, sequoia]
+    if: always() && github.run_attempt == '1' && needs.trial_budget.result == 'success'
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare queue time, execution and project usage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GETMAC_USAGE_TOKEN: ${{ secrets.GETMAC_USAGE_TOKEN }}
+          BEFORE: ${{ needs.trial_budget.outputs.before }}
+        run: |
+          sleep 35
+          python3 -B scripts/getmac.py report "$BEFORE" >> "$GITHUB_STEP_SUMMARY"
