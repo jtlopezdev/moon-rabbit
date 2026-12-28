@@ -874,7 +874,7 @@ An initial monitor reported an issue directly from the AppKit callback. Swift Te
 - `checkingAFailureKeepsTheExpressionAboveTheMarkerVisible()`
 - `choosingAPaneDoesNotCommitMarkedQuestionText()`
 
-Count every repetition marker as well as the first start. The summary reports four methods. For the original group take the 20 methods from `aPendingFrameMustPreserveTheOtherPrintedAddress` through `keptViewportJoinsWrappedRowsInScrolledHistory` at `66b5bf9`, excluding the new `aQueuedKeyCannotReachTheFixtureBeforeChoiceOrReturn` control. The current Release partition can change when a method is added. Always run the complete `make check` as well.
+Count every repetition marker as well as the first start. The summary reports four methods. For the original group take the 20 methods from `aPendingFrameMustPreserveTheOtherPrintedAddress` through `keptViewportJoinsWrappedRowsInScrolledHistory` at `66b5bf9`, excluding the new `aQueuedKeyCannotReachTheFixtureBeforeChoiceOrReturn` control. The current Release partition can change when a method is added. Use GitHub Quality for the complete run. See [local check selection](development.md#when-a-test-needs-the-desktop).
 
 **Limit.** This reproduces both failure shapes. The original runs lack an event trace. A mechanism for the extra byte does not identify the source of the earlier event. Keep both checkpoints and the original raw-file checks. Any new recipient mismatch with a clean event count blocks integration. Keep the older foreground-job observation separate.
 

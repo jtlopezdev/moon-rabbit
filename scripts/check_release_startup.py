@@ -86,7 +86,10 @@ def check_app(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
-    check_app(parser.parse_args().app)
+    args = parser.parse_args()
+    if os.getenv("MOON_RABBIT_ALLOW_DESKTOP") != "1":
+        parser.error("Release startup opens a window. Use CI or explicitly set MOON_RABBIT_ALLOW_DESKTOP=1.")
+    check_app(args.app)
 
 
 if __name__ == "__main__":

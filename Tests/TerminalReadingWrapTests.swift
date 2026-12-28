@@ -24,8 +24,8 @@ extension TerminalWindowTests {
     func retainedWrappingIsLocalAndKeepsFindAndCopy() throws {
         let prefix = String(repeating: "12345678  ", count: 16)
         let text = prefix + "first\n" + prefix + "second"
-        let reader = KeptTextFixture(text, visible: false)
-        let sibling = KeptTextFixture(text, visible: false)
+        let reader = KeptTextFixture(text)
+        let sibling = KeptTextFixture(text)
         defer {
             sibling.close()
             reader.close()
@@ -72,7 +72,7 @@ extension TerminalWindowTests {
 
     @Test
     func retainedWrapShortcutKeepsTheActiveResponder() throws {
-        let reader = KeptTextFixture(String(repeating: "column ", count: 40), visible: false)
+        let reader = KeptTextFixture(String(repeating: "column ", count: 40))
         defer { reader.close() }
         let window = reader.window
         let panel = try PreparedWindow(window)
@@ -97,7 +97,7 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func retainedWrapKeepsTheScrolledRow(hasDistantSelection: Bool) throws {
         let row = String(repeating: "12345678  ", count: 16) + "long row\n"
-        let reader = KeptTextFixture(String(repeating: row, count: 400), visible: false)
+        let reader = KeptTextFixture(String(repeating: row, count: 400))
         defer { reader.close() }
         let window = reader.window
         let host = try AppKitHost(window: window)
@@ -126,7 +126,7 @@ extension TerminalWindowTests {
     @Test
     func retainedWrapReflowsOnResize() throws {
         let text = String(repeating: "column ", count: 13) + "tail"
-        let reader = KeptTextFixture(text, visible: false)
+        let reader = KeptTextFixture(text)
         defer { reader.close() }
         let window = reader.window
         let host = try AppKitHost(window: window)

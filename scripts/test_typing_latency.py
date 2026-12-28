@@ -25,6 +25,18 @@ def measurement(p95, columns=86, renderer="Metal", output_bytes=200_000):
 
 
 class TypingLatencyTests(unittest.TestCase):
+    def test_desktop_opt_in_is_required_before_creating_results(self):
+        with TemporaryDirectory() as temporary:
+            output = Path(temporary) / "results"
+            with (
+                patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}),
+                redirect_stderr(StringIO()) as error,
+                self.assertRaises(SystemExit),
+            ):
+                compare.main(["base.app", "head.app", str(output)])
+            self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error.getvalue())
+            self.assertFalse(output.exists())
+
     def run_comparison(self, measurements, check_regression=True):
         report, annotations = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
@@ -44,7 +56,7 @@ class TypingLatencyTests(unittest.TestCase):
             with (
                 redirect_stdout(report),
                 redirect_stderr(annotations),
-                patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}),
+                patch.dict("os.environ", {"GITHUB_ACTIONS": "true", "MOON_RABBIT_ALLOW_DESKTOP": "1"}),
                 patch.object(compare.subprocess, "run") as compile_probe,
                 patch.object(compare, "measure", side_effect=measure),
             ):

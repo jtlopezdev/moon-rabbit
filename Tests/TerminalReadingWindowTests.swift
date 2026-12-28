@@ -12,16 +12,20 @@ extension TerminalWindowTests {
     func retainedWindowKeepsExactTextAndCopiesOnlyItsSelection() throws {
         let reader = KeptTextFixture("a e\u{301} 界")
         defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         let text = reader.window.reading.textView
         #expect(!reader.window.isRestorable && !text.isEditable && text.isSelectable)
         #expect(text.enabledTextCheckingTypes == 0 && !text.usesFindPanel)
         #expect(reader.window.title == "Kept Visible Text")
         #expect(text.accessibilityLabel() == "Kept visible text")
         #expect(reader.window.firstResponder === text)
+        let document = try host.textArea("Kept visible text")
+        #expect(try document.isFocused)
         #expect(!reader.window.reading.hasTextSelection)
-        let before = reader.board.changeCount
+        let before = HostedPasteboardState(reader.board)
         text.copy(nil)
-        #expect(reader.board.changeCount == before)
+        #expect(HostedPasteboardState(reader.board) == before)
         text.setSelectedRange(NSRange(location: 2, length: 4))
         #expect(reader.window.reading.hasTextSelection)
         text.copy(nil)
@@ -32,9 +36,11 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused() {
+    func retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused() throws {
         let reader = KeptTextFixture("first middle last")
         defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         reader.log.isPaused = true
         let text = reader.window.reading.textView
         text.selectedRanges = [
@@ -49,13 +55,14 @@ extension TerminalWindowTests {
         text.performFindPanelAction(next)
         #expect(reader.selection == NSRange(location: 6, length: 6))
         #expect(reader.log.events.isEmpty)
+        #expect(try host.textArea("Kept visible text").textSelection.text == "middle")
     }
 
     @Test
     func retainedFindWrapsInBothDirectionsWithoutSharingAQuery() throws {
         // With only two matches, swapping Next and Previous gives the same selection.
-        let reader = KeptTextFixture("🐇 cat Cat cat cat", visible: false)
-        let sibling = KeptTextFixture("separate", visible: false)
+        let reader = KeptTextFixture("🐇 cat Cat cat cat")
+        let sibling = KeptTextFixture("separate")
         defer {
             sibling.close()
             reader.close()
@@ -82,8 +89,11 @@ extension TerminalWindowTests {
     func retainedFindRespectsLiteralSelectionAndUnsuccessfulSearches() throws {
         let reader = KeptTextFixture(".* one .*")
         defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         reader.find(.next)
         try #require(reader.window.reading.searchField.currentEditor() != nil)
+        try #require(try host.searchField("Find in kept text").isFocused)
         reader.window.reading.textView.setSelectedRange(NSRange(location: 0, length: 2))
         reader.find(.setFindString)
         #expect(reader.window.reading.searchField.stringValue == ".*")
@@ -101,9 +111,11 @@ extension TerminalWindowTests {
     func retainedSearchFeedbackFitsAndAnnouncesAtMinimumWidth() throws {
         let reader = KeptTextFixture("kept")
         defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         let window = reader.window
         #expect(window.reading.status.isHidden)
-        window.setContentSize(window.contentMinSize)
+        try host.resize(to: window.contentMinSize)
         let content = try #require(window.contentView)
         window.reading.searchField.stringValue = String(repeating: "missing", count: 100)
         reader.find(.next)
@@ -115,7 +127,7 @@ extension TerminalWindowTests {
         try expectButtonTarget(window.reading.nextButton)
         try expectFindFeedbackFits(window.reading.status, in: content)
         try expectFeedbackContrast(window.reading.status)
-        reader.recorder.expectMessages(["No matches"], in: window)
+        try reader.recorder.expectMessages(["No matches"], in: host)
         window.reading.searchField.stringValue = "kept"
         reader.find(.next)
         #expect(window.reading.status.isHidden)
@@ -126,6 +138,8 @@ extension TerminalWindowTests {
         let text = String(repeating: "one two three\n", count: 400) + "last"
         let reader = KeptTextFixture(text)
         defer { reader.close() }
+        let host = try AppKitHost(window: reader.window)
+        defer { host.close() }
         let view = reader.window.reading.textView
         let scroll = try #require(view.enclosingScrollView)
         reader.window.contentView?.layoutSubtreeIfNeeded()
@@ -134,11 +148,12 @@ extension TerminalWindowTests {
         #expect(reader.selection == NSRange(location: text.utf16.count - 4, length: 4))
         #expect(scroll.documentVisibleRect.minY > 0)
         #expect(view.string == text)
+        #expect(try host.textArea("Kept visible text").textSelection.text == "last")
     }
 
     @Test
     func retainedFindReturnsKeyboardFocusToTheDocument() throws {
-        let reader = KeptTextFixture("one two", visible: false)
+        let reader = KeptTextFixture("one two")
         defer { reader.close() }
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
@@ -170,12 +185,12 @@ struct KeptTextFixture {
     let window: TerminalReadingWindow
     let recorder = AnnouncementRecorder()
 
-    init(_ text: String, visible: Bool = true, title: String = "Kept Visible Text") {
-        self.init(visible: visible) { _ in .kept(text, title: title) }
+    init(_ text: String, title: String = "Kept Visible Text") {
+        self.init { _ in .kept(text, title: title) }
     }
 
     init(sharing text: String, rejectCopy: Bool = false) {
-        self.init(visible: false) { board in
+        self.init { board in
             let draft = TerminalSelectionSharing(
                 excerpt: SharedExcerpt(id: "MR12345678", text: text),
                 showSource: { false },
@@ -188,14 +203,13 @@ struct KeptTextFixture {
         }
     }
 
-    private init(visible: Bool, content: (NSPasteboard) -> TerminalReading.Content) {
+    private init(content: (NSPasteboard) -> TerminalReading.Content) {
         defaults = AppFixture.isolatedDefaults(suiteName: suite)
         log = TerminalRuntimeLog(defaults: defaults)
         log.isPaused = false
         let reading = TerminalReading(
             content(board), log: log, pasteboard: board, announce: recorder.record)
         window = TerminalReadingWindow(reading)
-        if visible { window.makeKeyAndOrderFront(nil) }
     }
 
     var selection: NSRange { window.reading.textView.selectedRange() }

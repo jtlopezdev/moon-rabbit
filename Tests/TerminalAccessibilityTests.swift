@@ -86,12 +86,11 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityMapsWrappedTextToScreenCells() async throws {
-        let app = AppFixture(
-            shellFixture(
-                #"/bin/stty -echo || exit 1; printf 'ready> '; IFS= read -r text; printf '\r\033[2K%s\nend> ' "$text"; IFS= read -r line"#
-            ))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first).terminal
+        let fixture = try HostedSwiftTerm(
+            #"/bin/stty -echo || exit 1; printf 'ready> '; IFS= read -r text; printf '\r\033[2K%s\nend> ' "$text"; IFS= read -r line"#
+        )
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await waitFor("the fixture to accept its wrapped line") {
             accessibilityOutput(terminal).contains("ready>")
         }
@@ -110,9 +109,9 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityReflectsScrollbackAndAlternateScreenChanges() async throws {
-        let app = AppFixture(shellFixture(accessibilityScreenFixture))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first).terminal
+        let fixture = try HostedSwiftTerm(accessibilityScreenFixture)
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await waitFor("the live prompt") { accessibilityOutput(terminal).contains("live>") }
         #expect((terminal.accessibilityValue() as? String)?.hasSuffix("live> ") == true)
 
@@ -142,9 +141,9 @@ extension TerminalWindowTests {
     @Test
     func accessibilityLocatesBidirectionalTextInVisualOrder() async throws {
         let text = "start אבג end"
-        let app = AppFixture(shellFixture("printf '%s' '\(text)'; IFS= read -r line"))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first).terminal
+        let fixture = try HostedSwiftTerm("printf '%s' '\(text)'; IFS= read -r line")
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await waitFor("the mixed-direction line") {
             accessibilityOutput(terminal).contains(text)
         }
@@ -160,10 +159,10 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityMasksConcealedTerminalText() async throws {
-        let app = AppFixture(
-            shellFixture(#"printf 'before \033[8m🌙x\033[28m after'; IFS= read -r line"#))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first).terminal
+        let fixture = try HostedSwiftTerm(
+            #"printf 'before \033[8m🌙x\033[28m after'; IFS= read -r line"#)
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await waitFor("the line containing concealed cells") {
             accessibilityOutput(terminal).contains("after")
         }
@@ -174,10 +173,9 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityReportsNativeBlockSelectionAsSeparateRanges() async throws {
-        let app = AppFixture(shellFixture(#"printf 'abcde\nABCDE'; IFS= read -r line"#))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let terminal = controller.terminal
+        let fixture = try HostedSwiftTerm(#"printf 'abcde\nABCDE'; IFS= read -r line"#)
+        defer { fixture.close() }
+        let terminal = fixture.terminal
         try await waitFor("the two rows for block selection") {
             accessibilityOutput(terminal).contains("ABCDE")
         }
