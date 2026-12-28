@@ -7,15 +7,20 @@ import AppKit
 /// document on each command. Never retain the child's transcript here.
 @MainActor
 final class PrismFind {
+    // A worker is already idle when its completion runs. Even a synchronous
+    // search for the same text can supersede it from inside an AppKit callback.
+    private final class Attempt {}
+    private var latest: Attempt?
     private let bar: TerminalFindControls
     private var position: PrismFindPosition?
     private let worker = PrismFindWorker()
     var pending: Bool { worker.pending }
 
     func cancel() {
-        guard pending else { return }
+        latest = nil
+        let wasPending = pending
         worker.cancel()
-        bar.showFeedback(.clear)
+        if wasPending { bar.showFeedback(.clear) }
     }
 
     init(view: PrismTerminalView) {
@@ -102,6 +107,9 @@ final class PrismFind {
             }
             return
         }
+        // A command during completion replaces the old request and its
+        // directions. A queued direction advances directly from finish.
+        cancel()
         advance(in: view, forward: forward)
     }
 
@@ -114,32 +122,52 @@ final class PrismFind {
         let request = PrismFindRequest(
             text: bar.searchText, settings: bar.settings, forward: forward, previous: after)
         position = nil
-        guard !request.text.isEmpty else { return clear(in: view, feedback: .clear) }
+        guard !request.text.isEmpty else {
+            bar.showFeedback(.clear)
+            view.setPresentedSelection(NSRange(location: 0, length: 0))
+            return
+        }
         search(request, in: view)
     }
 }
 
 extension PrismFind {
     private func search(_ request: PrismFindRequest, in view: PrismTerminalView) {
-        guard let source = view.findSource() else { return worker.cancel() }
+        let token = Attempt()
+        latest = token
+        let owner = PrismFindOwner(view)
+        let owns = { @MainActor [weak self, weak view] in
+            guard let self, let view, self.latest === token else { return false }
+            let permitted = owner.permits(view) && self.current(request)
+            guard self.latest === token else { return false }
+            if !permitted { self.cancel() }
+            return permitted
+        }
+        let source = view.findSource()
+        guard owns() else { return }
+        guard let source else { return cancel() }
+        run(request, in: view, source: source, owns: owns)
+    }
+
+    private func run(
+        _ request: PrismFindRequest, in view: PrismTerminalView, source: PrismFindSource,
+        owns: @escaping @MainActor () -> Bool
+    ) {
         let background = TerminalFindAdmission.useWorker(
             cells: source.cells, length: request.text.utf16.count, regex: request.settings.regex)
         let work = { @Sendable in request.search(in: source) }
-        let owner = PrismFindOwner(view)
         let finish = { @MainActor [weak self, weak view] (result: PrismFindResult) in
-            guard let self, let view, owner.permits(view), self.current(request) else {
-                self?.worker.cancel()
-                return
-            }
+            guard let self, let view, owns() else { return }
             let decision = source.commit(result.scroll, request.retrying)
+            guard owns() else { return }
             if decision == .retry {
                 return self.search(request.retry(after: result, from: source), in: view)
             }
-            self.finish(result, decision: decision, in: view)
+            self.finish(result, decision: decision, in: view, owns: owns)
         }
         if background {
-            view.setSelectedRange(NSRange(location: 0, length: 0))
-            bar.showFeedback(.clear)
+            clear(in: view, feedback: .clear, owns: owns)
+            guard owns() else { return }
             worker.run(search: work, finish: finish)
         } else {
             finish(work())
@@ -151,38 +179,47 @@ extension PrismFind {
     }
 
     private func finish(
-        _ result: PrismFindResult, decision: TerminalFindAdmission?, in view: PrismTerminalView
+        _ result: PrismFindResult, decision: TerminalFindAdmission?, in view: PrismTerminalView,
+        owns: () -> Bool
     ) {
-        guard let decision else { return worker.cancel() }
+        guard let decision else { return cancel() }
         if decision == .busy {
             install(in: view)
-            clear(in: view, feedback: .changed)
+            if owns() { clear(in: view, feedback: .changed, owns: owns) }
         } else {
-            show(result, in: view)
+            show(result, in: view, owns: owns)
         }
-        if let forward = worker.next() { advance(in: view, forward: forward) }
+        if owns(), let forward = worker.next() { advance(in: view, forward: forward) }
     }
 
-    private func show(_ result: PrismFindResult, in view: PrismTerminalView) {
+    private func show(_ result: PrismFindResult, in view: PrismTerminalView, owns: () -> Bool) {
         switch result {
         case .found(let match):
-            let range = match.hit.selection
-            guard NSMaxRange(range) <= view.string.utf16.count else {
-                return clear(in: view, feedback: .changed)
-            }
-            position = match
-            view.setSelectedRange(range)
-            bar.showFeedback(.clear)
+            show(match, in: view, owns: owns)
         case .missing:
-            clear(in: view, feedback: .notFound)
+            clear(in: view, feedback: .notFound, owns: owns)
         case .invalid:
-            clear(in: view, feedback: .message("Invalid regular expression"))
+            clear(in: view, feedback: .message("Invalid regular expression"), owns: owns)
         }
     }
 
-    private func clear(in view: PrismTerminalView, feedback: TerminalFindFeedback) {
-        view.setSelectedRange(NSRange(location: 0, length: 0))
-        bar.showFeedback(feedback)
+    private func show(_ match: PrismFindPosition, in view: PrismTerminalView, owns: () -> Bool) {
+        let range = match.hit.selection
+        let length = view.string.utf16.count
+        guard owns() else { return }
+        guard NSMaxRange(range) <= length else {
+            return clear(in: view, feedback: .changed, owns: owns)
+        }
+        position = match
+        view.setPresentedSelection(range)
+        if owns() { bar.showFeedback(.clear) }
+    }
+
+    private func clear(
+        in view: PrismTerminalView, feedback: TerminalFindFeedback, owns: () -> Bool
+    ) {
+        view.setPresentedSelection(NSRange(location: 0, length: 0))
+        if owns() { bar.showFeedback(feedback) }
     }
 }
 
