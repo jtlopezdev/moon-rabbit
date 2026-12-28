@@ -1,1 +1,0 @@
-../scripts/partition_tests.py

@@ -22,12 +22,5 @@ fi
 
 # Apple stages ci_scripts and its linked files on this host without the source checkout.
 cd "$(dirname "$0")"
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/moon-rabbit-discovery.XXXXXXXX")
-trap 'rm -rf -- "$scratch"' EXIT
 echo "Accessibility revision: $CI_COMMIT"
-xcodebuild test-without-building -testProductsPath "$products" -destination 'platform=macOS,arch=arm64' \
-    -parallel-testing-enabled NO -derivedDataPath "$scratch/DerivedData" \
-    -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-    -test-enumeration-output-path "$scratch/tests.json"
-python3 -B partition_accessibility.py "$scratch"
-python3 -B check_test_results.py --timings "$scratch/all" "$CI_RESULT_BUNDLE_PATH"
+exec python3 -B accessibility_evidence.py "$CI_RESULT_BUNDLE_PATH"
