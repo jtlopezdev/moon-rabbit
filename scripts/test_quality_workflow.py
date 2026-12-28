@@ -52,12 +52,14 @@ class RunnerSelectionTests(unittest.TestCase):
              "&& 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_getmac_requires_a_recorded_first_attempt_on_a_same_repo_pr(self):
+    def test_getmac_requires_a_recorded_first_attempt_on_main_or_a_same_repo_pr(self):
         workflow = WORKFLOW.read_text()
         prepare, jobs = workflow.split("\n  moon_prism:\n")
-        self.assertIn("github.event_name == 'pull_request' && "
+        self.assertIn("github.run_attempt == '1' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') "
+                      "|| (github.event_name == 'pull_request' && "
                       "github.event.pull_request.head.repo.full_name == github.repository && "
-                      "github.run_attempt == '1' && !github.event.pull_request.draft", " ".join(prepare.split()))
+                      "!github.event.pull_request.draft))", " ".join(prepare.split()))
+        self.assertIn("shared_desktop: ${{ steps.capacity.outputs.shared_desktop }}", prepare)
         self.assertIn("steps.reserve.outputs.artifact-id != ''", prepare)
         self.assertIn("if: steps.capacity.outputs.getmac == 'true'", prepare)
         self.assertNotIn("secrets.", prepare)
@@ -240,8 +242,13 @@ class QualityWorkflowTests(unittest.TestCase):
             self.gate(1, **(pr | dict(INLINE_OPTIMIZED=result)))
         for key in ("ACCESSIBILITY_BUILD_RESULT", "ACCESSIBILITY_RESULT"):
             self.gate(1, **(pr | {key: "success"}))
-        self.gate(1, SHARED_DESKTOP="true", INLINE_AUDITS="success", INLINE_OPTIMIZED="success",
-                  ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
+        push = dict(SHARED_DESKTOP="true", INLINE_AUDITS="success", INLINE_OPTIMIZED="success",
+                    ACCESSIBILITY_BUILD_RESULT="skipped", ACCESSIBILITY_RESULT="skipped")
+        self.gate(0, **push)
+        self.gate(1, **push, GITHUB_EVENT_NAME="workflow_dispatch")
+        self.gate(1, **push, GITHUB_REF="refs/heads/topic")
+        for key in ("INLINE_AUDITS", "INLINE_OPTIMIZED"):
+            self.gate(1, **(push | {key: "skipped"}))
 
     def test_only_manual_main_preview_skips_release_and_sequoia(self):
         manual = dict(GITHUB_EVENT_NAME="workflow_dispatch", DEBUG_RESULT="success",

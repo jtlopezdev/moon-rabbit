@@ -36,10 +36,11 @@ jobs:
       actions: read
     outputs:
       selected: ${{ steps.select.outputs.mutation }}
+      shared_desktop: ${{ steps.capacity.outputs.shared_desktop }}
       getmac: ${{ steps.reserve.outputs.artifact-id != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -49,8 +50,10 @@ jobs:
       - name: Check recent Mac queues and usage
         id: capacity
         if: >-
-          github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-          github.run_attempt == '1' && !github.event.pull_request.draft
+          github.run_attempt == '1' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+            !github.event.pull_request.draft))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -105,7 +108,7 @@ jobs:
     name: Debug, agent smokes, and preview
     runs-on: macos-26
     # Share one GitHub desktop for AppKit and XCUITest during Mac queue stalls.
-    timeout-minutes: ${{ inputs.package_preview && 60 || needs.prepare.outputs.getmac == 'true' && 65 || 25 }}
+    timeout-minutes: ${{ inputs.package_preview && 60 || needs.prepare.outputs.shared_desktop == 'true' && 65 || 25 }}
     outputs:
       audits: ${{ steps.audits.outcome }}
       optimized: ${{ steps.optimized.outcome }}
@@ -120,7 +123,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Verify pinned Xcode
-        if: needs.prepare.outputs.getmac == 'true'
+        if: needs.prepare.outputs.shared_desktop == 'true'
         run: bash scripts/verify-quality-xcode
       - name: Prepare preview tools
         if: env.PREVIEW_REQUESTED == 'true'
@@ -239,14 +242,14 @@ jobs:
           fi
       - name: Run optimized tests on the Debug Mac
         id: optimized
-        if: needs.prepare.outputs.getmac == 'true'
+        if: needs.prepare.outputs.shared_desktop == 'true'
         env:
           MOON_RABBIT_UPDATE_FEED_URL: https://example.invalid/appcast.xml
         run: |
           bash scripts/check --ci-release-tests 2>&1 | tee "$RUNNER_TEMP/optimized.log"
       - name: Run all accessibility tests on the Debug Mac
         id: audits
-        if: needs.prepare.outputs.getmac == 'true'
+        if: needs.prepare.outputs.shared_desktop == 'true'
         run: |
           bash scripts/check --accessibility-only 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
           cat .build/check.*/accessibility-timings >> "$GITHUB_STEP_SUMMARY"
@@ -307,7 +310,7 @@ jobs:
   accessibility_build:
     needs: prepare
     name: Build and partition accessibility tests
-    if: needs.prepare.outputs.getmac != 'true' && (github.event_name != 'workflow_dispatch' || !inputs.package_preview)
+    if: needs.prepare.outputs.shared_desktop != 'true' && (github.event_name != 'workflow_dispatch' || !inputs.package_preview)
     runs-on: macos-26
     timeout-minutes: 15
     outputs:
@@ -394,7 +397,7 @@ jobs:
       - name: Run source and Release checks
         id: checks
         env:
-          SHARED_DESKTOP: ${{ needs.prepare.outputs.getmac }}
+          SHARED_DESKTOP: ${{ needs.prepare.outputs.shared_desktop }}
           MOON_RABBIT_UPDATE_FEED_URL: https://example.invalid/appcast.xml
         run: |
           phase=--ci-release
@@ -490,7 +493,7 @@ jobs:
         env:
           PRISM_RESULT: ${{ needs.moon_prism.result }}
           DEBUG_RESULT: ${{ needs.debug.result }}
-          SHARED_DESKTOP: ${{ needs.prepare.outputs.getmac }}
+          SHARED_DESKTOP: ${{ needs.prepare.outputs.shared_desktop }}
           INLINE_AUDITS: ${{ needs.debug.outputs.audits }}
           INLINE_OPTIMIZED: ${{ needs.debug.outputs.optimized }}
           ACCESSIBILITY_BUILD_RESULT: ${{ needs.accessibility_build.result }}
@@ -520,7 +523,8 @@ jobs:
             expected_accessibility=skipped
           fi
           if [[ "$SHARED_DESKTOP" == true ]]; then
-            if [[ "$GITHUB_EVENT_NAME" != pull_request || "$INLINE_AUDITS" != success || "$INLINE_OPTIMIZED" != success ]]; then
+            if [[ ( "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_EVENT_NAME" != push ) ||
+                  "$INLINE_AUDITS" != success || "$INLINE_OPTIMIZED" != success ]]; then
               echo "::error::Expected optimized and accessibility tests to pass on the Debug Mac."
               exit 1
             fi

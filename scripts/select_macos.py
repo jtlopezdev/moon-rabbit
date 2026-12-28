@@ -11,6 +11,7 @@ import os
 
 
 LIMIT = 1500
+MAIN_LIMIT = 300  # Included in LIMIT. Leave most minutes available for PRs.
 # Release, Moon Prism, mutation and startup, plus rounding.
 RESERVE = 35 + 10 + 15 + 5 + 10
 
@@ -41,16 +42,17 @@ def minutes(jobs):
     return total
 
 
-def choose(get, current, now):
+def recent_queue_delay(get, current, now):
     recent = get("workflows/quality.yml/runs?per_page=8")["workflow_runs"]
-    if not any(congested(job, now) for run in recent if run["id"] != current
-               for job in get(f"runs/{run['id']}/jobs?per_page=100")["jobs"]):
-        return False
+    return any(congested(job, now) for run in recent if run["id"] != current
+               for job in get(f"runs/{run['id']}/jobs?per_page=100")["jobs"])
 
+
+def within_budget(get, now, *, push):
     history = get("artifacts?name=quality-getmac&per_page=100")
     if history["total_count"] != len(history["artifacts"]):
         return False
-    used = 0
+    used = main_used = 0
     for marker in history["artifacts"]:
         if timestamp(marker["created_at"]) < now - timedelta(days=31):
             continue
@@ -58,8 +60,11 @@ def choose(get, current, now):
         attempt = get(f"runs/{run}/attempts/1/jobs?per_page=100")
         if attempt["total_count"] != len(attempt["jobs"]):
             return False
-        used += minutes(attempt["jobs"])
-        if used + RESERVE > LIMIT:
+        cost = minutes(attempt["jobs"])
+        used += cost
+        if marker["workflow_run"]["head_branch"] == "main":
+            main_used += cost
+        if used + RESERVE > LIMIT or (push and main_used + RESERVE > MAIN_LIMIT):
             return False
     print(f"Recent GitHub Mac queue exceeded five minutes. Estimated {used} + {RESERVE} of {LIMIT} minutes.")
     return True
@@ -78,8 +83,12 @@ def main():
         return json.loads(response.read())
 
     try:
-        if choose(get, int(os.environ["GITHUB_RUN_ID"]), datetime.now(timezone.utc)):
-            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        now = datetime.now(timezone.utc)
+        if not recent_queue_delay(get, int(os.environ["GITHUB_RUN_ID"]), now):
+            return
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("shared_desktop=true", file=output, flush=True)
+            if within_budget(get, now, push=os.environ["GITHUB_EVENT_NAME"] == "push"):
                 print("getmac=true", file=output)
     finally:
         connection.close()
