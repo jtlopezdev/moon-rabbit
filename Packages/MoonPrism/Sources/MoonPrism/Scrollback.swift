@@ -74,7 +74,7 @@ private struct LiveRow: Sendable {
 struct Scrollback: Sendable {
     private let blank: LiveRow
     private var live: [LiveRow]
-    private var history: RetainedRows
+    private var history: RetainedRows<RetainedRow>
     // Height may drop untouched initial rows below the first. Width must
     // preserve those hard breaks and can reuse only geometry-created padding.
     private var unused: Int
@@ -194,7 +194,8 @@ extension Scrollback {
     }
 
     private mutating func moveRows(_ change: HeightChange, board: Board) -> [[UInt8]] {
-        let returning = history.takeNewest(change.restored)
+        let returning = history.takeNewest(
+            change.restored, replacingWith: RetainedRow(bytes: [], joined: false, mask: nil))
         // Keep at most the budget's worth of departing rows, in screen order.
         for row in (0..<change.kept.lowerBound).suffix(history.limit) {
             retain(board.rows[row], shape: shape(at: row))

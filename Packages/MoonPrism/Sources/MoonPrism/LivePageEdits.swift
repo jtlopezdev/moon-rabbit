@@ -95,6 +95,7 @@ extension LivePage {
             interrupt()
         default:
             guard mode == 3 else { return }
+            followOutput()
             retained = LivePageHistory(limit: retained.limit)
             lines[0].detach()
         }

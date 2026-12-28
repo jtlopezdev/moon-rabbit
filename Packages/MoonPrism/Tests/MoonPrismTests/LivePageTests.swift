@@ -17,8 +17,8 @@ private func write(_ text: String, _ page: inout LivePage, wrap: Bool = true, in
     }
 }
 
-private func letters(_ page: LivePage, back: Int = 0) -> [String] {
-    page.viewport(back: back).map { $0.map(\.text).joined() }
+private func letters(_ page: LivePage) -> [String] {
+    page.cells.map { $0.map(\.text).joined() }
 }
 
 @Test func alternateColumnsRemainIndependentOfTheViewport() {
@@ -155,11 +155,9 @@ private func letters(_ page: LivePage, back: Int = 0) -> [String] {
     var grid = page(2, 2, limit: 3)
     write("AABBCCDDEEFFGG", &grid)
     #expect(grid.historyCount == 3 && grid.scrollCount == 5)
-    #expect(letters(grid, back: .max) == ["CC", "DD"])
-    #expect(letters(grid, back: 1) == ["EE", "FF"])
     let parent = grid
     grid.resize(columns: 2, rows: 3)
-    #expect(letters(grid, back: 1) == ["DD", "EE", "FF"])
+    #expect(letters(grid) == ["EE", "FF", "GG"])
     #expect(grid.export() == "CCDDEEFFGG\n" && grid.pending)
     grid.resize(columns: 2, rows: 1)
     #expect(grid.export() == "DDEEFFGG\n")

@@ -7,8 +7,7 @@ struct LiveTerminal: Sendable {
     var page: LivePage
     private var other: LivePage
     private let historyLimit: Int
-    private(set) var viewportResets: UInt64 = 0
-    private(set) var alternate = false
+    var alternate: Bool { page.alternate }
     var mouseTracking = false
     var sgrMouse = false
     private var hyperlink: String?
@@ -112,17 +111,8 @@ struct LiveTerminal: Sendable {
 
     private mutating func reset() -> LiveEffect? {
         guard let size = LiveSize(columns: page.columns, rows: page.rows) else { return nil }
-        let generation = viewportResets
         self = Self(size: size, historyLimit: historyLimit)
-        viewportResets = generation &+ 1
         return .reset
-    }
-
-    mutating func eraseDisplay(_ mode: Int) {
-        page.eraseDisplay(mode)
-        // Even if later bytes replenish history in the same read, the
-        // original viewport stopped existing at this instruction.
-        if mode == 3 { viewportResets &+= 1 }
     }
 
     mutating func remember(saving: Bool) {
@@ -140,8 +130,7 @@ struct LiveTerminal: Sendable {
         let clear = enabled ? mode == 1049 : mode == 1047
         if enabled { normalStyle = style }
         prompt.submitted()
-        alternate = enabled
-        viewportResets &+= 1
+        page.followOutput()
         swap(&page, &other)
         swap(&saved, &otherSaved)
         if clear {
