@@ -74,7 +74,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedKeptSelectionWrap() throws {
-        let reader = KeptTextFixture("314159", visible: false, title: "Kept Selection")
+        let reader = KeptTextFixture("314159", title: "Kept Selection")
         defer { reader.close() }
         let panel = try PreparedWindow(reader.window)
         defer { panel.host.close() }
@@ -95,7 +95,7 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedKeptSearchAndCopy() throws {
         let value = "review 🐇 target 314159"
-        let reader = KeptTextFixture(value, visible: false)
+        let reader = KeptTextFixture(value)
         defer { reader.close() }
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }

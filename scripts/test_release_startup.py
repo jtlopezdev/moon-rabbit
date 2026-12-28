@@ -16,6 +16,18 @@ from check_release_startup import (
 
 
 class ReleaseStartupTests(unittest.TestCase):
+    def test_desktop_opt_in_is_required_before_launch(self):
+        with (
+            patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}),
+            patch("sys.argv", ["startup", "Moon Rabbit.app"]),
+            patch("check_release_startup.check_app") as check,
+            redirect_stderr(StringIO()) as error,
+            self.assertRaises(SystemExit),
+        ):
+            main()
+        self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error.getvalue())
+        check.assert_not_called()
+
     def run_fixture(self, output="", returncode=0):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary).resolve()
@@ -47,6 +59,7 @@ class ReleaseStartupTests(unittest.TestCase):
             output = f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n"
             with (
                 patch("sys.argv", ["startup", str(app)]),
+                patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": "1"}),
                 patch("check_release_startup.compile_fixture"),
                 patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=output)) as run,
                 redirect_stdout(StringIO()),

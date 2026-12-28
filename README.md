@@ -92,7 +92,9 @@ Select the **MoonRabbit** scheme and press **⌘R**. To build the Release app fr
 
 ## Development checks
 
-With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. Moon Rabbit and Moon Prism must each reach 95% executable-line coverage overall and 90% per source file. Every file in `Sources/Policy/` must reach 100%. Run `make test-moon-prism` to check just the isolated engine.
+With Python 3.10 or later installed, run `make tools` and `make check` before submitting a change. The local check keeps your desktop free. It runs tooling, source, policy and Moon Prism checks and compiles app test targets when their inputs change. Use `make test-hosted-accessibility` to exercise AppKit controls and terminal input in hidden windows. `make desktop-plan` lists relevant foreground audits without running them.
+
+GitHub Quality runs the full native suites and enforces coverage. Moon Rabbit and Moon Prism must each reach 95% executable-line coverage overall and 90% per source file. Every file in `Sources/Policy/` must reach 100%. Run `make test-moon-prism` to check just the isolated engine.
 
 See the [development guide](docs/development.md) for tests and accessibility checks, the [agent walkthrough](docs/development.md#share-a-selection-with-an-agent) for testing Ask, and the [release guide](docs/releases.md) for packaging and publishing.
 

@@ -160,6 +160,7 @@ class MutationWorkflowTests(unittest.TestCase):
 
 class QualityWorkflowTests(unittest.TestCase):
     def test_split_checks_use_both_ci_phases_and_keep_full_preview(self):
+        self.assertIn("  MOON_RABBIT_ALLOW_DESKTOP: '1'", WORKFLOW.read_text().split("jobs:")[0])
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts").mkdir()
@@ -168,7 +169,7 @@ class QualityWorkflowTests(unittest.TestCase):
                 ("Run Debug checks or full preview checks", "false", "false", "--ci-debug"),
                 ("Run Debug checks or full preview checks", "false", "true", "--ci-debug --retain-debug-build"),
                 ("Run source and Release checks", "false", "false", "--ci-release"),
-                ("Run Debug checks or full preview checks", "true", "true", "--retain-debug-build"),
+                ("Run Debug checks or full preview checks", "true", "true", "--full --retain-debug-build"),
             ):
                 for code in (0, 1):
                     with self.subTest(step=step, preview=preview, smoke=smoke, code=code):

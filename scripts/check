@@ -15,7 +15,7 @@ fail() {
 }
 
 usage() {
-    fail "Usage: scripts/check [--lint | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only | --ci-debug | --ci-release | --ci-release-app | --ci-release-tests] [--retain-debug-build]"
+    fail "Usage: scripts/check [--lint | --desktop METHOD | --full | --debug-only | --debug-without-accessibility | --accessibility-only | --accessibility-build | --accessibility-group DIR N | --release-only | --release-build-only | --ci-debug | --ci-release | --ci-release-app | --ci-release-tests] [--retain-debug-build]"
 }
 
 check_bundle_identifier() {
@@ -227,7 +227,7 @@ SWIFT
 check_debug() {
     local debug_options debug_test_runs coverage_inputs ansi_contrast_report
     local batch_file batch_name tests identifier coverage_dir reports archives debug_info coverage_summary
-    echo '==> Debug build and tests'
+    echo '==> Debug build for testing'
     debug_options=(
         "${xcode_options[@]}"
         -scheme MoonRabbit
@@ -239,6 +239,7 @@ check_debug() {
     debug_info="$products/Debug/Moon Rabbit.app/Contents/Info.plist"
     check_bundle_identifier "$debug_info" local.moonrabbit.debug
     bash scripts/check-prism-linkage "${debug_info%/*}/MacOS/Moon Rabbit" Debug "$results/debug-prism.log"
+    if [[ "$phase" == local ]]; then return 0; fi
     if "$retain_debug_build"; then
         debug_test_runs=("$products"/MoonRabbit_*.xctestrun)
         [[ "${#debug_test_runs[@]}" == 1 && -s "${debug_test_runs[0]}" ]] ||
@@ -250,6 +251,8 @@ check_debug() {
         -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
         -test-enumeration-output-path "$results/test-list.json" test-without-building
     python3 -B scripts/partition_tests.py "$results/test-list.json" "$results/test-batches"
+    # Validate the local background selection against the same discovery, without rerunning it.
+    python3 -B scripts/hosted_accessibility.py --validate-discovery "$results/test-list.json"
 
     coverage_inputs=()
     ansi_contrast_report="$results/ansi-contrast.md"
@@ -299,11 +302,12 @@ build_accessibility() {
     local directory="$1" matrix stamp
     local arguments=("$directory")
     mkdir "$directory"
-    echo '==> Build and discover accessibility UI tests'
+    echo '==> Build accessibility UI tests'
     check_log "$results/accessibility-build.log" xcodebuild "${audit_options[@]}" build-for-testing
     bash scripts/check-prism-linkage \
         "$products/Accessibility/Moon Rabbit Accessibility.app/Contents/MacOS/Moon Rabbit Accessibility" \
         Accessibility "$results/accessibility-prism.log"
+    if [[ "$phase" == local ]]; then return 0; fi
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
         stamp="$products/Accessibility/Moon Rabbit Accessibility.app/Contents/Resources/MoonRabbitBuildRevision.txt"
         [[ -n "${GITHUB_SHA:-}" && -f "$stamp" && "$(<"$stamp")" == "$GITHUB_SHA" ]] ||
@@ -819,17 +823,23 @@ check_release() {
     test_release "${release_options[@]}"
 }
 
-phase=all
+phase=local
 audit_group=all
 retain_debug_build=false
 while (( $# > 0 )); do
     case "$1" in
-        --lint|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only|--ci-debug|--ci-release|--ci-release-app|--ci-release-tests)
-            [[ "$phase" == all ]] || usage
+        --lint|--full|--debug-only|--debug-without-accessibility|--accessibility-only|--accessibility-build|--release-only|--release-build-only|--ci-debug|--ci-release|--ci-release-app|--ci-release-tests)
+            [[ "$phase" == local ]] || usage
             phase="${1#--}"
             ;;
+        --desktop)
+            [[ "$phase" == local && $# -ge 2 ]] || usage
+            phase=desktop
+            desktop_method="$2"
+            shift
+            ;;
         --accessibility-group)
-            [[ "$phase" == all && $# -ge 3 && "$3" =~ ^[1-9][0-9]*$ ]] || usage
+            [[ "$phase" == local && $# -ge 3 && "$3" =~ ^[1-9][0-9]*$ ]] || usage
             phase=accessibility-group
             audit_directory="$(cd "$2" && pwd -P)"
             audit_group="group-$3"
@@ -847,16 +857,28 @@ run_debug=false
 run_accessibility=false
 run_release=false
 case "$phase" in
-    all) run_debug=true; run_accessibility=true; run_release=true ;;
-    debug-only) run_debug=true; run_accessibility=true ;;
+    local|debug-only) run_debug=true; run_accessibility=true ;;
+    full) run_debug=true; run_accessibility=true; run_release=true ;;
     debug-without-accessibility|ci-debug) run_debug=true ;;
-    accessibility-only|accessibility-build|accessibility-group) run_accessibility=true ;;
+    desktop|accessibility-only|accessibility-build|accessibility-group) run_accessibility=true ;;
     release-only|release-build-only|ci-release|ci-release-app) run_release=true ;;
     ci-release-tests) ;;
 esac
-if "$retain_debug_build" && ! "$run_debug"; then
+if "$retain_debug_build" && { ! "$run_debug" || [[ "$phase" == local ]]; }; then
     usage
 fi
+# --accessibility-build also uses test-without-building for discovery.
+case "$phase" in
+    local|lint|release-build-only) ;;
+    desktop)
+        desktop_id=$(python3 -B scripts/local_checks.py --test="$desktop_method")
+        printf 'Desktop input requested for %s\n' "$desktop_id"
+        ;;
+    *)
+        [[ "${MOON_RABBIT_ALLOW_DESKTOP:-}" == 1 ]] ||
+            fail "This suite takes over the desktop. Use make check or make desktop-plan. Explicit full replay requires MOON_RABBIT_ALLOW_DESKTOP=1."
+        ;;
+esac
 
 mkdir -p .build
 results="$(mktemp -d "$root/.build/check.XXXXXXXX")"
@@ -870,6 +892,13 @@ fi
 if [[ "$phase" == lint ]]; then
     printf 'Source checks passed. Logs: %s\n' "$results"
     exit 0
+fi
+if [[ "$phase" == local ]]; then
+    build_app=$(python3 -B scripts/local_checks.py --build)
+    if [[ "$build_app" == no ]]; then
+        printf 'Source checks passed. No app input changes. Skipping Xcode builds. Logs: %s\n' "$results"
+        exit 0
+    fi
 fi
 
 xcodebuild -version || fail "Select full Xcode for app builds."
@@ -914,9 +943,21 @@ audit_options=(
 )
 if "$run_accessibility"; then
     build_accessibility "$results/accessibility"
-    if [[ "$phase" != accessibility-build ]]; then
+    if [[ "$phase" == desktop ]]; then
+        # A long build can outlive the edit. Never widen a stale or missing selection.
+        selected=$(python3 -B scripts/local_checks.py --test="$desktop_method")
+        [[ "$selected" == "$desktop_id" ]] && grep -Fxq "$selected" "$results/accessibility/all" ||
+            fail "Desktop test is no longer selected or was not discovered."
+        audit_group=selected
+        printf '%s\n' "$selected" > "$results/accessibility/$audit_group"
+    fi
+    if [[ "$phase" != accessibility-build && "$phase" != local ]]; then
         test_accessibility "$results/accessibility" "$audit_group"
     fi
+fi
+if [[ "$phase" == local ]]; then
+    printf 'App and test builds passed without launching. Logs: %s\n' "$results"
+    exit 0
 fi
 if "$run_release" || [[ "$phase" == ci-release-tests ]]; then
     check_release
