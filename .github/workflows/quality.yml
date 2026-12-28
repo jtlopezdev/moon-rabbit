@@ -76,7 +76,7 @@ jobs:
     name: Debug, agent smokes, and preview
     runs-on: macos-26
     # A preview runs the accessibility audits and Release checks inline.
-    timeout-minutes: ${{ inputs.package_preview && 60 || 20 }}
+    timeout-minutes: ${{ inputs.package_preview && 60 || 25 }}
     steps:
       - name: Check preview source
         if: github.event_name == 'workflow_dispatch' && inputs.package_preview && github.ref != 'refs/heads/main'

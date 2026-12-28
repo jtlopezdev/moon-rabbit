@@ -123,7 +123,7 @@ The two CI phases work together. `bash scripts/check --ci-debug` runs the Debug 
 
 For local development, `make check` runs the combined suite. Both `bash scripts/check --debug-only` and `bash scripts/check --debug-without-accessibility` still include the source and host checks. Run `bash scripts/check --accessibility-only` separately if you used the latter. Run interactive suites one at a time so their windows do not compete for focus.
 
-On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 20 minutes. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
+On a push to `main`, Sequoia startup can begin when Release completes. Debug runs independently and skips the agent smokes already selected on the PR. Debug has 25 minutes. Release has 35 minutes to verify the optimized app and its test host. A manual preview has 60 minutes for the combined checks and packaging.
 
 Except for previews, Release uses a test feed URL so startup exercises the Sparkle menu. The Apple-silicon Sequoia job downloads the checked app by artifact ID, compiles the startup fixtures with the runner's toolchain and tests that same app. A missing artifact or skipped Sequoia check blocks Quality.
 
