@@ -11,8 +11,8 @@ import os
 
 
 LIMIT = 1500
-# Debug, Release, Moon Prism, planner, four groups, mutation and startup, plus rounding.
-RESERVE = 25 + 35 + 10 + 15 + 4 * 15 + 15 + 5 + 10
+# Release, Moon Prism, mutation and startup, plus rounding.
+RESERVE = 35 + 10 + 15 + 5 + 10
 
 
 def timestamp(value):
@@ -29,12 +29,12 @@ def congested(job, now):
 
 
 def minutes(jobs):
-    # A running workflow can still spawn its UI groups and Sequoia check.
+    # A running workflow can still spawn its Sequoia check.
     if not any(job["name"] == "quality" and job["status"] == "completed" for job in jobs):
         return RESERVE
     total = 0
     for job in jobs:
-        if not {"getmac-tahoe", "getmac-sequoia"}.intersection(job["labels"]) or not job["runner_id"]:
+        if not {"getmac-tahoe", "getmac-tahoe-rc", "getmac-sequoia"}.intersection(job["labels"]) or not job["runner_id"]:
             continue
         seconds = (timestamp(job["completed_at"]) - timestamp(job["started_at"])).total_seconds()
         total += math.ceil(max(0, seconds) / 60) + 1

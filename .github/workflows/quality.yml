@@ -103,9 +103,11 @@ jobs:
   debug:
     needs: prepare
     name: Debug, agent smokes, and preview
-    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe' || 'macos-26' }}
-    # A preview runs the accessibility audits and Release checks inline.
-    timeout-minutes: ${{ inputs.package_preview && 60 || 25 }}
+    runs-on: macos-26
+    # Share one GitHub desktop for AppKit and XCUITest during Mac queue stalls.
+    timeout-minutes: ${{ inputs.package_preview && 60 || needs.prepare.outputs.getmac == 'true' && 50 || 25 }}
+    outputs:
+      audits: ${{ steps.audits.outcome }}
     steps:
       - name: Check preview source
         if: github.event_name == 'workflow_dispatch' && inputs.package_preview && github.ref != 'refs/heads/main'
@@ -117,7 +119,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Verify pinned Xcode
-        if: needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1'
+        if: needs.prepare.outputs.getmac == 'true'
         run: bash scripts/verify-quality-xcode
       - name: Prepare preview tools
         if: env.PREVIEW_REQUESTED == 'true'
@@ -234,6 +236,12 @@ jobs:
             echo '::error::OpenCode smoke did not publish its verified test results directory.'
             exit 1
           fi
+      - name: Run all accessibility tests on the Debug Mac
+        id: audits
+        if: needs.prepare.outputs.getmac == 'true'
+        run: |
+          bash scripts/check --accessibility-only 2>&1 | tee "$RUNNER_TEMP/accessibility.log"
+          cat .build/check.*/accessibility-timings >> "$GITHUB_STEP_SUMMARY"
       - name: Package preview
         id: package
         if: github.event_name == 'workflow_dispatch' && inputs.package_preview && github.ref == 'refs/heads/main'
@@ -271,6 +279,8 @@ jobs:
           path: |
             .build/check.*/*.log
             .build/check.*/Tests-*.xcresult/
+            .build/check.*/accessibility-test-selection
+            ${{ runner.temp }}/accessibility.log
             .build/check.*/coverage.json
             .build/check.*/ansi-contrast.md
             .build/codex-smoke.*/*.log
@@ -288,8 +298,8 @@ jobs:
   accessibility_build:
     needs: prepare
     name: Build and partition accessibility tests
-    if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe' || 'macos-26' }}
+    if: needs.prepare.outputs.getmac != 'true' && (github.event_name != 'workflow_dispatch' || !inputs.package_preview)
+    runs-on: macos-26
     timeout-minutes: 15
     outputs:
       plan: ${{ steps.build.outputs.plan }}
@@ -316,13 +326,13 @@ jobs:
 
   accessibility:
     name: Accessibility UI audits (group ${{ matrix.group }})
-    needs: [prepare, accessibility_build]
+    needs: accessibility_build
     if: needs.accessibility_build.result == 'success'
     strategy:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.accessibility_build.outputs.plan).groups }}
-    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe' || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -359,7 +369,7 @@ jobs:
     needs: prepare
     name: Release app and optimized tests
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe' || 'macos-26' }}
+    runs-on: ${{ needs.prepare.outputs.getmac == 'true' && github.run_attempt == '1' && 'getmac-tahoe-rc' || 'macos-26' }}
     timeout-minutes: 35
     outputs:
       sequoia_artifact: ${{ steps.upload_sequoia.outputs.artifact-id }}
@@ -468,6 +478,8 @@ jobs:
         env:
           PRISM_RESULT: ${{ needs.moon_prism.result }}
           DEBUG_RESULT: ${{ needs.debug.result }}
+          SHARED_DESKTOP: ${{ needs.prepare.outputs.getmac }}
+          INLINE_AUDITS: ${{ needs.debug.outputs.audits }}
           ACCESSIBILITY_BUILD_RESULT: ${{ needs.accessibility_build.result }}
           ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
           RELEASE_RESULT: ${{ needs.release.result }}
@@ -492,6 +504,13 @@ jobs:
               exit 1
             fi
             expected_release=skipped
+            expected_accessibility=skipped
+          fi
+          if [[ "$SHARED_DESKTOP" == true ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != pull_request || "$INLINE_AUDITS" != success ]]; then
+              echo "::error::Expected all accessibility tests to pass on the Debug Mac."
+              exit 1
+            fi
             expected_accessibility=skipped
           fi
           if [[ "$ACCESSIBILITY_BUILD_RESULT" != "$expected_accessibility" ]]; then

@@ -42,6 +42,7 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(routing.minutes([MAC]), routing.RESERVE)
         self.assertEqual(routing.minutes([GATE, MAC, MAC | dict(labels=["getmac-sequoia"]), QUEUED]), 6)
         self.assertEqual(routing.minutes([GATE, MAC | dict(runner_id=0)]), 0)
+        self.assertEqual(routing.minutes([GATE, MAC | dict(labels=["getmac-tahoe-rc"])]), 3)
 
     def test_admission_requires_congestion_and_complete_history_with_room_for_the_whole_run(self):
         marker = dict(created_at=ago(1), workflow_run=dict(id=1))
