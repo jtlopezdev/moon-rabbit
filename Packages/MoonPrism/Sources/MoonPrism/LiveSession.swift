@@ -54,7 +54,6 @@ public struct LiveSession: Sendable {
     public private(set) var size: LiveSize
     private var parser = LiveParser()
     private var terminal: LiveTerminal
-    private var offset = 0
 
     public init(size: LiveSize, historyLimit: Int = 2_000) {
         self.size = size
@@ -64,19 +63,19 @@ public struct LiveSession: Sendable {
     public var columns: Int { size.columns }
     public var rows: Int { size.rows }
     public var historyCount: Int { terminal.page.historyCount }
-    public var scrolledBack: Int { offset }
+    public var scrolledBack: Int { terminal.page.scrolledBack }
     public var alternate: Bool { terminal.alternate }
     public var applicationCursor: Bool { terminal.applicationCursor }
     public var bracketedPaste: Bool { terminal.bracketedPaste }
 
     public var cursor: (row: Int, column: Int)? {
-        guard offset == 0, terminal.showCursor, phase == .running else { return nil }
+        guard scrolledBack == 0, terminal.showCursor, phase == .running else { return nil }
         return (terminal.page.row, terminal.page.column)
     }
 
-    public func viewport() -> [[LiveCell]] { terminal.page.viewport(back: offset) }
+    public func viewport() -> [[LiveCell]] { terminal.page.cells }
 
-    public var viewportJoins: [Bool] { terminal.page.viewportJoins(back: offset) }
+    public var viewportJoins: [Bool] { terminal.page.viewportJoins }
 
     /// Compare the cells backing whole physical rows in two presentations.
     /// False also covers an independent rendering of the same text. This
@@ -85,12 +84,11 @@ public struct LiveSession: Sendable {
         guard size == earlier.size, alternate == earlier.alternate,
             !range.isEmpty, range.lowerBound >= 0, range.upperBound <= rows
         else { return false }
-        return terminal.page.sharesRows(
-            range, back: offset, with: earlier.terminal.page, previousBack: earlier.offset)
+        return terminal.page.sharesRows(range, with: earlier.terminal.page)
     }
 
     /// Includes deleted predecessors, hidden columns and offscreen continuations.
-    public var viewportClips: [LiveRowClip] { terminal.page.viewportClips(back: offset) }
+    public var viewportClips: [LiveRowClip] { terminal.page.viewportClips }
 
     /// Sample the active page including history, excluding hidden columns.
     public func textRows() -> [LiveTextRow] { terminal.page.textRows() }
@@ -122,7 +120,7 @@ public struct LiveSession: Sendable {
 
     public func captureViewport(byteLimit: Int) -> ReadingCapture {
         guard phase != .closed else { return .unavailable }
-        return terminal.page.captureViewport(back: offset, byteLimit: byteLimit)
+        return terminal.page.captureViewport(byteLimit: byteLimit)
     }
 
     /// Export the active page. The saved main page is private while an alternate is visible.
@@ -140,31 +138,19 @@ public struct LiveSession: Sendable {
 
     mutating func input(_ bytes: [UInt8], admitted: Bool) -> LiveEffect? {
         guard phase == .running, !bytes.isEmpty else { return nil }
-        if admitted { offset = 0 }
+        if admitted { terminal.page.followOutput() }
         return .input(bytes)
     }
 
     public mutating func receive(_ bytes: ArraySlice<UInt8>) -> [LiveEffect] {
         guard phase == .running else { return [] }
         var effects = [LiveEffect]()
-        let anchor = viewportAnchor
         for byte in bytes {
             for token in parser.accept(byte) {
                 if let effect = terminal.apply(token) { effects.append(effect) }
             }
         }
-        restoreViewport(anchor)
         return effects
-    }
-
-    private var viewportAnchor: (resets: UInt64, scrolls: UInt64) {
-        (terminal.viewportResets, terminal.page.scrollCount)
-    }
-
-    private mutating func restoreViewport(_ anchor: (resets: UInt64, scrolls: UInt64)) {
-        guard offset != 0 else { return }
-        let follow = anchor.resets != terminal.viewportResets
-        scroll(by: follow ? -offset : Int(clamping: terminal.page.scrollCount &- anchor.scrolls))
     }
 
     /// Commit one observed rectangle, including the inactive page.
@@ -172,14 +158,13 @@ public struct LiveSession: Sendable {
         guard phase != .closed, size != destination else { return false }
         terminal.resize(destination)
         size = destination
-        offset = min(offset, historyCount)
         return true
     }
 
     /// Propose SGR wheel presses at a zero-based cell. Otherwise the host
     /// scrolls locally. Bound a single gesture even for extreme host deltas.
     public func wheelReport(lines: Int, column: Int, row: Int) -> [UInt8]? {
-        guard phase == .running, offset == 0, lines != 0,
+        guard phase == .running, scrolledBack == 0, lines != 0,
             terminal.mouseTracking, terminal.sgrMouse
         else { return nil }
         let x = min(max(0, column), columns - 1) + 1
@@ -190,20 +175,17 @@ public struct LiveSession: Sendable {
 
     public mutating func scroll(by lines: Int) {
         guard phase != .closed else { return }
-        offset += min(max(lines, -offset), historyCount - offset)
+        terminal.page.scrollViewport(by: lines)
     }
 
     public mutating func clearHistory() {
         guard phase != .closed else { return }
         terminal.page.eraseDisplay(3)
-        offset = 0
     }
 
     public mutating func end(_ reason: LiveEnd) -> Bool {
         guard phase == .running else { return false }
-        let anchor = viewportAnchor
         for token in parser.finish() { _ = terminal.apply(token) }
-        restoreViewport(anchor)
         phase = .ended(reason)
         return true
     }

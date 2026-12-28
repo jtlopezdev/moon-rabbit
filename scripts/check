@@ -740,6 +740,7 @@ MoonRabbitTests/TerminalWindowTests/findEditorOwnsCopyWhileSearching()
 MoonRabbitTests/TerminalWindowTests/copyCannotBorrowAnotherDocumentAfterClose()
 MoonRabbitTests/TerminalWindowTests/copyReportsSelectionLossBetweenValidationAndDispatch()
 MoonRabbitTests/TerminalWindowTests/rejectedCopyReportsFailureWithoutRetryOrRollback()
+MoonRabbitTests/TerminalWindowTests/prismResizeKeepsTheTextUnderTheReaderWhileTheChildRuns()
 TESTS
     # Unfinished AppKit animations can exhaust the host's dispatch workers
     # and stall PTY writes. Use the same fresh hosts as the Debug selection.

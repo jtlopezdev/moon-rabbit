@@ -143,45 +143,4 @@ struct LiveRowGrid: Sendable {
     }
 }
 
-// Bounded physical history. Advancing and returning rows are both O(1) per
-// row on the live path. A saved branch retains value semantics.
-struct LivePageHistory: Sendable, RandomAccessCollection {
-    let limit: Int
-    private var firstSlot = 0
-    private var storage = [LiveRowGrid]()
-    private(set) var endIndex = 0
-    var startIndex: Int { 0 }
-
-    init(limit: Int) { self.limit = limit }
-
-    subscript(position: Int) -> LiveRowGrid { storage[slot(position)] }
-
-    private func slot(_ index: Int) -> Int {
-        let position = firstSlot + index
-        return position < limit ? position : position - limit
-    }
-
-    mutating func append(_ row: LiveRowGrid) {
-        guard limit > 0 else { return }
-        let index = slot(endIndex)
-        if index == storage.count {
-            storage.append(row)
-        } else {
-            storage[index] = row
-        }
-        if count == limit {
-            firstSlot = slot(1)
-        } else {
-            endIndex += 1
-        }
-    }
-
-    mutating func takeNewest(_ amount: Int) -> [LiveRowGrid] {
-        let newest = Array(suffix(amount))
-        for position in (endIndex - amount)..<endIndex {
-            storage[slot(position)] = LiveRowGrid()
-        }
-        endIndex -= amount
-        return newest
-    }
-}
+typealias LivePageHistory = RetainedRows<LiveRowGrid>
