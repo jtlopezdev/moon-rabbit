@@ -85,13 +85,10 @@ extension TerminalWindowTests {
         defer { session.close() }
         session.launch(rawInputReader(in: home))
         let view = session.terminal
-        try await waitFor("wheel reader") { view.string.contains("input-ready") }
+        try await waitFor("the wheel reader's final line feed") { session.machine.cursor?.row == 1 }
         let prefix = Array((String(repeating: "\n", count: view.rows) + "Z\u{1b}[?1000;1006").utf8)
-        let up = LiveObservation.wheel(lines: 1, column: 0, row: 0, admitted: true)
-        let down = LiveObservation.wheel(lines: -1, column: 0, row: 0, admitted: true)
-        let run = session.machine.replay([.output(prefix), up, down, .output([104]), up, up])
         let press = Array("\u{1b}[<64;1;1M".utf8)
-        #expect(run.effects == [[], [], [], [], [.input(press)], [.input(press)]])
+        expectWheelReplay(session.machine, prefix: prefix, press: press)
         session.dataReceived(slice: prefix[...])
         try view.turnWheel(1)
         #expect(session.machine.scrolledBack == 1 && !view.string.contains("Z"))
@@ -101,10 +98,18 @@ extension TerminalWindowTests {
         session.dataReceived(slice: [104])
         #expect(session.machine.wheelReport(lines: 1, column: 0, row: 0) == nil)
         try view.turnWheel(1)
+        #expect(session.inputRevision == 1)
         try view.turnWheel(1)
         #expect(session.inputRevision == 2)
         try await session.verifyRecordedInput(
             Data(press + press), writes: 2, at: home.appendingPathComponent("bytes"))
+    }
+
+    private func expectWheelReplay(_ start: LiveSession, prefix: [UInt8], press: [UInt8]) {
+        let up = LiveObservation.wheel(lines: 1, column: 0, row: 0, admitted: true)
+        let down = LiveObservation.wheel(lines: -1, column: 0, row: 0, admitted: true)
+        let run = start.replay([.output(prefix), up, down, .output([104]), up, up])
+        #expect(run.effects == [[], [], [], [], [.input(press)], [.input(press)]])
     }
 }
 
