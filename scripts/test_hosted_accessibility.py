@@ -2,30 +2,120 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import json
+import os
 from pathlib import Path
+import plistlib
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from uuid import NAMESPACE_URL, uuid5
 
-from hosted_accessibility import HIDDEN_WINDOW_TESTS, require_agent, run_batches, selected_tests
+import hosted_accessibility as hosted
 
 
 def plan(names):
     return {"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in names]}]}
 
 
+def report(tests):
+    methods = []
+    for name in tests:
+        arguments = [
+            {"nodeType": "Arguments", "name": value, "result": "Passed"}
+            for value in hosted.EXPORT_CASES.get(name, ())
+        ]
+        methods.append({
+            "nodeType": "Test Case", "nodeIdentifier": name.split("/", 1)[1],
+            "result": "Passed", "children": arguments,
+        })
+    return {"testNodes": [{"nodeType": "Unit test bundle", "name": "MoonRabbitTests", "children": methods}]}
+
+
+class HostedResultTests(unittest.TestCase):
+    def test_a_passing_method_cannot_mask_a_missing_skipped_or_duplicate_ordering(self):
+        test = f"{hosted.HOSTED_SUITE}/hostedExportWritesHistoryWithUnmodifiedCompletions(sameFile:)"
+        result = report([test])
+        node = result["testNodes"][0]["children"][0]
+        for cases in ([], ["false"], ["false", "false"], ["false", "other"]):
+            node["children"] = [
+                {"nodeType": "Arguments", "name": name, "result": "Passed"} for name in cases
+            ]
+            with self.subTest(cases=cases), self.assertRaisesRegex(ValueError, "sameFile"):
+                hosted.verify_results([test], result)
+        node["children"] = [
+            {"nodeType": "Arguments", "name": "true", "result": "Passed"},
+            {"nodeType": "Arguments", "name": "false", "result": "Passed"},
+        ]
+        hosted.verify_results([test], result)
+        node["children"][0]["result"] = "Skipped"
+        with self.assertRaisesRegex(ValueError, "Skipped"):
+            hosted.verify_results([test], result)
+
+
+class HostedLaunchTests(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = Path(scratch.name)
+        identifier = "local.moonrabbit.hosted-" + uuid5(NAMESPACE_URL, Path.cwd().as_uri()).hex
+        products = self.directory / "Build/Products"
+        info = products / "Debug/Moon Rabbit.app/Contents/Info.plist"
+        info.parent.mkdir(parents=True)
+        info.write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier, "LSUIElement": True}))
+        self.spec = products / "MoonRabbit_test.xctestrun"
+        self.target = {
+            "TestHostBundleIdentifier": identifier,
+            "TestHostPath": "__TESTROOT__/Debug/Moon Rabbit.app",
+            "TestBundlePath": "__TESTHOST__/Contents/PlugIns/MoonRabbitTests.xctest",
+            "EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": "1"},
+        }
+
+    def test_refuses_ordinary_startup_or_another_host_before_discovery(self):
+        for change in (
+            {"EnvironmentVariables": {}},
+            {"EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": "0"}},
+            {"EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": 1}},
+            {"TestHostBundleIdentifier": "local.moonrabbit.debug"},
+            {"TestHostPath": "__TESTROOT__/Release/Moon Rabbit.app"},
+            {"TestBundlePath": "__TESTHOST__/Other.xctest"},
+        ):
+            self.spec.write_bytes(plistlib.dumps({"MoonRabbitTests": dict(self.target, **change)}))
+            with self.subTest(change=change), patch("hosted_accessibility.subprocess.run"), patch.object(
+                hosted, "run_batches"
+            ) as discover:
+                with self.assertRaises(ValueError):
+                    hosted.run(self.directory, derived=self.directory)
+                discover.assert_not_called()
+
+    def test_only_one_isolated_test_target_can_be_discovered(self):
+        with patch("hosted_accessibility.subprocess.run"), patch.object(hosted, "run_batches") as discover:
+            with self.assertRaises(ValueError):
+                hosted.run(self.directory, derived=self.directory)
+            self.spec.write_bytes(plistlib.dumps({"MoonRabbitTests": self.target, "Other": {}}))
+            with self.assertRaises(ValueError):
+                hosted.run(self.directory, derived=self.directory)
+            self.spec.write_bytes(plistlib.dumps({"MoonRabbitTests": self.target}))
+            with patch.dict(os.environ, TEST_RUNNER_MOON_RABBIT_TEST_HOST="0"), self.assertRaises(ValueError):
+                hosted.run(self.directory, derived=self.directory)
+            discover.assert_not_called()
+            with patch.dict(os.environ, TEST_RUNNER_MOON_RABBIT_TEST_HOST="1"):
+                hosted.run(self.directory, derived=self.directory)
+            discover.assert_called_once()
+
+
 class HostedSelectionTests(unittest.TestCase):
-    hosted = "MoonRabbitTests/TerminalHostedAccessibilityTests/localKeys()"
-    windows = ["MoonRabbitTests/TerminalWindowTests/" + name for name in HIDDEN_WINDOW_TESTS]
+    local_test = "MoonRabbitTests/TerminalHostedAccessibilityTests/localKeys()"
+    windows = ["MoonRabbitTests/TerminalWindowTests/" + name for name in hosted.HIDDEN_WINDOW_TESTS]
+    expected = [local_test, *hosted.EXPORT_CASES, *windows]
 
     def test_rejects_ordinary_debug_builds_before_discovery(self):
         agent = {"CFBundleIdentifier": "local.test.agent", "LSUIElement": True}
-        require_agent(agent, "local.test.agent")
+        hosted.require_agent(agent, "local.test.agent")
         with self.assertRaises(ValueError):
-            require_agent(agent, "local.test.other")
+            hosted.require_agent(agent, "local.test.other")
         for flag in (None, False, "NO"):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                require_agent(dict(agent, LSUIElement=flag), "local.test.agent")
+                hosted.require_agent(dict(agent, LSUIElement=flag), "local.test.agent")
 
     def test_excludes_sibling_suites_and_unreviewed_window_tests(self):
         others = [
@@ -33,15 +123,20 @@ class HostedSelectionTests(unittest.TestCase):
             "MoonRabbitTests/TerminalHostedAccessibilityTestsExtra/opensWindow()",
             "MoonRabbitUITests/TerminalHostedAccessibilityTests/localKeys()",
         ]
-        selected = selected_tests(plan([self.hosted, *others, *self.windows]))
-        self.assertCountEqual(selected, [self.hosted, *self.windows])
+        selected = hosted.selected_tests(plan([*self.expected, *others]))
+        self.assertCountEqual(selected, self.expected)
         self.assertEqual(len(selected), len(set(selected)))
 
     def test_requires_both_the_suite_and_each_named_method(self):
         with self.assertRaises(ValueError):
-            selected_tests(plan(self.windows))
+            hosted.selected_tests(plan(self.windows))
         with self.assertRaises(ValueError):
-            selected_tests(plan([self.hosted, *self.windows[1:]]))
+            hosted.selected_tests(plan(self.expected[:-1]))
+
+    def test_a_partial_hosted_suite_cannot_silently_omit_export_tests(self):
+        for missing in hosted.EXPORT_CASES:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                hosted.selected_tests(plan([name for name in self.expected if name != missing]))
 
     def test_discovers_parameters_but_executes_only_the_reviewed_methods(self):
         executed = []
@@ -58,12 +153,17 @@ class HostedSelectionTests(unittest.TestCase):
                 self.assertFalse(filters)
                 listing = command[command.index("-test-enumeration-output-path") + 1]
                 other = "MoonRabbitTests/TerminalWindowTests/opensWindow()"
-                listing.write_text(json.dumps(plan([self.hosted, other, *self.windows])))
+                listing.write_text(json.dumps(plan([other, *self.expected])))
             else:
                 self.assertTrue(filters)
                 executed.extend(filters)
 
-        with TemporaryDirectory() as scratch, patch("hosted_accessibility.subprocess.run", xcode):
-            count = run_batches(["xcodebuild"], Path(scratch))
-        self.assertEqual(count, 1 + len(self.windows))
-        self.assertCountEqual(executed, [self.hosted, *self.windows])
+        with (
+            TemporaryDirectory() as scratch,
+            patch("hosted_accessibility.subprocess.run", xcode),
+            patch.object(hosted, "read_report", return_value=report(self.expected)) as read,
+        ):
+            count = hosted.run_batches(["xcodebuild"], Path(scratch))
+            read.assert_called_once()
+        self.assertEqual(count, len(self.expected))
+        self.assertCountEqual(executed, self.expected)

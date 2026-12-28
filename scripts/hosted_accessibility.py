@@ -4,18 +4,28 @@
 """Run only reviewed, hidden AppKit tests and check every result."""
 
 import json
+import os
 from pathlib import Path
 import platform
 import plistlib
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from uuid import NAMESPACE_URL, uuid5
 
+from check_test_results import read_report, test_cases, verify_batch
 from partition_tests import discovered_tests, host_batches
 
 
 HOSTED_SUITE = "MoonRabbitTests/TerminalHostedAccessibilityTests"
+# Discovery lists a parameterized method once. Each ordering needs its own result.
+EXPORT_CASES = {
+    f"{HOSTED_SUITE}/hostedExportCancellationLeavesTheOtherRevisionAlone(cancel:)": ("0", "1"),
+    f"{HOSTED_SUITE}/hostedExportFailureKeepsItsWindowAndRevision(failureFirst:)": ("false", "true"),
+    f"{HOSTED_SUITE}/hostedExportKeepsEachWindowsSnapshot(reverseWrites:)": ("false", "true"),
+    f"{HOSTED_SUITE}/hostedExportToSameFileKeepsLastAcceptanceAfterPaneClose()": (),
+    f"{HOSTED_SUITE}/hostedExportTwoFailuresKeepSeparateRetrySnapshots()": (),
+    f"{HOSTED_SUITE}/hostedExportWritesHistoryWithUnmodifiedCompletions(sameFile:)": ("false", "true"),
+}
 # Other methods in TerminalWindowTests present windows or interact with the desktop.
 # Keep these identifiers explicit. A missing test must fail the run.
 HIDDEN_WINDOW_TESTS = (
@@ -40,11 +50,9 @@ WINDOW_METHODS = ["MoonRabbitTests/TerminalWindowTests/" + name for name in HIDD
 def selected_tests(enumeration):
     discovered = discovered_tests(enumeration)
     hosted = [name for name in discovered if name.startswith(HOSTED_SUITE + "/")]
-    if not hosted:
-        raise ValueError("No hosted accessibility tests discovered.")
-    missing = set(WINDOW_METHODS).difference(discovered)
+    missing = set(WINDOW_METHODS).union(EXPORT_CASES).difference(discovered)
     if missing:
-        raise ValueError(f"Missing hidden window tests {sorted(missing)}")
+        raise ValueError(f"Missing hidden tests {sorted(missing)}")
     return hosted + WINDOW_METHODS
 
 
@@ -53,10 +61,44 @@ def require_agent(info, identifier):
         raise ValueError("Expected the isolated Moon Rabbit test agent.")
 
 
-def run(directory):
+def require_test_host(products, identifier):
+    # LSUIElement alone doesn't suppress the app delegate's normal startup.
+    specs = list(products.glob("MoonRabbit_*.xctestrun"))
+    if len(specs) != 1:
+        raise ValueError("Expected one Moon Rabbit test run in the hosted build.")
+    spec = plistlib.loads(specs[0].read_bytes())
+    if set(spec) - {"__xctestrun_metadata__"} != {"MoonRabbitTests"}:
+        raise ValueError("Expected only MoonRabbitTests in the hosted build.")
+    target = spec["MoonRabbitTests"]
+    if (
+        target.get("TestHostBundleIdentifier") != identifier
+        or target.get("TestHostPath") != "__TESTROOT__/Debug/Moon Rabbit.app"
+        or target.get("TestBundlePath") != "__TESTHOST__/Contents/PlugIns/MoonRabbitTests.xctest"
+        or target.get("EnvironmentVariables", {}).get("MOON_RABBIT_TEST_HOST") != "1"
+        or os.environ.get("TEST_RUNNER_MOON_RABBIT_TEST_HOST", "1") != "1"
+    ):
+        raise ValueError("Expected the isolated Debug host with MOON_RABBIT_TEST_HOST=1.")
+
+
+def verify_results(batch, report):
+    issues = verify_batch(batch, report)
+    for test, node in test_cases(report["testNodes"]):
+        if test not in EXPORT_CASES:
+            continue
+        cases = sorted(
+            (child["name"], child["result"])
+            for child in node.get("children", []) if child["nodeType"] == "Arguments"
+        )
+        expected = [(name, "Passed") for name in EXPORT_CASES[test]]
+        if cases != expected:
+            issues.append(f"{test}: expected {expected}, recorded {cases}")
+    if issues:
+        raise ValueError("\n".join(issues))
+
+
+def run(directory, derived=Path(".build/HostedAccessibility")):
     # Give each checkout its own agent, separate from the running Debug app.
     identifier = "local.moonrabbit.hosted-" + uuid5(NAMESPACE_URL, Path.cwd().as_uri()).hex
-    derived = Path(".build/HostedAccessibility")
     build = [
         "xcodebuild", "-project", "MoonRabbit.xcodeproj", "-scheme", "MoonRabbit",
         "-configuration", "Debug", "-destination", f"platform=macOS,arch={platform.machine()}",
@@ -67,10 +109,13 @@ def run(directory):
         f"MOON_RABBIT_DEBUG_BUNDLE_ID={identifier}",
     ]
     subprocess.run([*build, "build-for-testing"], check=True)
-    info = derived / "Build/Products/Debug/Moon Rabbit.app/Contents/Info.plist"
+    products = derived / "Build/Products"
+    info = products / "Debug/Moon Rabbit.app/Contents/Info.plist"
     require_agent(plistlib.loads(info.read_bytes()), identifier)
-    count = run_batches(build, directory)
-    print(f"Verified {count} hidden test methods.")
+    require_test_host(products, identifier)
+    # Keep the same scheme for native macOS. A standalone run spec also matches
+    # Catalyst and DriverKit on this host.
+    return run_batches(build, directory)
 
 
 def run_batches(build, directory):
@@ -84,19 +129,16 @@ def run_batches(build, directory):
     ], check=True)
     tests = selected_tests(json.loads(listing.read_text(encoding="utf-8")))
     for index, batch in enumerate(host_batches(tests)):
-        selection = directory / f"selection-{index}"
-        selection.write_text("\n".join(batch) + "\n", encoding="utf-8")
         result = directory / f"tests-{index}.xcresult"
         filters = [f"-only-testing:{name}" for name in batch]
         subprocess.run(
             [*build, *filters, "-resultBundlePath", result, "test-without-building"], check=True
         )
-        subprocess.run(
-            [sys.executable, "-B", "scripts/check_test_results.py", selection, result], check=True
-        )
+        verify_results(batch, read_report(result))
     return len(tests)
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="hosted-", dir=".build") as scratch:
-        run(Path(scratch))
+        count = run(Path(scratch))
+    print(f"Verified {count} hidden test methods.")
