@@ -52,14 +52,16 @@ class RunnerSelectionTests(unittest.TestCase):
              "&& 'getmac-tahoe' || 'macos-26' }}"],
         )
 
-    def test_getmac_is_limited_to_same_repo_pr_startup_and_existing_group_retries(self):
+    def test_getmac_is_limited_to_same_repo_pr_startup_and_selected_first_retries(self):
         workflow = WORKFLOW.read_text()
-        self.assertEqual(workflow.lower().count("getmac"), 2)
+        self.assertEqual(workflow.lower().count("getmac"), 4)
         same_repo_pr = ("github.event_name == 'pull_request' && "
                         "github.event.pull_request.head.repo.full_name == github.repository")
         build = workflow.split("\n  accessibility_build:\n")[1].split("\n  accessibility:\n")[0]
         self.assertIn("attempt: ${{ github.run_attempt }}", build)
         for job, condition in (
+            ("moon_prism", "github.run_attempt == '2' && matrix.os == 'macos-26' && 'getmac-tahoe' || matrix.os"),
+            ("accessibility_build", "github.run_attempt == '2' && 'getmac-tahoe' || 'macos-26'"),
             ("sequoia", "github.run_attempt == '1' && 'getmac-sequoia' || 'macos-15'"),
             ("accessibility", "github.run_attempt == '2' && needs.accessibility_build.outputs.attempt == '1' "
              "&& 'getmac-tahoe' || 'macos-26'"),

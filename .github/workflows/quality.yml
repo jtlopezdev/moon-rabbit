@@ -33,12 +33,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.run_attempt == '2' && matrix.os == 'macos-26' && 'getmac-tahoe' || matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify pinned Xcode
+        if: matrix.os == 'macos-26'
+        run: bash scripts/verify-quality-xcode
       - name: Build and test the isolated package in Debug and Release
         run: |
           # Swift Build also uses DEVELOPER_DIR to discover toolchains on Linux.
@@ -251,7 +256,9 @@ jobs:
   accessibility_build:
     name: Build and partition accessibility tests
     if: github.event_name != 'workflow_dispatch' || !inputs.package_preview
-    runs-on: macos-26
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.run_attempt == '2' && 'getmac-tahoe' || 'macos-26' }}
     timeout-minutes: 15
     outputs:
       plan: ${{ steps.build.outputs.plan }}
