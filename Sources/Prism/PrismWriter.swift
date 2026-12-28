@@ -1,10 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Dispatch
 import Synchronization
-
-import class SwiftTerm.LocalProcess
 
 /// One admission point for keyboard input, clipboard responses and protocol replies.
 /// A synchronous transport completion may enqueue again. Neither the session nor
@@ -49,16 +46,6 @@ final class PrismWriter: Sendable {
     private let state = Mutex(State())
 
     var isIdle: Bool { state.withLock { !$0.closed && $0.isIdle } }
-
-    convenience init(process: LocalProcess, failed: @escaping @MainActor @Sendable () -> Void) {
-        let send = process.makeSessionWriter()
-        self.init(
-            failed: { DispatchQueue.main.async(execute: failed) },
-            submit: { bytes, complete in
-                let count = bytes.count
-                send(bytes) { result in complete((try? result.get()) == count) }
-            })
-    }
 
     init(
         limit: Int = PrismWriter.byteLimit, failed: @escaping @Sendable () -> Void,

@@ -3,8 +3,6 @@
 
 import AppKit
 
-import class SwiftTerm.LocalProcess
-
 /// Consent belongs to this pane and this recipient. A pending sheet never
 /// holds up parsing or automatic replies to independent terminal queries.
 @MainActor

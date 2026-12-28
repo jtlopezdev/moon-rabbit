@@ -141,7 +141,7 @@ A useful answer would be “The miss is visible at MR7A31BFC0:1. I can't tell wh
 
 | Owner | Decision |
 | --- | --- |
-| Moon Prism and AppKit | Moon Prism owns the terminal. AppKit keeps the original live view mounted and routes input to one responder. SwiftTerm stays at the process and PTY boundary. Keep decisions pure in `Sources/Policy/`. |
+| Moon Prism and AppKit | Moon Prism owns the terminal. AppKit keeps the original live view mounted and routes input to one responder. Moon Rabbit owns the PTY for panes and the private server. Keep decisions pure in `Sources/Policy/`. |
 | Reading | Freeze one continuous passage in memory at Ask or Share. Decline separate ranges before numbering. Reject incomplete UTF-16 pairs before converting to a passage. Normal Copy still joins them with a newline. The saved excerpt survives source redraw or closure. A weak source location is valid only for the original pane and revision. Never search newer output for a lookalike. |
 | Kept reading | Remember a weak route to its originating tab and whether the sample was continuous. Block a numbered draft if Keep had to join separate selections. Leave Copy available. Require the original tab to be present and able to host the draft. Closing either reading leaves the other intact. Never substitute live text for a closed reader. |
 | Citation | Use `MR` plus eight uppercase hex digits unique for this launch of the app. Count LF-delimited lines from 1, including the final empty line. Ranges are inclusive. A bare ID means the whole excerpt. Reject unknown and invalid ranges. **Copy Reference** changes with the selected range. Copy for Agent includes the entire draft. |

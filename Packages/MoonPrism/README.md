@@ -24,7 +24,7 @@ Start with [the interaction test](Tests/MoonPrismTests/InteractionTests.swift) t
 [LiveSession](Sources/MoonPrism/LiveSession.swift) is a value that can drive an interactive pane. The host owns the process, serializes observations, checks whether a recipient is still eligible and performs I/O. A copy can simulate another future, including an incomplete UTF-8 scalar or pending control sequence. Copying it never copies a child or grants permission to deliver an effect.
 
 1. Create a `LiveSize` with 2–1,000 columns and 1–500 rows. Create one session per child and call `start()` once. The main page keeps 2,000 previous physical rows by default. A supplied limit is clamped to 0–20,000. Moon Rabbit requests 20,000.
-2. Feed ordered byte slices to `receive`. Handle returned effects in order, including repeated replies. A complete cursor query produces a reply in that call. A query needs neither another read nor a draw. For keyboard input, commit `input` on the session only when the host admits the request. A proposal alone says nothing about delivery.
+2. Feed ordered byte slices to `receive`. Handle returned effects in order, including repeated replies. A complete cursor query produces a reply in that call. A query needs neither another read nor a draw. For keyboard input, use `encode` at the point of admission. Commit the proposed bytes with `input` only when admitted. A proposal alone says nothing about delivery.
 3. Apply each observed rectangle with `resize`. Normal text reflows on width changes. A height change uses unused space and bounded history. The alternate page has no scrollback and preserves clipped columns across width changes until edited. Both pages resize, including the inactive one.
 4. Use `viewport()` for styled cells, `captureViewport(byteLimit:)` for a retained reading and `export()` for the active document including its history. Raw cells include rendition and original spelling. Mask concealed glyphs at display boundaries. The reading and export already mask them. A clipped alternate row can export more than the viewport shows.
 5. Call `end` on failed launch or final child status after draining output. A truncated scalar becomes U+FFFD. The document remains readable and resizable. `close()` retires the session, freezing the viewport and history. Relaunch requires a fresh value.
@@ -64,7 +64,20 @@ let late = prefix.state.replay([finish, resize])
 #expect(early.state.viewport() == late.state.viewport())
 ```
 
-Run `swift test --filter LiveReplayTests` here. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. Only admission returns a scrolled viewport to live output. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
+A key can have different wire bytes at two points in the same stream. The host resolves shortcuts, word motion and composed text. [Moon Prism](Sources/MoonPrism/LiveKey.swift) encodes cursor keys, navigation keys and F1–F12. A bare cursor key uses the last complete application-cursor setting. Modified keys include their xterm modifier parameter in either mode. Existing byte requests still use `.input([120], admitted: true)` and pattern matches still receive `[UInt8]`. Exhaustive switches over `LiveObservation` must also handle `.key`.
+
+```swift
+// Given a running session in normal cursor mode.
+let up = LiveObservation.key(.up, admitted: true)
+let run = session.replay([
+    .output(Array("\u{1b}[?1".utf8)), up, .output([104]), up, up,
+])
+#expect(run.effects == [
+    [], [.input([27, 91, 65])], [], [.input([27, 79, 65])], [.input([27, 79, 65])],
+])
+```
+
+Run `swift test --filter LiveKeyTests` for the [key examples](Tests/MoonPrismTests/LiveKeyTests.swift) and `swift test --filter LiveReplayTests` for byte scripts. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. Only admission returns a scrolled viewport to live output. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
 
 Swift string equality treats canonically equivalent spellings as equal. Compare UTF-8 bytes when the exact spelling matters. A prediction can check proposed replies. A separate controlled child must establish receipt.
 
@@ -263,7 +276,7 @@ This is an experimental subset. Keep arbitrary PTY traffic on an established ter
 
 ## Origin and license
 
-Moon Prism continues the original Swift experiment from `terminal-engine` at commit `4e1ff385e8f9392f48ab71cf187cccfc962c2185` (multiline execution), following `a217aba7f3cd61e0b5c5839b5a7e14d60f458144` (first implementation). The import renamed `TerminalEngine` and its tests and split operations to meet the host repository's lint rules. Use those original revisions for historical studies that import `TerminalEngine`. Develop new capabilities here in `Packages/MoonPrism`. SwiftTerm remains Moon Rabbit's default.
+Moon Prism continues the original Swift experiment from `terminal-engine` at commit `4e1ff385e8f9392f48ab71cf187cccfc962c2185` (multiline execution), following `a217aba7f3cd61e0b5c5839b5a7e14d60f458144` (first implementation). The import renamed `TerminalEngine` and its tests and split operations to meet the host repository's lint rules. Use those original revisions for historical studies that import `TerminalEngine`. Develop new capabilities here in `Packages/MoonPrism`. Moon Rabbit uses `LiveSession` in every pane.
 
 Copyright (c) 2026 James Lopez. The original experiment had no license file. This distribution places the package, tests and documentation under the [Mozilla Public License 2.0](LICENSE) (`MPL-2.0`), except for the marked Swift example above. The standard MPL secondary license provisions apply.
 

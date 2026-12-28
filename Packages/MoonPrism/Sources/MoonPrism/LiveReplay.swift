@@ -6,9 +6,17 @@
 public enum LiveObservation: Equatable, Sendable {
     case output([UInt8])
     case input([UInt8], admitted: Bool)
+    case key(LiveKey, modifiers: LiveKey.Modifiers = [], admitted: Bool)
     case resize(LiveSize)
     case scroll(by: Int)
     case clearHistory
+
+    public static func input(_ request: LiveInput, admitted: Bool) -> Self {
+        switch request {
+        case .bytes(let bytes): .input(bytes, admitted: admitted)
+        case .key(let key, let modifiers): .key(key, modifiers: modifiers, admitted: admitted)
+        }
+    }
 }
 
 public struct LiveReplay: Sendable {
@@ -31,8 +39,8 @@ extension LiveSession {
         switch observation {
         case .output(let bytes):
             return receive(bytes[...])
-        case .input(let bytes, let admitted):
-            return proposeInput(bytes, admitted: admitted)
+        case .input, .key:
+            return proposeInput(observation)
         case .resize(let size):
             _ = resize(size)
         case .scroll(let lines):
@@ -43,10 +51,15 @@ extension LiveSession {
         return []
     }
 
-    private mutating func proposeInput(_ bytes: [UInt8], admitted: Bool) -> [LiveEffect] {
-        var candidate = self
-        guard let proposal = candidate.input(bytes) else { return [] }
-        if admitted { self = candidate }
-        return [proposal]
+    private mutating func proposeInput(_ observation: LiveObservation) -> [LiveEffect] {
+        let proposal: LiveEffect?
+        switch observation {
+        case .input(let bytes, let admitted):
+            proposal = input(bytes, admitted: admitted)
+        case .key(let key, let modifiers, let admitted):
+            proposal = input(encode(.key(key, modifiers: modifiers)), admitted: admitted)
+        default: return []
+        }
+        return proposal.map { [$0] } ?? []
     }
 }

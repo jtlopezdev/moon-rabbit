@@ -5,7 +5,6 @@ import AppKit
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: ["Ask About Selection…", "Share Selection…"])

@@ -67,7 +67,7 @@
 		100000000000000000000031 /* Application link phase */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = (100000000000000000000007, 10000000000000000000000A, 10000000000000000000000C);
+			files = (10000000000000000000000A, 10000000000000000000000C);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		100000000000000000000032 /* Test source phase */ = {
@@ -83,7 +83,7 @@
 		100000000000000000000038 /* Test link phase */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = (10000000000000000000000B);
+			files = (10000000000000000000000B, 100000000000000000000007);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		100000000000000000000036 /* UI test source phase */ = {
@@ -144,7 +144,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (100000000000000000000021);
 			name = MoonRabbit;
-			packageProductDependencies = (100000000000000000000061, 100000000000000000000066, 100000000000000000000073);
+			packageProductDependencies = (100000000000000000000066, 100000000000000000000073);
 			productName = "Moon Rabbit";
 			productReference = 100000000000000000000018;
 			productType = "com.apple.product-type.application";
@@ -157,7 +157,7 @@
 			dependencies = (100000000000000000000033);
 			fileSystemSynchronizedGroups = (100000000000000000000023);
 			name = MoonRabbitTests;
-			packageProductDependencies = (100000000000000000000068);
+			packageProductDependencies = (100000000000000000000068, 100000000000000000000061);
 			productName = MoonRabbitTests;
 			productReference = 100000000000000000000019;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -216,6 +216,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.debug;
 				PRODUCT_MODULE_NAME = MoonRabbit;
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/PTY/TerminalSpawn.h;
 				PRODUCT_NAME = "Moon Rabbit";
 			};
 			name = Debug;
@@ -237,6 +238,7 @@
 				MOON_RABBIT_RELEASE_BUNDLE_ID = io.github.jtlopezdev.moonrabbit;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MOON_RABBIT_RELEASE_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = MoonRabbit;
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/PTY/TerminalSpawn.h;
 				PRODUCT_NAME = "Moon Rabbit";
 			};
 			name = Release;
@@ -307,6 +309,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.moonrabbit.accessibility;
 				PRODUCT_MODULE_NAME = MoonRabbit;
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/PTY/TerminalSpawn.h;
 				PRODUCT_NAME = "Moon Rabbit Accessibility";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = MOON_RABBIT_ACCESSIBILITY_TESTS;
 			};

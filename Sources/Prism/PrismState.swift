@@ -33,25 +33,41 @@ extension PrismState {
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
         if let bracketed, bracketed != machine.bracketedPaste { return false }
         guard !idleOnly || machine.scrolledBack == 0 else { return false }
-        let bytes = input.encoded(application: machine.applicationCursor)
+        let bytes = machine.encode(input)
         guard machine.phase == .running, let writer else { return false }
         guard writer.admit(bytes, idleOnly: idleOnly) else { return false }
+        inBellBurst = false
         _ = machine.input(bytes)
         return true
     }
 
     mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
         revision &+= 1
-        var rang = false
-        return machine.receive(bytes).compactMap { effect in
-            if case .reply(let bytes) = effect {
-                return writer?.admit(bytes) == true ? nil : .event(.refused)
+        var pending = bytes
+        var records = [PrismRecord]()
+        while let first = pending.first {
+            // A run may cross PTY reads. Pass every byte to the decoder because
+            // a BEL can also end a string without requesting a sound.
+            if first != 7 { inBellBurst = false }
+            let rest = pending.drop(while: { $0 != 7 }).drop(while: { $0 == 7 })
+            let effects = machine.receive(pending[..<rest.startIndex])
+            for effect in effects {
+                if let record = record(effect, origin: origin) { records.append(record) }
             }
-            if case .bell = effect {
-                guard !rang else { return nil }
-                rang = true
-            }
-            return PrismRecord(effect, origin: origin)
+            pending = rest
         }
+        return records
+    }
+
+    private mutating func record(_ effect: PrismEffect, origin: PrismOutput.Origin) -> PrismRecord?
+    {
+        if case .reply(let bytes) = effect {
+            return writer?.admit(bytes) == true ? nil : .event(.refused)
+        }
+        if case .bell = effect {
+            guard !inBellBurst else { return nil }
+            inBellBurst = true
+        }
+        return PrismRecord(effect, origin: origin)
     }
 }

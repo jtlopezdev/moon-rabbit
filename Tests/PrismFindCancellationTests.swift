@@ -6,7 +6,6 @@ import Carbon.HIToolbox
 import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: FindChange.allCases)
