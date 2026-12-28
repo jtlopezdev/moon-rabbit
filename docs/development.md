@@ -139,6 +139,29 @@ Read the clock and home directory at the app boundary and pass the values into p
 
 SwiftLint counts body lengths according to its rule definitions. Coverage uses Xcode’s integer line counts before rounding. The check fails if a source file is missing from the report or the report has no executable lines.
 
+### GetMac trials and recovery
+
+**Compare a commit.** In repository Actions settings, store Moon Rabbit’s [usage-only token](https://getmac.io/docs/usage-api/getting-started) as the secret `GETMAC_USAGE_TOKEN` and its project ID as the variable `GETMAC_PROJECT_ID`. Leave `GETMAC_RECOVERY` unset. In **Actions → Quality → Run workflow**, choose `main`, leave preview off and select a trial. Dispatch a fresh run for each comparison. Reruns never repeat the trial.
+
+| Trial | Additional work on GetMac | Maximum job minutes reserved in the estimate |
+| --- | --- | ---: |
+| `accessibility` | Same plan, local builds and all UI groups on Tahoe | 60 |
+| `release` | Unsigned Release checks on Tahoe and startup of the GitHub-built app on Sequoia | 40 |
+| `all` | Both comparisons | 100 |
+
+The first 150 project minutes of a billing period are available for trials. Admission requires a matching 2,000-minute project with both machines idle and room for the entire estimate. The trial jobs share the baseline steps and never satisfy the required gate. Compare the job links, waiting times, execution times and before/after usage in the trial summary. Compare the **Run source and Release checks** step directly because only GitHub packages the app. Cross-check usage in GetMac. The API caches results for about 30 seconds, and concurrent or queued work can change the total. These checks are estimates, not a billing cap.
+
+**Retry an unassigned job.** After successful native comparisons across representative commits, a maintainer can set the repository variable `GETMAC_RECOVERY` to `enabled`. Use a trusted checkout of `main`, a local `GETMAC_USAGE_TOKEN` for the same project, and a GitHub CLI account that can set repository variables and rerun jobs. Find the job ID in the latest failed Quality run.
+
+```sh
+gh run view RUN_ID --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion]'
+python3 -B scripts/getmac.py retry JOB_ID
+```
+
+The helper checks GitHub’s failure annotation and job history, then requests one group or one startup job on the next attempt of the same PR run. It refuses forks, previously started tests, a previous GetMac attempt, unknown usage or a projected total above 1,500 minutes. Run one recovery at a time. The `GETMAC_RETRY` variable holds a single run, attempt and job key. Check the requested runner label in Actions. Ordinary reruns default to GitHub. If a request is interrupted, clear the key before rerunning. Remove `GETMAC_RECOVERY` to stop new recoveries. For a stuck GetMac job, cancel it and rerun on GitHub. Changing variables cannot move a queued job.
+
+**Review after a full billing period.** Record the trial and retry URLs, exact revisions, outcomes, time to green including reruns, and actual project minutes. Separate acquisition failures from test failures and compare busy and quiet weeks. Keep Release on GitHub unless a later review shows repeatable end-to-end savings within the budget.
+
 ### Moon Prism
 
 Develop the headless library and its tests in [Packages/MoonPrism](../Packages/MoonPrism/README.md). Its [engineering guidance](../Packages/MoonPrism/AGENTS.md) also applies when working from the repository root. The root Swift package still exercises policy or the pinned parser. The app uses its existing `TerminalSession` and factory.
@@ -297,7 +320,7 @@ Quality builds the accessibility app and UI test runner on each Mac. Xcode enume
 
 [The scheduler](../scripts/partition_accessibility.py) assigns the longest estimated tests first to the least loaded group. It targets three minutes of tests per Mac and uses up to four Macs. New cases start at 12 seconds. Update estimates from the timing summaries as workloads change. To reproduce a group locally, run `bash scripts/check --accessibility-build`, then `bash scripts/check --accessibility-group DIR 1` with the printed directory and group number. Keep the same commit, Xcode build and architecture.
 
-UI workers default to `macos-26`. Set the repository variable `ACCESSIBILITY_RUNNER` to `getmac-tahoe` to opt into GetMac for each group’s local build and test run. Fork PRs and the planning job stay on GitHub. Clear the variable to switch back. Every CI worker requires Apple silicon and Xcode 26.6 (17F113).
+UI workers use `macos-26` and require Apple silicon and Xcode 26.6 (17F113). The [GetMac trial and recovery procedure](#getmac-trials-and-recovery) keeps the planning job and fork PRs on GitHub.
 
 The Find test checks the search field's accessible name and value while typing. It audits names and the hierarchy with feedback still visible after the native field editor resigns. On macOS 26, the suite recognizes two AppKit findings by role and context. The hierarchy audit can flag an unnamed group inside the green full-screen button. The audit visits every window, including the terminal behind a reader, so the check uses the actual system button frames from all windows. The description audit can flag the empty system Touch Bar. The audits still report findings on app controls.
 
