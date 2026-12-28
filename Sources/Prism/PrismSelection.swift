@@ -54,17 +54,29 @@ extension PrismTerminalView {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
     ) {
-        // TextKit can replace the selection during presentation. Only an
-        // independent change retires Find and any held reference to that span.
-        if !restoringSelection && displayedRevision != nil {
-            liveFind?.cancel()
+        install(ranges, affinity: affinity, tracking: stillSelecting, independent: true)
+    }
+
+    // Identify only this call. A setter nested inside a notification from
+    // AppKit is independent, even if it installs precisely the same range.
+    func setPresentedSelection(_ range: NSRange) {
+        install([NSValue(range: range)], affinity: .downstream, tracking: false, independent: false)
+    }
+
+    private func install(
+        _ ranges: [NSValue], affinity: NSSelectionAffinity, tracking: Bool, independent: Bool
+    ) {
+        // TextKit can move the selection when replacing characters. A style
+        // update can have its own writer before the revision is published.
+        if !restoringSelection {
+            if independent { liveFind?.cancel() }
             if let watch = selectedReferenceWatch,
                 ranges.count != 1 || ranges.first?.rangeValue != watch.range
             {
                 selectedReferenceWatch = nil
             }
         }
-        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: tracking)
     }
 
     // A second drag can put a range back in TextKit before mouse-up. Keep
