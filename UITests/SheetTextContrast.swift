@@ -119,3 +119,17 @@ struct SheetTextContrast {
         return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
 }
+
+extension SheetTextContrast {
+    // Stock NSAlert text triggered contrast findings on Tahoe 26.5.1 in
+    // Xcode Cloud and in a standalone 27.3 app. Keep the reproductions separate.
+    static func labels(
+        on version: OperatingSystemVersion, tahoe: Set<String>, macOS27: Set<String>
+    ) -> Set<String> {
+        switch (version.majorVersion, version.minorVersion, version.patchVersion) {
+        case (26, 5, 1): tahoe
+        case (27, 3, _): macOS27
+        default: []
+        }
+    }
+}

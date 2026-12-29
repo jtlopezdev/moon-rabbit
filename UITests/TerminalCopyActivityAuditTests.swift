@@ -138,6 +138,8 @@ extension TerminalAccessibilityAuditTests {
             """
         let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", body))
         XCTAssertEqual(matches.count, 1, "Expected activity text: \(body)")
-        try auditSheet(sheet, in: app, verifying: paused ? [body] : ["Counting is on", body])
+        try auditSheet(
+            sheet, in: app, verifying: paused ? [body] : ["Counting is on", body],
+            tahoe: paused ? ["Counting is paused"] : [])
     }
 }
