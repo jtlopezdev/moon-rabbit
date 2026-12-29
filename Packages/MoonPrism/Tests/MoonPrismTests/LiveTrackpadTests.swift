@@ -52,6 +52,21 @@ struct LiveTrackpadTests {
     }
 
     @Test
+    func interruptedMomentumCanSpendOnlyItsOwnDistance() throws {
+        let start = try running()
+        let unphased = start.replay([move(9, .unphased)])
+        let coast = start.replay([move(7, .momentumBegan), move(2, .momentumChanged)])
+        #expect(unphased.effects == [[]] && coast.effects == [[], []])
+        let restart = [move(1, .momentumBegan), move(9, .momentumEnded)]
+        #expect(unphased.state.replay(restart).effects == [[], [press]])
+        #expect(coast.state.replay(restart).effects == [[], [press]])
+        #expect(coast.state.replay([move(1), move(9)]).effects == [[], [press]])
+        let wheel = [move(1, .unphased), move(9, .unphased)]
+        #expect(coast.state.replay(wheel).effects == [[], [press]])
+        #expect(coast.state.replay([move(1, .momentumEnded)]).effects == [[press]])
+    }
+
+    @Test
     func directionReversalsCancelOnlyUnspentDistance() throws {
         let start = try running()
         let run = start.replay([move(7, .began), move(-16), move(-1), move(-14), move(13), move(1)])

@@ -241,6 +241,7 @@ HIDDEN_WINDOW_TESTS = (
     "prismSplitRechecksTheRecipientBeforeDeliveringInput()",
     "prismTTYDeliveryThroughTheFirstResponder()",
     "prismTrackpadDiscardsFractionsBetweenGestures()",
+    "prismTrackpadRefusalLeavesPendingFindIntact()",
     "prismTrackpadRefusalSpendsOnlyWholeLines()",
     "prismTrackpadReplaysMomentumBeforeTheNextFrame()",
     "prismTrackpadReportsOnTheLastPointOfEachRow()",

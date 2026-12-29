@@ -112,6 +112,7 @@ extension TerminalWindowTests {
             CGEvent(
                 scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0,
                 wheel3: 0))
+        wheel.flags = []
         view.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
         view.keyDown(with: try prismKey("\u{f72c}", code: kVK_PageUp, flags: .shift))
         view.keyDown(with: try prismKey("\u{f72d}", code: kVK_PageDown, flags: .shift))

@@ -162,11 +162,14 @@ extension PrismSession {
 
     func wheel(_ sample: PrismWheelSample) {
         guard let result = live.withLock({ $0.wheel(sample) }) else { return }
-        terminal.liveFind?.cancel()
         switch result {
-        case .local: render(viewportMoved: true)
-        case .admitted: drainInput(key: nil)
-        case .refused: NSSound.beep()
+        case .local:
+            terminal.liveFind?.cancel()
+            render(viewportMoved: true)
+        case .admitted:
+            terminal.liveFind?.cancel()
+            drainInput(key: nil)
+        case .refused: sound()
         }
     }
 

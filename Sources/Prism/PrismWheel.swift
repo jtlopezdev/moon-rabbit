@@ -31,10 +31,12 @@ extension PrismTerminalView {
 extension NSEvent {
     fileprivate var wheelPhase: PrismWheelSample.Phase {
         if momentumPhase.contains(.cancelled) || phase.contains(.cancelled) { return .cancelled }
+        // A new touch can coincide with the old momentum ending. Its delta
+        // starts the new gesture and must never complete the previous row.
+        let direct = directPhase
+        guard direct != .began, !momentumPhase.isEmpty else { return direct }
         if momentumPhase.contains(.ended) { return .momentumEnded }
-        if momentumPhase.contains(.began) { return .momentumBegan }
-        if !momentumPhase.isEmpty { return .momentumChanged }
-        return directPhase
+        return momentumPhase.contains(.began) ? .momentumBegan : .momentumChanged
     }
 
     private var directPhase: PrismWheelSample.Phase {
