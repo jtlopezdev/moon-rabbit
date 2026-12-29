@@ -8,8 +8,7 @@ import math
 from pathlib import Path
 import sys
 
-from accessibility_evidence import inventory
-from partition_tests import discovered_tests
+from accessibility_evidence import accessibility_tests, inventory
 
 
 # Rounded median seconds on macos-26 across the six full 24-test runs through PR #180.
@@ -55,12 +54,7 @@ def estimate(identifier):
 
 
 def plan(enumeration):
-    tests = discovered_tests(enumeration)
-    if enumeration["values"][0]["disabledTests"]:
-        raise ValueError("Accessibility tests must all be enabled.")
-    if any(not test.startswith("MoonRabbitUITests/") or test.count("/") != 2 for test in tests):
-        raise ValueError("Expected fully qualified MoonRabbitUITests identifiers.")
-
+    tests = accessibility_tests(enumeration)
     count = min(MAX_RUNNERS, len(tests), math.ceil(sum(map(estimate, tests)) / TARGET_SECONDS))
     groups = [[] for _ in range(count)]
     totals = [0] * count
