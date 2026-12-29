@@ -64,6 +64,7 @@ extension TerminalAccessibilityAuditTests {
             .action, .contrast, .elementDetection, .hitRegion,
         ]
         try app.performAccessibilityAudit(for: checks) { issue in
+            self.describeSheetFinding(issue, sheet: sheetFrame, title: titleFrame)
             guard issue.auditType == .contrast, let element = issue.element,
                 element.exists, element.elementType == .staticText
             else { return false }
