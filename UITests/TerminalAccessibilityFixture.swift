@@ -51,7 +51,8 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func auditSheet(
-        _ sheet: XCUIElement, in app: XCUIApplication, verifying labels: Set<String> = [],
+        _ sheet: XCUIElement, in app: XCUIApplication,
+        verifying labels: SheetLabels = SheetLabels(),
         wrappingFolder folder: String? = nil
     ) throws {
         let sheetFrame = sheet.frame
@@ -202,14 +203,13 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     private func verifiedSheetText(
-        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: Set<String>,
+        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: SheetLabels,
         folder: String?
     ) -> Bool {
-        // Stock NSAlert text produced contrast findings in a standalone 27.3 app.
         // Require the same unique label in this sheet before sampling its pixels.
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        guard !labels.isEmpty, version.majorVersion == 27, version.minorVersion == 3,
-            let text = element.value as? String, labels.contains(text),
+        guard let text = element.value as? String,
+            let layout = labels.layout(
+                for: text, on: ProcessInfo.processInfo.operatingSystemVersion),
             !element.frame.isEmpty, sheet.frame.contains(element.frame)
         else { return false }
         let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", text))
@@ -221,7 +221,7 @@ extension TerminalAccessibilityAuditTests {
         let rendered = wrappedFolder(in: text, folder: folder, width: element.frame.width)
         guard app.state == .runningForeground,
             let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
-            let contrast = SheetTextContrast(image, text: rendered)
+            let contrast = SheetTextContrast(image, text: rendered, layout: layout)
         else { return false }
         let evidence = XCTAttachment(screenshot: screenshot)
         evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)

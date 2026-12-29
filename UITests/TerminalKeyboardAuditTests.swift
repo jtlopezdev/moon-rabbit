@@ -184,10 +184,11 @@ extension TerminalAccessibilityAuditTests {
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         XCTAssertTrue(sheet.staticTexts["Close this terminal?"].exists)
-        XCTAssertTrue(sheet.staticTexts["A command may still be running in this session."].exists)
+        let detail = "A command may still be running in this session."
+        XCTAssertTrue(sheet.staticTexts[detail].exists)
         XCTAssertTrue(sheet.buttons["Close"].isEnabled)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
-        try auditSheet(sheet, in: app)
+        try auditSheet(sheet, in: app, verifying: SheetLabels(tahoe: [detail]))
         return sheet
     }
 

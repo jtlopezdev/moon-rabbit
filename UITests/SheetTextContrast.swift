@@ -8,7 +8,7 @@ struct SheetTextContrast {
     let minimumRatio: Double
     var passes: Bool { minimumRatio >= 4.5 }
 
-    init?(_ image: CGImage, text: String) {
+    init?(_ image: CGImage, text: String, layout: SheetTextLayout = .standard) {
         let width = image.width
         guard let samples = Self.luminances(in: image),
             let ratios = Self.inkRatios(samples, width: width)
@@ -19,12 +19,27 @@ struct SheetTextContrast {
         let lines = rows.split { row in row.allSatisfy { $0 == 1 } }
         let measurements = lines.compactMap { Self.measureLine($0, width: width) }
         guard measurements.count == lines.count,
-            Self.matchesLayout(lines, height: image.height, text: text),
             measurements.map(\.words).reduce(0, +)
                 == text.split(whereSeparator: \.isWhitespace).count,
             let minimum = measurements.map(\.ratio).min()
         else { return nil }
+        if layout == .tahoeCopyReport {
+            guard width == 436, image.height == 346,
+                Self.matchesCopyReport(lines, words: measurements.map(\.words))
+            else { return nil }
+        } else {
+            guard Self.matchesLayout(lines, height: image.height, text: text) else { return nil }
+        }
         minimumRatio = minimum
+    }
+
+    // The 2x Tahoe report has a 38-pixel line pitch. Its single blank line
+    // leaves 51 pixels between ink bands, indistinguishable from missing text
+    // by gap size alone. Require every line and word at the observed positions.
+    private static func matchesCopyReport(_ lines: [ArraySlice<[Double]>], words: [Int]) -> Bool {
+        lines.map(\.startIndex) == [11, 49, 87, 125, 201, 239, 277, 315]
+            && lines.map(\.count) == [25, 25, 25, 25, 25, 21, 25, 21]
+            && words == [6, 5, 4, 5, 3, 3, 3, 3]
     }
 
     private static func matchesLayout(
@@ -117,5 +132,29 @@ struct SheetTextContrast {
     private static func linear(_ byte: UInt8) -> Double {
         let value = Double(byte) / 255
         return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+}
+
+enum SheetTextLayout {
+    case standard, tahoeCopyReport
+}
+
+struct SheetLabels {
+    var macOS27: Set<String> = []
+    var tahoe: Set<String> = []
+    var tahoeCopyReport: String?
+
+    // Stock NSAlert text triggered contrast findings on Tahoe 26.5.1 in
+    // Xcode Cloud and in a standalone 27.3 app. Keep the reproductions separate.
+    func layout(for text: String, on version: OperatingSystemVersion) -> SheetTextLayout? {
+        switch (version.majorVersion, version.minorVersion, version.patchVersion) {
+        case (26, 5, 1):
+            if text == tahoeCopyReport { return .tahoeCopyReport }
+            return tahoe.contains(text) ? .standard : nil
+        case (27, 3, _):
+            return macOS27.contains(text) ? .standard : nil
+        default:
+            return nil
+        }
     }
 }

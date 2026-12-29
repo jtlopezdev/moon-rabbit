@@ -3,9 +3,12 @@
 
 import XCTest
 
-private let fileAlertLabels: Set<String> = [
-    "Open this local file?", "Resolved using the shell’s current folder.",
-]
+private let fileAlertLabels: SheetLabels = {
+    let labels: Set<String> = [
+        "Open this local file?", "Resolved using the shell’s current folder.",
+    ]
+    return SheetLabels(macOS27: labels, tahoe: labels)
+}()
 
 extension TerminalAccessibilityAuditTests {
     @MainActor
