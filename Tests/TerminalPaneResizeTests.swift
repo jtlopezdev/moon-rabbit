@@ -13,17 +13,14 @@ extension TerminalWindowTests {
     func windowMenuResizesEitherPaneWithoutDragging(
         _ direction: SplitDirection, style: NSScroller.Style
     ) async throws {
-        let app = AppFixture(splitFixture)
+        let app = try HostedCommandWindow(splitFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.terminalWindow)
-        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
-        let grow = try #require(menu.item(withTitle: "Grow Pane"))
-        let shrink = try #require(menu.item(withTitle: "Shrink Pane"))
-        menu.update()
-        #expect(!grow.isEnabled && !shrink.isEnabled)
+        let controller = app.controller
+        let window = app.window
+        #expect(try !app.command("Grow Pane", in: "Window").enabled)
+        #expect(try !app.command("Shrink Pane", in: "Window").enabled)
         let first = controller.terminal
-        try app.splitPane(direction, in: controller)
+        try app.split(direction)
         let second = controller.terminal
         try #require(window.splitDirection == direction && second !== first)
         for pane in [first, second] {
@@ -33,14 +30,14 @@ extension TerminalWindowTests {
             pane.scrollerStyle = style
             try await expectSplitGrid(pane, marker: "initial")
         }
-        try await resize(grow, shrink, focused: second, sibling: first, along: direction)
-        try app.pressFocusPaneShortcut(in: window)
-        try await resize(grow, shrink, focused: first, sibling: second, along: direction)
+        try await resize(app, focused: second, sibling: first, along: direction)
+        try app.focusOtherPane()
+        try await resize(app, focused: first, sibling: second, along: direction)
         #expect(first.scrollerStyle == style && second.scrollerStyle == style)
     }
 
     private func resize(
-        _ grow: NSMenuItem, _ shrink: NSMenuItem, focused: LocalProcessTerminalView,
+        _ app: HostedCommandWindow, focused: LocalProcessTerminalView,
         sibling: LocalProcessTerminalView, along direction: SplitDirection
     ) async throws {
         let window = try #require(focused.window)
@@ -48,8 +45,9 @@ extension TerminalWindowTests {
         let other = direction.extent(in: sibling.frame.size)
         let grid = focused.terminalDimensions
         let otherGrid = sibling.terminalDimensions
-        try performResize(grow)
-        #expect(direction.extent(in: focused.frame.size) > initial)
+        try app.command("Grow Pane", in: "Window").activate {
+            direction.extent(in: focused.frame.size) > initial
+        }
         #expect(direction.extent(in: sibling.frame.size) < other)
         expectLargerGrid(focused.terminalDimensions, than: grid, along: direction)
         expectLargerGrid(otherGrid, than: sibling.terminalDimensions, along: direction)
@@ -57,8 +55,9 @@ extension TerminalWindowTests {
         #expect(window.accessibilityFocusedUIElement as? NSView === focused)
         try await expectSplitGrid(focused, marker: "larger")
         try await expectSplitGrid(sibling, marker: "smaller")
-        try performResize(shrink)
-        #expect(abs(direction.extent(in: focused.frame.size) - initial) <= 1)
+        try app.command("Shrink Pane", in: "Window").activate {
+            abs(direction.extent(in: focused.frame.size) - initial) <= 1
+        }
         #expect(abs(direction.extent(in: sibling.frame.size) - other) <= 1)
         #expect(window.firstResponder === focused)
         #expect(focused.terminalDimensions == grid)
@@ -78,20 +77,13 @@ extension TerminalWindowTests {
         }
     }
 
-    private func performResize(_ item: NSMenuItem) throws {
-        let menu = try #require(item.menu)
-        menu.update()
-        try #require(item.isEnabled)
-        menu.performActionForItem(at: menu.index(of: item))
-    }
-
     @Test(arguments: [104, 121])
     func resizeStopsAtEachShortSplitLimit(available: CGFloat) throws {
-        let app = AppFixture(splitFixture)
+        let app = try HostedCommandWindow(splitFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.terminalWindow)
-        try app.splitPane(.below, in: controller)
+        let controller = app.controller
+        let window = app.window
+        try app.split(.below)
         let split = try #require(controller.terminal.superview?.superview as? NSSplitView)
         let chrome = try #require(window.contentView).bounds.height - split.bounds.height
         // Exercise these exact divider bounds independently of the system title bar height.
@@ -100,12 +92,9 @@ extension TerminalWindowTests {
             NSSize(width: 320, height: chrome + split.dividerThickness + available))
         window.layoutTerminalPanes(dividerFraction: nil, minimumViewportSizes: [])
         try #require(split.bounds.height - split.dividerThickness == available)
-        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
         for title in ["Grow Pane", "Shrink Pane"] {
-            let item = try #require(menu.item(withTitle: title))
-            menu.update()
-            if available > 104 { try resizeToLimit(item) }
-            #expect(!item.isEnabled)
+            if available > 104 { try resizeToLimit(title, in: app) }
+            #expect(try !app.command(title, in: "Window").enabled)
             let primary = try #require(split.arrangedSubviews.first)
             #expect(primary.frame.height == (title == "Grow Pane" ? 52 : available - 52))
         }
@@ -113,23 +102,37 @@ extension TerminalWindowTests {
 
     @Test(arguments: [SplitDirection.right, .below])
     func resizeMenuStopsAtEachLimitAndRejectsStaleActions(_ direction: SplitDirection) throws {
-        let app = AppFixture(splitFixture)
+        let app = try HostedCommandWindow(splitFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.terminalWindow)
-        try app.splitPane(direction, in: controller)
-        let menu = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
+        let controller = app.controller
+        let window = app.window
+        try app.split(direction)
         for title in ["Grow Pane", "Shrink Pane"] {
-            let item = try #require(menu.item(withTitle: title))
-            try resizeToLimit(item)
+            let item = try app.item(title, in: "Window")
+            try resizeToLimit(title, in: app)
             let limit = try #require(window.splitDividerFraction)
             #expect(title == "Grow Pane" ? limit < 0.5 : limit > 0.5)
-            let action = try #require(item.action)
-            try #require(app.application.sendAction(action, to: app.delegate, from: item))
+            // Exercise the stale handler even though validation now disables the item.
+            try app.sendStaleAction(item)
             #expect(window.splitDividerFraction == limit)
             try expectDividerLimit(limit, in: controller.terminal)
         }
-        try expectFindAtLimit(in: controller.terminal, app: app)
+        try expectHostedFindAtLimit(in: controller.terminal, app: app)
+    }
+
+    func expectHostedFindAtLimit(
+        in pane: LocalProcessTerminalView, app: HostedCommandWindow,
+        whileEditing changeLayout: () throws -> Void = {}
+    ) throws {
+        try app.openFind()
+        let bar = try activeFindBar(in: pane)
+        let field = try #require(findSearchField(in: bar))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        try chooseFindItem("Regular Expression", in: field)
+        try #require(app.window.firstResponder === editor)
+        try app.prepared.host.typePrintableASCII("[")
+        try changeLayout()
+        try expectInvalidFindVisible(in: pane, editor: editor)
     }
 
     private func expectDividerLimit(_ limit: Double, in pane: NSView) throws {
@@ -172,14 +175,14 @@ extension TerminalWindowTests {
         try expectFindFeedbackFits(feedback, in: bar)
     }
 
-    private func resizeToLimit(_ item: NSMenuItem) throws {
-        let menu = try #require(item.menu)
-        menu.update()
-        try #require(item.isEnabled)
-        for _ in 0..<12 where item.isEnabled {
-            try performResize(item)
-            menu.update()
+    private func resizeToLimit(_ title: String, in app: HostedCommandWindow) throws {
+        var command = try app.command(title, in: "Window")
+        try #require(command.enabled)
+        for _ in 0..<12 where command.enabled {
+            let before = app.window.splitDividerFraction
+            try command.activate { app.window.splitDividerFraction != before }
+            command = try app.command(title, in: "Window")
         }
-        #expect(!item.isEnabled)
+        #expect(!command.enabled)
     }
 }

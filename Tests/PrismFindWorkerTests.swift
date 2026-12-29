@@ -36,7 +36,7 @@ extension TerminalWindowTests {
 
     @Test
     func findKeepsEveryDirectionInOrder() async throws {
-        try await withEvidenceSplit { split in
+        try await withHostedFindSplit { split in
             let view = split.human.terminal
             try await split.displayEvidence("one one one", until: "one one one")
             let gate = FindGate(view)
@@ -55,7 +55,7 @@ extension TerminalWindowTests {
 
     @Test
     func aFullFindQueueGivesAccessibleFeedback() async throws {
-        try await withEvidenceSplit { split in
+        try await withHostedFindSplit { split in
             let view = split.human.terminal
             let gate = FindGate(view)
             defer { gate.restore(view) }
@@ -86,7 +86,7 @@ extension TerminalWindowTests {
 
     @Test
     func editingFindReplacesObsoleteWorkAndNavigation() async throws {
-        try await withEvidenceSplit { split in
+        try await withHostedFindSplit { split in
             let view = split.human.terminal
             let gate = FindGate(view)
             defer { gate.restore(view) }

@@ -58,8 +58,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard case .launching(let pendingURLs) = lifecycle else { return }
-        lifecycle = .running
+        guard let pendingURLs = beginRunning() else { return }
         let application = NSApplication.shared
         let windowMenu = makeWindowMenu()
         application.mainMenu = makeMenu(windowMenu: windowMenu)
@@ -169,6 +168,13 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension TerminalApplicationDelegate {
+    /// Consume queued folder requests once, before installing menus or opening any windows.
+    func beginRunning() -> [URL]? {
+        guard case .launching(let pendingURLs) = lifecycle else { return nil }
+        lifecycle = .running
+        return pendingURLs
+    }
+
     func requestTermination(reply: @escaping TerminalCloseConfirmation.Reply)
         -> NSApplication.TerminateReply
     {

@@ -11,15 +11,15 @@ extension TerminalWindowTests {
     func prismSharedInsertionDeliversBracketedTextOnly() async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let session = clipboardSession(board)
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = AppFixture(plan) { _ in session }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
         try await waitFor("the foreground reader") {
             session.terminal.string.contains("input-ready")
         }
+        let board = session.terminal.clipboard
+        try #require(board.name != .general)
         let before = board.changeCount
         let sends = session.process.sendCount
         let insert = try #require(session.prepareSharedInsertion())
@@ -28,7 +28,7 @@ extension TerminalWindowTests {
         #expect(!insert("again"))
         #expect(session.process.sendCount == sends + 1)
         #expect(board.changeCount == before)
-        try app.type("x", keyCode: 7, in: session.terminal)
+        try app.type("x", in: session.terminal)
         let expected = Data("\u{1b}[200~Why?\nCafé 🐇\u{1b}[201~x".utf8)
         try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
     }
@@ -39,7 +39,8 @@ extension TerminalWindowTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let reader = rawInputReader(in: home, bracketed: shell)
-        let app = AppFixture(shell ? reader : sharedForegroundReader(reader)) { _ in session }
+        let plan = shell ? reader : sharedForegroundReader(reader)
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
         try await waitFor("the raw reader") { session.terminal.string.contains("input-ready") }
         try #require(session.process.foregroundJob()?.isShell == shell)
@@ -48,7 +49,7 @@ extension TerminalWindowTests {
         let sends = session.process.sendCount
         #expect(session.prepareSharedInsertion() == nil)
         #expect(session.process.sendCount == sends)
-        try app.type("x", keyCode: 7, in: session.terminal)
+        try app.type("x", in: session.terminal)
         try await verifyPastedBytes(Data("x".utf8), at: home.appending(path: "bytes"))
     }
 
@@ -58,7 +59,7 @@ extension TerminalWindowTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = AppFixture(plan) { _ in session }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
         try await waitFor("the foreground reader") {
             session.terminal.string.contains("input-ready")
@@ -76,7 +77,7 @@ extension TerminalWindowTests {
         #expect(session.terminal.window?.attachedSheet == nil)
         #expect(session.process.sendCount == sends)
         #expect(session.attentionEpisodes[.resultReady] != nil)
-        try app.type("x", keyCode: 7, in: session.terminal)
+        try app.type("x", in: session.terminal)
         try await verifyPastedBytes(Data("x".utf8), at: home.appending(path: "bytes"))
     }
 
@@ -107,7 +108,7 @@ extension TerminalWindowTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = AppFixture(plan) { _ in session }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
         try await waitFor("the foreground reader") {
             session.terminal.string.contains("input-ready")
@@ -118,7 +119,7 @@ extension TerminalWindowTests {
         try #require(session.writer.admit(Array("a".utf8)))
         #expect(!insert("private"))
         #expect(session.process.sendCount == sends)
-        try app.type("x", keyCode: 7, in: session.terminal)
+        try app.type("x", in: session.terminal)
         try await verifyPastedBytes(Data("ax".utf8), at: home.appending(path: "bytes"))
     }
 
@@ -128,7 +129,7 @@ extension TerminalWindowTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = AppFixture(plan) { _ in session }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
         try await waitFor("the foreground reader") {
             session.terminal.string.contains("input-ready")
@@ -185,7 +186,7 @@ extension TerminalWindowTests {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(
             rawInputReader(in: home, bracketed: true), replacing: true)
-        let app = AppFixture(plan) { _ in session }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
         try await waitFor("the first reader") { session.terminal.string.contains("first-ready") }
         let job = try #require(session.process.foregroundJob())
@@ -199,7 +200,7 @@ extension TerminalWindowTests {
         #expect(session.process.sendCount == sends)
         let fresh = try #require(session.prepareSharedInsertion())
         try #require(fresh("fresh"))
-        try app.type("x", keyCode: 7, in: session.terminal)
+        try app.type("x", in: session.terminal)
         let expected = Data("\u{1b}[200~fresh\u{1b}[201~x".utf8)
         try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
     }

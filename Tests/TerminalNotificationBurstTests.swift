@@ -11,9 +11,9 @@ import UserNotifications
 extension TerminalWindowTests {
     @Test
     func aBusyMainQueueBoundsCompleteReportsAndPreservesKittyFragments() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         var reports: [TerminalNotificationMessage] = []
         controller.activePane.session.onNotification = { reports.append($0) }
         let burst = (0..<10).map { "\u{1B}]9;Report \($0)\u{7}" }.joined()
@@ -47,7 +47,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func suspendedReportsKeepTheFirstEightUntilPostingCompletes(reverse: Bool) async throws {
-        let burst = NotificationBurst()
+        let burst = try NotificationBurst()
         defer { burst.close() }
         let source = try #require(burst.sessions.created.first)
         try burst.send(0..<64, from: source)
@@ -73,11 +73,10 @@ extension TerminalWindowTests {
 
     @Test
     func saturatedPaneLeavesAnotherPaneAndNeedsInputIndependent() async throws {
-        let burst = NotificationBurst()
+        let burst = try NotificationBurst()
         defer { burst.close() }
-        let window = try #require(burst.app.delegate.controllers.first?.window)
         let first = try #require(burst.sessions.created.first)
-        try burst.app.press("d", keyCode: 2, in: window)
+        try burst.app.split(.right)
         let second = try #require(burst.sessions.created.last)
         try #require(first !== second)
         try burst.send(0..<9, from: first)
@@ -102,9 +101,9 @@ extension TerminalWindowTests {
 
     @Test
     func closingBeforeAuthorizationCancelsOnlyTheAcceptedReports() async throws {
-        let burst = NotificationBurst()
+        let burst = try NotificationBurst()
         defer { burst.close() }
-        let controller = try #require(burst.app.delegate.controllers.first)
+        let controller = burst.app.controller
         let source = try #require(burst.sessions.created.first)
         try burst.send(0..<64, from: source)
         #expect(burst.probe.authorizationChecks == 0)
@@ -119,9 +118,9 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func staleReportsStayBoundedAcrossViewAndClose(closing: Bool) async throws {
-        let burst = NotificationBurst()
+        let burst = try NotificationBurst()
         defer { burst.close() }
-        let controller = try #require(burst.app.delegate.controllers.first)
+        let controller = burst.app.controller
         let source = try #require(burst.sessions.created.first)
         try burst.send(0..<64, from: source)
         try await burst.expectFull()
@@ -146,7 +145,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func deniedAndFailedReportsReleaseTheirSlots(denied: Bool) async throws {
-        let burst = NotificationBurst()
+        let burst = try NotificationBurst()
         defer { burst.close() }
         let source = try #require(burst.sessions.created.first)
         burst.probe.authorization = denied ? .denied : .authorized
@@ -166,15 +165,15 @@ extension TerminalWindowTests {
 
 @MainActor
 private struct NotificationBurst {
-    let app: AppFixture
+    let app: HostedCommandWindow
     let sessions = CompositionSessions()
     let probe = NotificationProbe()
     var bodies: [String] { probe.posted.map(\.content.body) }
 
-    init() {
-        app = AppFixture(shellFixture(""), makeSession: sessions.make)
+    init() throws {
+        app = try HostedCommandWindow(shellFixture(""), makeSession: sessions.make)
         probe.authorizations.isHolding = true
-        probe.install(in: app)
+        probe.install(in: app.delegate)
     }
 
     func close() {

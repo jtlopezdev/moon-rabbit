@@ -7,10 +7,10 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func themeMenuRepaintsReversedBackgroundWithAShellOverride() async throws {
-        let app = AppFixture(reversedBackgroundFixture)
+        let app = try HostedCommandWindow(reversedBackgroundFixture)
         defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
-        let window = try #require(terminal.window)
+        let terminal = app.controller.terminal
+        let window = app.window
         try await waitFor("the reversed default foreground in the terminal margins") {
             window.backgroundColor.usingColorSpace(.sRGB)
                 == TerminalTheme.moonRabbit.foregroundColor.usingColorSpace(.sRGB)
@@ -18,7 +18,7 @@ extension TerminalWindowTests {
 
         try expectTitlebarBackground(.moonRabbit, in: window)
         let theme = TerminalTheme.mercuryMist
-        try selectTheme(theme, in: themeMenu(in: app))
+        try selectTheme(theme, in: app)
         try expectTitlebarBackground(theme, in: window)
         let foreground = theme.foregroundColor.usingColorSpace(.sRGB)
         #expect(window.backgroundColor.usingColorSpace(.sRGB) == foreground)
@@ -35,16 +35,15 @@ extension TerminalWindowTests {
 
     @Test
     func themeMenuInvalidatesTheTitlebarOverAFixedProgramBackground() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         controller.terminal.feed(text: "\u{1b}]11;#2468AC\u{7}")
         let fixed = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
         try await waitFor("the program background") {
             window.backgroundColor.usingColorSpace(.sRGB) == fixed
         }
-        let menu = try themeMenu(in: app)
         let backing = try expectTitlebarBackground(.moonRabbit, in: window)
         // Isolate this view's invalidation from the rest of the window.
         backing.wantsLayer = true
@@ -52,9 +51,9 @@ extension TerminalWindowTests {
         let layer = try #require(backing.layer)
         layer.displayIfNeeded()
         try #require(!layer.needsDisplay())
-        try selectTheme(.moonRabbit, in: menu)
+        try selectTheme(.moonRabbit, in: app)
         #expect(!layer.needsDisplay())
-        try selectTheme(.mercuryMist, in: menu)
+        try selectTheme(.mercuryMist, in: app)
         #expect(window.backgroundColor.usingColorSpace(.sRGB) == fixed)
         #expect(layer.needsDisplay())
         try expectTitlebarBackground(.mercuryMist, in: window)
@@ -77,19 +76,19 @@ extension TerminalWindowTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         migrateLegacyTheme(into: defaults)
         do {
-            let app = AppFixture(shellFixture("IFS= read -r line"), defaults: defaults)
+            let app = try HostedCommandWindow(shellFixture("IFS= read -r line"), defaults: defaults)
             defer { app.close() }
             let menu = try themeMenu(in: app)
             #expect(menu.items.map(\.title) == TerminalTheme.allCases.map(\.title))
             try expectSelectedTheme(.mercuryMist, in: app)
             for theme in TerminalTheme.allCases {
-                try selectTheme(theme, in: menu)
+                try selectTheme(theme, in: app)
                 try expectSelectedTheme(theme, in: app)
             }
-            try selectTheme(.jupiterClover, in: menu)
+            try selectTheme(.jupiterClover, in: app)
             #expect(defaults.string(forKey: "terminalTheme") == "jupiterClover")
         }
-        let reopened = AppFixture(
+        let reopened = try HostedCommandWindow(
             shellFixture("IFS= read -r line"),
             defaults: AppFixture.isolatedDefaults(suiteName: suite))
         defer { reopened.close() }
@@ -141,11 +140,21 @@ extension TerminalWindowTests {
         expectPalette(theme, in: split)
     }
 
-    private func expectSelectedTheme(_ theme: TerminalTheme, in app: AppFixture) throws {
+    private func themeMenu(in app: HostedCommandWindow) throws -> NSMenu {
+        try #require(app.item("Theme", in: "View").submenu)
+    }
+
+    private func selectTheme(_ theme: TerminalTheme, in app: HostedCommandWindow) throws {
+        let item = try #require(themeMenu(in: app).item(withTitle: theme.title))
+        try app.prepared.menuItem(item, in: app.root, target: app.delegate).activate {
+            app.window.theme == theme && item.state == .on
+        }
+    }
+
+    private func expectSelectedTheme(_ theme: TerminalTheme, in app: HostedCommandWindow) throws {
         let menu = try themeMenu(in: app)
         #expect(checkedThemes(in: menu) == [theme.title])
-        let controller = try #require(app.delegate.controllers.first)
-        expectPalette(theme, in: controller.terminal)
+        expectPalette(theme, in: app.controller.terminal)
     }
 
     private func expectPalette(_ theme: TerminalTheme, in terminal: LocalProcessTerminalView) {

@@ -58,10 +58,10 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func parentPromptMarkerClearsTheExitedChildsLastReport() async throws {
-        let app = AppFixture(nestedAgentFixture)
+        let app = try HostedCommandWindow(nestedAgentFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         try await waitFor("the nested child to request input") { window.tab.accessoryView != nil }
         controller.terminal.send(txt: "finish\n")
         try await waitFor("the parent shell to resume") { window.title == "Parent ready" }
@@ -109,10 +109,10 @@ extension TerminalWindowTests {
             printf '\033]7501;state=blocked:app=claude-code:kind=question\033\\'
             IFS= read -r input
             """#
-        let app = AppFixture(shellFixture(script))
+        let app = try HostedCommandWindow(shellFixture(script))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         try await waitFor("program reporting Needs Input after the capability reply") {
             controller.needsInput && window.tab.accessoryView != nil
         }
@@ -120,10 +120,10 @@ extension TerminalWindowTests {
 
     @Test
     func reportsCodexInputAndClearsWhenWorkResumes() async throws {
-        let app = AppFixture(statusFixture)
+        let app = try HostedCommandWindow(statusFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         #expect(window.tab.accessoryView == nil)
         let title = "Deep work"
         controller.simulateTerminalTitle(title)
@@ -150,10 +150,10 @@ extension TerminalWindowTests {
 
     @Test
     func genericProgramNeedsInputClearsOnExit() async throws {
-        let app = AppFixture(statusFixture)
+        let app = try HostedCommandWindow(statusFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
 
         sendStatus("app=another-program:state=blocked", to: controller)
         try await waitFor("the generic program to request input") {
@@ -177,10 +177,10 @@ extension TerminalWindowTests {
             printf '\033]133;A\007\033]7501;app=claude-code:state=blocked:id=new\007'
             IFS= read -r line
             """#
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window)
-        defer { window.close() }
-        controller.open(shellFixture(script))
+        let app = try HostedCommandWindow(shellFixture(script))
+        defer { app.close() }
+        let controller = app.controller
+        let window = app.window
         try await waitFor("Codex to block before the prompt") {
             controller.needsInput && window.tab.accessoryView != nil
         }

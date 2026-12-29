@@ -57,20 +57,18 @@ extension TerminalWindowTests {
     @Test
     func historyDispatchRechecksCapabilityAfterMenuValidation() throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        let app = try HostedCommandWindow(shellFixture(""), makeSession: sessions.make)
         defer { app.close() }
         let session = try #require(sessions.created.first)
-        let window = try #require(session.view.window)
-        selectMenuSource(window, in: app)
-        let view = try #require(app.application.mainMenu?.item(withTitle: "View")?.submenu)
-        view.update()
-        let item = try #require(view.item(withTitle: "Previous Prompt"))
-        try #require(item.isEnabled)
+        let item = try app.item("Previous Prompt", in: "View")
+        try #require(try app.command(item.title, in: "View").enabled)
         session.supportsSemanticHistory = false
-        try app.performHistoryItem(item.title)
+        // Bypass revalidation so the real command must defend against this stale action.
+        try app.sendStaleAction(item)
         #expect(session.historyActions.isEmpty)
         session.supportsSemanticHistory = true
-        try app.performHistoryItem(item.title)
-        #expect(session.historyActions == [.previousPrompt])
+        try app.command(item.title, in: "View").activate {
+            session.historyActions == [.previousPrompt]
+        }
     }
 }

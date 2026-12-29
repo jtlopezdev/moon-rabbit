@@ -7,11 +7,12 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func terminalPanesApplyTheSystemScrollerStyle() async throws {
-        let app = AppFixture(shellFixture(scrollerSizeScript))
+        let app = try HostedCommandWindow(shellFixture(scrollerSizeScript))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let left = controller.terminal
-        let right = try app.splitRight(in: controller)
+        try app.split(.right)
+        let right = controller.terminal
         let preferred = NSScroller.preferredScrollerStyle
         let other: NSScroller.Style = preferred == .overlay ? .legacy : .overlay
 
@@ -35,9 +36,9 @@ extension TerminalWindowTests {
 
     @Test
     func closedSessionIgnoresScrollerPreferenceChanges() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let terminal = controller.terminal
         let opposite: NSScroller.Style =
             NSScroller.preferredScrollerStyle == .overlay ? .legacy : .overlay

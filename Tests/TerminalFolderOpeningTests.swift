@@ -6,6 +6,22 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func startupConsumesQueuedFolderRequestsOnce() {
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: folderOpeningShell, defaults: AppFixture.isolatedDefaults(),
+            makeSession: startupSession)
+        let first = URL(fileURLWithPath: "/first")
+        let second = URL(fileURLWithPath: "/second")
+        delegate.application(.shared, open: [first])
+        delegate.application(.shared, open: [second, first])
+        #expect(!delegate.isRunning)
+        #expect(delegate.beginRunning() == [first, second, first])
+        #expect(delegate.isRunning)
+        #expect(delegate.beginRunning() == nil)
+        #expect(delegate.controllers.isEmpty)
+    }
+
+    @Test
     func coldFolderRequestOpensOnlyItsDistinctDirectories() async throws {
         let fixture = try TerminalFolderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

@@ -7,21 +7,23 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func useSelectionForFindTakesTextFromTheFocusedPane() async throws {
-        let app = AppFixture(findSelectionShell)
+        let app = try HostedCommandWindow(findSelectionShell)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let original = controller.terminal
-        let split = try app.splitRight(in: controller)
+        try app.split(.right)
+        let split = controller.terminal
         let board = original.findPasteboard
         try #require(board.name != .find && board.name != .general)
         try #require(split.findPasteboard.name == board.name)
         try await selectFindRange(0..<5, in: original)
         try await selectFindRange(6..<10, in: split)
-        let item = try useSelectionForFindItem(in: app)
-        item.menu?.update()
-        #expect(item.isEnabled)
-        try sendUseSelectionForFind(item, in: app)
+        let item = try app.item("Use Selection for Find", in: "Find")
+        #expect(item.keyEquivalent == "e" && item.keyEquivalentModifierMask == .command)
+        try app.prepared.menuItem(item, in: app.root, target: app.delegate).activate {
+            board.string(forType: .string) == "beta"
+        }
 
         let editor = try #require(window.firstResponder as? NSTextView)
         #expect(editor.string == "beta")

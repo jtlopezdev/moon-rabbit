@@ -7,9 +7,9 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func fontMenuDelegateDoesNotRewriteAnUnrelatedMenu() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let fontMenu = try terminalFontMenu(in: app)
+        let fontMenu = try terminalFontMenu(in: app.root)
         let unrelated = NSMenu(title: "Unrelated")
         unrelated.addItem(withTitle: "Original", action: nil, keyEquivalent: "")
         unrelated.delegate = fontMenu.delegate
@@ -39,12 +39,12 @@ extension TerminalWindowTests {
 
     @Test
     func selectingAFontUpdatesBothRunningPTYGridsWithinTheSameWindow() async throws {
-        let app = AppFixture(fontSelectionShell)
+        let app = try HostedCommandWindow(fontSelectionShell)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let original = controller.terminal
-        let split = try app.splitRight(in: controller)
+        let window = app.window
+        let original = app.controller.terminal
+        try app.split(.right)
+        let split = app.controller.terminal
         let frame = window.frame
         let terminals = [original, split]
         try await expectFontShellsReady(terminals)
@@ -54,7 +54,11 @@ extension TerminalWindowTests {
             try await expectChildGrid(terminal, marker: "before")
         }
         let grids = terminals.map(\.terminalDimensions)
-        try selectTerminalFont("Menlo", in: app)
+        let menu = try terminalFontMenu(in: app.root)
+        let item = try #require(menu.item(withTitle: "Menlo"))
+        try app.prepared.menuItem(item, in: app.root, target: app.delegate.fontMenu).activate {
+            terminals.allSatisfy { $0.font.fontName == "Menlo-Regular" }
+        }
         #expect(window.frame == frame)
         #expect(original.terminalDimensions != grids[0])
         #expect(split.terminalDimensions != grids[1])
@@ -94,17 +98,19 @@ extension TerminalWindowTests {
     func invalidSavedFontsFallbackAndCannotBeSelected(invalidFamily: String) throws {
         let defaults = AppFixture.isolatedDefaults()
         defaults.set(invalidFamily, forKey: "terminalFontFamily")
-        let app = AppFixture(fontSelectionShell, defaults: defaults)
+        let app = try HostedCommandWindow(fontSelectionShell, defaults: defaults)
         defer { app.close() }
-        expectAllTerminalFonts(in: app, named: TerminalFontPreference.systemFont.fontName, count: 1)
-        try expectSelectedTerminalFont("System Monospace", in: app)
-        let menu = try terminalFontMenu(in: app)
+        let expected = TerminalFontPreference.systemFont.fontName
+        #expect(app.controller.terminal.font.fontName == expected)
+        let menu = try terminalFontMenu(in: app.root)
+        #expect(menu.items.filter { $0.state == .on }.map(\.title) == ["System Monospace"])
         #expect(menu.item(withTitle: invalidFamily) == nil)
         let item = try #require(menu.item(withTitle: "Menlo"))
         item.representedObject = TerminalFontChoice(family: invalidFamily)
-        menu.performActionForItem(at: menu.index(of: item))
-        #expect(defaults.string(forKey: "terminalFontFamily") == invalidFamily)
-        expectAllTerminalFonts(in: app, named: TerminalFontPreference.systemFont.fontName, count: 1)
+        try app.prepared.menuItem(item, in: app.root, target: app.delegate.fontMenu).activate {
+            defaults.string(forKey: "terminalFontFamily") == invalidFamily
+                && app.controller.terminal.font.fontName == expected
+        }
     }
 
     private func expectAllTerminalFonts(in app: AppFixture, named: String, count: Int) {
@@ -125,7 +131,11 @@ extension TerminalWindowTests {
     }
 
     private func terminalFontMenu(in app: AppFixture) throws -> NSMenu {
-        let view = try #require(app.application.mainMenu?.item(withTitle: "View")?.submenu)
+        try terminalFontMenu(in: #require(app.application.mainMenu))
+    }
+
+    private func terminalFontMenu(in root: NSMenu) throws -> NSMenu {
+        let view = try #require(root.item(withTitle: "View")?.submenu)
         let menu = try #require(view.item(withTitle: "Terminal Font")?.submenu)
         // AppKit asks the delegate for dynamic items before tracking the menu.
         let delegate = try #require(menu.delegate)

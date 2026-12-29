@@ -1,4 +1,5 @@
 import AppKit
+import AppKitTesting
 import Carbon.HIToolbox
 import Testing
 
@@ -63,19 +64,80 @@ final class SecureKeyboardFixture {
     func updateMenu() { item.menu?.update() }
 
     func setActive(_ active: Bool) {
-        probe.active = active
-        if active {
-            app.delegate.applicationDidBecomeActive(
-                Notification(name: NSApplication.didBecomeActiveNotification))
-        } else {
-            app.delegate.applicationDidResignActive(
-                Notification(name: NSApplication.didResignActiveNotification))
+        probe.setActive(active, in: app.delegate)
+    }
+}
+
+@MainActor
+final class HostedSecureKeyboard {
+    let app: HostedCommandWindow
+    var window: NSWindow { app.window }
+    var terminal: NSView { app.controller.terminalView }
+    let item: NSMenuItem
+    private let probe: SecureKeyboardProbe
+    private let keyboard: TerminalSecureKeyboard
+
+    var calls: [SecureKeyboardAction] { probe.calls }
+    var result: OSStatus {
+        get { probe.result }
+        set { probe.result = newValue }
+    }
+
+    init() throws {
+        let probe = SecureKeyboardProbe()
+        self.probe = probe
+        let app = try HostedCommandWindow(
+            ProgramBadgeFixture.shell,
+            configure: { delegate in
+                delegate.terminalAttention.isApplicationActive = { probe.active }
+                delegate.terminalAttention.keyWindow = { probe.keyWindow }
+                delegate.installSecureKeyboard(using: probe.apply)
+            })
+        self.app = app
+        probe.keyWindow = app.window
+        do {
+            keyboard = try #require(app.delegate.secureKeyboard)
+            item = try #require(
+                app.root.items.first?.submenu?.item(withTitle: "Secure Keyboard Entry"))
+        } catch {
+            app.close()
+            throw error
         }
+    }
+
+    private func command() throws -> PreparedWindow.MenuItem {
+        try app.prepared.menuItem(item, in: app.root, target: keyboard)
+    }
+
+    func toggle() throws {
+        let toggle = try command()
+        let count = calls.count
+        try toggle.activate { calls.count == count + 1 || item.state != toggle.state }
+        try updateMenu()
+    }
+
+    func updateMenu() throws {
+        try #require(try command().enabled)
+    }
+
+    func setActive(_ active: Bool) {
+        probe.setActive(active, in: app.delegate)
     }
 }
 
 @MainActor
 private final class SecureKeyboardProbe {
+    func setActive(_ active: Bool, in delegate: TerminalApplicationDelegate) {
+        self.active = active
+        if active {
+            delegate.applicationDidBecomeActive(
+                Notification(name: NSApplication.didBecomeActiveNotification))
+        } else {
+            delegate.applicationDidResignActive(
+                Notification(name: NSApplication.didResignActiveNotification))
+        }
+    }
+
     var active = true
     weak var keyWindow: NSWindow?
     private(set) var calls: [SecureKeyboardAction] = []

@@ -28,6 +28,11 @@ final class NotificationProbe {
 
     @discardableResult
     func install(in app: AppFixture) -> TerminalNotificationCenter {
+        install(in: app.delegate)
+    }
+
+    @discardableResult
+    func install(in delegate: TerminalApplicationDelegate) -> TerminalNotificationCenter {
         let center = TerminalNotificationCenter(
             system: .init(
                 requestAuthorization: { [self] in
@@ -37,14 +42,14 @@ final class NotificationProbe {
                 authorizationStatus: authorizationStatus,
                 add: add,
                 remove: { [self] in removed.append(contentsOf: $0) }))
-        if keyTab == nil { keyTab = app.delegate.controllers.first?.window }
+        if keyTab == nil { keyTab = delegate.controllers.first?.window }
         let environment = TerminalAttentionEnvironment(
             isApplicationActive: { [self] in active },
             keyWindow: { [self] in keyTab?.tabGroup?.selectedWindow ?? keyTab },
             requestDockAttention: {})
-        app.delegate.terminalAttention = environment
-        for controller in app.delegate.controllers { controller.terminalAttention = environment }
-        app.delegate.installNotifications(using: center)
+        delegate.terminalAttention = environment
+        for controller in delegate.controllers { controller.terminalAttention = environment }
+        delegate.installNotifications(using: center)
         return center
     }
 

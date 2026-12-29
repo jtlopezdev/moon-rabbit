@@ -10,7 +10,7 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: FindChange.allCases)
     func aLaterActionOwnsTheTerminalDuringFind(_ change: FindChange) async throws {
-        try await withEvidenceSplit { split in
+        try await withHostedFindSplit { split in
             let view = split.human.terminal
             let log = "old" + String(repeating: "\r\nnew", count: view.rows + 2)
             try await split.displayEvidence(log, until: "new")
@@ -25,22 +25,22 @@ extension TerminalWindowTests {
         }
     }
 
-    private func interruptFind(_ change: FindChange, in split: SharingSplit) throws {
+    private func interruptFind(_ change: FindChange, in split: HostedFindSplit) throws {
         let source = split.human
         let view = source.terminal
         switch change {
         case .selection: view.setAccessibilitySelectedTextRange(NSRange(location: 0, length: 3))
         case .focus, .roundTrip:
-            try split.fixture.app.pressFocusPaneShortcut(in: split.window)
+            try split.app.focusOtherPane()
             try #require(split.window.firstResponder === split.recipient.terminal)
             if change == .roundTrip {
-                try split.fixture.app.pressFocusPaneShortcut(in: split.window)
+                try split.app.focusOtherPane()
             }
         case .session(let event): event.apply(to: source)
         }
     }
 
-    private func verifyInterruption(_ gate: FindGate, in split: SharingSplit, change: FindChange)
+    private func verifyInterruption(_ gate: FindGate, in split: HostedFindSplit, change: FindChange)
         async throws
     {
         let view = split.human.terminal
@@ -60,7 +60,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func aKeyDuringOrAfterDismissingFindStaysInTheChild(dismiss: Bool) async throws {
-        try await withEvidenceSplit { split in
+        try await withHostedFindSplit { split in
             let view = split.human.terminal
             let before = split.human.process.sendCount
             let gate = FindGate(view)
@@ -77,7 +77,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func startAndDismissIfNeeded(_ dismiss: Bool, in split: SharingSplit, gate: FindGate)
+    private func startAndDismissIfNeeded(_ dismiss: Bool, in split: HostedFindSplit, gate: FindGate)
         async throws
     {
         let view = split.human.terminal
