@@ -24,7 +24,16 @@ private func letters(_ page: LivePage) -> [String] {
 @Test func alternateColumnsRemainIndependentOfTheViewport() {
     for text in ["ABCDEFG", "ABXYZZG"] {
         var grid = page(6, 2, alternate: true)
-        write(text, &grid)
+        write(String(text.prefix(6)), &grid)
+        #expect(grid.pending)
+        var edited = grid
+        edited.resize(columns: 2, rows: 1)
+        #expect(!edited.pending)
+        edited.move(row: 0, column: 0)
+        edited.editCells(-1)
+        #expect(letters(edited) == ["B"])
+
+        write("G", &grid)
         grid.resize(columns: 2, rows: 2)
         #expect(letters(grid) == ["AB", "G"])
         #expect(grid.export() == text + "\n")
@@ -228,15 +237,6 @@ private func letters(_ page: LivePage) -> [String] {
     #expect(grid.export() == "AB\n")
     grid.resize(columns: 2, rows: 1)
     #expect(grid.historyCount == 0 && grid.pending)
-}
-
-@Test func deletingVisibleColumnsNeverPullsInHiddenAlternateText() {
-    var grid = page(6, 1, alternate: true)
-    write("ABCDEF", &grid)
-    grid.resize(columns: 2, rows: 1)
-    grid.move(row: 0, column: 0)
-    grid.editCells(-1)
-    #expect(letters(grid) == ["B"])
 }
 
 @Test func wideWrapGapIsAbsentFromTheStoredRow() {

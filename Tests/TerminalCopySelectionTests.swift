@@ -37,21 +37,32 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func ordinaryCopyRejectsASelectionLostAfterValidation() throws {
+    func copyRechecksMissingAndEmptySelectionsAfterValidation() throws {
         let fixture = try CopySelectionFixture()
         defer { fixture.close() }
         let view = fixture.view
         view.feed(text: "alpha beta")
-        view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 5, row: 0))
-        try #require(view.validateUserInterfaceItem(fixture.copy))
+        try fixture.validateCopyOfAlpha()
         let change = fixture.board.changeCount
         view.selectNone()
         try #require(view.getSelection() == nil)
         view.copy(fixture.copy)
-        #expect(fixture.board.changeCount == change)
-        #expect(fixture.board.data(forType: .string) == Data("sentinel".utf8))
+        fixture.expectBoardUnchanged(since: change)
         #expect(fixture.activity.count(.noSelection) == 1)
         #expect(!view.validateUserInterfaceItem(fixture.copy))
+
+        try fixture.validateCopyOfAlpha()
+        fixture.activity.isPaused = true
+        try fixture.selectEmptyBlock()
+        view.copy(fixture.copy)
+        fixture.expectBoardUnchanged(since: change)
+        #expect(fixture.activity.count(.emptySelection) == 0)
+        #expect(fixture.activity.runtime.events.map(\.outcome) == [.noSelection])
+        fixture.activity.isPaused = false
+        view.copy(fixture.copy)
+        fixture.expectBoardUnchanged(since: change)
+        #expect(fixture.activity.count(.emptySelection) == 1)
+        #expect(fixture.activity.runtime.events.map(\.outcome) == [.noSelection, .emptySelection])
     }
 
     @Test
@@ -76,31 +87,6 @@ extension TerminalWindowTests {
         #expect(fixture.activity.count(.noSelection) == 2)
         #expect(fixture.activity.count(.writeAccepted) == 0)
         #expect(other.activity.count(.writeAccepted) == 0)
-    }
-
-    @Test
-    func copyRechecksTheBlockEvenWhenCountingIsPaused() throws {
-        let fixture = try CopySelectionFixture()
-        defer { fixture.close() }
-        let view = fixture.view
-        view.feed(text: "alpha beta")
-        view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 5, row: 0))
-        try #require(view.validateUserInterfaceItem(fixture.copy))
-        let change = fixture.board.changeCount
-        fixture.activity.isPaused = true
-        let window = try #require(view.window)
-        func center(_ index: Int) throws -> NSPoint {
-            let frame = view.accessibilityFrame(for: NSRange(location: index, length: 1))
-            try #require(!frame.isEmpty)
-            let point = NSPoint(x: frame.midX, y: frame.midY)
-            return view.convert(window.convertPoint(fromScreen: point), from: nil)
-        }
-        try view.dragSelection(from: center(5), to: center(6), modifiers: .option)
-        try #require(view.selectionActive && view.getSelection() == "")
-        view.copy(fixture.copy)
-        #expect(fixture.board.changeCount == change)
-        #expect(fixture.board.data(forType: .string) == Data("sentinel".utf8))
-        #expect(fixture.activity.count(.emptySelection) == 0)
     }
 
     @Test
@@ -167,6 +153,31 @@ private struct CopySelectionFixture {
         view.findPasteboard = find
         try #require(view.selectionPasteboard === board && board.name != .general)
         try #require(board.setString("sentinel", forType: .string))
+    }
+
+    func validateCopyOfAlpha() throws {
+        view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 5, row: 0))
+        try #require(view.getSelection() == "alpha")
+        try #require(view.validateUserInterfaceItem(copy))
+    }
+
+    func expectBoardUnchanged(since change: Int, sourceLocation: SourceLocation = #_sourceLocation)
+    {
+        #expect(board.changeCount == change, sourceLocation: sourceLocation)
+        #expect(
+            board.data(forType: .string) == Data("sentinel".utf8), sourceLocation: sourceLocation)
+    }
+
+    func selectEmptyBlock() throws {
+        let window = try #require(view.window)
+        func center(_ index: Int) throws -> NSPoint {
+            let frame = view.accessibilityFrame(for: NSRange(location: index, length: 1))
+            try #require(!frame.isEmpty)
+            let point = NSPoint(x: frame.midX, y: frame.midY)
+            return view.convert(window.convertPoint(fromScreen: point), from: nil)
+        }
+        try view.dragSelection(from: center(5), to: center(6), modifiers: .option)
+        try #require(view.selectionActive && view.getSelection() == "")
     }
 
     func close() {

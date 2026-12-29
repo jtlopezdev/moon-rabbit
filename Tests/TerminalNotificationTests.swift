@@ -36,7 +36,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func progressAndMalformedReportsDoNotPost() async throws {
+    func onlyValidReportsPostIncludingTheShellsFinalOutput() async throws {
         let app = try HostedCommandWindow(terminalNotificationShell)
         defer { app.close() }
         let probe = NotificationProbe()
@@ -49,6 +49,11 @@ extension TerminalWindowTests {
         await drainTerminalCallbacks()
         #expect(probe.authorizationChecks == 1)
         #expect(probe.posted.map(\.content.body) == ["Finished reporting"])
+        controller.terminal.send(txt: "finish\n")
+        try await waitFor("a report from the finished shell") {
+            !controller.terminal.process.running && probe.posted.count == 2
+        }
+        #expect(probe.posted.map(\.content.body) == ["Finished reporting", "Final output"])
     }
 
     @Test(arguments: [false, true])
@@ -79,20 +84,6 @@ extension TerminalWindowTests {
         try await waitFor("the late native request to be withdrawn") { probe.removed.count == 2 }
         let request = try #require(probe.posted.first)
         #expect(probe.removed == [request.identifier, request.identifier])
-    }
-
-    @Test
-    func aTerminalReportCanOutliveTheEmittingShell() async throws {
-        let app = try HostedCommandWindow(terminalNotificationShell)
-        defer { app.close() }
-        let probe = NotificationProbe()
-        probe.install(in: app.delegate)
-        let controller = app.controller
-        controller.terminal.send(txt: "finish\n")
-        try await waitFor("a report from the finished shell") {
-            !controller.terminal.process.running && probe.posted.count == 1
-        }
-        #expect(probe.posted.first?.content.body == "Final output")
     }
 
     @Test

@@ -35,31 +35,13 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func findKeepsEveryDirectionInOrder() async throws {
+    func findPreservesNavigationOrderAndReportsAFullQueue() async throws {
         try await withHostedFindSplit { split in
+            try await checkQueuedDirections(in: split)
             let view = split.human.terminal
-            try await split.displayEvidence("one one one", until: "one one one")
             let gate = FindGate(view)
             defer { gate.restore(view) }
             split.findEvidence("one", forward: true)
-            try await gate.entered()
-            for forward in [true, true, false] { split.findEvidence("one", forward: forward) }
-            #expect(gate.samples.count == 1 && !split.human.hasTextSelection)
-            try await gate.resume(view)
-            let hits = gate.samples.dropFirst() + [view.selectedRange()]
-            #expect(hits.map(\.location) == [0, 4, 8, 4])
-            #expect(hits.allSatisfy { $0.length == 3 })
-            #expect(gate.decisions == Array(repeating: .apply, count: 4))
-        }
-    }
-
-    @Test
-    func aFullFindQueueGivesAccessibleFeedback() async throws {
-        try await withHostedFindSplit { split in
-            let view = split.human.terminal
-            let gate = FindGate(view)
-            defer { gate.restore(view) }
-            split.findEvidence("ready", forward: true)
             try await gate.entered()
             for _ in 0..<64 { view.performFindPanelAction(prismFindItem(.next)) }
             #expect(view.subviews.compactMap { $0 as? TerminalFindControls }.isEmpty)
@@ -70,6 +52,23 @@ extension TerminalWindowTests {
             try await gate.resume(view)
             #expect(gate.decisions.isEmpty && gate.projections == 1)
         }
+    }
+
+    private func checkQueuedDirections(in split: HostedFindSplit) async throws {
+        let view = split.human.terminal
+        try await split.displayEvidence("one one one", until: "one one one")
+        let gate = FindGate(view)
+        defer { gate.restore(view) }
+        split.findEvidence("one", forward: true)
+        try await gate.entered()
+        for forward in [true, true, false] { split.findEvidence("one", forward: forward) }
+        #expect(gate.samples.count == 1 && !split.human.hasTextSelection)
+        try await gate.resume(view)
+        let hits = gate.samples.dropFirst() + [view.selectedRange()]
+        #expect(hits.map(\.location) == [0, 4, 8, 4])
+        #expect(hits.allSatisfy { $0.length == 3 })
+        #expect(gate.decisions == Array(repeating: .apply, count: 4))
+        #expect(split.recipient.process.sendCount == 0)
     }
 
     private func checkFullFindQueue(in view: PrismTerminalView) throws {

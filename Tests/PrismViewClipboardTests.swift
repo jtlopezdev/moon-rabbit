@@ -71,22 +71,22 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func livePrismPasteRechecksFocusAtDispatch() throws {
+    func livePrismPasteRequiresTextAndRechecksTheFocusedTargetAtDispatch() throws {
         let view = PrismTerminalView(frame: TerminalWindow.defaultContentRect)
-        let window = NSWindow(
-            contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.contentView = view
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         view.clipboard = board
-        var values = [String]()
-        view.onPaste = { values.append($0) }
-        try #require(board.setString("input", forType: .string))
         let paste = NSMenuItem(
             title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        try #require(window.makeFirstResponder(view))
+        #expect(!view.validateUserInterfaceItem(paste))
+        var values = [String]()
+        view.onPaste = { values.append($0) }
+        #expect(!view.validateUserInterfaceItem(paste))
+        try #require(board.setString("input", forType: .string))
+        #expect(view.validateUserInterfaceItem(paste))
+        #expect(view.validateMenuItem(paste))
+        let window = try focusedPrismWindow(for: view)
+        defer { window.close() }
         try #require(view.validateMenuItem(paste))
         try #require(window.makeFirstResponder(nil))
         view.paste(paste)
@@ -95,5 +95,7 @@ extension TerminalWindowTests {
         try #require(window.makeFirstResponder(view))
         view.paste(paste)
         #expect(values == ["input"])
+        view.onPaste = nil
+        #expect(!view.validateUserInterfaceItem(paste))
     }
 }

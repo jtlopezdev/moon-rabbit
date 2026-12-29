@@ -22,26 +22,19 @@ struct TerminalClosePolicyTests {
     }
 
     @Test(arguments: [
-        (TerminalForeground.inactive, false, false),
-        (.inactive, true, false),
-        (.shell, false, false),
-        (.shell, true, true),
-        (.job, false, true),
-        (.unknown, false, true),
+        (TerminalCloseActivity(foreground: .inactive), false, false),
+        (.init(foreground: .shell), false, true),
+        (.init(foreground: .shell, shellReplaced: true), true, true),
+        (.init(foreground: .shell, stoppedGroups: [7]), true, true),
+        (.init(foreground: .shell, shellReplaced: true, stoppedGroups: [7]), true, true),
+        (.init(foreground: .job), true, true),
+        (.init(foreground: .unknown), true, true),
     ])
-    func protectsLiveWork(foreground: TerminalForeground, needsInput: Bool, expected: Bool) {
-        #expect(
-            TerminalCloseActivity(foreground: foreground).requiresConfirmation(
-                needsInput: needsInput)
-                == expected)
-    }
-
-    @Test(arguments: [false, true], [false, true])
-    func protectsReplacedShellsAndStoppedWork(replaced: Bool, stopped: Bool) {
-        let activity = TerminalCloseActivity(
-            foreground: .shell, shellReplaced: replaced, stoppedGroups: stopped ? [7] : [])
-        #expect(activity.requiresConfirmation(needsInput: false) == (replaced || stopped))
-        #expect(activity.requiresConfirmation(needsInput: true))
+    func protectsLiveWorkIncludingReplacedShellsAndStoppedJobs(
+        _ activity: TerminalCloseActivity, withoutInputRequest: Bool, withInputRequest: Bool
+    ) {
+        #expect(activity.requiresConfirmation(needsInput: false) == withoutInputRequest)
+        #expect(activity.requiresConfirmation(needsInput: true) == withInputRequest)
     }
 
     @Test(

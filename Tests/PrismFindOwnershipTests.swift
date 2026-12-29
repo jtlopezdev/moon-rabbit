@@ -25,8 +25,9 @@ extension TerminalWindowTests {
         }
     }
 
-    @Test
-    func aClosedWindowCannotReattachALateSearch() async throws {
+    @Test(arguments: [false, true])
+    func aLateSearchCannotFollowAReattachedViewOrReplacedSession(replaceSession: Bool) async throws
+    {
         let fixture = try PrismDragFixture()
         defer { fixture.close() }
         let view = fixture.view
@@ -35,29 +36,16 @@ extension TerminalWindowTests {
         defer { gate.restore(view) }
         view.performFindPanelAction(prismFindItem(.next))
         try await gate.entered()
-        let replacement = NSView(frame: view.frame)
-        fixture.window.contentView = replacement
-        #expect(view.window == nil)
-        fixture.window.contentView = view
-        try #require(fixture.window.makeFirstResponder(view))
-        try await gate.resume(view)
-        #expect(gate.decisions.isEmpty)
-        fixture.expectBoard()
-    }
-
-    @Test
-    func aLateSearchCannotFollowAReplacedSession() async throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        let view = fixture.view
-        view.findPasteboard = fixture.board
-        let gate = FindGate(view)
-        defer { gate.restore(view) }
-        view.performFindPanelAction(prismFindItem(.next))
-        try await gate.entered()
-        let replacement = PrismSession(frame: view.frame)
-        defer { replacement.close() }
-        view.fileSession = replacement
+        let replacement = replaceSession ? PrismSession(frame: view.frame) : nil
+        defer { replacement?.close() }
+        if let replacement {
+            view.fileSession = replacement
+        } else {
+            fixture.window.contentView = NSView(frame: view.frame)
+            #expect(view.window == nil)
+            fixture.window.contentView = view
+            try #require(fixture.window.makeFirstResponder(view))
+        }
         try await gate.resume(view)
         #expect(gate.decisions.isEmpty)
         #expect(fixture.window.firstResponder === view)

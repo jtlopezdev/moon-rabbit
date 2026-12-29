@@ -19,9 +19,14 @@ struct AttentionPaneTests {
         ([waiting, waiting, behindSheet], 1, 0),
         ([behindSheet, idle, waiting], 0, 2),
         ([idle, behindSheet, idle], 1, nil),
+        ([idle, idle], 0, nil),
+        ([], nil, nil),
+        ([behindSheet, waiting, waiting], nil, 1),
+        ([behindSheet, waiting, waiting], -1, 1),
+        ([behindSheet, waiting, waiting], 3, 1),
     ])
     func cyclesInOrderRegardlessOfWhoHasKeyboardFocus(
-        panes: [AttentionPane], active: Int, expected: Int?
+        panes: [AttentionPane], active: Int?, expected: Int?
     ) {
         for focused in [true, false] {
             #expect(
@@ -38,18 +43,5 @@ struct AttentionPaneTests {
         #expect(
             AttentionPane.next(in: panes, active: active, activeHasKeyboardFocus: false) == active)
         #expect(AttentionPane.next(in: panes, active: active, activeHasKeyboardFocus: true) == nil)
-    }
-
-    @Test(arguments: [nil, -1, 3] as [Int?])
-    func startsAtTheFirstAvailablePaneWithoutAValidAnchor(active: Int?) {
-        let panes = [Self.behindSheet, Self.waiting, Self.waiting]
-        #expect(AttentionPane.next(in: panes, active: active, activeHasKeyboardFocus: false) == 1)
-    }
-
-    @Test
-    func emptyWindowsAndIdlePanesHaveNoDestination() {
-        #expect(AttentionPane.next(in: [], active: nil, activeHasKeyboardFocus: false) == nil)
-        let panes = [Self.idle, Self.idle]
-        #expect(AttentionPane.next(in: panes, active: 0, activeHasKeyboardFocus: false) == nil)
     }
 }

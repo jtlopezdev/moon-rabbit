@@ -1,13 +1,13 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
 from check_policy_mutations import verify
+from git_fixture import commit_file, git, git_fixture_environment
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -36,19 +36,22 @@ def report(**outcomes):
 
 
 class MutationResultVerificationTests(unittest.TestCase):
-    def test_keeps_a_live_exemption(self):
-        for recorded, status in (("survived", "Survived"), ("noCoverage", "NoCoverage")):
-            with self.subTest(status=status):
-                self.assertEqual(verify(report(exempt=status), baseline(recorded), VERSION), [])
-
-    def test_requires_review_when_an_exemption_changes_coverage(self):
+    def test_only_an_unchanged_exemption_passes_without_review(self):
         for recorded, before, after in (
             ("survived", "Survived", "NoCoverage"), ("noCoverage", "NoCoverage", "Survived"),
         ):
             with self.subTest(recorded=recorded):
-                issues = verify(report(exempt=after), baseline(recorded), VERSION)
+                expected = baseline(recorded)
+                self.assertEqual(verify(report(exempt=before), expected, VERSION), [])
+                changed = report(exempt=after)
+                issues = verify(changed, expected, VERSION)
                 self.assertEqual(len(issues), 1)
                 self.assertIn(f"changed verdict from {before} to {after}", issues[0])
+                # One fingerprint can appear with both undetected verdicts.
+                changed["files"]["Fixture.swift"]["mutants"].append({"fingerprint": "exempt", "status": before})
+                issues = verify(changed, expected, VERSION)
+                self.assertEqual(len(issues), 1)
+                self.assertIn(f"changed verdict from {before} to NoCoverage, Survived", issues[0])
 
     def test_requires_removal_of_a_caught_or_missing_exemption(self):
         for results in (report(exempt="Killed"), report(another="Killed")):
@@ -81,64 +84,50 @@ class MutationSelectionTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.environment = {
-            "PATH": os.environ.get("PATH", os.defpath),
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1",
-        }
-        self.git("init", "-q", "--template=")
-        self.git("commit", "--allow-empty", "-qm", "Base")
-
-    def git(self, *args):
-        subprocess.run(
-            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", *args],
-            cwd=self.root, env=self.environment, capture_output=True, check=True,
-        )
-
-    def add(self, path):
-        file = self.root / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.touch()
-        self.git("add", path)
-        self.git("commit", "-qm", "Change")
+        git(self.root, "init", "-q", "--template=")
+        git(self.root, "commit", "--allow-empty", "-qm", "Base")
 
     def selection(self):
         return subprocess.run(
-            ["bash", SCRIPTS / "select-policy-mutations"], cwd=self.root, env=self.environment,
+            ["bash", SCRIPTS / "select-policy-mutations"], cwd=self.root, env=git_fixture_environment(),
             capture_output=True, text=True, check=False,
         )
 
-    def test_selects_policy_sources_tests_and_gate_inputs(self):
-        for path in (
-            "Sources/Policy/Fixture.swift", "Tests/Policy/Fixture.swift", "Package.swift",
-            "Config/PolicyMutationBaseline.json", "scripts/check_policy_mutations.py",
+    def test_only_policy_and_gate_changes_select_mutations(self):
+        for path, expected in (
+            ("Sources/Policy/Fixture.swift", "true"),
+            ("Sources/TerminalWindow.swift", "false"),
+            ("Tests/Policy/Fixture.swift", "true"),
+            ("docs/development.md", "false"),
+            ("Package.swift", "true"),
+            ("Makefile", "true"),
+            ("Config/PolicyMutationBaseline.json", "true"),
+            ("scripts/select-policy-mutations", "true"),
+            ("scripts/test-policy-mutations", "true"),
+            ("scripts/check", "false"),
+            ("scripts/check_policy_mutations.py", "true"),
+            (".github/workflows/policy-mutation.yml", "true"),
+            (".github/workflows/quality.yml", "true"),
         ):
             with self.subTest(path=path):
-                self.add(path)
+                commit_file(self.root, path)
                 result = self.selection()
-                self.assertEqual((result.returncode, result.stdout), (0, "mutation=true\n"))
-
-    def test_skips_unrelated_application_and_documentation_changes(self):
-        for path in ("Sources/TerminalWindow.swift", "docs/development.md"):
-            with self.subTest(path=path):
-                self.add(path)
-                result = self.selection()
-                self.assertEqual((result.returncode, result.stdout), (0, "mutation=false\n"))
+                self.assertEqual((result.returncode, result.stdout), (0, f"mutation={expected}\n"))
 
     def test_selects_a_test_moved_out_of_policy(self):
-        self.add("Tests/Policy/Moving.swift")
-        self.git("mv", "Tests/Policy/Moving.swift", "Tests/Moving.swift")
-        self.git("commit", "-qm", "Move")
+        commit_file(self.root, "Tests/Policy/Moving.swift")
+        git(self.root, "mv", "Tests/Policy/Moving.swift", "Tests/Moving.swift")
+        git(self.root, "commit", "-qm", "Move")
         result = self.selection()
         self.assertEqual((result.returncode, result.stdout), (0, "mutation=true\n"))
 
     def test_selects_an_earlier_policy_edit_in_a_multi_commit_pr(self):
-        self.git("branch", "base")
-        self.git("checkout", "-qb", "change")
-        self.add("Tests/Policy/Fixture.swift")
-        self.add("docs/development.md")
-        self.git("checkout", "-q", "base")
-        self.git("merge", "-q", "--no-ff", "change")
+        git(self.root, "branch", "base")
+        git(self.root, "checkout", "-qb", "change")
+        commit_file(self.root, "Tests/Policy/Fixture.swift")
+        commit_file(self.root, "docs/development.md")
+        git(self.root, "checkout", "-q", "base")
+        git(self.root, "merge", "-q", "--no-ff", "change")
         result = self.selection()
         self.assertEqual((result.returncode, result.stdout), (0, "mutation=true\n"))
 

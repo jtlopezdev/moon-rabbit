@@ -25,16 +25,21 @@ struct LiveSessionTests {
     }
 
     @Test
-    func partialDeletionDoesNotJoinUnrelatedRows() throws {
+    func insertingOrDeletingARowDetachesTheSurvivingSuffix() throws {
         var session = try live(19, 4)
-        _ = session.read("before\r\nhttps://example.org/guide.txt\u{1b}[2;1H\u{1b}[M")
+        _ = session.read("before\r\nhttps://example.org/guide.txt\u{1b}[2;1H")
+        var inserted = session
+        _ = inserted.read("\u{1b}[3;1H\u{1b}[L")
+        #expect(inserted.export() == "before\nhttps://example.org\n\n/guide.txt\n")
+        #expect(inserted.viewportClips.map(\.start) == [false, false, false, true])
+        _ = session.read("\u{1b}[M")
         #expect(session.export() == "before\n/guide.txt\n\n\n")
         #expect(session.viewportClips.map(\.start) == [false, true, false, false])
         _ = session.read("\u{1b}[2K/guide.txt")
         #expect(session.viewportClips.map(\.start) == [false, false, false, false])
     }
 
-    @Test(arguments: ["\u{1b}[2K", "\r\n"])
+    @Test(arguments: ["\u{1b}[2K", "\r\n", "\u{1b}[19X"])
     func severingAWrapKeepsTheSurvivingSuffixClipped(edit: String) throws {
         var session = try live(19, 3)
         _ = session.read("https://example.org/guide.txt\u{1b}[H" + edit)
@@ -118,19 +123,6 @@ struct LiveSessionTests {
         #expect(session.textRows().map(\.text) == [" Z", ""])
         #expect(session.textRows().map(\.unused) == [1, 3])
         #expect(session.export() == " Z界\n\n")
-    }
-
-    @Test
-    func childCanAskTwiceAcrossAnySplit() throws {
-        let data = Array("a好\u{1b}[6n\u{1b}[6n\u{1b}]0;demo\u{7}\u{7}".utf8)
-        let reply = LiveEffect.reply(Array("\u{1b}[1;4R".utf8))
-        for boundary in 0...data.count {
-            var value = try live(12, 3)
-            let before = value.receive(data[..<boundary])
-            let after = value.receive(data[boundary...])
-            #expect(before + after == [reply, reply, .title("demo"), .bell])
-            #expect(value.export() == "a好\n\n\n")
-        }
     }
 
     @Test

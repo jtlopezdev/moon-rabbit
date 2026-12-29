@@ -28,8 +28,11 @@ struct LiveViewportRowTests {
     }
 
     @Test
-    func aRewriteOfExactlyTheSameTextChangesTheBackingCells() throws {
+    func rowSharingRequiresTheSameCellsAtCorrespondingViewportPositions() throws {
         let old = try screen()
+        for bounds in [-1..<1, 0..<0, 0..<4, 1..<Int.max] {
+            #expect(!old.sharesViewportRows(bounds, with: old))
+        }
         var next = old
         _ = next.receive(Array("\u{1b}[2;1HMR12345678:2".utf8)[...])
         #expect(next.viewport() == old.viewport())
@@ -37,15 +40,7 @@ struct LiveViewportRowTests {
         #expect(next.sharesViewportRows(2..<3, with: old))
         _ = next.receive(Array("\u{1b}[2K".utf8)[...])
         #expect(!next.sharesViewportRows(1..<2, with: old))
-    }
-
-    @Test
-    func compareOnlyCorrespondingRowsOfCompatibleViewports() throws {
-        let old = try screen()
-        for bounds in [-1..<1, 0..<0, 0..<4, 1..<Int.max] {
-            #expect(!old.sharesViewportRows(bounds, with: old))
-        }
-        var next = old
+        next = old
         _ = next.receive(Array("\r\nmore".utf8)[...])
         #expect(!next.sharesViewportRows(1..<2, with: old))
         next.scroll(by: 1)

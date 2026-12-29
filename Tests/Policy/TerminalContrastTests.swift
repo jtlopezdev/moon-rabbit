@@ -30,13 +30,12 @@ struct TerminalContrastTests {
         #expect(black.ratio(against: black) == 1)
         #expect(abs(white.ratio(against: black) - 21) < 0.000_001)
         #expect(white.ratio(against: black) == black.ratio(against: white))
+        // The sRGB breakpoint itself still uses linear scaling.
+        let gray = TerminalContrast(red: 0.04045, green: 0.04045, blue: 0.04045)
+        #expect(abs(gray.ratio(against: black) - 1.0626160990712) < 1e-10)
         #expect(TerminalContrast(0x767676).ratio(against: white) >= TerminalContrast.textMinimum)
         #expect(TerminalContrast(0x777777).ratio(against: white) < TerminalContrast.textMinimum)
-    }
 
-    @Test
-    func contrastWeightsTheSRGBPrimariesIndependently() {
-        let white = TerminalContrast(0xffffff)
         let primaries: [(UInt32, Double)] = [
             (0xff0000, 3.998), (0x00ff00, 1.372), (0x0000ff, 8.592),
         ]

@@ -12,23 +12,15 @@ struct ShellHistoryIntegrationTests {
         #expect(environment["MOON_RABBIT_ZDOTDIR"] == directory)
     }
 
-    @Test(arguments: ["-bash", "-fish", "-sh", "-nu", "zsh", ""])
-    func otherShellsKeepTheirNativeStartup(argumentZero: String) {
-        #expect(integration.environment(for: argumentZero, zshDirectory: "/home").isEmpty)
-    }
-
     @Test
-    func missingResourcesLeaveTheLaunchAlone() {
+    func onlyLoginZshWithTheStartupShimChangesTheEnvironment() {
+        for argument in ["-bash", "-fish", "-sh", "-nu", "zsh", ""] {
+            #expect(
+                integration.environment(for: argument, zshDirectory: "/home").isEmpty, "\(argument)"
+            )
+        }
         let missing = ShellHistoryIntegration(zshStartupDirectory: nil)
         #expect(missing.environment(for: "-zsh", zshDirectory: "/home").isEmpty)
-    }
-
-    @Test
-    func configuredCommandsKeepTheirArgumentsAndEnvironment() {
-        let command = ShellLaunchPlan(
-            executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "-zsh",
-            directory: "/tmp", environment: ["ZDOTDIR": "/user"])
-        #expect(command.enablingHistory(integration, zshDirectory: "/home") == command)
     }
 
     @Test
@@ -42,11 +34,15 @@ struct ShellHistoryIntegrationTests {
     }
 
     @Test
-    func theStartupShimReplacesTheLoginPlansZshDirectory() {
-        let login = ShellLaunchPlan(
-            executable: "/bin/zsh", arguments: [], argumentZero: "-zsh",
-            directory: "/home", environment: ["ZDOTDIR": "/user", "LANG": "C"])
-        let integrated = login.enablingHistory(integration, zshDirectory: "/user")
+    func theStartupShimReplacesZshDirectoryOnlyForAnUnconfiguredLogin() {
+        func launch(arguments: [String]) -> ShellLaunchPlan {
+            ShellLaunchPlan(
+                executable: "/bin/zsh", arguments: arguments, argumentZero: "-zsh",
+                directory: "/home", environment: ["ZDOTDIR": "/user", "LANG": "C"])
+        }
+        let command = launch(arguments: ["-f", "-i"])
+        #expect(command.enablingHistory(integration, zshDirectory: "/home") == command)
+        let integrated = launch(arguments: []).enablingHistory(integration, zshDirectory: "/user")
         #expect(
             integrated.environment == [
                 "ZDOTDIR": "/bundle/zsh", "MOON_RABBIT_ZDOTDIR": "/user", "LANG": "C",

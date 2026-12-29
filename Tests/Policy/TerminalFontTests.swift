@@ -2,7 +2,13 @@ import Testing
 
 @testable import MoonRabbit
 
-struct TerminalTextZoomTests {
+struct TerminalFontTests {
+    @Test
+    func fontNameDistinguishesTheSystemChoiceFromANamedFamily() {
+        #expect(TerminalFontChoice.system.title == "System Monospace")
+        #expect(TerminalFontChoice(family: "Menlo").title == "Menlo")
+    }
+
     @Test(arguments: [
         (TerminalTextZoom.increase, 13, 14),
         (.increase, 32, 32),

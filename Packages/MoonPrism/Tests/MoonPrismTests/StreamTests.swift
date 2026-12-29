@@ -36,17 +36,16 @@ private let query = csi + Array("6n".utf8)
     }
 }
 
-@Test func repliesAreOrderedAmongEdits() throws {
+@Test func repeatedRepliesRemainDistinctAndOrderedAmongEdits() throws {
     let screen = try Screen(rows: [abc])
     let start = try screen.stream()
-    let step = try screen.feed(query + [88] + query + [13, 65], from: start)
+    let requests = query + query
+    let step = try screen.feed(requests + [88] + requests + [13, 65], from: start)
     let edits = step.edits
     try #require(edits.count == 2)
-    #expect(
-        step.events == [
-            .reply(csi + Array("1;1R".utf8)), .edit(edits[0]),
-            .reply(csi + Array("1;2R".utf8)), .edit(edits[1]),
-        ])
+    let before = StreamEvent.reply(csi + Array("1;1R".utf8))
+    let after = StreamEvent.reply(csi + Array("1;2R".utf8))
+    #expect(step.events == [before, before, .edit(edits[0]), after, after, .edit(edits[1])])
     #expect(step.state.board.rows == start.board.rows)
     let watch = try start.board.watch(row: 0, columns: 0..<1)
     #expect(watch.follow(to: step.state.board.at, via: edits) == .lost(by: edits[0]))
@@ -64,6 +63,9 @@ private let query = csi + Array("6n".utf8)
     let other = try Screen(rows: [abc])
     #expect(throws: ScreenError.foreignScreen) {
         try other.feed([], from: first.state)
+    }
+    #expect(throws: ScreenError.foreignScreen) {
+        try other.feed([255], from: start)
     }
     #expect(throws: ScreenError.invalidAddress) { try screen.stream(row: -1) }
     #expect(throws: ScreenError.invalidAddress) { try screen.stream(column: Int.max) }
@@ -87,55 +89,41 @@ private let query = csi + Array("6n".utf8)
 
 @Test func everyPartitionPreservesAnOrderedStream() throws {
     let raw = csi + [80] + query + [88, 13] + csi + [50, 75]
-    let partitions = 1 << (raw.count - 1)
-    for mask in 0..<partitions {
-        let (state, events) = try feedPartition(raw, mask: mask)
-        guard events.count == 4, case .edit(let deletion) = events[0],
-            case .reply(let bytes) = events[1], case .edit(let put) = events[2],
-            case .edit(let erase) = events[3]
-        else {
-            Issue.record("Wrong event order for mask \(mask)")
-            return
-        }
-        #expect(deletion.operation == .deleteCharacter(row: 0, column: 0))
-        #expect(bytes == csi + Array("1;1R".utf8))
-        #expect(put.operation == .put(row: 0, column: 0, byte: 88))
-        #expect(erase.operation == .erase(row: 0))
+    let screen = try Screen(rows: [abc])
+    let reply = StreamEvent.reply(csi + Array("1;1R".utf8))
+    let expected: [ScreenOperation] = [
+        .deleteCharacter(row: 0, column: 0), .put(row: 0, column: 0, byte: 88), .erase(row: 0),
+    ]
+    try checkPartitions(of: raw, on: screen, from: screen.stream()) { state, events, edits, cuts in
+        try #require(edits.map(\.operation) == expected, "Cuts \(cuts)")
+        #expect(
+            events == [.edit(edits[0]), reply, .edit(edits[1]), .edit(edits[2])], "Cuts \(cuts)")
         #expect(state.board.rows == [[32, 32, 32]])
         #expect(state.board.at.depth == 3)
         #expect(state.column == 0)
     }
 }
 
-private func feedPartition(_ raw: [UInt8], mask: Int) throws -> (StreamState, [StreamEvent]) {
-    let screen = try Screen(rows: [abc])
-    var state = try screen.stream()
-    var events = [StreamEvent]()
-    var start = 0
-    for index in raw.indices where index == raw.count - 1 || mask & (1 << index) != 0 {
-        let step = try screen.feed(Array(raw[start...index]), from: state)
-        state = step.state
-        events += step.events
-        start = index + 1
+// Every possible next cut branches from the saved continuation, including partial
+// input and pending wrap. Feed each shared prefix once and check every complete path.
+func checkPartitions(
+    of bytes: [UInt8], on screen: Screen, from start: StreamState,
+    check: (StreamState, [StreamEvent], [Edit], [Int]) throws -> Void
+) throws {
+    var checked = Set<[Int]>()
+    func visit(_ cuts: [Int], _ state: StreamState, _ events: [StreamEvent], _ edits: [Edit]) throws
+    {
+        let offset = cuts.last ?? 0
+        if offset == bytes.count {
+            try check(state, events, edits, cuts)
+            checked.insert(cuts)
+            return
+        }
+        for end in (offset + 1)...bytes.count {
+            let step = try screen.feed(Array(bytes[offset..<end]), from: state)
+            try visit(cuts + [end], step.state, events + step.events, edits + step.edits)
+        }
     }
-    return (state, events)
-}
-
-@Test func checksOwnershipBeforeInterpretingBytes() throws {
-    let source = try Screen(rows: [abc])
-    let state = try source.stream()
-    let other = try Screen(rows: [abc])
-    #expect(throws: ScreenError.foreignScreen) {
-        try other.feed([255], from: state)
-    }
-}
-
-@Test func consecutiveRequestsRemainDistinct() throws {
-    let screen = try Screen(rows: [abc])
-    let request = query + query
-    let step = try screen.feed(request + [88] + request, from: screen.stream())
-    let edit = try #require(step.edits.first)
-    let before = StreamEvent.reply(csi + Array("1;1R".utf8))
-    let after = StreamEvent.reply(csi + Array("1;2R".utf8))
-    #expect(step.events == [before, before, .edit(edit), after, after])
+    try visit([], start, [], [])
+    #expect(checked.count == 1 << (bytes.count - 1))
 }

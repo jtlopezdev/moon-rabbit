@@ -17,15 +17,12 @@ private func expectReading(_ rows: [ReadingRow], _ expected: String) {
     }
 }
 
-@Test func printedSpacesSurviveWhileUnwrittenSuffixesDoNot() {
-    let rows = [
+@Test func preservesPrintedSpacesAndOnlyHardBreaksBetweenRetainedRows() {
+    let spaced = [
         ReadingRow(cells: [.blank, .text("A"), .blank, .text("B"), .text(" "), .blank]),
         ReadingRow(cells: [.blank, .blank]),
     ]
-    expectReading(rows, " A B ")
-}
-
-@Test func onlyHardBreaksBetweenRetainedRowsProduceNewlines() {
+    expectReading(spaced, " A B ")
     let rows = [
         ReadingRow(cells: [.blank]),
         ReadingRow(cells: [.text("A"), .blank]),
@@ -37,17 +34,23 @@ private func expectReading(_ rows: [ReadingRow], _ expected: String) {
     expectReading(rows, "\nA B\n\n ")
 }
 
-@Test func wideCellsConsumeOneBlankButNeverAnotherGlyph() {
+@Test func wideCellsConsumeOnlyTheirOwnColumnsEvenWhenMaskedOrMissing() {
     let wide = ReadingCell.text("界", wide: true)
-    expectReading([ReadingRow(cells: [wide, .blank, .blank, .text("A")])], "界 A")
-    expectReading([ReadingRow(cells: [wide, .text(" "), wide])], "界 界")
-}
-
-@Test func concealedColumnsCountEvenAtTheEndOfARow() {
     let masked = ReadingCell.concealed(wide: true)
-    expectReading([ReadingRow(cells: [masked, .blank])], "  ")
-    expectReading([ReadingRow(cells: [masked, .text("A"), .concealed()])], " A ")
-    expectReading([ReadingRow(cells: [masked])], " ")
+    let empty = ReadingCell.text("", wide: true)
+    let cases: [([ReadingCell], String)] = [
+        ([wide, .blank, .blank, .text("A")], "界 A"),
+        ([wide, .text(" "), wide], "界 界"),
+        ([.concealed(), .blank], " "),
+        ([masked, .blank], "  "),
+        ([masked, .text("A"), .concealed()], " A "),
+        ([masked], " "),
+        ([empty, .blank, .text("x"), empty], "  x"),
+        ([masked, empty], "  "),
+    ]
+    for (cells, expected) in cases {
+        expectReading([ReadingRow(cells: cells)], expected)
+    }
 }
 
 @Test func wrappingAWideGlyphKeepsOnlyWrittenSpaceAtTheMargin() {
@@ -66,12 +69,6 @@ private func expectReading(_ rows: [ReadingRow], _ expected: String) {
             continuesPrevious: true),
     ]
     expectReading(rows, "ée\u{301}👩🏽‍💻!")
-}
-
-@Test func missingGlyphsLeaveGapsAndDoNotConsumeAdjacentColumns() {
-    let empty = ReadingCell.text("", wide: true)
-    expectReading([ReadingRow(cells: [empty, .blank, .text("x"), empty])], "  x")
-    expectReading([ReadingRow(cells: [.concealed(wide: true), empty])], "  ")
 }
 
 @Test func onlyNonemptyReadingsCanExceedTheBudget() {

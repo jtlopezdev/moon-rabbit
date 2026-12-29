@@ -121,24 +121,15 @@ private let blank = Array("   ".utf8)
     let raw = Array(" \u{1b}[6n \u{1b}[6n\n".utf8)
     let reply = StreamEvent.reply(Array("\u{1b}[1;1R".utf8))
     let put = ScreenOperation.put(row: 0, column: 0, byte: 32)
-    for mask in 0..<(1 << (raw.count - 1)) {
-        let screen = try Screen(rows: [[32]])
-        var state = try screen.stream(wrap: .delayed)
-        var events = [StreamEvent]()
-        var edits = [Edit]()
-        var start = 0
-        for index in raw.indices where index == raw.count - 1 || mask & (1 << index) != 0 {
-            let step = try screen.feed(Array(raw[start...index]), from: state)
-            state = step.state
-            events += step.events
-            edits += step.edits
-            start = index + 1
-        }
-        try #require(edits.map(\.operation) == [put, .deleteTopRow, put, .deleteTopRow])
+    let screen = try Screen(rows: [[32]])
+    let start = try screen.stream(wrap: .delayed)
+    try checkPartitions(of: raw, on: screen, from: start) { state, events, edits, cuts in
+        try #require(
+            edits.map(\.operation) == [put, .deleteTopRow, put, .deleteTopRow], "Cuts \(cuts)")
         #expect(
             events == [
                 .edit(edits[0]), reply, .edit(edits[1]), .edit(edits[2]), reply, .edit(edits[3]),
-            ])
+            ], "Cuts \(cuts)")
         #expect(state.board.rows == [[32]])
         #expect(state.board.at.depth == 4)
         #expect(!state.wrapPending)

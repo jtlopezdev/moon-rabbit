@@ -66,13 +66,22 @@ struct SplitDividerGeometryTests {
     }
 
     @Test
-    func movesTowardTheRequestedSizeForEitherPane() {
+    func resizesEitherPaneUntilItReachesTheLimitWithoutReversing() {
         #expect(resize(.grow, from: 50, primary: true) == 60)
         #expect(resize(.shrink, from: 50, primary: true) == 40)
         #expect(resize(.grow, from: 50, primary: false) == 40)
         #expect(resize(.shrink, from: 50, primary: false) == 60)
         #expect(resize(.grow, from: 77, primary: true) == 80)
+        #expect(resize(.grow, from: 79, primary: true) == 80)
+        #expect(resize(.grow, from: 79.5, primary: true) == nil)
         #expect(resize(.grow, from: 18, primary: false) == 15)
+        #expect(resize(.grow, from: 80, primary: true) == nil)
+        #expect(resize(.grow, from: 15, primary: false) == nil)
+        #expect(resize(.grow, from: 90, primary: true) == nil)
+        #expect(resize(.grow, from: 10, primary: false) == nil)
+        #expect(resize(.grow, from: .nan, primary: true) == nil)
+        #expect(resize(.grow, from: .infinity, primary: false) == nil)
+        #expect(resize(.grow, from: 0, primary: true) == 15)
     }
 
     @Test
@@ -91,17 +100,6 @@ struct SplitDividerGeometryTests {
             geometry.position(
                 for: .resize(.grow, primary: true, from: 44), nativeMinimum: 0,
                 nativeMaximum: 121, minimumPaneExtent: 74) == 60.5)
-    }
-
-    @Test
-    func stopsAtTheLimitWithoutReversingDirection() {
-        #expect(resize(.grow, from: 80, primary: true) == nil)
-        #expect(resize(.grow, from: 15, primary: false) == nil)
-        #expect(resize(.grow, from: 90, primary: true) == nil)
-        #expect(resize(.grow, from: 10, primary: false) == nil)
-        #expect(resize(.grow, from: .nan, primary: true) == nil)
-        #expect(resize(.grow, from: .infinity, primary: false) == nil)
-        #expect(resize(.grow, from: 0, primary: true) == 15)
     }
 
     private func resize(_ action: PaneResize, from current: CGFloat, primary: Bool) -> CGFloat? {

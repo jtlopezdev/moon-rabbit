@@ -35,11 +35,6 @@ struct TerminalNotificationMessageTests {
     }
 
     @Test
-    func rejectsInvalidUTF8() {
-        #expect(TerminalNotificationMessage.decode(code: 9, payload: [0xFF]) == nil)
-    }
-
-    @Test
     func acceptsNewReportsOnlyWhileThereIsRoom() {
         #expect(TerminalNotificationMessage.hasCapacity(pending: 0))
         #expect(TerminalNotificationMessage.hasCapacity(pending: 7))
@@ -48,7 +43,8 @@ struct TerminalNotificationMessageTests {
     }
 
     @Test
-    func boundsThePayloadInUTF8Bytes() {
+    func requiresValidUTF8WithinThePayloadLimit() {
+        #expect(TerminalNotificationMessage.decode(code: 9, payload: [0xFF]) == nil)
         let body = String(repeating: "é", count: 1024)
         #expect(
             TerminalNotificationMessage.decode(code: 9, payload: Array(body.utf8))?.body == body)

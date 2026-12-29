@@ -3,17 +3,6 @@ import Testing
 @testable import MoonRabbit
 
 struct AttentionEpisodesTests {
-    @Test(arguments: [
-        (true, [TerminalTabIndicator.needsInput: UInt64(1), .resultReady: 2]),
-        (false, [.resultReady: 2]),
-    ])
-    func keepsResultsVisibleAfterThePipelineExits(
-        running: Bool, expected: [TerminalTabIndicator: UInt64]
-    ) {
-        let episodes: [TerminalTabIndicator: UInt64] = [.needsInput: 1, .resultReady: 2]
-        #expect(AttentionEpisodes.visible(episodes, running: running) == expected)
-    }
-
     @Test
     func duplicatesKeepTheirEpisodeAndResolvedAttentionCanRearm() throws {
         let idle = AttentionEpisodes()
@@ -36,6 +25,8 @@ struct AttentionEpisodesTests {
         let combined = finished.observing([question, done])
         #expect(combined.current[.resultReady] == result)
         #expect(combined.current[.needsInput] != nil)
+        #expect(AttentionEpisodes.visible(combined.current, running: true) == combined.current)
+        #expect(AttentionEpisodes.visible(combined.current, running: false) == finished.current)
         let acknowledged = combined.observing([question, done.acknowledged])
         #expect(acknowledged.current[.resultReady] == nil)
         #expect(acknowledged.current[.needsInput] == combined.current[.needsInput])

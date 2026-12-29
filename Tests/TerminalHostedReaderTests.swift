@@ -101,16 +101,12 @@ extension TerminalHostedAccessibilityTests {
         defer { host.close() }
         let text = try host.textArea("Kept visible text")
         let before = HostedPasteboardState(reader.board)
-        reader.find(.showFindPanel)
-        let search = try host.searchField("Find in kept text")
-        try search.typePrintableASCII("314159")
-        try host.pressKey(.return)
-        try #require(try text.isFocused)
-        try checkKeptMatch(in: text, reader: reader)
+        try findKeptMatch(reader, in: host, text: text)
         #expect(HostedPasteboardState(reader.board) == before)
         reader.window.reading.textView.copy(nil)
         #expect(reader.board.string(forType: .string) == "314159")
         reader.find(.showFindPanel)
+        let search = try host.searchField("Find in kept text")
         try search.typePrintableASCII("absent")
         #expect(try host.searchField("Find in kept text").atLookup.value == "absent")
         try host.button("Previous").press(requiringCenterHit: true)
@@ -120,12 +116,27 @@ extension TerminalHostedAccessibilityTests {
         #expect(try host.textArea("Kept visible text").atLookup.value == value)
     }
 
-    private func checkKeptMatch(in text: Element, reader: KeptTextFixture) throws {
+    private func findKeptMatch(_ reader: KeptTextFixture, in host: AppKitHost, text: Element) throws
+    {
+        reader.find(.showFindPanel)
+        let search = try host.searchField("Find in kept text")
+        let editor = try #require(reader.window.reading.searchField.currentEditor() as? NSTextView)
+        try #require(try search.isFocused)
+        #expect(editor.enabledTextCheckingTypes == 0 && !editor.usesFindPanel)
+        #expect(reader.window.reading.searchField.recentsAutosaveName == nil)
+        try search.typePrintableASCII("314159")
+        try host.pressKey(.return)
+        try #require(try text.isFocused)
         let match = try text.textSelection
         let expected = NSRange(location: "review 🐇 target ".utf16.count, length: 6)
         #expect(reader.selection == expected)
         #expect(match.range == expected)
         #expect(match.text == "314159")
+        reader.find(.showFindPanel)
+        try #require(try search.isFocused)
+        try host.pressKey(.escape)
+        #expect(try text.isFocused)
+        #expect(reader.log.events.map(\.action) == [.readerFind])
     }
 
     @Test

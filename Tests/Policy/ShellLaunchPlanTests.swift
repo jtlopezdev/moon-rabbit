@@ -3,13 +3,19 @@ import Testing
 @testable import MoonRabbit
 
 struct ShellLaunchPlanTests {
-    @Test
-    func usesTheAccountsShellAsALoginShell() {
-        let plan = ShellLaunchPlan.login(shell: "/opt/homebrew/bin/fish", homeDirectory: "/home")
-        #expect(plan.executable == "/opt/homebrew/bin/fish")
-        #expect(plan.environment == ["SHELL": "/opt/homebrew/bin/fish"])
+    @Test(arguments: [
+        ("/opt/homebrew/bin/fish" as String?, "/opt/homebrew/bin/fish", "-fish"),
+        (nil, "/bin/zsh", "-zsh"), ("", "/bin/zsh", "-zsh"),
+        ("fish", "/bin/zsh", "-zsh"), ("/", "/bin/zsh", "-zsh"),
+    ])
+    func usesTheAccountsAbsoluteShellOrZshForLogin(
+        shell: String?, executable: String, argumentZero: String
+    ) {
+        let plan = ShellLaunchPlan.login(shell: shell, homeDirectory: "/home")
+        #expect(plan.executable == executable)
+        #expect(plan.environment == ["SHELL": executable])
         #expect(plan.arguments.isEmpty)
-        #expect(plan.argumentZero == "-fish")
+        #expect(plan.argumentZero == argumentZero)
         #expect(plan.directory == "/home")
     }
 
@@ -20,27 +26,17 @@ struct ShellLaunchPlanTests {
         #expect(plan.shellName == expected)
     }
 
-    @Test(arguments: [nil, "", "fish", "/"] as [String?])
-    func fallsBackWhenTheAccountHasNoAbsoluteShell(shell: String?) {
-        let plan = ShellLaunchPlan.login(shell: shell, homeDirectory: "/home")
-        #expect(plan.executable == "/bin/zsh")
-        #expect(plan.environment == ["SHELL": "/bin/zsh"])
-        #expect(plan.arguments.isEmpty)
-        #expect(plan.argumentZero == "-zsh")
-        #expect(plan.directory == "/home")
-    }
-
     @Test
     func changesOnlyTheStartingDirectoryWhenAvailable() {
         let plan = ShellLaunchPlan(
             executable: "/bin/sh", arguments: ["-i"], argumentZero: "-sh", directory: "/home")
         #expect(plan.environment.isEmpty)
         let moved = plan.startingIn("/tmp/project")
-        #expect(moved.executable == plan.executable)
-        #expect(moved.arguments == plan.arguments)
-        #expect(moved.argumentZero == plan.argumentZero)
-        #expect(moved.directory == "/tmp/project")
-        #expect(moved.fallbackDirectory == nil)
+        #expect(
+            moved
+                == ShellLaunchPlan(
+                    executable: "/bin/sh", arguments: ["-i"], argumentZero: "-sh",
+                    directory: "/tmp/project"))
         #expect(plan.startingIn(nil) == plan)
     }
 
@@ -57,5 +53,4 @@ struct ShellLaunchPlanTests {
         let history = ShellHistoryIntegration(zshStartupDirectory: "/bundle")
         #expect(project.enablingHistory(history, zshDirectory: nil).fallbackDirectory == "/home")
     }
-
 }

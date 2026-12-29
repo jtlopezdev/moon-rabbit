@@ -4,34 +4,23 @@ import Testing
 
 struct TerminalBellPolicyTests {
     @Test(arguments: [
-        (false, true, true, TerminalPaneExposure.inactiveApplication),
-        (true, false, true, .inactiveTerminal),
-        (true, true, false, .inactiveTerminal),
-        (true, true, true, .viewed),
+        (
+            false, true, true, TerminalPaneExposure.inactiveApplication,
+            TerminalBellAction.markUnreadAndBounce
+        ),
+        (true, false, true, .inactiveTerminal, .markUnread),
+        (true, true, false, .inactiveTerminal, .markUnread),
+        (true, true, true, .viewed, .ignore),
     ])
-    func terminalExposure(
-        _ example: (app: Bool, window: Bool, pane: Bool, exposure: TerminalPaneExposure)
+    func exposureDeterminesOnlyTheFirstUnreadBellAction(
+        app: Bool, window: Bool, pane: Bool, exposure: TerminalPaneExposure,
+        action: TerminalBellAction
     ) {
-        #expect(
-            TerminalPaneExposure(
-                applicationIsActive: example.app, windowIsKey: example.window,
-                paneIsActive: example.pane) == example.exposure)
-    }
-
-    @Test(arguments: [
-        (TerminalPaneExposure.inactiveApplication, false, TerminalBellAction.markUnreadAndBounce),
-        (.inactiveTerminal, false, .markUnread),
-        (.viewed, false, .ignore),
-        (.inactiveApplication, true, .ignore),
-        (.inactiveTerminal, true, .ignore),
-        (.viewed, true, .ignore),
-    ])
-    func bellOnlyRequestsAttentionWhenItFirstBecomesUnread(
-        _ example: (exposure: TerminalPaneExposure, alreadyUnread: Bool, action: TerminalBellAction)
-    ) {
-        #expect(
-            TerminalBellAction.receive(in: example.exposure, alreadyUnread: example.alreadyUnread)
-                == example.action)
+        let actual = TerminalPaneExposure(
+            applicationIsActive: app, windowIsKey: window, paneIsActive: pane)
+        #expect(actual == exposure)
+        #expect(TerminalBellAction.receive(in: actual, alreadyUnread: false) == action)
+        #expect(TerminalBellAction.receive(in: actual, alreadyUnread: true) == .ignore)
     }
 
     @Test

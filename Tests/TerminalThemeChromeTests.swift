@@ -82,7 +82,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func sessionEventsUpdateOnlyTheirNativeWindowPresentation() async throws {
+    func nativePresentationFollowsFocusAndRoutesOnlyRelevantSessionEvents() async throws {
         let sessions = CompositionSessions()
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
         let app = try HostedCommandWindow(plan, makeSession: sessions.make)
@@ -93,6 +93,8 @@ extension TerminalWindowTests {
         try #require(sessions.created.count == 2)
         let right = try #require(sessions.created.last)
         try #require(window.firstResponder === right.view)
+        try await expectSplitPresentation(in: window, left: left, right: right)
+        try #require(window.makeFirstResponder(right.view))
         let split = try #require(right.view.superview?.superview as? NSSplitView)
         right.changeBackground(to: .red)
 
@@ -105,19 +107,9 @@ extension TerminalWindowTests {
         #expect(window.firstResponder === right.view)
     }
 
-    @Test
-    func inactiveSplitPresentationAppearsWhenFocused() async throws {
-        let sessions = CompositionSessions()
-        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = try HostedCommandWindow(plan, makeSession: sessions.make)
-        defer { app.close() }
-        let window = app.window
-        let left = try #require(sessions.created.first)
-        try app.splitByShortcut(.right)
-        try #require(sessions.created.count == 2)
-        let right = try #require(sessions.created.last)
-        try #require(window.firstResponder === right.view)
-
+    private func expectSplitPresentation(
+        in window: TerminalWindow, left: CompositionSession, right: CompositionSession
+    ) async throws {
         right.onEvent?(.titleChanged("Right logs"))
         right.changeBackground(to: .blue)
         left.onEvent?(.titleChanged("Left logs"))

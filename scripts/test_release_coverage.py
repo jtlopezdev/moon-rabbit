@@ -36,20 +36,19 @@ class ReleaseCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("__text", self.log.read_text())
 
-    def test_profile_counters_without_coverage_mapping_are_rejected(self):
-        self.build("-fprofile-instr-generate")
-        result = self.inspect()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("__llvm_prf_cnts", result.stderr)
-        self.assertIn(str(self.log), result.stderr)
-        self.assertNotIn("__llvm_covmap", self.log.read_text())
-
-    def test_coverage_mapping_without_profile_counters_is_rejected(self):
-        self.build(declaration='__attribute__((section("__DATA,__llvm_covmap"))) int marker = 1;')
-        result = self.inspect()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("__llvm_covmap", result.stderr)
-        self.assertNotIn("__llvm_prf_cnts", self.log.read_text())
+    def test_either_profile_counters_or_coverage_mapping_alone_blocks_release(self):
+        marker = '__attribute__((section("__DATA,__llvm_covmap"))) int marker = 1;'
+        for flags, declaration, present, absent in (
+            (["-fprofile-instr-generate"], "", "__llvm_prf_cnts", "__llvm_covmap"),
+            ([], marker, "__llvm_covmap", "__llvm_prf_cnts"),
+        ):
+            with self.subTest(section=present):
+                self.build(*flags, declaration=declaration)
+                result = self.inspect()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(present, result.stderr)
+                self.assertIn(str(self.log), result.stderr)
+                self.assertNotIn(absent, self.log.read_text())
 
     def test_non_object_cannot_pass_as_a_clean_executable(self):
         self.executable.write_text("not a Mach-O file")

@@ -4,18 +4,14 @@ import Testing
 
 struct TerminalThemeTests {
     @Test
-    func moonRabbitUsesRoseForInputAndGoldForResultsOnBothBackgrounds() {
+    func moonRabbitUsesRoseForInputAndReviewAndGoldForResultsAndInsertion() {
         let palette = TerminalTheme.moonRabbit.palette
         #expect(palette.background == (light: 0xf9edf6, dark: 0x201d3b))
         #expect(palette.foreground == (light: 0x412d55, dark: 0xf7e8fa))
         #expect(palette.action == (light: 0x6b419c, dark: 0xd5b9ff))
         #expect(palette.attention == (light: 0xa83268, dark: 0xff99bc))
         #expect(palette.accent == (light: 0x895611, dark: 0xffd47d))
-    }
-
-    @Test
-    func moonRabbitDraftKeepsRoseForReviewAndGoldForInsertion() {
-        let colors = SharedSelectionPalette(TerminalTheme.moonRabbit.palette)
+        let colors = SharedSelectionPalette(palette)
         #expect(colors.panel == (light: 0xfdf8fc, dark: 0x2a2644))
         #expect(colors.rule == (light: 0xcec5d2, dark: 0x5d5772))
         #expect(colors.muted == (light: 0x5d4b6e, dark: 0xcec1d6))
@@ -48,10 +44,8 @@ struct TerminalThemeTests {
             TerminalTheme.allCases.map(\.title) == [
                 "Moon Rabbit", "Mercury Mist", "Mars Afterglow", "Jupiter Clover", "Venus Ribbon",
             ])
-    }
-
-    @Test(arguments: TerminalTheme.allCases)
-    func namedChoicesRoundTrip(_ theme: TerminalTheme) {
-        #expect(TerminalTheme.saved(theme.rawValue) == theme)
+        for theme in TerminalTheme.allCases {
+            #expect(TerminalTheme.saved(theme.rawValue) == theme)
+        }
     }
 }

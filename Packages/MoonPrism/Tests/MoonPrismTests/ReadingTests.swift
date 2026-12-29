@@ -10,6 +10,8 @@ import Testing
     let first = Reading.capture(selection, byteLimit: .max)
     guard case .unavailable = Reading.capture(nil, byteLimit: .max),
         case .empty = Reading.capture("", byteLimit: .max),
+        case .unavailable = Reading.capture(nil, byteLimit: 0),
+        case .empty = Reading.capture("", byteLimit: 0),
         case .retained(let blank) = Reading.capture(" ", byteLimit: .max),
         case .retained(let reading) = first,
         case .retained(let repeatReading) = Reading.capture(selection, byteLimit: .max)
@@ -18,19 +20,12 @@ import Testing
         return
     }
     #expect(blank.text.utf8.elementsEqual([0x20]))
-    #expect(reading.text.utf8.elementsEqual(selection.utf8))
-    #expect(repeatReading.text.utf8.elementsEqual(selection.utf8))
-}
-
-@Test func distinguishesUnavailableEmptyAndOverBudget() {
-    guard case .unavailable = Reading.capture(nil, byteLimit: 0),
-        case .empty = Reading.capture("", byteLimit: 0),
-        case .exceedsLimit = Reading.capture(" ", byteLimit: 0),
-        case .exceedsLimit = Reading.capture("a", byteLimit: -1),
-        case .exceedsLimit = Reading.capture("e\u{301}", byteLimit: 2)
-    else {
-        Issue.record("Capture must distinguish an unavailable or empty sample from a rejected one")
-        return
+    // Array equality compares the contiguous UTF-8 bytes without Unicode normalization.
+    let expected = Array(selection.utf8)
+    #expect(expected.count > 1_048_576)
+    for retained in [reading, repeatReading] {
+        let identical = Array(retained.text.utf8) == expected
+        #expect(identical)
     }
 }
 
@@ -45,7 +40,9 @@ func retainsExactBytesIndependently(of sample: String) {
         return
     }
     #expect(reading.text.utf8.elementsEqual(sample.utf8))
-    guard case .exceedsLimit = Reading.capture(sample, byteLimit: limit - 1) else {
+    guard case .exceedsLimit = Reading.capture(sample, byteLimit: limit - 1),
+        case .exceedsLimit = Reading.capture(sample, byteLimit: -1)
+    else {
         Issue.record("Oversized samples must be rejected whole")
         return
     }

@@ -63,13 +63,14 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func servicesPreserveStylesAcrossALayoutBreak() throws {
+    func servicesExportStyledTextButNotTheLayoutBreakOrUnsupportedTypes() throws {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 340, height: 180))
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         view.show(
             [[PrismViewCell(text: "a")], [PrismViewCell(text: "b", underline: true)]],
             cursor: nil, joins: [false, true])
+        try checkRejectedServiceWrites(view, to: board)
         view.setSelectedRange(NSRange(location: 0, length: 3))
         try checkServiceExport(view, to: board, text: "ab")
         board.declareTypes([.rtf], owner: nil)
@@ -80,19 +81,15 @@ extension TerminalWindowTests {
         #expect(styled.attribute(.underlineStyle, at: 1, effectiveRange: nil) as? Int == 1)
     }
 
-    @Test
-    func aLayoutBreakAloneAndAnUnknownTypeDoNotReplaceTheServicePasteboard() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 340, height: 180))
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        view.show(
-            [[PrismViewCell(text: "a")], [PrismViewCell(text: "b")]],
-            cursor: nil, joins: [false, true])
+    private func checkRejectedServiceWrites(_ view: PrismTerminalView, to board: NSPasteboard)
+        throws
+    {
         view.setSelectedRange(NSRange(location: 1, length: 1))
         try #require(board.setString("untouched", forType: .string))
         let before = board.changeCount
         #expect(!view.writeSelection(to: board, types: view.writablePasteboardTypes))
         #expect(!view.writeSelection(to: board, type: .string))
+        #expect(board.changeCount == before && board.string(forType: .string) == "untouched")
         view.setSelectedRange(NSRange(location: 0, length: 1))
         #expect(!view.writeSelection(to: board, types: [.fileURL]))
         #expect(!view.writeSelection(to: board, type: .fileURL))

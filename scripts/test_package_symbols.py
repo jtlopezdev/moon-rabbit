@@ -83,29 +83,25 @@ class PackageSymbolsTests(unittest.TestCase):
         self.assertIn("dSYM UUID does not match", result.stderr)
         self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
-    def test_rejects_missing_symbols(self):
+    def test_only_a_dsym_with_source_and_line_information_can_create_a_zip(self):
         result = self.package(self.directory / "Missing.dSYM")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("Expected a Moon Rabbit dSYM", result.stderr)
         self.assertFalse(self.archive.exists())
 
-    def test_rejects_symbols_without_a_binary_uuid(self):
         dwarf = self.symbols / "Contents/Resources/DWARF/Moon Rabbit"
-        dwarf.write_text("invalid symbols\n", encoding="utf-8")
-        result = self.package()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Expected one arm64 UUID", result.stderr)
-        self.assertFalse(self.archive.exists())
+        for contents, message in (
+            (b"invalid symbols\n", "Expected one arm64 UUID"),
+            (self.executable.read_bytes(), "Expected a dSYM with source and line information"),
+        ):
+            with self.subTest(message=message):
+                dwarf.write_bytes(contents)
+                result = self.package()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertFalse(self.archive.exists())
 
-    def test_rejects_the_app_executable_in_place_of_its_dsym(self):
-        dwarf = self.symbols / "Contents/Resources/DWARF/Moon Rabbit"
-        dwarf.write_bytes(self.executable.read_bytes())
-        result = self.package()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Expected a dSYM with source and line information", result.stderr)
-        self.assertFalse(self.archive.exists())
-
-    def test_rejects_a_matching_dsym_without_source_debug_information(self):
+        # A real matching UUID alone is insufficient, even in a dSYM bundle.
         empty_symbols = self.directory / "No Source Lines.dSYM"
         self.build_fixture(self.executable, empty_symbols, 0, debug_info=False)
         result = self.package(empty_symbols)

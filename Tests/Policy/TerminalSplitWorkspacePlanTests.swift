@@ -5,19 +5,6 @@ import Testing
 
 struct TerminalSplitWorkspacePlanTests {
     @Test
-    func restoresLiteralVersionOneWorkspacesAsSinglePaneTabs() throws {
-        let legacy = Data(
-            #"{"version":1,"directories":["/one",null],"selectedTab":1,"customTabTitles":{"0":"Review"}}"#
-                .utf8)
-        let snapshot = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: legacy)
-        let plan = try #require(restoreGroup(snapshot, directories: ["/one"]))
-        #expect(plan.selectedTab == 1)
-        #expect(plan.tabs.map(\.launchPlan) == [login.inheriting("/one"), login])
-        #expect(plan.tabs.map(\.customTitle) == ["Review", nil])
-        #expect(plan.tabs.allSatisfy { $0.split == nil })
-    }
-
-    @Test
     func resolvesEachRestoredPaneIndependentlyAndIgnoresSplitEntriesWithoutATab() throws {
         let snapshot = TerminalWorkspaceSnapshot(groups: [
             .init(

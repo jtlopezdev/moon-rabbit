@@ -39,13 +39,23 @@ private func saved(_ state: StreamState) throws -> String {
 @Test func erasingTheOnlySuccessorOfAGapLeavesNoPhantomSpaces() throws {
     let screen = try blank(4, height: 2)
     let start = try screen.stream(scrollbackLimit: 8)
-    for (text, expected) in [("A\u{1b}[1;4HX", "A\n\n"), ("A  X", "A \n\n")] {
+    for (text, expected, firstRow) in [("A\u{1b}[1;4HX", "A\n\n", "A"), ("A  X", "A \n\n", " ")] {
         let parent = try screen.feed(Array(text.utf8), from: start).state
         let narrow = try screen.resize(columns: 2, from: parent).state
         #expect(try saved(narrow) == "A  X\n\n")
+        let intact = try screen.resize(columns: 4, from: narrow).state
+        #expect(intact.board.rows == parent.board.rows)
+        #expect(try saved(intact) == "A  X\n\n")
         var current = try screen.feed(Array((home + "\u{1b}[2K").utf8), from: narrow).state
         #expect(try saved(current) == expected)
-        for width in [4, 8, 16, 3, 2, 4] {
+        let single = try screen.resize(columns: 1, from: current).state
+        #expect(single.board.rows[0] == Array(firstRow.utf8))
+        current = try screen.resize(columns: 4, from: current).state
+        #expect(try saved(current) == expected)
+        #expect(current.column == 2)
+        let typed = try screen.feed([89], from: current)
+        #expect(try saved(typed.state) == "A Y\n\n")
+        for width in [8, 16, 3, 2, 4] {
             current = try screen.resize(columns: width, from: current).state
             #expect(try saved(current) == expected)
         }
@@ -147,19 +157,6 @@ private func saved(_ state: StreamState) throws -> String {
         let deleted = try screen.feed(Array(deleteTwo.utf8), from: wide).state
         #expect(try saved(deleted) == expected)
     }
-}
-
-@Test func trimmingAnErasedLineDoesNotMoveItsInsertionPoint() throws {
-    let screen = try blank(4, height: 2)
-    let start = try screen.stream(scrollbackLimit: 8)
-    let text = try screen.feed(Array("A\u{1b}[1;4HX".utf8), from: start).state
-    let narrow = try screen.resize(columns: 2, from: text).state
-    let erased = try screen.feed(Array((home + "\u{1b}[2K").utf8), from: narrow).state
-    let wide = try screen.resize(columns: 4, from: erased).state
-    #expect(try saved(wide) == "A\n\n")
-    #expect(wide.column == 2)
-    let typed = try screen.feed([89], from: wide)
-    #expect(try saved(typed.state) == "A Y\n\n")
 }
 
 @Test func unusedResizePaddingCannotEvictTextOrLoseAWatch() throws {
