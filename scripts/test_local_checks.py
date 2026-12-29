@@ -54,7 +54,7 @@ class LocalCheckTests(unittest.TestCase):
         scripts = self.root / "scripts"
         scripts.mkdir()
         shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
-        for name in ("local_checks.py", "partition_accessibility.py", "partition_tests.py"):
+        for name in ("local_checks.py", "partition_accessibility.py", "partition_tests.py", "accessibility_evidence.py"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         # Exercise the real phase dispatch without recursively running this suite or compiling Swift.
         check = (ROOT / "scripts/check").read_text()

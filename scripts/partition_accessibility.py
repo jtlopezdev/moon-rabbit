@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import sys
 
+from accessibility_evidence import inventory
 from partition_tests import discovered_tests
 
 
@@ -83,7 +84,7 @@ def main():
         raise SystemExit("Worker discovered a different accessibility test plan.")
     for index, tests in zip(indices, groups):
         (directory / f"group-{index}").write_text("\n".join(tests) + "\n", encoding="utf-8")
-    (directory / "all").write_text("\n".join(sorted(sum(groups, []))) + "\n", encoding="utf-8")
+    (directory / "all").write_bytes(inventory(sum(groups, []), "discovered"))
     print(json.dumps(indices))
 
 
