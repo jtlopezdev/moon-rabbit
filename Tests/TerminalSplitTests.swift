@@ -8,12 +8,12 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func liveThemeChangePreservesTheExistingChildGrid() async throws {
-        let app = AppFixture(splitFixture)
+        let app = try HostedCommandWindow(splitFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let terminal = controller.terminal
         try await expectSplitGrid(terminal, marker: "before")
-        let window = try #require(controller.window)
+        let window = app.window
         let title = window.tab.title
         let grid = terminal.terminalDimensions
         let pid = terminal.process.shellPid

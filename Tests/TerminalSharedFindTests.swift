@@ -79,15 +79,6 @@ extension SharingSplit {
         return human.terminal.columns
     }
 
-    func findEvidence(_ query: String, forward: Bool) {
-        let view = human.terminal
-        view.findPasteboard.clearContents()
-        #expect(view.findPasteboard.setString(query, forType: .string))
-        let item = NSMenuItem()
-        item.tag = Int((forward ? NSFindPanelAction.next : .previous).rawValue)
-        view.performFindPanelAction(item)
-    }
-
     func checkFoundPassage(_ query: String, at location: Int, prefix: String)
         async throws
     {

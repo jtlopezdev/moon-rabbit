@@ -37,11 +37,11 @@ extension TerminalWindowTests {
 
     @Test
     func progressAndMalformedReportsDoNotPost() async throws {
-        let app = AppFixture(terminalNotificationShell)
+        let app = try HostedCommandWindow(terminalNotificationShell)
         defer { app.close() }
         let probe = NotificationProbe()
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
+        probe.install(in: app.delegate)
+        let controller = app.controller
         controller.terminal.send(txt: "mixed\n")
         try await waitFor("the valid message following the ignored sequences") {
             probe.posted.contains { $0.content.body == "Finished reporting" }
@@ -55,15 +55,15 @@ extension TerminalWindowTests {
     func terminalReportFromAClosingPaneIsWithdrawnIfPostingFinishesLate(quitting: Bool)
         async throws
     {
-        let app = AppFixture(terminalNotificationShell)
+        let app = try HostedCommandWindow(terminalNotificationShell)
         let probe = NotificationProbe()
         defer {
             probe.posts.releaseAll()
             app.close()
         }
         probe.posts.isHolding = true
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
+        probe.install(in: app.delegate)
+        let controller = app.controller
         controller.terminal.send(txt: "one\n")
         try await waitFor("the standard notification post to suspend") {
             probe.posts.count == 1
@@ -83,11 +83,11 @@ extension TerminalWindowTests {
 
     @Test
     func aTerminalReportCanOutliveTheEmittingShell() async throws {
-        let app = AppFixture(terminalNotificationShell)
+        let app = try HostedCommandWindow(terminalNotificationShell)
         defer { app.close() }
         let probe = NotificationProbe()
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
+        probe.install(in: app.delegate)
+        let controller = app.controller
         controller.terminal.send(txt: "finish\n")
         try await waitFor("a report from the finished shell") {
             !controller.terminal.process.running && probe.posted.count == 1
@@ -97,11 +97,11 @@ extension TerminalWindowTests {
 
     @Test
     func aDeniedTerminalReportNeverPromptsOrPosts() async throws {
-        let app = AppFixture(terminalNotificationShell)
+        let app = try HostedCommandWindow(terminalNotificationShell)
         defer { app.close() }
         let probe = NotificationProbe(authorization: .denied)
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
+        probe.install(in: app.delegate)
+        let controller = app.controller
         controller.terminal.send(txt: "one\n")
         try await waitFor("the existing permission to be checked") {
             probe.authorizationChecks == 1
@@ -113,12 +113,12 @@ extension TerminalWindowTests {
     @Test
     func aForegroundTerminalReportDoesNotReplayInTheBackground() async throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(terminalNotificationShell, makeSession: sessions.make)
+        let app = try HostedCommandWindow(terminalNotificationShell, makeSession: sessions.make)
         defer { app.close() }
         let session = try #require(sessions.created.first)
         let probe = NotificationProbe()
         probe.active = true
-        probe.install(in: app)
+        probe.install(in: app.delegate)
         let message = try #require(
             TerminalNotificationMessage.decode(code: 9, payload: Array("Done".utf8)))
         let notify = try #require(session.onNotification)

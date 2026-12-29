@@ -16,21 +16,21 @@ extension TerminalWindowTests {
 
     @Test
     func secureKeyboardEntryReleasesForFindAndResumesWhenEscapeFocusesTheTerminal() throws {
-        let fixture = try SecureKeyboardFixture()
+        let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
-        fixture.toggle()
+        try fixture.toggle()
         #expect(fixture.calls == [.enable] && fixture.item.state == .on)
 
-        try fixture.app.press("f", keyCode: UInt16(kVK_ANSI_F), in: fixture.window)
+        try fixture.app.openFind()
         let editor = try #require(fixture.window.firstResponder as? NSTextView)
-        fixture.updateMenu()
+        try fixture.updateMenu()
         #expect(fixture.calls == [.enable, .disable] && fixture.item.state == .mixed)
 
-        try fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try fixture.app.key(.escape, in: editor)
         #expect(fixture.window.firstResponder === fixture.terminal)
-        fixture.updateMenu()
+        try fixture.updateMenu()
         #expect(fixture.calls == [.enable, .disable, .enable] && fixture.item.state == .on)
-        fixture.toggle()
+        try fixture.toggle()
         #expect(
             fixture.calls == [.enable, .disable, .enable, .disable] && fixture.item.state == .off)
     }
@@ -59,15 +59,15 @@ extension TerminalWindowTests {
 
     @Test
     func secureKeyboardEntryCanBeRevokedWhileTheAppIsInTheBackground() throws {
-        let fixture = try SecureKeyboardFixture()
+        let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
-        fixture.toggle()
+        try fixture.toggle()
         fixture.setActive(false)
         fixture.setActive(false)
         #expect(fixture.calls == [.enable, .disable])
-        fixture.updateMenu()
+        try fixture.updateMenu()
         #expect(fixture.item.isEnabled && fixture.item.state == .mixed)
-        fixture.toggle()
+        try fixture.toggle()
         #expect(fixture.item.state == .off)
         fixture.setActive(true)
         #expect(fixture.calls == [.enable, .disable])
@@ -76,10 +76,10 @@ extension TerminalWindowTests {
     @Test
     func failedBackgroundReleaseRetriesWithoutAnotherFocusEvent() async throws {
         try #require(NSApplication.shared.modalWindow == nil)
-        let fixture = try SecureKeyboardFixture()
+        let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
         try #require(fixture.app.delegate.hasTerminalKeyboardFocus(excluding: nil))
-        fixture.toggle()
+        try fixture.toggle()
         try #require(fixture.calls == [.enable])
         fixture.result = -50
         fixture.setActive(false)
@@ -91,23 +91,23 @@ extension TerminalWindowTests {
 
     @Test
     func aQueuedReleaseRetryKeepsProtectionIfTerminalFocusReturnsFirst() async throws {
-        let fixture = try SecureKeyboardFixture()
+        let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
-        fixture.toggle()
+        try fixture.toggle()
         fixture.result = -50
         fixture.setActive(false)
         fixture.result = 0
         fixture.setActive(true)
         await drainTerminalCallbacks()
-        fixture.updateMenu()
+        try fixture.updateMenu()
         #expect(fixture.calls == [.enable, .disable] && fixture.item.state == .on)
     }
 
     @Test
     func failedBackgroundReleaseMakesOnlyOneDeferredAttempt() async throws {
-        let fixture = try SecureKeyboardFixture()
+        let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
-        fixture.toggle()
+        try fixture.toggle()
         fixture.result = -50
         fixture.setActive(false)
         await drainTerminalCallbacks()
@@ -117,19 +117,19 @@ extension TerminalWindowTests {
 
     @Test
     func secureKeyboardEntryRetriesFailuresWithoutRecordingAnUnheldAcquisition() async throws {
-        let fixture = try SecureKeyboardFixture()
+        let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
         fixture.result = -50
-        fixture.toggle()
+        try fixture.toggle()
         #expect(fixture.calls == [.enable] && fixture.item.state == .mixed)
         fixture.result = 0
         fixture.setActive(true)
         #expect(fixture.calls == [.enable, .enable])
         fixture.result = -50
-        fixture.toggle()
+        try fixture.toggle()
         #expect(fixture.calls == [.enable, .enable, .disable] && fixture.item.state == .mixed)
         fixture.result = 0
-        fixture.toggle()
+        try fixture.toggle()
         await drainTerminalCallbacks()
         #expect(
             fixture.calls == [.enable, .enable, .disable, .disable] && fixture.item.state == .off)

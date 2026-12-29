@@ -49,10 +49,10 @@ extension TerminalWindowTests {
 
     @Test
     func prismResetClearsBothReportsAndTheBadgeBeforeMoreOutput() async throws {
-        let app = AppFixture(resetProbe, makeSession: { PrismSession(frame: $0) })
+        let app = try HostedCommandWindow(resetProbe, makeSession: { PrismSession(frame: $0) })
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let session = try #require(controller.activePane.session as? PrismSession)
         try await waitFor("blocked child above the completed result") {
             window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
@@ -94,15 +94,15 @@ extension TerminalWindowTests {
 
     @Test
     func prismAnswersTheAgentAndClearsAttentionAtThePrompt() async throws {
-        let app = AppFixture(programProbe, makeSession: { PrismSession(frame: $0) })
+        let app = try HostedCommandWindow(programProbe, makeSession: { PrismSession(frame: $0) })
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let view = try #require(controller.terminalView as? PrismTerminalView)
         try await waitFor("child accepted the status probe reply") {
             controller.needsInput && window.tab.accessoryView != nil
         }
-        try app.type("\r", keyCode: 36, in: view)
+        try app.key(.return, in: view)
         try await waitFor("new prompt ends the active status") {
             view.string.contains("prompt") && !controller.needsInput
                 && window.tab.accessoryView == nil

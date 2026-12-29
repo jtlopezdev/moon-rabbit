@@ -9,7 +9,7 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: [true, false])
     func losingTheFieldCannotInstallFeedbackOrMoveTheChild(returnToField: Bool) async throws {
-        try await withEvidenceSplit { split in
+        try await withHostedFindSplit { split in
             let view = split.human.terminal
             let gate = FindGate(view)
             defer { gate.restore(view) }

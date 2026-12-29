@@ -35,12 +35,12 @@ extension TerminalWindowTests {
 
     @Test
     func prismResizeChangesTheActualChildAndItsNextReply() async throws {
-        let app = AppFixture(
+        let app = try HostedCommandWindow(
             sizeProbe,
             makeSession: { PrismSession(frame: $0) })
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let view = try #require(controller.terminalView as? PrismTerminalView)
         try await waitFor("the PTY geometry") {
             window.title == "Geometry" && view.string.contains("size:")
@@ -51,7 +51,7 @@ extension TerminalWindowTests {
         view.layoutSubtreeIfNeeded()
         let final = "\(view.rows) \(view.columns)"
         #expect(final != initial)
-        try app.type("\r", keyCode: 36, in: view)
+        try app.key(.return, in: view)
         try await waitFor("matching ioctl and reply") { view.string.contains("after:" + final) }
     }
 
@@ -59,6 +59,7 @@ extension TerminalWindowTests {
     func prismShellFeedbackAndCleanup() async throws {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
+        session.sound = {}
         var notices = [String]()
         var bells = 0
         var attention = 0

@@ -29,6 +29,16 @@ extension TerminalWindowTests {
         return field
     }
 
+    func openFindField(in terminal: LocalProcessTerminalView, app: HostedCommandWindow) throws
+        -> NSSearchField
+    {
+        try app.openFind()
+        let bar = try activeFindBar(in: terminal)
+        let field = try #require(findSearchField(in: bar))
+        try #require(field.currentEditor() === app.window.firstResponder)
+        return field
+    }
+
     func replaceFindQuery(_ query: String, in field: NSSearchField) throws {
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText(

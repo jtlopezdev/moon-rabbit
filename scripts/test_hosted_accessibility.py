@@ -137,6 +137,20 @@ class HostedSelectionTests(unittest.TestCase):
         self.assertCountEqual(selected, self.expected)
         self.assertEqual(len(selected), len(set(selected)))
 
+    def test_detached_menu_selection_leaves_installed_menus_and_sheets_out(self):
+        prefix = "MoonRabbitTests/TerminalWindowTests/"
+        desktop = [
+            prefix + "secureKeyboardEntryIsOffByDefaultInTheNativeApplicationMenu()",
+            prefix + "unrelatedNativeSheetSuspendsSecureKeyboardEntryUntilItCloses()",
+            prefix + "optionMetaMenuDisablesWhileASheetBlocksThePane()",
+            prefix + "prismSharedInsertionRefusesSheetAndClosedSession()",
+            prefix + "keepSelectionValidatesWithoutExtractingText()",
+        ]
+        selected = hosted.selected_tests(plan([*self.expected, *desktop]))
+        self.assertIn(prefix + "optionMetaMenuWorksWithAnInjectedTerminalSession()", selected)
+        self.assertIn(prefix + "secureKeyboardEntryReleasesForFindAndResumesWhenEscapeFocusesTheTerminal()", selected)
+        self.assertTrue(set(desktop).isdisjoint(selected))
+
     def test_requires_both_the_suite_and_each_named_method(self):
         with self.assertRaises(ValueError):
             hosted.selected_tests(plan(self.windows))

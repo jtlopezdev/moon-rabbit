@@ -44,11 +44,11 @@ extension TerminalWindowTests {
     func aRepeatedUnreadBellOnlyRequestsDockAttentionOnce() async throws {
         let attention = BellAttentionProbe()
         attention.isActive = false
-        let app = bellAttentionApp(attention)
+        let app = try hostedBellApp(attention)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let pane = try #require(controller.terminalPanes.first)
-        let window = try #require(controller.window)
+        let window = app.window
         let bells = DeliveryRecorder(pane.session)
         controller.terminal.send(txt: "ring\n")
         try await waitFor("the first background bell") { bells.count == 1 }
@@ -74,14 +74,16 @@ extension TerminalWindowTests {
     func focusingOneSplitPaneClearsOnlyItsOwnUnreadBell() async throws {
         let attention = BellAttentionProbe()
         attention.isActive = false
-        let app = bellAttentionApp(attention)
+        let app = try hostedBellApp(attention)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let original = controller.terminal
-        let split = try app.splitRight(in: controller)
-        let first = try #require(controller.terminalPanes.first)
-        let second = try #require(controller.terminalPanes.last)
+        let window = app.window
+        let original = app.controller.terminal
+        try app.split(.right)
+        let split = app.controller.terminal
+        try #require(original.selectionPasteboard.name != .general)
+        try #require(split.selectionPasteboard === original.selectionPasteboard)
+        let first = try #require(app.controller.terminalPanes.first)
+        let second = try #require(app.controller.terminalPanes.last)
         original.send(txt: "ring\n")
         split.send(txt: "ring\n")
         try await waitFor("both panes to record their own bell") {
@@ -101,10 +103,10 @@ extension TerminalWindowTests {
     func closingABellPaneClearsItsIndicatorAfterTheChildExits() async throws {
         let attention = BellAttentionProbe()
         attention.isActive = false
-        let app = bellAttentionApp(attention)
+        let app = try hostedBellApp(attention)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let pane = try #require(controller.terminalPanes.first)
         controller.terminal.send(txt: "exit-ring\n")
         try await waitFor("the bell from a shell that has exited") {
@@ -118,11 +120,11 @@ extension TerminalWindowTests {
     @Test
     func foregroundBellIsDeliveredWithoutMarkingTheViewedPane() async throws {
         let attention = BellAttentionProbe()
-        let app = bellAttentionApp(attention)
+        let app = try hostedBellApp(attention)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let pane = try #require(controller.terminalPanes.first)
-        let window = try #require(controller.window)
+        let window = app.window
         attention.keyTab = window
         let bells = DeliveryRecorder(pane.session)
         controller.terminal.send(txt: "ring\n")
@@ -164,14 +166,21 @@ extension TerminalWindowTests {
         }
     }
 
+    private func visualBellSession(_ frame: NSRect) -> any TerminalSession {
+        let session = SwiftTermSession(frame: frame)
+        session.terminal.bellStyle = .visual
+        return session
+    }
+
+    private func hostedBellApp(_ attention: BellAttentionProbe) throws -> HostedCommandWindow {
+        try HostedCommandWindow(
+            bellAttentionShell, configure: { $0.terminalAttention = attention.environment })
+    }
+
     private func bellAttentionApp(_ attention: BellAttentionProbe) -> AppFixture {
         let delegate = TerminalApplicationDelegate(
-            launchPlan: bellAttentionShell, defaults: AppFixture.isolatedDefaults()
-        ) { frame in
-            let session = SwiftTermSession(frame: frame)
-            (session.view as? LocalProcessTerminalView)?.bellStyle = .visual
-            return session
-        }
+            launchPlan: bellAttentionShell, defaults: AppFixture.isolatedDefaults(),
+            makeSession: visualBellSession)
         delegate.terminalAttention = attention.environment
         let app = AppFixture(unlaunched: delegate)
         app.finishLaunching()

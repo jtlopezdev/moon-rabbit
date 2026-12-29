@@ -9,24 +9,21 @@ extension TerminalWindowTests {
     @Test
     func optionMetaMenuWorksWithAnInjectedTerminalSession() throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
+        let app = try HostedCommandWindow(shellFixture(""), makeSession: sessions.make)
         defer { app.close() }
         let session = try #require(sessions.created.first)
-        let view = try #require(app.application.mainMenu?.item(withTitle: "View")?.submenu)
-        let item = try #require(view.item(withTitle: "Option as Meta for Text"))
-        view.update()
-        #expect(item.isEnabled && item.state == .on)
-        view.performActionForItem(at: view.index(of: item))
-        view.update()
-        #expect(!session.optionAsMetaKey && item.state == .off)
+        let before = try app.command("Option as Meta for Text", in: "View")
+        #expect(before.enabled && before.state == .on)
+        try before.activate { !session.optionAsMetaKey }
+        #expect(try app.command("Option as Meta for Text", in: "View").state == .off)
     }
 
     @Test
     func optionKeysKeepMetaLayoutTextAndWordEditing() async throws {
-        let app = AppFixture(optionFixture)
+        let app = try HostedCommandWindow(optionFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let terminal = controller.terminal
         try await waitFor("raw PTY input") { optionTranscript(terminal).contains("option-ready") }
         try #require(window.firstResponder === terminal)
@@ -65,29 +62,29 @@ extension TerminalWindowTests {
 
     @Test
     func optionMetaMenuTogglesAndTracksOnlyTheFocusedPane() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let left = controller.terminal
-        let right = try app.splitRight(in: controller)
-        let item = try optionMetaMenuItem(in: app)
-        let menu = try #require(item.menu)
+        try app.split(.right)
+        let right = controller.terminal
+        let title = "Option as Meta for Text"
+        let item = try app.item(title, in: "View")
         #expect(item.keyEquivalent == "o")
         #expect(item.keyEquivalentModifierMask == [.command, .option])
-        menu.update()
-        #expect(item.isEnabled && item.state == .on)
-        menu.performActionForItem(at: menu.index(of: item))
-        menu.update()
-        #expect(!right.optionAsMetaKey && left.optionAsMetaKey)
-        #expect(item.isEnabled && item.state == .off)
-
+        let before = try app.command(title, in: "View")
+        #expect(before.enabled && before.state == .on)
+        try before.activate { !right.optionAsMetaKey && left.optionAsMetaKey }
+        let after = try app.command(title, in: "View")
+        #expect(after.enabled && after.state == .off)
         try #require(window.makeFirstResponder(left))
-        menu.update()
-        #expect(item.isEnabled && item.state == .on)
-        let event = try optionMetaEvent(.keyDown, in: window)
-        try #require(app.application.mainMenu?.performKeyEquivalent(with: event) == true)
-        #expect(!left.optionAsMetaKey && !right.optionAsMetaKey)
+        let focused = try app.command(title, in: "View")
+        #expect(focused.enabled && focused.state == .on)
+        try app.prepared.verify(
+            .init("o", keyCode: 31, modifiers: [.command, .option], characters: "ø"),
+            in: app.root, item: item, target: app.delegate
+        ) { !left.optionAsMetaKey && !right.optionAsMetaKey }
     }
 
     @Test

@@ -33,20 +33,20 @@ extension TerminalWindowTests {
 
     @Test func splitEdgeFollowsTheFocusedPaneAndCurrentTheme() throws {
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = AppFixture(plan, makeSession: CompositionSessions().make)
+        let app = try HostedCommandWindow(plan, makeSession: CompositionSessions().make)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let left = controller.terminalView
         let split = try #require(left.superview?.superview as? NSSplitView)
         #expect(split.arrangedSubviews.count == 1)
-        try app.press("d", keyCode: 2, in: window)
+        try app.splitByShortcut(.right)
         let right = controller.terminalView
         try #require(right !== left && window.firstResponder === right)
         #expect(split.arrangedSubviews.count == 2)
         #expect(split.dividerThickness == 10)
         let moonEdge = try dividerColor(split, leading: false)
-        try app.pressFocusPaneShortcut(in: window)
+        try app.focusOtherPane()
         try #require(window.firstResponder === left)
         #expect(try dividerColor(split, leading: true) == moonEdge)
         controller.applyTheme(.mercuryMist)
@@ -58,14 +58,13 @@ extension TerminalWindowTests {
 
     @Test
     func stackedSplitAccentFollowsKeyboardFocus() throws {
-        let app = AppFixture(
+        let app = try HostedCommandWindow(
             ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp"),
             makeSession: CompositionSessions().make)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
         let split = try #require(controller.terminalView.superview?.superview as? NSSplitView)
-        try app.press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
+        try app.splitByShortcut(.below)
         let top = try #require(split.arrangedSubviews.first)
         let height = split.dividerThickness
         let y = split.isFlipped ? top.frame.maxY : top.frame.minY - height
@@ -76,7 +75,7 @@ extension TerminalWindowTests {
         let lower = try renderDivider(split, in: divider)
         #expect(lower.colorAt(x: 2, y: bottomPixel)?.alphaComponent == 1)
         #expect(lower.colorAt(x: 2, y: topPixel)?.alphaComponent == 0)
-        try app.pressFocusPaneShortcut(in: window)
+        try app.focusOtherPane()
         let upper = try renderDivider(split, in: divider)
         #expect(upper.colorAt(x: 2, y: topPixel)?.alphaComponent == 1)
         #expect(upper.colorAt(x: 2, y: bottomPixel)?.alphaComponent == 0)
@@ -86,11 +85,11 @@ extension TerminalWindowTests {
     func sessionEventsUpdateOnlyTheirNativeWindowPresentation() async throws {
         let sessions = CompositionSessions()
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = AppFixture(plan, makeSession: sessions.make)
+        let app = try HostedCommandWindow(plan, makeSession: sessions.make)
         defer { app.close() }
-        let window = try #require(app.delegate.controllers.first?.window as? TerminalWindow)
+        let window = app.window
         let left = try #require(sessions.created.first)
-        try app.press("d", keyCode: 2, in: window)
+        try app.splitByShortcut(.right)
         try #require(sessions.created.count == 2)
         let right = try #require(sessions.created.last)
         try #require(window.firstResponder === right.view)
@@ -110,11 +109,11 @@ extension TerminalWindowTests {
     func inactiveSplitPresentationAppearsWhenFocused() async throws {
         let sessions = CompositionSessions()
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = AppFixture(plan, makeSession: sessions.make)
+        let app = try HostedCommandWindow(plan, makeSession: sessions.make)
         defer { app.close() }
-        let window = try #require(app.delegate.controllers.first?.window)
+        let window = app.window
         let left = try #require(sessions.created.first)
-        try app.press("d", keyCode: 2, in: window)
+        try app.splitByShortcut(.right)
         try #require(sessions.created.count == 2)
         let right = try #require(sessions.created.last)
         try #require(window.firstResponder === right.view)

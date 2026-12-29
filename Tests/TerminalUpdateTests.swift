@@ -36,10 +36,11 @@ extension TerminalWindowTests {
 
     @Test(arguments: [nil, ""] as [String?])
     func checkForUpdatesIsUnavailableWithoutAFeed(feed: String?) throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        app.delegate.updater = TerminalUpdater(feedURL: feed)
-        let menu = app.delegate.makeApplicationMenu()
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: shellFixture(""), defaults: AppFixture.isolatedDefaults(),
+            makeSession: startupSession)
+        delegate.updater = TerminalUpdater(feedURL: feed)
+        let menu = delegate.makeApplicationMenu()
         #expect(menu.item(withTitle: "Check for Updates…") == nil)
     }
 }

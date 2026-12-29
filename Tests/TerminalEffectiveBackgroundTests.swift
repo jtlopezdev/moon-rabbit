@@ -7,12 +7,13 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func focusingASplitUsesItsEffectiveColorEvenWhenItsBackingLayerIsClear() async throws {
-        let app = AppFixture(backgroundChangeFixture)
+        let app = try HostedCommandWindow(backgroundChangeFixture)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let left = controller.terminal
-        let right = try app.splitRight(in: controller)
+        try app.split(.right)
+        let right = controller.terminal
         let initial = window.backgroundColor
         left.translucentCellBackgrounds = true
         left.backgroundOpacity = 0.5

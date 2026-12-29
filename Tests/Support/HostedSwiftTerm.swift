@@ -27,7 +27,9 @@ struct HostedSwiftTerm {
         }
     }
 
-    init(_ script: String) throws {
+    init(_ script: String) throws { try self.init(plan: shellFixture(script)) }
+
+    init(plan: ShellLaunchPlan) throws {
         let clipboard = NSPasteboard.withUniqueName()
         let session = SwiftTermSession(
             frame: TerminalWindow.defaultContentRect, clipboardPasteboard: clipboard)
@@ -41,7 +43,7 @@ struct HostedSwiftTerm {
             mount = host
             controller = owner
             board = clipboard
-            session.launch(shellFixture(script))
+            session.launch(plan)
         } catch {
             owner.closeSession()
             owner.window?.close()
