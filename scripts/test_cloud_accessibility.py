@@ -42,7 +42,7 @@ class CloudHost(unittest.TestCase):
         tool.write_text("""#!/bin/bash
 set -eu
 [[ $1 == test-without-building && $2 == -testProductsPath && $3 == "$CI_TEST_PRODUCTS_PATH" ]]
-[[ " $* " == *" -destination platform=macOS,arch=arm64,variant=macOS "* ]]
+[[ " $* " == *" -destination platform=macOS "* ]]
 [[ " $* " == *" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json "* ]]
 [[ " $* " != *" -only-testing"* && " $* " != *" -skip-testing"* ]]
 [[ "${@: -2:1}" == -test-enumeration-output-path ]]

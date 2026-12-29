@@ -33,13 +33,13 @@ def accessibility_tests(enumeration):
 
 
 def discover_products(products):
-    # Select native macOS explicitly. The same Apple VM also advertises
-    # Catalyst, DriverKit and iOS compatibility destinations.
+    # Match Apple's test-without-building destination for the delivered archive.
+    # Xcode 26.6 does not expose native macOS as a named variant.
     with TemporaryDirectory(prefix="moon-rabbit-discovery-") as directory:
         output = Path(directory) / "tests.json"
         result = subprocess.run([
             "xcodebuild", "test-without-building", "-testProductsPath", products,
-            "-destination", "platform=macOS,arch=arm64,variant=macOS",
+            "-destination", "platform=macOS",
             "-parallel-testing-enabled", "NO", "-derivedDataPath", Path(directory) / "DerivedData",
             "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json",
             "-test-enumeration-output-path", output,

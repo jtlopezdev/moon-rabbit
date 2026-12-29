@@ -1,0 +1,35 @@
+name: Cloud product discovery trial
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  discovery:
+    if: github.event.pull_request.number == 264
+    runs-on: macos-26
+    timeout-minutes: 12
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check packaged UI inventory without running tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/packaged-ui.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          xcodebuild -version
+          bash scripts/prepare-swiftterm
+          products="$scratch/TestProducts.xctestproducts"
+          xcodebuild build-for-testing -scheme MoonRabbitAccessibility \
+            -destination 'platform=macOS,arch=arm64' -disableAutomaticPackageResolution \
+            -derivedDataPath "$scratch/DerivedData" -testProductsPath "$products" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual ONLY_ACTIVE_ARCH=YES > "$scratch/build.log" 2>&1 || {
+              tail -45 "$scratch/build.log"
+              exit 1
+            }
+          if grep -i 'warning:' "$scratch/build.log"; then exit 1; fi
+          cp -L ci_scripts/*.py "$scratch"
+          cd "$scratch"
+          python3 -B -c 'import sys, accessibility_evidence as e; e.inventory(e.discover_products(sys.argv[1]), "discovered")' "$products"
