@@ -54,22 +54,16 @@ struct LiveParserReportTests {
     }
 
     @Test
-    func oversizedKittyFragmentStillReachesThePendingAssembly() throws {
+    func kittyPreservesRawFragmentBytesAndDiscardsOnlyTheExcessUntilTermination() throws {
         var child = try shell()
+        let start = osc + "99;"
         let body = "i=large:d=0;" + String(repeating: "0", count: 8_000)
-        #expect(child.read(osc + "99;" + body).isEmpty)
+        #expect(child.read(start + body).isEmpty)
         let effects = child.read(bel + osc + "2;recovered" + st)
         let prefix = Array(body.utf8.prefix(5_122))
         #expect(effects == [.report(.kittyNotification(prefix)), .title("recovered")])
         #expect(child.export() == "\n\n")
-    }
-
-    @Test
-    func kittyPreservesRawFragmentBytesAndDiscardsTheTailUntilTermination() throws {
-        var child = try shell()
-        let start = osc + "99;"
-        let body = Array(("i=x:d=0;" + String(repeating: "a", count: 5_113)).utf8)
-        let partial = body + [0xf0]
+        let partial = Array(("i=x:d=0;" + String(repeating: "a", count: 5_113)).utf8) + [0xf0]
         #expect(partial.count == 5_122)
         #expect(child.read(start).isEmpty)
         #expect(child.receive(partial[...]).isEmpty)

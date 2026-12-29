@@ -38,9 +38,15 @@ struct LiveResetTests {
     }
 
     @Test
-    func onlyTheFinalByteResetsAndRepeatedResetsStayDistinct() throws {
+    func onlyAnExplicitCompletedResetClearsThePageAndRepeatedResetsStayDistinct() throws {
         var parent = try running()
-        #expect(parent.read("X").isEmpty)
+        #expect(parent.read("X\u{1b}[3J").isEmpty)
+        #expect(parent.read("\u{1b}[?1049h").isEmpty)
+        #expect(parent.read("\u{1b}[?1049l").isEmpty)
+        let clear = parent.read("\u{1b}]7501;state=clear\u{7}")
+        #expect(clear == [.report(code: 7501, text: "state=clear")])
+        #expect(parent.export() == "X\n\n")
+        #expect(parent.read(query) == [.reply(Array("\u{1b}[1;2R".utf8))])
         #expect(parent.read("\u{1b}").isEmpty)
         var child = parent
         #expect(child.read("c" + reset + query) == [.reset, .reset, home])
@@ -48,17 +54,5 @@ struct LiveResetTests {
         #expect(parent.export() == "X\n\n")
         #expect(parent.read("c") == [.reset])
         #expect(parent.read(query) == [home])
-    }
-
-    @Test
-    func explicitClearAndViewportChangesAreNotTerminalResets() throws {
-        var session = try running()
-        #expect(session.read("X\u{1b}[3J").isEmpty)
-        #expect(session.read("\u{1b}[?1049h").isEmpty)
-        #expect(session.read("\u{1b}[?1049l").isEmpty)
-        let clear = session.read("\u{1b}]7501;state=clear\u{7}")
-        #expect(clear == [.report(code: 7501, text: "state=clear")])
-        #expect(session.export() == "X\n\n")
-        #expect(session.read(query) == [.reply(Array("\u{1b}[1;2R".utf8))])
     }
 }

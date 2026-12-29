@@ -38,7 +38,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func livePrismKeepsCommandsAndCutOutOfThePTY() throws {
+    func livePrismMenuCopiesWholeAndDisjointSelectionsWithoutTypingOrCutting() throws {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 420, height: 140))
         let clipboard = NSPasteboard.withUniqueName()
         defer { clipboard.releaseGlobally() }
@@ -47,8 +47,26 @@ extension TerminalWindowTests {
         defer { window.close() }
         var input = [LiveInput]()
         view.onInput = { input.append($0) }
-        view.show([[PrismViewCell(text: "X")]], cursor: nil)
+        let wide = [PrismViewCell(text: "🐇", width: 2), PrismViewCell(text: "", width: 0)]
+        view.show([wide + [PrismViewCell(text: "X"), PrismViewCell(text: "Y")]], cursor: nil)
+        #expect(view.selectedPlainText == nil)
         view.selectAll(nil)
+        try checkPrismMenuCopy(view, expected: "🐇XY")
+        view.selectedRanges = [
+            NSValue(range: NSRange(location: 0, length: 2)),
+            NSValue(range: NSRange(location: 3, length: 1)),
+        ]
+        try checkPrismMenuCopy(view, expected: "🐇\nY")
+        view.setSelectedRange(NSRange(location: 2, length: 0))
+        #expect(view.selectedPlainText == nil)
+        view.keyDown(
+            with: try prismOption("o", base: "o", code: kVK_ANSI_O, flags: [.command, .option]))
+        #expect(input.isEmpty)
+        #expect(view.string == "🐇XY")
+    }
+
+    private func checkPrismMenuCopy(_ view: PrismTerminalView, expected: String) throws {
+        #expect(view.selectedPlainText == expected)
         let cut = NSMenuItem(
             title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         #expect(!view.validateMenuItem(cut))
@@ -58,38 +76,7 @@ extension TerminalWindowTests {
         item.target = view
         let copy = try prismOption("c", base: "c", code: kVK_ANSI_C, flags: .command)
         #expect(menu.performKeyEquivalent(with: copy))
-        #expect(clipboard.string(forType: .string) == "X")
-        view.keyDown(
-            with: try prismOption("o", base: "o", code: kVK_ANSI_O, flags: [.command, .option]))
-        #expect(input.isEmpty)
-        #expect(view.string == "X")
-    }
-
-    @Test
-    func livePrismDiscontiguousSelectionMatchesMenuCopy() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 420, height: 140))
-        let clipboard = NSPasteboard.withUniqueName()
-        defer { clipboard.releaseGlobally() }
-        view.clipboard = clipboard
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
-        let first = [PrismViewCell(text: "🐇", width: 2), PrismViewCell(text: "", width: 0)]
-        view.show([first + [PrismViewCell(text: "X"), PrismViewCell(text: "Y")]], cursor: nil)
-        #expect(view.selectedPlainText == nil)
-        view.selectedRanges = [
-            NSValue(range: NSRange(location: 0, length: 2)),
-            NSValue(range: NSRange(location: 3, length: 1)),
-        ]
-        #expect(view.selectedPlainText == "🐇\nY")
-        let menu = NSMenu()
-        let item = menu.addItem(
-            withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        item.target = view
-        let copy = try prismOption("c", base: "c", code: kVK_ANSI_C, flags: .command)
-        #expect(menu.performKeyEquivalent(with: copy))
-        #expect(clipboard.string(forType: .string) == "🐇\nY")
-        view.setSelectedRange(NSRange(location: 2, length: 0))
-        #expect(view.selectedPlainText == nil)
+        #expect(view.clipboard.string(forType: .string) == expected)
     }
 
     @Test
@@ -148,7 +135,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func livePrismCompositionCancelsWhenThePaneLosesFocus() throws {
+    func livePrismCancelsCompositionOnEscapeAndFocusLoss() throws {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 370, height: 180))
         let window = try focusedPrismWindow(for: view)
         defer { window.close() }
@@ -160,13 +147,20 @@ extension TerminalWindowTests {
         let unset = NSRange(location: NSNotFound, length: 0)
         client.insertText("a\nb", replacementRange: unset)
         #expect(paste == ["a\nb"])
-        client.setMarkedText(
-            NSAttributedString(string: "kai"), selectedRange: NSRange(location: 3, length: 0),
-            replacementRange: unset)
+        client.setMarkedText("pre", selectedRange: unset, replacementRange: unset)
+        let escape = try prismOption("\u{1b}", base: "\u{1b}", code: kVK_Escape, flags: [])
+        view.keyDown(with: escape)
+        #expect(!client.hasMarkedText() && input.isEmpty)
+        view.keyDown(with: escape)
+        #expect(input == [.bytes([27])])
+        let marked = NSAttributedString(string: "kai")
+        client.setMarkedText(marked, selectedRange: NSRange(3..<3), replacementRange: unset)
         try #require(window.makeFirstResponder(nil))
         #expect(!client.hasMarkedText())
         client.insertText("開", replacementRange: unset)
-        #expect(input.isEmpty)
+        #expect(input == [.bytes([27])])
+        view.keyDown(with: escape)
+        #expect(input == [.bytes([27])])
     }
 
     @Test
@@ -191,27 +185,6 @@ extension TerminalWindowTests {
         #expect(input.isEmpty)
     }
 
-    @Test
-    func livePrismEscapeCancelsACompositionBeforeTyping() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
-        var input = [LiveInput]()
-        view.onInput = { input.append($0) }
-        let client = try #require(view.inputContext?.client)
-        let unset = NSRange(location: NSNotFound, length: 0)
-        client.setMarkedText("pre", selectedRange: unset, replacementRange: unset)
-        let escape = try prismOption("\u{1b}", base: "\u{1b}", code: kVK_Escape, flags: [])
-        view.keyDown(with: escape)
-        #expect(!client.hasMarkedText())
-        #expect(input.isEmpty)
-        view.keyDown(with: escape)
-        #expect(input == [.bytes([27])])
-        try #require(window.makeFirstResponder(nil))
-        view.keyDown(with: escape)
-        #expect(input == [.bytes([27])])
-    }
-
     private func prismOption(
         _ key: String, base: String, code: Int, flags: NSEvent.ModifierFlags
     ) throws -> NSEvent {
@@ -222,13 +195,18 @@ extension TerminalWindowTests {
                 charactersIgnoringModifiers: base, isARepeat: false, keyCode: UInt16(code)))
     }
 
-    private func focusedPrismWindow(for view: PrismTerminalView) throws -> NSWindow {
+    func focusedPrismWindow(for view: PrismTerminalView) throws -> NSWindow {
         let window = NSWindow(
             contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
-        try #require(window.makeFirstResponder(view))
-        try #require(window.firstResponder === view)
-        return window
+        do {
+            try #require(window.makeFirstResponder(view))
+            try #require(window.firstResponder === view)
+            return window
+        } catch {
+            window.close()
+            throw error
+        }
     }
 }

@@ -14,49 +14,36 @@ def enumeration(identifiers):
 
 
 class TestBatches(unittest.TestCase):
-    def test_optimized_selection_uses_the_same_hosts_and_validation(self):
-        identifiers = [
-            f"MoonRabbitTests/TerminalWindowTests/test{index}(argument:)"
-            for index in range(TESTS_PER_HOST * 2)
-        ]
-        self.assertEqual(selected_tests("\n".join(identifiers) + "\n"), partition_tests(enumeration(identifiers)))
-        for text in ("", "test()\n\ntest2()", "test()\ntest()"):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                selected_tests(text)
+    def assert_batches(self, identifiers, expected):
+        self.assertEqual(partition_tests(enumeration(identifiers)), expected)
+        text = "\n".join(identifiers)
+        self.assertEqual(selected_tests(text), expected)
+        self.assertEqual(selected_tests(text + "\n"), expected)
 
     def test_every_discovered_test_runs_once_in_order(self):
         identifiers = [
             f"MoonRabbitTests/PolicyTests/test{index}()"
             for index in range(2 * TESTS_PER_HOST + 1)
         ]
-        self.assertEqual(
-            partition_tests(enumeration(identifiers)),
+        self.assert_batches(
+            identifiers,
             [identifiers[:TESTS_PER_HOST], identifiers[TESTS_PER_HOST:-1], identifiers[-1:]],
         )
 
-    def test_even_single_window_methods_share_the_appkit_budget(self):
+    def test_single_and_parameterized_window_methods_share_the_appkit_budget(self):
         # Two observed stalls involved 40 and 34 methods, respectively.
-        for total, repeated in [(40, 8), (34, 14)]:
+        half = TESTS_PER_HOST // 2
+        for total, repeated in (
+            (40, 8), (34, 14), (TESTS_PER_HOST + 1, TESTS_PER_HOST + 1),
+            (2 * TESTS_PER_HOST, 2 * TESTS_PER_HOST),
+        ):
             identifiers = [
                 f"MoonRabbitTests/TerminalWindowTests/test{index}({'value:' if index < repeated else ''})"
                 for index in range(total)
             ]
             with self.subTest(total=total):
-                half = TESTS_PER_HOST // 2
-                expected = [identifiers[:half], identifiers[half:]]
-                self.assertEqual(partition_tests(enumeration(identifiers)), expected)
-                self.assertEqual(selected_tests("\n".join(identifiers)), expected)
-
-    def test_parameterized_window_tests_reserve_space_for_repeated_fixtures(self):
-        identifiers = [
-            f"MoonRabbitTests/TerminalWindowTests/test{index}(argument:)"
-            for index in range(TESTS_PER_HOST + 1)
-        ]
-        half = TESTS_PER_HOST // 2
-        self.assertEqual(
-            partition_tests(enumeration(identifiers)),
-            [identifiers[:half], identifiers[half:-1], identifiers[-1:]],
-        )
+                expected = [identifiers[start:start + half] for start in range(0, total, half)]
+                self.assert_batches(identifiers, expected)
 
     def test_window_matrix_moves_intact_when_only_one_slot_remains(self):
         policy = [f"MoonRabbitTests/PolicyTests/test{index}(value:)" for index in range(TESTS_PER_HOST - 1)]
@@ -64,16 +51,19 @@ class TestBatches(unittest.TestCase):
             "MoonRabbitTests/TerminalWindowTests/delayedInputRequiresTheOriginalRecipient(_:replacing:)",
             "MoonRabbitTests/TerminalWindowTests/next()",
         ]
-        self.assertEqual(partition_tests(enumeration(policy + windows)), [policy, windows])
+        self.assert_batches(policy + windows, [policy, windows])
 
     def test_multi_argument_window_matrix_needs_room_for_all_its_fixtures(self):
         prefix = [f"MoonRabbitTests/PolicyTests/test{index}(a:b:)" for index in range(TESTS_PER_HOST - 10)]
         matrix = "MoonRabbitTests/TerminalWindowTests/closingAReplacedLoginShellRequiresConsent(_:reportsWorking:)"
         single = "MoonRabbitTests/TerminalWindowTests/next()"
-        self.assertEqual(partition_tests(enumeration(prefix + [matrix, single])), [prefix + [matrix], [single]])
-        self.assertEqual(partition_tests(enumeration(prefix + [single, matrix])), [prefix + [single], [matrix]])
+        self.assert_batches(prefix + [matrix, single], [prefix + [matrix], [single]])
+        self.assert_batches(prefix + [single, matrix], [prefix + [single], [matrix]])
 
     def test_an_empty_or_duplicated_enumeration_fails(self):
         for identifiers in ([], ["test()", "test()"]):
             with self.subTest(identifiers=identifiers), self.assertRaises(ValueError):
                 partition_tests(enumeration(identifiers))
+        for text in ("", "test()\n\ntest2()", "test()\ntest()"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                selected_tests(text)

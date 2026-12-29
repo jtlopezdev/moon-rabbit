@@ -36,7 +36,7 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func clearScrollbackLeavesAlternateAndHiddenNormalContentIntact() async throws {
+    func clearScrollbackRechecksBothMenuAndSessionOnTheAlternateScreen() async throws {
         let fixture = ClearScrollbackFixture()
         let app = try HostedCommandWindow(fixture.plan)
         defer {
@@ -45,30 +45,17 @@ extension TerminalWindowTests {
         }
         let controller = try await openAlternateScreen(in: app, gate: fixture.gate)
         let terminal = controller.terminal
+        let normal = terminal.getBufferAsData(kind: .normal)
+        let visible = terminal.getBufferAsData()
+        try #require(String(decoding: normal, as: UTF8.self).contains("archive-marker"))
         let item = try app.item("Clear Scrollback", in: "Edit")
         #expect(try !app.prepared.menuItem(item, in: app.root, target: app.delegate).enabled)
         try app.sendStaleAction(item)
         #expect(scrollbackText(terminal).contains("alternate marker"))
-        #expect(
-            String(decoding: terminal.getBufferAsData(kind: .normal), as: UTF8.self)
-                .contains("archive-marker"))
-    }
-
-    @Test
-    func clearScrollbackRechecksTheDisplayedBufferAfterValidation() async throws {
-        let fixture = ClearScrollbackFixture()
-        let app = try HostedCommandWindow(fixture.plan)
-        defer {
-            app.close()
-            try? FileManager.default.removeItem(at: fixture.gate)
-        }
-        let controller = try await openAlternateScreen(in: app, gate: fixture.gate)
-        let terminal = controller.terminal
+        #expect(terminal.getBufferAsData(kind: .normal) == normal)
+        #expect(terminal.getBufferAsData() == visible)
         try #require(terminal.findNext("alternate marker", scrollToResult: false))
         try #require(terminal.getSelection() == "alternate marker")
-        let normal = terminal.getBufferAsData(kind: .normal)
-        let visible = terminal.getBufferAsData()
-        try #require(String(decoding: normal, as: UTF8.self).contains("archive-marker"))
 
         // The child can switch buffers between validation and the session call.
         controller.activePane.session.clearScrollback()

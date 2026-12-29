@@ -24,35 +24,27 @@ extension TerminalWindowTests {
         #expect(directoryReads == 0)
     }
 
-    @Test(arguments: [
-        "/private/tmp", "file://localhost/private/tmp", "file://remote.example.com/private/tmp",
-        "kitty-shell-cwd://localhost/private/tmp",
-    ])
-    func usableDirectoryReportsKeepTheDefaultRoute(report: String) {
+    @Test
+    func directoryReportsNeverFallBackToALocalDirectory() {
         let terminal = LocalProcessTerminalView(frame: .zero)
-        terminal.feed(text: "\u{1B}]7;\(report)\u{7}")
         let request = TerminalLinkRequest(
             link: "./relative.swift:12", params: [:], isExplicit: false)
-        let candidate = terminal.unreportedRelativeFileCandidate(for: request) {
-            Issue.record("A valid directory report already supplies the default route")
-            return nil
+        let reports: [(String, TerminalRelativeFileCandidate?)] = [
+            ("/private/tmp", nil), ("invalid", .unavailable),
+            ("file://localhost/private/tmp", nil), ("file:relative", .unavailable),
+            ("file://remote.example.com/private/tmp", nil),
+            ("file://remote.example.com", .unavailable),
+            ("kitty-shell-cwd://localhost/private/tmp", nil),
+            ("https://localhost/private/tmp", .unavailable),
+        ]
+        for (report, expected) in reports {
+            terminal.feed(text: "\u{1B}]7;\(report)\u{7}")
+            let candidate = terminal.unreportedRelativeFileCandidate(for: request) {
+                Issue.record("Unexpected local directory lookup for \(report)")
+                return "/private/tmp"
+            }
+            #expect(candidate == expected, "\(report)")
         }
-        #expect(candidate == nil)
-    }
-
-    @Test(arguments: [
-        "file://remote.example.com", "file:relative", "https://localhost/private/tmp", "invalid",
-    ])
-    func unusableDirectoryReportCannotFallBackToALocalDirectory(report: String) {
-        let terminal = LocalProcessTerminalView(frame: .zero)
-        terminal.feed(text: "\u{1B}]7;\(report)\u{7}")
-        let request = TerminalLinkRequest(
-            link: "./relative.swift:12", params: [:], isExplicit: false)
-        let candidate = terminal.unreportedRelativeFileCandidate(for: request) {
-            Issue.record("An unusable report cannot authorize local directories")
-            return "/private/tmp"
-        }
-        #expect(candidate == .unavailable)
     }
 
     @Test(arguments: [true, false])

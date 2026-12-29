@@ -62,9 +62,10 @@ extension TerminalHostedAccessibilityTests {
         }
     }
 
-    private func checkSelection(_ table: Element, count: Int, selectedRow: Int = 0) throws {
+    private func checkSelection(_ table: Element, count: Int, selectedRow: Int? = 0) throws {
         let snapshot = try table.tableSnapshot
-        let selection = count == 0 ? IndexSet() : IndexSet(integer: selectedRow)
+        let selection =
+            count == 0 ? IndexSet() : selectedRow.map(IndexSet.init(integer:)) ?? IndexSet()
         #expect(snapshot.nativeRowCount == count)
         #expect(snapshot.axRowCount == count)
         #expect(snapshot.nativeSelectedRowIndexes == selection)
@@ -94,12 +95,11 @@ extension TerminalHostedAccessibilityTests {
         }
     }
 
-    @Test
-    func aTitleThatStopsMatchingLosesSelectionEvenIfItImmediatelyReturns() throws {
+    @Test(arguments: [false, true])
+    func aReturningTitleCannotReclaimSelectionAfterRemovalOrReplacement(replaced: Bool) throws {
         let id = UUID()
-        var revealed: [UUID] = []
-        let picker = TerminalPanePicker {
-            revealed.append($0)
+        let picker = TerminalPanePicker { pane in
+            Issue.record("Revealed unselected pane \(pane)")
             return true
         }
         let panel = try #require(picker.window)
@@ -110,16 +110,18 @@ extension TerminalHostedAccessibilityTests {
         let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
         let search = try host.searchField("Search panes")
         try search.focus()
-        try search.typePrintableASCII("deploy")
+        if !replaced { try search.typePrintableASCII("deploy") }
         try checkSelection(table, count: 1)
-        picker.refresh([choice(id, "Testing")])
-        try checkSelection(table, count: 0)
-        picker.refresh([choice(id, "Deploy")])
-        let snapshot = try table.tableSnapshot
-        #expect(snapshot.nativeRowCount == 1 && snapshot.axRowCount == 1)
-        #expect(snapshot.nativeSelectedRowIndexes.isEmpty && snapshot.axSelectedRowIndexes.isEmpty)
+        if replaced {
+            picker.refresh([choice(UUID(), "Deploy")])
+        } else {
+            picker.refresh([choice(id, "Testing")])
+            try checkSelection(table, count: 0)
+            picker.refresh([choice(id, "Deploy")])
+        }
+        try checkSelection(table, count: 1, selectedRow: nil)
         try host.pressKey(.return)
-        #expect(picker.isOpen && revealed.isEmpty)
+        #expect(picker.isOpen)
     }
 
     @Test
@@ -171,28 +173,6 @@ extension TerminalHostedAccessibilityTests {
         #expect(revealed == [first.id])
         #expect(!picker.isOpen)
         try checkSelection(table, count: 0)
-    }
-
-    @Test
-    func replacingAPaneWithAnIdenticalLabelDoesNotTransferSelection() throws {
-        var revealed: [UUID] = []
-        let picker = TerminalPanePicker {
-            revealed.append($0)
-            return true
-        }
-        let panel = try #require(picker.window)
-        defer { panel.close() }
-        let host = try AppKitHost(window: panel)
-        defer { host.close() }
-        try #require(picker.prepare([choice(UUID(), "Deploy")], from: nil))
-        let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
-        try host.searchField("Search panes").focus()
-        try checkSelection(table, count: 1)
-        picker.refresh([choice(UUID(), "Deploy")])
-        let snapshot = try table.tableSnapshot
-        #expect(snapshot.nativeSelectedRowIndexes.isEmpty && snapshot.axSelectedRowIndexes.isEmpty)
-        try host.pressKey(.return)
-        #expect(picker.isOpen && revealed.isEmpty)
     }
 
     private func choice(_ id: UUID, _ title: String) -> TerminalPaneChoice {

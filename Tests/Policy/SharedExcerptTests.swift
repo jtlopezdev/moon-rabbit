@@ -31,7 +31,9 @@ struct SharedExcerptTests {
         let excerpt = SharedExcerpt(id: id, text: text)
         #expect(excerpt.menuLabel(question: "\n") == "cache miss retry later · " + id)
         #expect(excerpt.menuLabel(question: "Why\u{202e}\n now?") == "Why now? · " + id)
-        let long = String(repeating: "🐇", count: 25)
+        let exact = String(repeating: "🐇", count: 24)
+        #expect(excerpt.menuLabel(question: exact) == exact + " · " + id)
+        let long = exact + "🐇"
         #expect(excerpt.menuLabel(question: long) == String(long.prefix(23)) + "… · " + id)
         #expect(SharedExcerpt(id: id, text: " ").menuLabel(question: "") == "Selection · " + id)
         #expect(excerpt.text.utf8.elementsEqual(text.utf8))
@@ -82,6 +84,7 @@ struct SharedExcerptTests {
         #expect(excerpt.citation(for: NSRange(location: 3, length: 4)) == id + ":2-3")
         #expect(excerpt.citation(for: NSRange(location: 4, length: 4)) == id + ":2-4")
         #expect(excerpt.citation(for: NSRange(location: 7, length: 1)) == id + ":4")
+        #expect(excerpt.citation(for: NSRange(location: 7, length: 2)) == id)
         #expect(excerpt.citation(for: NSRange(location: 8, length: 0)) == id)
         #expect(excerpt.citation(for: NSRange(location: -1, length: 1)) == id)
         #expect(excerpt.citation(for: NSRange(location: 1, length: Int.max)) == id)
@@ -100,23 +103,25 @@ struct SharedExcerptTests {
         #expect(excerpt.range(for: id + ":5") == NSRange(location: 11, length: 0))
     }
 
-    @Test(arguments: [
-        "", " ", "MR7A31BFC1", "mr7a31bfc0:1", "see MR7A31BFC0:1", "MR7A31BFC0:1.",
-        "MR7A31BFC0:1 MR7A31BFC0:2", "MR7A31BFC0:1\u{301}", "MR7A31BFC0:\u{301}1",
-    ])
-    func matchesOnlyTheWholeCitation(_ token: String) {
+    @Test
+    func requiresAWholeAddressAndCanonicalInBoundsLineNumbers() {
         let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
-        #expect(excerpt.range(for: token) == nil)
-    }
-
-    @Test(arguments: [
-        "", "0", "-1", "+1", "01", " 1", "1 2", "１", "3", "1-", "-2", "1-0", "1-3",
-        "2-1", "1-02", "1-+2", "1--2", "1-2-3", "1:2", "1\u{0}", "9223372036854775808",
-        "1-9223372036854775808",
-    ])
-    func rejectsMalformedOrOutOfRangeLineNumbers(_ suffix: String) {
-        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
-        #expect(excerpt.range(for: id + ":" + suffix) == nil)
+        for token in [
+            "", " ", "MR7A31BFC1", "mr7a31bfc0:1", "see \(id):1", "\(id):1.",
+            "\(id):1 \(id):2", "\(id):1\u{301}", "\(id):\u{301}1",
+        ] {
+            #expect(
+                excerpt.range(for: token) == nil, "Unexpected address: \(token.debugDescription)")
+        }
+        for suffix in [
+            "", "0", "-1", "+1", "01", " 1", "1 2", "１", "3", "1-", "-2", "1-0", "1-3",
+            "2-1", "1-02", "1-+2", "1--2", "1-2-3", "1:2", "1\u{0}", "9223372036854775808",
+            "1-9223372036854775808",
+        ] {
+            #expect(
+                excerpt.range(for: id + ":" + suffix) == nil,
+                "Unexpected suffix: \(suffix.debugDescription)")
+        }
     }
 }
 
@@ -133,7 +138,7 @@ extension SharedExcerptTests {
             #expect(excerpt.resolve(SharedCitation.proseToken(selection))?.token == token)
         }
         for selection in [
-            "(\(token)]", "\(token))", "\(token)-", "\(token)-1.", "see \(token).",
+            "'", "(\(token)]", "\(token))", "\(token)-", "\(token)-1.", "see \(token).",
             "\(id):", "\(token).txt", "\(token)..", "\(token) \(id)", "", ".", "(\(token):3)",
             "(\(id):02).", "[\(id):3]", "(\(token)).\(token)", "((\(token)))", "prefix\(token)",
         ] {

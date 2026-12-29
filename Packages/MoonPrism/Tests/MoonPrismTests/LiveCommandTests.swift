@@ -8,11 +8,11 @@ struct LiveCommandTests {
     private let escape = "\u{1b}"
     private let csi = "\u{1b}["
 
-    private func child(_ columns: Int = 12, _ rows: Int = 4) throws -> LiveSession {
+    private func child(_ columns: Int = 12, _ rows: Int = 4, history: Int = 2) throws -> LiveSession
+    {
         let size = try #require(LiveSize(columns: columns, rows: rows))
-        var session = LiveSession(size: size, historyLimit: 2)
-        let launched = session.start()
-        #expect(launched)
+        var session = LiveSession(size: size, historyLimit: history)
+        try #require(session.start() == true)
         return session
     }
 
@@ -48,19 +48,29 @@ struct LiveCommandTests {
     @Test
     func editsPreserveRowsOutsideTheScrollingRegion() throws {
         var value = try child(4, 4)
-        _ = value.read("A\r\nB\r\nC\r\nD\(csi)2;3r\(csi)?6h")
+        _ = value.read("A\r\nB\r\nC\r\nD\(csi)2;2r\(csi)2;5r")
+        #expect(value.cursor?.row == 3 && value.cursor?.column == 1)
+        _ = value.read("\(csi)2;3r")
+        #expect(value.cursor?.row == 0 && value.cursor?.column == 0)
+        _ = value.read("\(csi)?6h")
+        #expect(value.cursor?.row == 1 && value.cursor?.column == 0)
         #expect(value.read("\(csi)6n") == [.reply(Array("\(csi)1;1R".utf8))])
         _ = value.read("\(csi)M")
         #expect(value.export() == "A\nC\n\nD\n")
         _ = value.read("\(csi)L")
         #expect(value.export() == "A\n\nC\nD\n")
+        for (move, row) in [("9B", 2), ("9B", 2), ("9A", 1), ("9A", 1)] {
+            _ = value.read(csi + move)
+            #expect(value.cursor?.row == row, "After \(move)")
+        }
         _ = value.read("\(csi)S\(csi)T\(csi)3;1r\(csi)3;1H\(escape)D")
         #expect(value.export() == "A\nC\n\nD\n")
         _ = value.read("\(csi)H\(escape)M\(csi)?6l\(csi)r")
         #expect(value.export() == "A\n\nC\nD\n")
         #expect(value.historyCount == 0)
-        _ = value.read("\(escape)E*")
+        _ = value.read("\(csi)3G\(escape)E*\(escape)D")
         #expect(value.export() == "A\n*\nC\nD\n")
+        #expect(value.cursor?.row == 2 && value.cursor?.column == 1)
     }
 
     @Test
@@ -75,15 +85,14 @@ struct LiveCommandTests {
         #expect(shell.export() == "XYZ\n\n\n\n")
         _ = shell.read("\(csi)?25h\(csi)?77h\(csi)?88l")
         #expect(shell.cursor?.column == 3)
+        _ = shell.read("\(csi)?1049h\(csi)32mA\(csi)?1049lB")
+        #expect(shell.viewport()[0][3].style.foreground == .indexed(1))
         _ = shell.read("\(escape)c")
         #expect(!shell.applicationCursor && !shell.bracketedPaste)
         #expect(shell.cursor?.row == 0)
         #expect(shell.export() == "\n\n\n\n")
     }
 
-}
-
-extension LiveCommandTests {
     @Test
     func alternateRetainsInvisibleColumnsAndIsolatesHistory() throws {
         var left = try child(6, 2)
@@ -114,10 +123,9 @@ extension LiveCommandTests {
 
     @Test
     func hiddenPageNeedsFiveHistoryRowsToSurviveTheSameResize() throws {
-        let wide = try #require(LiveSize(columns: 6, rows: 2))
+        var child = try child(6, 2, history: 5)
+        let wide = child.size
         let narrow = try #require(LiveSize(columns: 2, rows: 2))
-        var child = LiveSession(size: wide, historyLimit: 5)
-        _ = child.start()
         _ = child.read("one\r\ntwo\r\nthree\(csi)?1049hABXYZZG")
         _ = child.resize(narrow)
         var branch = child
@@ -150,7 +158,9 @@ extension LiveCommandTests {
         #expect(value.historyCount == 0 && value.scrolledBack == 0)
         #expect(value.export() == "D\nE\n")
     }
+}
 
+extension LiveCommandTests {
     @Test
     func effectsAreLimitedToExplicitHostRequests() throws {
         var shell = try child()
@@ -200,14 +210,10 @@ extension LiveCommandTests {
         _ = shell.close()
         #expect(shell.resize(same) == false)
     }
-}
 
-extension LiveCommandTests {
     @Test
     func liveWidthChangeUsesTheTrailingBlankRow() throws {
-        let size = try #require(LiveSize(columns: 3, rows: 2))
-        var parent = LiveSession(size: size, historyLimit: 0)
-        try #require(parent.start() == true)
+        var parent = try child(3, 2, history: 0)
         #expect(parent.read("abc\(csi)6n") == [.reply(Array("\(csi)1;3R".utf8))])
         var branch = parent
         let narrow = try #require(LiveSize(columns: 2, rows: 2))

@@ -51,11 +51,9 @@ class CoverageTests(unittest.TestCase):
         _, issues = evaluate({WINDOW: LineCounts(100, 100)}, {WINDOW, POLICY})
         self.assertEqual(issues, [f"{POLICY}: missing from coverage"])
 
-    def test_file_with_no_lines_does_not_fail_if_total_has_lines(self):
+    def test_empty_files_are_allowed_only_when_the_total_has_executable_lines(self):
         data = {WINDOW: LineCounts(1, 1), POLICY: LineCounts(0, 0)}
         self.assertEqual(evaluate(data, {WINDOW, POLICY}), (LineCounts(1, 1), []))
-
-    def test_zero_executable_lines_fail(self):
         _, issues = evaluate({WINDOW: LineCounts(0, 0)}, {WINDOW})
         self.assertIn("No executable lines", issues[0])
 
@@ -159,31 +157,32 @@ class CoverageCommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(f"Duplicate coverage entry: {WINDOW}", result.stderr)
 
-    def test_an_outside_hard_link_does_not_count_as_the_listed_source(self):
-        other = self.root.with_name("other.swift")
-        other.hardlink_to(self.root / WINDOW)
-        self.assert_missing_window(other)
+    def assert_invalid_input(self, contents):
+        result = self.check(contents)
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.startswith("error: invalid coverage input:"), result.stderr)
 
     def test_symlink_loop_fails_as_invalid_input(self):
         loop = self.root / "loop"
         loop.symlink_to(loop)
-        result = self.check(report(entry(loop, 100, 100), self.policy))
-        self.assertEqual(result.returncode, 1)
-        self.assertTrue(result.stderr.startswith("error: invalid coverage input:"), result.stderr)
+        self.assert_invalid_input(report(entry(loop, 100, 100), self.policy))
 
-    def test_invalid_counts_fail(self):
+    def test_malformed_json_and_invalid_counts_fail(self):
+        self.assert_invalid_input("{")
         for covered, executable in [(2, 1), (-1, 1), (True, 1), (0, "1")]:
             with self.subTest(covered=covered, executable=executable):
                 source = entry(self.alias / WINDOW, covered, executable)
-                result = self.check(report(source, self.policy))
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("invalid coverage input", result.stderr)
+                self.assert_invalid_input(report(source, self.policy))
 
     def test_unrelated_paths_cannot_stand_in_for_a_source(self):
         outside = self.root.with_name("checkout-copy") / WINDOW
         outside.parent.mkdir(parents=True)
         outside.touch()
-        self.assert_missing_window(outside)
+        hard_link = self.root.with_name("other.swift")
+        hard_link.hardlink_to(self.root / WINDOW)
+        for path in (outside, hard_link, self.root / "missing" / ".." / WINDOW):
+            with self.subTest(path=path):
+                self.assert_missing_window(path)
         (self.root / WINDOW).unlink()
         (self.root / WINDOW).symlink_to(outside)
         self.assert_missing_window(self.root / WINDOW)
@@ -194,14 +193,6 @@ class CoverageCommandTests(unittest.TestCase):
         result = self.check(data)
         self.assertEqual(result.returncode, 1)
         self.assertIn("Expected an absolute source path", result.stderr)
-
-    def test_missing_parent_cannot_be_normalized_away(self):
-        self.assert_missing_window(self.root / "missing" / ".." / WINDOW)
-
-    def test_malformed_report_fails(self):
-        result = self.check("{")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("invalid coverage input", result.stderr)
 
     def test_requires_exactly_one_app_target(self):
         app = {"name": APP_PRODUCT, "files": [entry(self.root / WINDOW, 100, 100), self.policy]}

@@ -90,25 +90,20 @@ class ReleaseStartupTests(unittest.TestCase):
         self.assertNotIn("MOON_RABBIT_TEST_HOST", environment)
         self.assertNotIn("DYLD_INSERT_LIBRARIES", environment)
 
-    def test_a_clean_exit_without_probe_confirmation_fails(self):
-        with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
-            self.run_fixture()
-
-    def test_earlier_probes_without_shared_context_cannot_pass(self):
-        for marker in (
-            "Release startup confirmed the app menu and terminal window.",
-            "Release startup confirmed the app menu and Moon Prism terminal window.",
+    def test_a_clean_exit_requires_both_the_current_probe_and_preferences_isolation(self):
+        missing = "startup probe did not confirm"
+        for output, error in (
+            ("", missing),
+            (f"Release startup confirmed the app menu and terminal window.\n{STARTUP_ISOLATED}\n", missing),
+            (f"Release startup confirmed the app menu and Moon Prism terminal window.\n{STARTUP_ISOLATED}\n", missing),
+            (f"{STARTUP_CONFIRMED}\n", "workspace preferences stayed in memory"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"):
-                self.run_fixture(f"{marker}\n{STARTUP_ISOLATED}\n")
+            with self.subTest(output=output), self.assertRaisesRegex(RuntimeError, error):
+                self.run_fixture(output)
 
     def test_a_confirmation_followed_by_failure_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_fixture(f"{STARTUP_CONFIRMED}\n", returncode=1)
-
-    def test_a_normal_launch_without_preferences_isolation_fails(self):
-        with self.assertRaisesRegex(RuntimeError, "workspace preferences stayed in memory"):
-            self.run_fixture(f"{STARTUP_CONFIRMED}\n")
 
     def test_missing_probe_cannot_run_an_unlisted_shell_or_change_host_preferences(self):
         with TemporaryDirectory() as temporary:

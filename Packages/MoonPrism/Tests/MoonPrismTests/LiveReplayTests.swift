@@ -102,21 +102,28 @@ struct LiveReplayTests {
     }
 
     @Test
-    func everySplitAgreesWithIndependentReplyAndDisplayPredictions() throws {
+    func everySplitDeliversBothRepliesAndLaterEffectsAtTheirCompletingBytes() throws {
         let start = try running()
-        let bytes = Array("a好\u{1b}[6n\u{1b}]0;done\u{7}".utf8)
+        let query = "\u{1b}[6n"
+        let first = "a好" + query
+        let bytes = Array((first + query + "\u{1b}]0;demo\u{7}\u{7}").utf8)
         let reply = LiveEffect.reply(Array("\u{1b}[1;4R".utf8))
-        let ready = "a好\u{1b}[6n".utf8.count
+        let expected: [LiveEffect] = [reply, reply, .title("demo"), .bell]
+        let ends = [
+            first.utf8.count, first.utf8.count + query.utf8.count, bytes.count - 1, bytes.count,
+        ]
         for cut in 0...bytes.count {
+            let complete = ends.filter { $0 <= cut }.count
+            let delivery = [Array(expected.prefix(complete)), Array(expected.dropFirst(complete))]
+            var direct = start
+            #expect(direct.receive(bytes[..<cut]) == delivery[0], "Cut \(cut)")
+            #expect(direct.receive(bytes[cut...]) == delivery[1], "Cut \(cut)")
             let run = start.replay([.output(Array(bytes[..<cut])), .output(Array(bytes[cut...]))])
-            let expected: [LiveEffect] = [reply, .title("done")]
-            let complete = cut == bytes.count ? 2 : (cut >= ready ? 1 : 0)
-            #expect(
-                run.effects == [
-                    Array(expected.prefix(complete)), Array(expected.dropFirst(complete)),
-                ])
-            #expect(run.state.export() == "a好\n\n")
-            #expect(run.state.cursor?.column == 3)
+            #expect(run.effects == delivery, "Cut \(cut)")
+            for state in [direct, run.state] {
+                #expect(state.export() == "a好\n\n")
+                #expect(state.cursor?.column == 3)
+            }
         }
     }
 
@@ -140,12 +147,18 @@ struct LiveReplayTests {
     }
 
     @Test
-    func onlyClosingRetiresTheReading() throws {
+    func exitRejectsLateIOButOnlyClosingRetiresTheReading() throws {
         let initial = try running()
         var ended = initial.replay([
             .output(Array("old\r\nmid\r\nnew".utf8)), .scroll(by: 1),
         ]).state
         try #require(ended.end(.exited(0)) == true)
+        let run = ended.replay([
+            .output([7]), .input([13], admitted: true), .input([], admitted: false),
+        ])
+        #expect(run.effects == [[], [], []])
+        #expect(run.state.phase == .ended(.exited(0)))
+        #expect(run.state.export() == "old\nmid\nnew\n" && run.state.scrolledBack == 1)
         var closed = ended
         try #require(closed.close() == true)
         let follow = LiveObservation.scroll(by: .min)
@@ -153,17 +166,5 @@ struct LiveReplayTests {
         #expect(closed.replay([follow]).state.scrolledBack == 1)
         #expect(ended.replay([.clearHistory]).state.export() == "mid\nnew\n")
         #expect(closed.replay([.clearHistory]).state.export() == "old\nmid\nnew\n")
-    }
-
-    @Test
-    func endedSessionDeclinesLateBytesAndInput() throws {
-        var ended = try running()
-        try #require(ended.end(.exited(0)) == true)
-        let run = ended.replay([
-            .output([7]), .input([13], admitted: true), .input([], admitted: false),
-        ])
-        #expect(run.effects == [[], [], []])
-        #expect(run.state.phase == .ended(.exited(0)))
-        #expect(run.state.export() == "\n\n")
     }
 }

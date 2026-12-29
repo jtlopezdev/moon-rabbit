@@ -100,32 +100,23 @@ extension TerminalWindowTests {
 
     // A window would enlarge the smallest frames before the pane lays out its terminal.
     @Test
-    func narrowPanesGiveFindRoomBeforeRestoringTheUsualInsets() throws {
+    func growingPanesReserveTheFindViewportBeforeRestoringInsets() throws {
         let terminal = NSView()
         let pane = TerminalPaneChrome(terminal: terminal)
+        func check(_ size: NSSize, _ expected: NSSize) throws {
+            pane.setFrameSize(size)
+            pane.layoutSubtreeIfNeeded()
+            try #require(pane.frame.size == size)
+            #expect(terminal.frame.size == expected, "Pane size \(size)")
+            #expect(pane.bounds.contains(terminal.frame))
+        }
         for (width, expected) in [
             (110, 110), (112, 112), (124, 112), (125, 112), (140, 112), (141, 113),
         ] {
-            let size = NSSize(width: width, height: 150)
-            pane.setFrameSize(size)
-            pane.layoutSubtreeIfNeeded()
-            try #require(pane.frame.size == size)
-            #expect(terminal.frame.width == CGFloat(expected))
-            #expect(pane.bounds.contains(terminal.frame))
+            try check(NSSize(width: width, height: 150), NSSize(width: expected, height: 128))
         }
-    }
-
-    @Test
-    func growingShortPanesNeverShrinksTheFindViewport() throws {
-        let terminal = NSView()
-        let pane = TerminalPaneChrome(terminal: terminal)
         for (height, expected) in [(50, 50), (52, 52), (53, 52), (54, 52), (74, 52), (75, 53)] {
-            let size = NSSize(width: 260, height: height)
-            pane.setFrameSize(size)
-            pane.layoutSubtreeIfNeeded()
-            try #require(pane.frame.size == size)
-            #expect(terminal.frame.height == CGFloat(expected))
-            #expect(pane.bounds.contains(terminal.frame))
+            try check(NSSize(width: 260, height: height), NSSize(width: 232, height: expected))
         }
     }
 

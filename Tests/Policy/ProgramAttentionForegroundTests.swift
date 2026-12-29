@@ -30,16 +30,20 @@ extension ProgramAttentionStateTests {
     }
 
     @Test
-    func removingAnExitedRootDoesNotForgetAnotherJobsPendingTitle() throws {
+    func onlyAnotherJobsTitleSurvivesRemovalOfTheExitedRoot() throws {
         let old = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
         let next = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12)
         let blocked = ProgramAttentionState().receivingStatus(
             codexStatus(.blocked), foregroundJob: old)
         let revisions = try #require(blocked.jobs[old])
+        let working = codexStatus(.working)
+        let unowned = blocked.receivingTitle(requiresAction: true)
+            .clearingStatusReports(revisions: revisions)
+        #expect(unowned.receivingStatus(working).statuses.first?.needsInput == false)
+
         let title = blocked.receivingTitle(requiresAction: true, foregroundJob: next)
         let pending = title.clearingStatusReports(revisions: revisions)
         #expect(pending.statuses.isEmpty && pending.jobs.isEmpty)
-        let working = codexStatus(.working)
         let replacement = pending.receivingStatus(working, foregroundJob: next)
         #expect(replacement.statuses.first?.needsInput == true)
 
@@ -50,19 +54,6 @@ extension ProgramAttentionStateTests {
             .clearingStatusReports(revisions: revisions)
         #expect(replacement == early)
         #expect(replacement == late)
-    }
-
-    @Test
-    func removingAnExitedRootDiscardsATitleWithoutAKnownOwner() throws {
-        let old = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
-        let title = ProgramAttentionState().receivingStatus(
-            codexStatus(.blocked), foregroundJob: old
-        )
-        .receivingTitle(requiresAction: true)
-        let revisions = try #require(title.jobs[old])
-        let replacement = title.clearingStatusReports(revisions: revisions)
-            .receivingStatus(codexStatus(.working))
-        #expect(replacement.statuses.first?.needsInput == false)
     }
 
     @Test(arguments: [true, false])

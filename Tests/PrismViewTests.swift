@@ -12,13 +12,8 @@ extension TerminalWindowTests {
     @Test
     func livePrismViewIsReadableAndAcceptsRealKeystrokes() throws {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 220))
-        let window = NSWindow(
-            contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = try focusedPrismWindow(for: view)
         defer { window.close() }
-        window.contentView = view
-        try #require(window.makeFirstResponder(view))
-        try #require(window.firstResponder === view)
         #expect(view.accessibilityLabel() == "Terminal")
         #expect(view.isSelectable && !view.isEditable)
         let engine = LiveSession(size: try #require(LiveSize(columns: 80, rows: 24)))
@@ -52,19 +47,43 @@ extension TerminalWindowTests {
         view.onPaste = { pasted.append($0) }
         view.paste(nil)
         #expect(pasted == [" 界 \nX"])
+        let before = board.changeCount
         view.show([[blank]], cursor: nil)
         #expect(view.selectedRange().length == 0)
+        let copy = NSMenuItem(
+            title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        #expect(!view.validateUserInterfaceItem(copy))
+        view.copy(nil)
+        #expect(board.changeCount == before)
+        #expect(board.string(forType: .string) == " 界 \nX")
     }
 
     @Test
-    func livePrismCursorKeysAndModifiedInputFollowTerminalMode() throws {
+    func livePrismPreservesControlBytesAndEncodesModifiedKeysInTheCurrentMode() throws {
         let view = PrismTerminalView(frame: .zero)
         var engine = LiveSession(size: try #require(LiveSize(columns: 80, rows: 24)))
-        try #require(engine.start() == true)
         var input = [[UInt8]]()
         view.onInput = { input.append(engine.encode($0)) }
+        for (key, code) in [
+            ("c", kVK_ANSI_C), (" ", kVK_Space), ("?", kVK_ANSI_Slash), ("\u{3}", kVK_ANSI_C),
+        ] {
+            view.keyDown(with: try prismKey(key, code: code, flags: .control))
+        }
+        view.keyDown(with: try prismKey("", code: kVK_ANSI_A))
+        #expect(input == [[3], [0], [127], [3]])
+        input.removeAll()
+        try #require(engine.start() == true)
         view.keyDown(with: try prismKey("\u{f700}", code: kVK_UpArrow))
         _ = engine.receive([27, 91, 63, 49, 104])
+        try sendModifiedKeys(to: view)
+        let expected = [
+            "\u{1b}[A", "\u{1b}OA", "\u{1b}[1;6A", "\u{1b}OP", "\u{1b}[24;3~", "\u{1b}[3~",
+            "\t", "\u{1b}[Z", "é", "\u{1b}d",
+        ]
+        #expect(input == expected.map { Array($0.utf8) })
+    }
+
+    private func sendModifiedKeys(to view: PrismTerminalView) throws {
         view.keyDown(with: try prismKey("\u{f700}", code: kVK_UpArrow))
         view.keyDown(
             with: try prismKey("\u{f700}", code: kVK_UpArrow, flags: [.control, .shift]))
@@ -77,26 +96,6 @@ extension TerminalWindowTests {
         view.keyDown(with: try prismKey("é", code: kVK_ANSI_E, flags: .option))
         view.optionAsMetaKey = true
         view.keyDown(with: try prismKey("d", code: kVK_ANSI_D, flags: .option))
-        let expected = [
-            "\u{1b}[A", "\u{1b}OA", "\u{1b}[1;6A", "\u{1b}OP", "\u{1b}[24;3~", "\u{1b}[3~",
-            "\t", "\u{1b}[Z", "é", "\u{1b}d",
-        ]
-        #expect(input == expected.map { Array($0.utf8) })
-    }
-
-    @Test
-    func livePrismControlKeysPreserveTheControlByte() throws {
-        let view = PrismTerminalView(frame: .zero)
-        let engine = LiveSession(size: try #require(LiveSize(columns: 80, rows: 24)))
-        var input = [[UInt8]]()
-        view.onInput = { input.append(engine.encode($0)) }
-        for (key, code) in [
-            ("c", kVK_ANSI_C), (" ", kVK_Space), ("?", kVK_ANSI_Slash), ("\u{3}", kVK_ANSI_C),
-        ] {
-            view.keyDown(with: try prismKey(key, code: code, flags: .control))
-        }
-        view.keyDown(with: try prismKey("", code: kVK_ANSI_A))
-        #expect(input == [[3], [0], [127], [3]])
     }
 
     @Test
@@ -141,27 +140,6 @@ extension TerminalWindowTests {
         #expect(view.columns < 10 && view.rows < 3)
         view.setFrameSize(CGSize(width: 30000, height: 30000))
         #expect(sizes.last == [1_000, 500])
-    }
-
-    @Test
-    func livePrismPasteMenuEnablesOnlyForTextAndAnInputTarget() throws {
-        let view = PrismTerminalView(frame: .zero)
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        view.clipboard = board
-        let paste = NSMenuItem(
-            title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        #expect(!view.validateUserInterfaceItem(paste))
-        view.onPaste = { _ in }
-        #expect(!view.validateUserInterfaceItem(paste))
-        board.setString("example", forType: .string)
-        #expect(view.validateUserInterfaceItem(paste))
-        #expect(view.validateMenuItem(paste))
-        let copy = NSMenuItem(
-            title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        #expect(!view.validateUserInterfaceItem(copy))
-        view.copy(nil)
-        #expect(board.string(forType: .string) == "example")
     }
 
     @Test

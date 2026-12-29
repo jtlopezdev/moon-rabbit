@@ -6,33 +6,28 @@ import Testing
 
 struct LiveKeyTests {
     @Test
-    func rawObservationStillExposesItsExactBytes() {
+    func anArrowFollowsCursorModeWhileRawBytesPassThroughUnchanged() throws {
+        var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
+        try #require(session.start() == true)
         let raw = LiveObservation.input([27, 91, 65], admitted: true)
         guard case .input(let bytes, admitted: true) = raw else {
             Issue.record("Expected the original byte observation")
             return
         }
         #expect(bytes.first == 27 && bytes == [27, 91, 65])
-        #expect(raw != .key(.up, admitted: true))
-        #expect(raw == .input(.bytes([27, 91, 65]), admitted: true))
-    }
-
-    @Test
-    func anArrowUsesTheLastCompleteModeAtItsOwnStep() throws {
-        var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
-        try #require(session.start() == true)
-        let sequence = Array("\u{1b}[?1h".utf8)
         let up = LiveObservation.input(.key(.up), admitted: true)
+        #expect(raw != up && raw == .input(.bytes([27, 91, 65]), admitted: true))
+        let sequence = Array("\u{1b}[?1h".utf8)
         let normal = LiveEffect.input([27, 91, 65])
         let application = LiveEffect.input([27, 79, 65])
         for cut in 0...sequence.count {
             let before = session.replay([.output(Array(sequence.prefix(cut)))])
             let rest = LiveObservation.output(Array(sequence.dropFirst(cut)))
             let early = before.state.replay([up, rest, up, up])
-            let late = before.state.replay([rest, up, up, up])
+            let late = before.state.replay([rest, up, up, up, raw])
             let first = cut == sequence.count ? application : normal
             #expect(early.effects == [[first], [], [application], [application]])
-            #expect(late.effects == [[], [application], [application], [application]])
+            #expect(late.effects == [[], [application], [application], [application], [normal]])
             #expect(early.state.export() == "\n\n")
             #expect(early.state.viewport() == late.state.viewport())
         }

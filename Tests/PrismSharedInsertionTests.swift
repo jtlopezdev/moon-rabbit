@@ -7,8 +7,9 @@ import Testing
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func prismSharedInsertionDeliversBracketedTextOnly() async throws {
+    private func withSharedReader(
+        _ check: (PrismSession, HostedCommandWindow, URL) async throws -> Void
+    ) async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
@@ -18,19 +19,50 @@ extension TerminalWindowTests {
         try await waitFor("the foreground reader") {
             session.terminal.string.contains("input-ready")
         }
-        let board = session.terminal.clipboard
-        try #require(board.name != .general)
-        let before = board.changeCount
-        let sends = session.process.sendCount
+        try await check(session, app, home.appending(path: "bytes"))
+    }
+
+    @Test
+    func prismSharedInsertionDeliversBracketedTextOnlyAtTheLiveViewport() async throws {
+        try await withSharedReader { session, app, bytes in
+            let board = session.terminal.clipboard
+            try #require(board.name != .general)
+            let before = board.changeCount
+            let sends = session.process.sendCount
+            let insert = try #require(session.prepareSharedInsertion())
+            #expect(session.process.sendCount == sends)
+            try #require(insert("Why?\nCafé 🐇"))
+            #expect(!insert("again"))
+            #expect(session.process.sendCount == sends + 1)
+            #expect(board.changeCount == before)
+            // Type the next key without yielding to a pending paste.
+            try app.type("x", in: session.terminal)
+            let expected = Data("\u{1b}[200~Why?\nCafé 🐇\u{1b}[201~x".utf8)
+            try await verifyPastedBytes(expected, at: bytes)
+            try await checkInsertionAfterScrollback(session, previous: expected, at: bytes)
+        }
+    }
+
+    private func checkInsertionAfterScrollback(
+        _ session: PrismSession, previous: Data, at bytes: URL
+    )
+        async throws
+    {
+        let output = String(repeating: "history\r\n", count: session.terminal.rows + 1)
+        session.dataReceived(slice: Array(output.utf8)[...])
         let insert = try #require(session.prepareSharedInsertion())
+        let sends = session.process.sendCount
+        session.scroll(by: 1)
+        try #require(session.isScrolledBack)
+        #expect(session.prepareSharedInsertion() == nil)
+        #expect(!insert("private"))
+        #expect(session.isScrolledBack)
         #expect(session.process.sendCount == sends)
-        try #require(insert("Why?\nCafé 🐇"))
-        #expect(!insert("again"))
-        #expect(session.process.sendCount == sends + 1)
-        #expect(board.changeCount == before)
-        try app.type("x", in: session.terminal)
-        let expected = Data("\u{1b}[200~Why?\nCafé 🐇\u{1b}[201~x".utf8)
-        try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
+        session.scroll(by: .min)
+        try #require(!session.isScrolledBack)
+        let fresh = try #require(session.prepareSharedInsertion())
+        try #require(fresh("live"))
+        try await verifyPastedBytes(previous + Data("\u{1b}[200~live\u{1b}[201~".utf8), at: bytes)
     }
 
     @Test(arguments: [true, false])
@@ -55,30 +87,23 @@ extension TerminalWindowTests {
 
     @Test
     func prismSharedInsertionRechecksFocusAndPolicy() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
-        defer { app.close() }
-        try await waitFor("the foreground reader") {
-            session.terminal.string.contains("input-ready")
+        try await withSharedReader { session, app, bytes in
+            session.attention.receive(status: "state=done", job: nil)
+            let sends = session.process.sendCount
+            let insert = try #require(session.prepareSharedInsertion())
+            #expect(!insert(""))
+            #expect(!insert("\u{1b}[201~"))
+            #expect(!insert(String(repeating: "a", count: PrismWriter.byteLimit)))
+            try checkSharedInsertionFocus(in: session, insert: insert)
+            session.dataReceived(slice: Array("\u{1b}[?2004l".utf8)[...])
+            try #require(!session.bracketedPaste)
+            #expect(!insert("unsafe\n"))
+            #expect(session.terminal.window?.attachedSheet == nil)
+            #expect(session.process.sendCount == sends)
+            #expect(session.attentionEpisodes[.resultReady] != nil)
+            try app.type("x", in: session.terminal)
+            try await verifyPastedBytes(Data("x".utf8), at: bytes)
         }
-        session.attention.receive(status: "state=done", job: nil)
-        let sends = session.process.sendCount
-        let insert = try #require(session.prepareSharedInsertion())
-        #expect(!insert(""))
-        #expect(!insert("\u{1b}[201~"))
-        #expect(!insert(String(repeating: "a", count: PrismWriter.byteLimit)))
-        try checkSharedInsertionFocus(in: session, insert: insert)
-        session.dataReceived(slice: Array("\u{1b}[?2004l".utf8)[...])
-        try #require(!session.bracketedPaste)
-        #expect(!insert("unsafe\n"))
-        #expect(session.terminal.window?.attachedSheet == nil)
-        #expect(session.process.sendCount == sends)
-        #expect(session.attentionEpisodes[.resultReady] != nil)
-        try app.type("x", in: session.terminal)
-        try await verifyPastedBytes(Data("x".utf8), at: home.appending(path: "bytes"))
     }
 
     private func checkSharedInsertionFocus(
@@ -104,51 +129,16 @@ extension TerminalWindowTests {
 
     @Test
     func prismSharedInsertionRefusesToQueueBehindEarlierInput() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
-        defer { app.close() }
-        try await waitFor("the foreground reader") {
-            session.terminal.string.contains("input-ready")
+        try await withSharedReader { session, app, bytes in
+            let insert = try #require(session.prepareSharedInsertion())
+            let sends = session.process.sendCount
+            // Pause a previous write between admission and drain.
+            try #require(session.writer.admit(Array("a".utf8)))
+            #expect(!insert("private"))
+            #expect(session.process.sendCount == sends)
+            try app.type("x", in: session.terminal)
+            try await verifyPastedBytes(Data("ax".utf8), at: bytes)
         }
-        let insert = try #require(session.prepareSharedInsertion())
-        let sends = session.process.sendCount
-        // Pause a previous write between admission and drain.
-        try #require(session.writer.admit(Array("a".utf8)))
-        #expect(!insert("private"))
-        #expect(session.process.sendCount == sends)
-        try app.type("x", in: session.terminal)
-        try await verifyPastedBytes(Data("ax".utf8), at: home.appending(path: "bytes"))
-    }
-
-    @Test
-    func prismSharedInsertionRequiresTheLiveViewport() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
-        defer { app.close() }
-        try await waitFor("the foreground reader") {
-            session.terminal.string.contains("input-ready")
-        }
-        let output = String(repeating: "history\r\n", count: session.terminal.rows + 1)
-        session.dataReceived(slice: Array(output.utf8)[...])
-        let insert = try #require(session.prepareSharedInsertion())
-        let sends = session.process.sendCount
-        session.scroll(by: 1)
-        try #require(session.isScrolledBack)
-        #expect(session.prepareSharedInsertion() == nil)
-        #expect(!insert("private"))
-        #expect(session.isScrolledBack)
-        #expect(session.process.sendCount == sends)
-        session.scroll(by: .min)
-        let fresh = try #require(session.prepareSharedInsertion())
-        try #require(fresh("live"))
-        let expected = Data("\u{1b}[200~live\u{1b}[201~".utf8)
-        try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
     }
 
     @Test

@@ -5,23 +5,21 @@ import Testing
 
 struct TerminalFolderRequestTests {
     @Test(arguments: [
-        ("file:///private/tmp/a%20b", "/private/tmp/a b"),
+        ("file:///private/tmp/a%20b", "/private/tmp/a b" as String?),
         ("file://LOCALHOST/private/tmp/lapin%20%F0%9F%90%87", "/private/tmp/lapin 🐇"),
         ("file:///private/tmp/a%252Fb", "/private/tmp/a%2Fb"),
         ("file:///", "/"),
+        ("https://localhost/private/tmp", nil),
+        ("file://remote.example.com/private/tmp", nil),
+        ("file://%6Cocalhost/private/tmp", nil),
+        ("file:relative", nil),
+        ("file:///private/tmp/start%00end", nil),
+        ("file:///private/tmp/a%2Fb", nil),
+        ("file:///private/tmp/a%2fb", nil),
     ])
-    func readsLocalFilePaths(_ example: (url: String, path: String)) throws {
-        let url = try #require(URL(string: example.url))
-        #expect(TerminalFolderRequest.localPath(for: url) == example.path)
-    }
-
-    @Test(arguments: [
-        "https://localhost/private/tmp", "file://remote.example.com/private/tmp", "file:relative",
-        "file:///private/tmp/start%00end", "file:///private/tmp/a%2Fb", "file:///private/tmp/a%2fb",
-    ])
-    func rejectsNonlocalOrInvalidPaths(_ address: String) throws {
+    func decodesOnlyLocalAbsoluteFilePaths(address: String, expected: String?) throws {
         let url = try #require(URL(string: address))
-        #expect(TerminalFolderRequest.localPath(for: url) == nil)
+        #expect(TerminalFolderRequest.localPath(for: url) == expected)
     }
 
     @Test

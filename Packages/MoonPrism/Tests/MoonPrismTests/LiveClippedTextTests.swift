@@ -47,8 +47,9 @@ struct LiveClippedTextTests {
         let narrow = try #require(LiveSize(columns: 2, rows: 2))
         let input = Array(("\u{1b}[?1049h" + body + "\r\nBC").utf8)
         var parent = LiveSession(size: wide)
-        let started = parent.start()
-        try #require(started)
+        try #require(parent.start() == true)
+        let clipped = parent.replay([.output(input), .resize(narrow)])
+        #expect(clipped.effects == [[], []])
         for byte in input {
             let replies = parent.receive([byte])
             #expect(replies.isEmpty)
@@ -56,9 +57,13 @@ struct LiveClippedTextTests {
         if body.hasPrefix("A") { #expect(parent.export() == "A Z\nBC\n") }
         let branch = parent.replay([.resize(narrow)])
         #expect(branch.effects == [[]])
-        try verifyVisibleRow(
-            branch.state, visible, startsWide: body.contains("界") && !visible.isEmpty)
-        #expect(branch.state.export() == parent.export())
+        for state in [clipped.state, branch.state] {
+            try verifyVisibleRow(state, visible, startsWide: body.contains("界") && !visible.isEmpty)
+            #expect(state.export() == parent.export())
+        }
+        #expect(clipped.state.viewport() == branch.state.viewport())
+        verifySuffixRemoval(clipped.state, wide: wide, remaining: body.hasPrefix("A") ? "A" : "")
+        #expect(clipped.state.export() == parent.export())
         let restored = branch.state.replay([.resize(wide), .output(Array("\u{1b}[5n".utf8))])
         #expect(restored.effects == [[], [.reply(Array("\u{1b}[0n".utf8))]])
         #expect(restored.state.viewport() == parent.viewport())
@@ -79,23 +84,12 @@ struct LiveClippedTextTests {
         #expect(reading.text == visible + "\nBC")
     }
 
-    @Test
-    func onlyAnEditDiscardsTheStoredSuffix() throws {
-        let wide = try #require(LiveSize(columns: 3, rows: 2))
-        let narrow = try #require(LiveSize(columns: 2, rows: 2))
-        var parent = LiveSession(size: wide)
-        try #require(parent.start() == true)
-        let clipped = parent.replay([
-            .output(Array("\u{1b}[?1049hA\tZ\r\nBC".utf8)), .resize(narrow),
-        ])
-        #expect(clipped.effects == [[], []])
-        try verifyVisibleRow(clipped.state, "A", startsWide: false)
-        let edited = clipped.state.replay([
+    private func verifySuffixRemoval(_ clipped: LiveSession, wide: LiveSize, remaining: String) {
+        let edited = clipped.replay([
             .output(Array("\u{1b}[1;2H\u{1b}[P".utf8)), .resize(wide),
         ])
         #expect(edited.effects == [[], []])
-        #expect(edited.state.textRows().map(\.text) == ["A", "BC"])
+        #expect(edited.state.textRows().map(\.text) == [remaining, "BC"])
         #expect(!edited.state.viewportClips[0].end)
-        #expect(clipped.state.export() == "A Z\nBC\n")
     }
 }

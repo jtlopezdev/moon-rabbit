@@ -26,52 +26,44 @@ struct SharedDraftTests {
 
     @Test(arguments: ["/help", "!sample", " \n ", "🐇 e\u{301} \n"])
     func preflightMeasuresAllNumberingAndFraming(_ question: String) throws {
-        let body = "\n~~~  \ne\u{301}  \n🐇\n" + String(repeating: "x\n", count: 9_998)
-        let sample = draft(body, question: question)
+        let sample = draft("\n~~~  \ne\u{301}  \n🐇\nx\n", question: question)
+        let prompt = sample.prompt
         let actual = try #require(
-            TerminalPastePolicy.prepare(sample.prompt, bracketed: true, controls: []))
+            TerminalPastePolicy.prepare(prompt, bracketed: true, controls: []))
         #expect(sample.pasteByteCount == actual.bytes.count && sample.fitsForInsertion)
-        #expect(sample.prompt.contains("1 | \n2 | ~~~  \n3 | e\u{301}  \n4 | 🐇\n5 | x\n"))
-        #expect(!sample.prompt.hasPrefix("/") && !sample.prompt.hasPrefix("!"))
+        #expect(prompt.contains("1 | \n2 | ~~~  \n3 | e\u{301}  \n4 | 🐇\n5 | x\n"))
+        #expect(!prompt.hasPrefix("/") && !prompt.hasPrefix("!"))
     }
 
     @Test
     func numberingChargesOneMoreByteAtEachPowerOfTen() {
-        for lines in [2, 9, 10, 11, 99, 100, 101, 999, 1_000, 1_001] {
+        for lines in [2, 9, 10, 11, 99, 100, 101, 999, 1_000, 1_001, 10_000] {
             let body = String(repeating: "\n", count: lines - 1)
             let value = draft(body, question: "")
             #expect(value.excerpt.lineCount == lines)
-            #expect(value.pasteByteCount == value.prompt.utf8.count + 12)
-            #expect(value.prompt.hasSuffix("\n\(lines) | "))
+            let prompt = value.prompt
+            #expect(value.pasteByteCount == prompt.utf8.count + 12)
+            #expect(prompt.hasSuffix("\n\(lines) | "))
         }
     }
 
     @Test
-    func oneByteAcrossTheWriterLimitChangesOnlyEligibility() {
-        let limit = TerminalPastePolicy.inputByteLimit
-        let overhead = draft("", question: "🐇").pasteByteCount
-        let body = String(repeating: "x", count: limit - overhead - 1)
-        for extra in 0...2 {
-            let value = draft(body, question: "🐇" + String(repeating: "x", count: extra))
-            let expected = limit + extra - 1
-            #expect(value.pasteByteCount == expected)
-            #expect(value.fitsForInsertion == (expected <= limit))
-            let result = DraftDestination.paste(value.prompt, controls: [], limit: limit)
-            if expected > limit {
-                #expect(result == .failure(.tooLarge))
-            } else {
-                #expect((try? result.get().count) == expected)
+    func numberingCanPushAShortReadingAcrossTheWriterLimit() {
+        // With six-digit line numbers the framed paste has eight bytes left for the question.
+        let excerpt = SharedExcerpt(
+            id: "MR7A31BFC0", text: String(repeating: "x\n", count: 105_411))
+        let limit = 1_048_576
+        #expect(TerminalPastePolicy.inputByteLimit == limit)
+        #expect(excerpt.text.utf8.count == 210_822)
+        for (question, delta) in [("🐇 wh", -1), ("🐇 why", 0), ("🐇 why?", 1)] {
+            let value = SharedDraft(excerpt: excerpt, question: question, revision: 1)
+            #expect(value.pasteByteCount == limit + delta)
+            #expect(value.fitsForInsertion == (delta <= 0))
+            if delta == 0 {
+                let paste = DraftDestination.paste(value.prompt, controls: [], limit: limit)
+                #expect((try? paste.get().count) == limit)
             }
         }
-    }
-
-    @Test
-    func manyShortLinesCanExceedTheLimitBeforeCaptureDoes() {
-        let value = draft(String(repeating: "x\n", count: 110_000), question: "Why?")
-        #expect(value.excerpt.text.utf8.count == 220_000)
-        #expect(value.pasteByteCount == 1_099_051)
-        #expect(value.pasteByteCount == value.prompt.utf8.count + 12)
-        #expect(!value.fitsForInsertion)
     }
 
     private func draft(_ body: String, question: String) -> SharedDraft {
@@ -110,9 +102,14 @@ struct SharedDraftTests {
         let expected = Array("\u{1b}[200~🐇\r\n\u{1b}[201~".utf8)
         let text = "🐇\r\n"
         let limit = expected.count
+        #expect(DraftDestination.paste(text, controls: [], limit: limit + 1) == .success(expected))
         #expect(DraftDestination.paste(text, controls: [], limit: limit) == .success(expected))
         #expect(DraftDestination.paste(text, controls: [], limit: limit - 1) == .failure(.tooLarge))
         #expect(DraftDestination.paste(text, controls: [], limit: 5) == .failure(.tooLarge))
+        // The raw payload fits. Reject the control byte before adding framing.
+        #expect(
+            DraftDestination.paste(text, controls: [13], limit: text.utf8.count)
+                == .failure(.unsafe))
         #expect(DraftDestination.paste(text, controls: [13], limit: limit) == .failure(.unsafe))
         #expect(DraftDestination.paste(text, controls: nil, limit: limit) == .failure(.unsafe))
         #expect(

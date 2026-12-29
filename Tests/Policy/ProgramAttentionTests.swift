@@ -4,16 +4,6 @@ import Testing
 
 struct ProgramAttentionTests {
     @Test
-    func acknowledgingStatusPreservesTitleAttention() {
-        let status = ProgramStatus(
-            id: "", state: .working, isAcknowledged: false, app: "codex", titleRequiresAction: true)
-        let acknowledged = status.acknowledged
-        #expect(acknowledged.isAcknowledged && acknowledged.needsInput)
-        #expect(acknowledged.id == status.id && acknowledged.state == status.state)
-        #expect(acknowledged.app == status.app)
-    }
-
-    @Test
     func recognizesExplicitBlocksAtAnyRecordDepth() {
         let blocked = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
         let root = ProgramStatus(id: "", state: .blocked, isAcknowledged: false)
@@ -48,7 +38,11 @@ struct ProgramAttentionTests {
         id: String, app: String, state: ProgramStatus.State, canUseTitle: Bool
     ) {
         let report = ProgramStatus(id: id, state: state, isAcknowledged: false, app: app)
-        #expect(report.consideringCodexTitle(requiresAction: true).needsInput == canUseTitle)
+        let titled = report.consideringCodexTitle(requiresAction: true)
+        #expect(titled.needsInput == canUseTitle)
+        let acknowledged = titled.acknowledged
+        #expect(acknowledged.isAcknowledged && acknowledged.needsInput == canUseTitle)
+        #expect(acknowledged.id == id && acknowledged.state == state && acknowledged.app == app)
         #expect(!report.consideringCodexTitle(requiresAction: false).needsInput)
     }
 
@@ -110,12 +104,18 @@ struct ProgramAttentionStateTests {
     }
 
     @Test
-    func clearingAnEmptyStoreClearsPendingAttention() {
-        let attention = ProgramAttentionState()
-            .receivingTitle(requiresAction: true)
-            .clearingStatus(id: "")
-            .receivingStatus(codexStatus(.working))
-        #expect(attention.statuses.first?.needsInput == false)
+    func clearingTheRootOrAllActiveWorkDiscardsThePendingTitle() {
+        let empty = ProgramAttentionState()
+        let child = ProgramStatus(id: "child", state: .blocked, isAcknowledged: false)
+        let full = empty.receivingStatus(codexStatus(.working)).receivingStatus(child)
+        for state in [empty, full] {
+            let pending = state.receivingTitle(requiresAction: true)
+            for cleared in [pending.clearingStatus(id: ""), pending.clearingActiveStatuses()] {
+                #expect(cleared.statuses.isEmpty)
+                let next = cleared.receivingStatus(codexStatus(.working))
+                #expect(next.statuses == [codexStatus(.working)])
+            }
+        }
     }
 
     @Test

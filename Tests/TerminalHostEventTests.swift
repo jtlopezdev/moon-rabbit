@@ -7,19 +7,7 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
-    func creatingAttentionLeavesTheSessionsReceiverInstalled() {
-        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
-        defer { _ = terminal.updateUiClosed() }
-        let receiver = HostEventRecorder()
-        terminal.setHostEventReceiver(receiver)
-        let attention = TerminalProgramAttention(terminal: terminal) { nil }
-        terminal.feed(text: "\u{1B}]0;Fixture\u{7}")
-        #expect(receiver.events == [.title("Fixture")])
-        #expect(attention.attentionEpisodes.isEmpty)
-    }
-
-    @Test
-    func paneReceiverGetsTitleStatusAndEachInputInOrder() async throws {
+    func paneReceiverSurvivesAttentionSetupAndGetsEachEventInOrder() async throws {
         let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
         defer {
             terminal.terminate()
@@ -27,6 +15,10 @@ extension TerminalWindowTests {
         }
         let receiver = HostEventRecorder()
         terminal.setHostEventReceiver(receiver)
+        let attention = TerminalProgramAttention(terminal: terminal) { nil }
+        terminal.feed(text: "\u{1B}]0;Before launch\u{7}")
+        #expect(receiver.events == [.title("Before launch")])
+        #expect(attention.attentionEpisodes.isEmpty)
         terminal.startProcess(executable: "/bin/sh", args: ["-c", hostEventScript])
         try await waitFor("the child to send its title and status") {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("host-ready")
@@ -67,16 +59,16 @@ extension TerminalWindowTests {
     }
 
     private func expectHostEventOrder(_ events: [TerminalHostEvent]) throws {
-        try #require(events.count == 6)
-        #expect(events.first == .title("Fixture"))
-        guard case .programStatus(.report(let status)) = events[1] else {
+        try #require(events.count == 7)
+        #expect(Array(events.prefix(2)) == [.title("Before launch"), .title("Fixture")])
+        guard case .programStatus(.report(let status)) = events[2] else {
             Issue.record("Expected a decoded program status after the title")
             return
         }
         #expect(status.id == "fixture")
         #expect(status.state == .done)
         #expect(
-            Array(events.dropFirst(2)) == [
+            Array(events.dropFirst(3)) == [
                 .userInput, .userInput, .userInput, .programStatus(.clear(id: "fixture")),
             ])
     }

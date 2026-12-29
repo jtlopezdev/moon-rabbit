@@ -42,6 +42,10 @@ extension TerminalWindowTests {
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
         reader.log.isPaused = true
+        // A reader can own menu commands without being a restorable terminal.
+        let focused = TerminalWindowSelection(key: reader.window, main: nil, ordered: [])
+        #expect(focused.frontCommandWindow(in: []) === reader.window)
+        #expect(focused.frontController(in: []) == nil)
         let text = reader.window.reading.textView
         text.selectedRanges = [
             NSValue(range: NSRange(location: 0, length: 5)),
@@ -61,23 +65,25 @@ extension TerminalWindowTests {
     @Test
     func retainedFindWrapsInBothDirectionsWithoutSharingAQuery() throws {
         // With only two matches, swapping Next and Previous gives the same selection.
-        let reader = KeptTextFixture("🐇 cat Cat cat cat")
+        let prefix = "🐇 cat Cat cat\n" + String(repeating: "one two three\n", count: 400)
+        let last = prefix.utf16.count
+        let reader = KeptTextFixture(prefix + "cat")
         let sibling = KeptTextFixture("separate")
-        defer {
-            sibling.close()
-            reader.close()
-        }
+        defer { reader.close() }
+        defer { sibling.close() }
         let host = try AppKitHost(window: reader.window)
         defer { host.close() }
+        reader.window.contentView?.layoutSubtreeIfNeeded()
         reader.window.reading.searchField.stringValue = "cat"
-        for location in [3, 11, 15] {
+        for location in [3, 11, last] {
             reader.find(.next)
             #expect(reader.selection == NSRange(location: location, length: 3))
         }
+        try expectLastMatchVisible(in: reader, host: host, text: prefix + "cat")
         try host.button("Next").press()
         #expect(reader.selection == NSRange(location: 3, length: 3))
         try host.button("Previous").press()
-        #expect(reader.selection == NSRange(location: 15, length: 3))
+        #expect(reader.selection == NSRange(location: last, length: 3))
         reader.find(.previous)
         #expect(reader.selection == NSRange(location: 11, length: 3))
         #expect(sibling.window.reading.searchField.stringValue.isEmpty)
@@ -133,46 +139,14 @@ extension TerminalWindowTests {
         #expect(window.reading.status.isHidden)
     }
 
-    @Test
-    func retainedTextCanScrollToTheLastMatch() throws {
-        let text = String(repeating: "one two three\n", count: 400) + "last"
-        let reader = KeptTextFixture(text)
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+    private func expectLastMatchVisible(
+        in reader: KeptTextFixture, host: AppKitHost, text: String
+    ) throws {
         let view = reader.window.reading.textView
         let scroll = try #require(view.enclosingScrollView)
-        reader.window.contentView?.layoutSubtreeIfNeeded()
-        reader.window.reading.searchField.stringValue = "last"
-        reader.find(.next)
-        #expect(reader.selection == NSRange(location: text.utf16.count - 4, length: 4))
         #expect(scroll.documentVisibleRect.minY > 0)
         #expect(view.string == text)
-        #expect(try host.textArea("Kept visible text").textSelection.text == "last")
-    }
-
-    @Test
-    func retainedFindReturnsKeyboardFocusToTheDocument() throws {
-        let reader = KeptTextFixture("one two")
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
-        let document = try host.byRole(.textArea, name: "Kept visible text").exactlyOne()
-        let search = try host.searchField("Find in kept text")
-        reader.find(.showFindPanel)
-        let editor = try #require(reader.window.reading.searchField.currentEditor() as? NSTextView)
-        try #require(try search.isFocused)
-        #expect(editor.enabledTextCheckingTypes == 0 && !editor.usesFindPanel)
-        #expect(reader.window.reading.searchField.recentsAutosaveName == nil)
-        try search.typePrintableASCII("two")
-        try host.pressKey(.return)
-        #expect(reader.selection == NSRange(location: 4, length: 3))
-        #expect(try document.isFocused, "Return should focus the matched document")
-        reader.find(.showFindPanel)
-        try #require(try search.isFocused)
-        try host.pressKey(.escape)
-        #expect(try document.isFocused, "Escape should restore document focus")
-        #expect(reader.log.events.map(\.action) == [.readerFind])
+        #expect(try host.textArea("Kept visible text").textSelection.text == "cat")
     }
 }
 

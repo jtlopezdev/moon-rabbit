@@ -8,16 +8,14 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
-    func titleBurstsReachThePaneBeforeOneNativePresentation() async throws {
+    func titleBurstsCoalesceUntilTheSessionCloses() async throws {
         let session = CompositionSession(frame: .zero)
         var titles: [String] = []
-        let owner = TerminalWindowController(
-            session: session,
-            notify: { pane, event in
-                if case .contextChanged = event {
-                    titles.append(pane.tabTitle(homeDirectory: "/").label)
-                }
-            })
+        func record(_ pane: TerminalPane, event: TerminalPaneNotification) {
+            guard case .contextChanged = event else { return }
+            titles.append(pane.tabTitle(homeDirectory: "/").label)
+        }
+        let owner = TerminalWindowController(session: session, notify: record)
         let window = try #require(owner.terminalWindow)
         defer { owner.close() }
         session.launch(directoryTitleFixture)
@@ -32,20 +30,10 @@ extension TerminalWindowTests {
         session.onEvent?(.titleChanged("Next"))
         await drainTerminalCallbacks()
         #expect(window.title == "Next")
-    }
-
-    @Test
-    func closingBeforeTheTitleTurnDiscardsPendingPresentation() async throws {
-        let session = CompositionSession(frame: .zero)
-        let owner = TerminalWindowController(session: session)
-        let window = try #require(owner.terminalWindow)
-        defer { window.close() }
-        session.launch(directoryTitleFixture)
-        let before = window.title
         session.onEvent?(.titleChanged("Queued"))
         owner.closeSession()
         await drainTerminalCallbacks()
-        #expect(window.title == before)
+        #expect(window.title == "Next")
     }
 
     @Test

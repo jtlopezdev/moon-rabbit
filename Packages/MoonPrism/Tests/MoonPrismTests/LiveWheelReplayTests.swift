@@ -59,7 +59,7 @@ struct LiveWheelReplayTests {
     }
 
     @Test
-    func reachingLiveOutputDoesNotSplitAGesture() throws {
+    func reachingLiveOutputChangesOnlyTheNextGestureAndNeverReinterpretsRawBytes() throws {
         var session = try running()
         _ = session.read("\u{1b}[?1000;1006h")
         let reader = session.replay([.scroll(by: 1), up])
@@ -69,22 +69,15 @@ struct LiveWheelReplayTests {
         let live = reader.state.replay([down])
         #expect(live.effects == [[]])
         #expect(live.state.scrolledBack == 0)
-        let next = live.state.replay([down, up])
-        let presses = Array("\u{1b}[<65;1;2M\u{1b}[<65;1;2M\u{1b}[<65;1;2M".utf8)
-        #expect(next.effects == [[.input(presses)], [press]])
+        let presses = Array(String(repeating: "\u{1b}[<65;1;2M", count: 3).utf8)
+        #expect(live.state.replay([down, up]).effects == [[.input(presses)], [press]])
         #expect(reader.state.scrolledBack == 2)
-    }
 
-    @Test
-    func onlyTheGestureChangesRouteWhenSwitchingPages() throws {
-        var session = try running()
-        _ = session.read("\u{1b}[?1000;1006h")
         session.scroll(by: 1)
         let raw = LiveObservation.input(Array("\u{1b}[<64;3;2M".utf8), admitted: true)
-        let local = session.replay([up])
         let bytes = session.replay([raw])
-        #expect(local.effects == [[]])
-        #expect(local.state.scrolledBack == 2)
+        let local = session.replay([up])
+        #expect(local.effects == [[]] && local.state.scrolledBack == 2)
         #expect(bytes.effects == [[press]])
         #expect(bytes.state.scrolledBack == 0)
         let alternate = session.replay([.output(Array("\u{1b}[?1049h".utf8)), up, raw])

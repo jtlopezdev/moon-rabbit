@@ -201,11 +201,22 @@ extension TerminalWindowTests {
         in pixels: NSBitmapImageRep, columns: Range<Int>, against background: TerminalContrast
     ) throws -> [Double] {
         try #require(pixels.pixelsHigh > 2 && !columns.isEmpty)
+        // Every pixel counts. Repeated colors against this backing need only one sRGB conversion.
+        var byColor = [NSColor: Double]()
         var ratios = [Double]()
+        let rows = 1..<(pixels.pixelsHigh - 1)
+        ratios.reserveCapacity(columns.count * rows.count)
         for x in columns {
-            for y in 1..<(pixels.pixelsHigh - 1) {
-                let pixel = try #require(pixels.colorAt(x: x, y: y))
-                ratios.append(try contrastColor(pixel).ratio(against: background))
+            for y in rows {
+                let pixel = pixels.colorAt(x: x, y: y)
+                if let pixel, let ratio = byColor[pixel] {
+                    ratios.append(ratio)
+                } else {
+                    let color = try #require(pixel, "Missing pixel at \(x), \(y)")
+                    let ratio = try contrastColor(color).ratio(against: background)
+                    byColor[color] = ratio
+                    ratios.append(ratio)
+                }
             }
         }
         return ratios

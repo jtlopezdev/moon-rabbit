@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
@@ -22,11 +22,13 @@ SMOKE_TESTS = (
 )
 
 
-def report(*outcomes, bundle="MoonRabbitTests", kind="Unit test bundle"):
-    cases = [
-        {"nodeType": "Test Case", "nodeIdentifier": identifier.split("/", 1)[1], "result": outcome}
-        for identifier, outcome in outcomes
-    ]
+def report(*outcomes, bundle="MoonRabbitTests", kind="Unit test bundle", durations=None):
+    cases = []
+    for identifier, outcome in outcomes:
+        case = {"nodeType": "Test Case", "nodeIdentifier": identifier.split("/", 1)[1], "result": outcome}
+        if durations and identifier in durations:
+            case["durationInSeconds"] = durations[identifier]
+        cases.append(case)
     return {"testNodes": [{"nodeType": kind, "name": bundle, "children": [
         {"nodeType": "Test Suite", "children": cases},
     ]}]}
@@ -44,7 +46,7 @@ class TestResultChecks(unittest.TestCase):
             verify_batch({test}, report(**target)), [f"{test}: missing from the test result"],
         )
 
-    def test_allows_only_the_dedicated_agent_smokes_to_skip_in_the_debug_batches(self):
+    def test_only_agent_smokes_can_skip_and_only_when_debug_explicitly_allows_it(self):
         tests = (*SMOKE_TESTS, POLICY_TEST)
         actual = report(*((test, "Skipped") for test in tests))
         self.assertEqual(
@@ -52,15 +54,10 @@ class TestResultChecks(unittest.TestCase):
             [f"{POLICY_TEST}: Skipped"],
         )
 
-    def test_dedicated_agent_smokes_require_a_recorded_pass(self):
         for test in SMOKE_TESTS:
             with self.subTest(test=test):
                 self.assertEqual(verify_batch({test}, report((test, "Skipped"))), [f"{test}: Skipped"])
                 self.assertEqual(verify_batch({test}, report((test, "Passed"))), [])
-
-    def test_debug_batches_reject_missing_or_failed_agent_smokes(self):
-        for test in SMOKE_TESTS:
-            with self.subTest(test=test):
                 self.assertEqual(
                     verify_batch({test}, report(), allow_agent_smoke_skips=True),
                     [f"{test}: missing from the test result"],
@@ -90,17 +87,24 @@ class TestResultChecks(unittest.TestCase):
             f"{POLICY_TEST}: unexpected or duplicate test result",
         ])
 
-    def test_command_requires_a_nonempty_selection_and_result_record(self):
+    def test_command_checks_the_selection_and_prints_only_recorded_durations(self):
+        selected = f"{NATIVE_TEST}\n{POLICY_TEST}"
         cases = (
-            (None, "fixture", "test-selection"),
-            ("", "fixture", "No tests selected"),
-            (NATIVE_TEST, None, "Missing or empty test record"),
-            (NATIVE_TEST, "", "Missing or empty test record"),
-            (NATIVE_TEST, "fixture", None),
+            (None, "fixture", "test-selection", ()),
+            ("", "fixture", "No tests selected", ()),
+            (NATIVE_TEST, None, "Missing or empty test record", ()),
+            (NATIVE_TEST, "", "Missing or empty test record", ()),
+            (selected, "fixture", None, ()),
+            (selected, "fixture", None, ("--timings",)),
         )
-        response = json.dumps(report((NATIVE_TEST, "Passed")))
-        for selection_text, info_text, error in cases:
-            with self.subTest(selection=selection_text, info=info_text), TemporaryDirectory() as temporary:
+        response = json.dumps(report(
+            (NATIVE_TEST, "Passed"), (POLICY_TEST, "Passed"), durations={NATIVE_TEST: 1.2},
+        ))
+        for selection_text, info_text, error, flags in cases:
+            with (
+                self.subTest(selection=selection_text, info=info_text, flags=flags),
+                TemporaryDirectory() as temporary,
+            ):
                 selection = Path(temporary) / "test-selection"
                 bundle = Path(temporary) / "Tests.xcresult"
                 bundle.mkdir()
@@ -108,17 +112,21 @@ class TestResultChecks(unittest.TestCase):
                     selection.write_text(selection_text, encoding="utf-8")
                 if info_text is not None:
                     (bundle / "Info.plist").write_text(info_text, encoding="utf-8")
-                arguments = ["check_test_results.py", str(selection), str(bundle)]
+                arguments = ["check_test_results.py", str(selection), str(bundle), *flags]
+                timings = StringIO()
                 diagnostics = StringIO()
                 with (
                     patch("sys.argv", arguments),
                     patch("check_test_results.subprocess.check_output", return_value=response) as xcresult,
+                    redirect_stdout(timings),
                     redirect_stderr(diagnostics),
                 ):
                     self.assertEqual(main(), int(error is not None))
                 if error is None:
                     xcresult.assert_called_once()
                     self.assertEqual(diagnostics.getvalue(), "")
+                    self.assertEqual(timings.getvalue().split(), ["1.2s", NATIVE_TEST] if flags else [])
                 else:
                     xcresult.assert_not_called()
+                    self.assertEqual(timings.getvalue(), "")
                     self.assertIn(error, diagnostics.getvalue())

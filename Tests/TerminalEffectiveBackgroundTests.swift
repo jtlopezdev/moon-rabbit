@@ -34,34 +34,9 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func backgroundReportsIgnoreDuplicatesAndQueuedDeliveryAfterClose() async throws {
+    func onlyChangedRenderedBackgroundsReachAnOpenSession() async throws {
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
         let terminal = try #require(session.view as? LocalProcessTerminalView)
-        session.installAppearance(theme: .moonRabbit)
-        await drainTerminalCallbacks()
-        var colors: [NSColor] = []
-        session.onEvent = { event in
-            if case .backgroundChanged = event { colors.append(session.backgroundColor) }
-        }
-        defer { session.onEvent = nil }
-
-        terminal.nativeBackgroundColor = .red
-        terminal.nativeBackgroundColor = .red
-        await drainTerminalCallbacks()
-        #expect(colors.count == 1)
-
-        terminal.nativeBackgroundColor = .blue
-        session.close()
-        session.close()
-        await drainTerminalCallbacks()
-        #expect(colors.count == 1)
-    }
-
-    @Test
-    func queuedBackgroundReportsMatchTheColorCommittedByTheRenderer() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
-        defer { session.close() }
         session.installAppearance(theme: .moonRabbit)
         await drainTerminalCallbacks()
         var delivered: [CGColor] = []
@@ -73,6 +48,22 @@ extension TerminalWindowTests {
         }
         defer { session.onEvent = nil }
 
+        terminal.nativeBackgroundColor = .red
+        terminal.nativeBackgroundColor = .red
+        await drainTerminalCallbacks()
+        #expect(delivered.count == 1)
+        await queueRenderedBackgrounds(in: terminal)
+        #expect(delivered.count == 3)
+        // Reverse video still makes the foreground the displayed background.
+        terminal.nativeForegroundColor = .blue
+        #expect(session.backgroundColor.cgColor != delivered.last)
+        session.close()
+        session.close()
+        await drainTerminalCallbacks()
+        #expect(delivered.count == 3)
+    }
+
+    private func queueRenderedBackgrounds(in terminal: LocalProcessTerminalView) async {
         terminal.feed(text: "\u{1B}]11;#2468AC\u{7}")
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async {
@@ -81,7 +72,6 @@ extension TerminalWindowTests {
             }
         }
         await drainTerminalCallbacks()
-        #expect(delivered.count == 2)
     }
 
     private var backgroundChangeFixture: ShellLaunchPlan {

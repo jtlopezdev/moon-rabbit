@@ -73,8 +73,8 @@ extension TerminalWindowTests {
         #expect(fixture.calls == [.enable, .disable])
     }
 
-    @Test
-    func failedBackgroundReleaseRetriesWithoutAnotherFocusEvent() async throws {
+    @Test(arguments: [ReleaseRetry.succeeds, .fails, .focusReturns])
+    func failedBackgroundReleaseRetriesOnceWhileUnfocused(_ retry: ReleaseRetry) async throws {
         try #require(NSApplication.shared.modalWindow == nil)
         let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
@@ -84,34 +84,15 @@ extension TerminalWindowTests {
         fixture.result = -50
         fixture.setActive(false)
         #expect(fixture.calls == [.enable, .disable])
-        fixture.result = 0
+        if retry != .fails { fixture.result = 0 }
+        if retry == .focusReturns { fixture.setActive(true) }
         await drainTerminalCallbacks()
-        #expect(fixture.calls == [.enable, .disable, .disable])
-    }
-
-    @Test
-    func aQueuedReleaseRetryKeepsProtectionIfTerminalFocusReturnsFirst() async throws {
-        let fixture = try HostedSecureKeyboard()
-        defer { fixture.app.close() }
-        try fixture.toggle()
-        fixture.result = -50
-        fixture.setActive(false)
-        fixture.result = 0
-        fixture.setActive(true)
-        await drainTerminalCallbacks()
-        try fixture.updateMenu()
-        #expect(fixture.calls == [.enable, .disable] && fixture.item.state == .on)
-    }
-
-    @Test
-    func failedBackgroundReleaseMakesOnlyOneDeferredAttempt() async throws {
-        let fixture = try HostedSecureKeyboard()
-        defer { fixture.app.close() }
-        try fixture.toggle()
-        fixture.result = -50
-        fixture.setActive(false)
-        await drainTerminalCallbacks()
-        #expect(fixture.calls == [.enable, .disable, .disable])
+        if retry == .focusReturns {
+            try fixture.updateMenu()
+            #expect(fixture.calls == [.enable, .disable] && fixture.item.state == .on)
+        } else {
+            #expect(fixture.calls == [.enable, .disable, .disable])
+        }
         fixture.result = 0
     }
 
@@ -188,4 +169,8 @@ extension TerminalWindowTests {
         fixture.updateMenu()
         #expect(fixture.item.state == .off)
     }
+}
+
+enum ReleaseRetry {
+    case succeeds, fails, focusReturns
 }

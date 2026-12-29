@@ -9,35 +9,25 @@ struct TerminalTabTitleTests {
         #expect(TerminalTabTitle.explicit(" \n") == nil)
     }
 
-    @Test
-    func displaysNonzeroExitStatuses() {
-        #expect(TerminalTabTitle.shellEnded(.exited(nil)).label == "Moon Rabbit — Shell exited")
-        #expect(TerminalTabTitle.shellEnded(.exited(0)).label == "Moon Rabbit — Shell exited")
-        #expect(
-            TerminalTabTitle.shellEnded(.exited(1)).label == "Moon Rabbit — Shell exited (status 1)"
-        )
-    }
-
-    @Test
-    func drainUncertaintyPreservesExitStatusInTheTitleAndTooltip() {
-        let title = TerminalTabTitle.shellEnded(.drainTimedOut(7))
-        let label = "Shell exited (status 7) — Final output may be incomplete"
+    @Test(arguments: [
+        (TerminalTabTitle.ShellEnd.exited(nil), "Shell exited"),
+        (.exited(0), "Shell exited"),
+        (.exited(1), "Shell exited (status 1)"),
+        (.drainTimedOut(7), "Shell exited (status 7) — Final output may be incomplete"),
+        (.launchFailed, "Shell launch failed"),
+    ])
+    func shellOutcomeSurvivesCustomTitlesAndAttention(end: TerminalTabTitle.ShellEnd, label: String)
+    {
+        let title = TerminalTabTitle.shellEnded(end)
+        #expect(title.label == "Moon Rabbit — " + label)
         #expect(title.toolTip == "Moon Rabbit — " + label)
         #expect(title.titlebarSubtitle(hasCustomTitle: true, attention: "") == label)
-    }
-
-    @Test
-    func keepsAttentionAndShellStatusInTheNamedTitlebar() {
-        let title = TerminalTabTitle.shellEnded(.exited(7))
         #expect(
             title.titlebarSubtitle(hasCustomTitle: false, attention: "Result Ready")
                 == "Result Ready")
         #expect(
-            title.titlebarSubtitle(hasCustomTitle: true, attention: "") == "Shell exited (status 7)"
-        )
-        #expect(
             title.titlebarSubtitle(hasCustomTitle: true, attention: "Result Ready")
-                == "Result Ready – Shell exited (status 7)")
+                == "Result Ready – " + label)
     }
 
     @Test(
@@ -64,21 +54,16 @@ struct TerminalTabTitleTests {
         ("/", "/", "/"),
         ("/Volumes/Other/jamie", "/Users/jamie", "jamie"),
         ("/Users/jamie", "Users/jamie", "jamie"),
+        (nil, "/Users/jamie", "fish"),
+        ("", "/Users/jamie", "fish"),
+        ("relative/path", "/Users/jamie", "fish"),
     ])
-    func labelsAbsoluteDirectories(
-        _ example: (directory: String, homeDirectory: String, expected: String)
+    func labelsAbsoluteDirectoriesOrFallsBackToTheShell(
+        _ example: (directory: String?, homeDirectory: String, expected: String)
     ) {
         #expect(
             TerminalTabTitle.label(
                 directory: example.directory, homeDirectory: example.homeDirectory,
-                shellName: "zsh") == example.expected)
-    }
-
-    @Test(arguments: [nil, "", "relative/path"] as [String?])
-    func usesTheShellNameWithoutAnAbsoluteDirectory(directory: String?) {
-        #expect(
-            TerminalTabTitle.label(
-                directory: directory, homeDirectory: "/Users/jamie",
-                shellName: "fish") == "fish")
+                shellName: "fish") == example.expected)
     }
 }

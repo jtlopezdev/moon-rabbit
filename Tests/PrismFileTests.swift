@@ -8,13 +8,29 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
-    func prismDeliversDropsOnlyToTheOriginalRecipient() async throws {
+    func prismDropsDiscardRevokedPromisesAndPasteTheNextBatchInOrder() async throws {
         let app = try HostedCommandWindow(
-            shellFixture("printf ready; IFS= read -r line; printf 'got<%s>' \"$line\""),
+            shellFixture(
+                "printf ready; while IFS= read -r line; do printf 'got<%s>\\n' \"$line\"; done"),
             makeSession: startupSession)
         defer { app.close() }
         let view = app.controller.prism
         try await waitFor("the drop reader") { view.string.hasPrefix("ready") }
+        try await checkRevokedDrop(in: view)
+        let target = try #require(view.smokeSession.targets.snapshot())
+        let fixture = ScreenshotPromiseFixture()
+        try #require(
+            view.receiveDrop([.promise(fixture), .file(URL(filePath: "/bin/ls"))], for: target))
+        try await waitFor("both files in order") {
+            view.smokeSession.machine.export().contains("Screenshot.png' '/bin/ls' ")
+        }
+        try #require(view.smokeSession.send([13]))
+        try await waitFor("the full quoted input") {
+            view.smokeSession.machine.export().contains("Screenshot.png' '/bin/ls' >")
+        }
+    }
+
+    private func checkRevokedDrop(in view: PrismTerminalView) async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let info = FileDropDraggingInfo(board)
@@ -46,27 +62,6 @@ extension TerminalWindowTests {
         #expect(view.draggingUpdated(info) == .copy)
         #expect(view.prepareForDragOperation(info))
         try #require(view.performDragOperation(info))
-    }
-
-    @Test
-    func prismWaitsForPromisedFilesBeforePasting() async throws {
-        let app = try HostedCommandWindow(
-            shellFixture("printf ready; IFS= read -r line; printf 'got<%s>' \"$line\""),
-            makeSession: startupSession)
-        defer { app.close() }
-        let view = app.controller.prism
-        try await waitFor("the drop reader") { view.string.hasPrefix("ready") }
-        let target = try #require(view.smokeSession.targets.snapshot())
-        let fixture = ScreenshotPromiseFixture()
-        try #require(
-            view.receiveDrop([.promise(fixture), .file(URL(filePath: "/bin/ls"))], for: target))
-        try await waitFor("both files in order") {
-            view.smokeSession.machine.export().contains("Screenshot.png' '/bin/ls' ")
-        }
-        try #require(view.smokeSession.send([13]))
-        try await waitFor("the full quoted input") {
-            view.smokeSession.machine.export().contains("Screenshot.png' '/bin/ls' >")
-        }
     }
 
     @Test
