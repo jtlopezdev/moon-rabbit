@@ -36,7 +36,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.staticTexts[message].exists)
         XCTAssertTrue(sheet.buttons[action].isEnabled && sheet.buttons["Cancel"].isEnabled)
         let read = "Let this session read the clipboard?"
-        try auditSheet(sheet, in: app, tahoe: message == read ? [read] : [])
+        try auditSheet(sheet, in: app, verifying: SheetLabels(tahoe: message == read ? [read] : []))
         app.typeKey(key, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }

@@ -51,8 +51,8 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func auditSheet(
-        _ sheet: XCUIElement, in app: XCUIApplication, macOS27: Set<String> = [],
-        tahoe: Set<String> = [],
+        _ sheet: XCUIElement, in app: XCUIApplication,
+        verifying labels: SheetLabels = SheetLabels(),
         wrappingFolder folder: String? = nil
     ) throws {
         let sheetFrame = sheet.frame
@@ -64,8 +64,6 @@ extension TerminalAccessibilityAuditTests {
         let checks: XCUIAccessibilityAuditType = [
             .action, .contrast, .elementDetection, .hitRegion,
         ]
-        let labels = SheetTextContrast.labels(
-            on: ProcessInfo.processInfo.operatingSystemVersion, tahoe: tahoe, macOS27: macOS27)
         try app.performAccessibilityAudit(for: checks) { issue in
             guard issue.auditType == .contrast, let element = issue.element,
                 element.exists, element.elementType == .staticText
@@ -75,7 +73,9 @@ extension TerminalAccessibilityAuditTests {
             if !titleFrame.isEmpty, !titleFrame.intersects(sheetFrame), element.frame == titleFrame,
                 element.value as? String == title
             {
-                print("Inactive window title reported: \(issue.compactDescription)")
+                print(
+                    "Inactive window title reported during sheet audit: \(issue.compactDescription)"
+                )
                 return true
             }
             return self.verifiedSheetText(
@@ -203,11 +203,13 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     private func verifiedSheetText(
-        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: Set<String>,
+        _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: SheetLabels,
         folder: String?
     ) -> Bool {
         // Require the same unique label in this sheet before sampling its pixels.
-        guard let text = checkedLabel(element, labels),
+        guard let text = element.value as? String,
+            let layout = labels.layout(
+                for: text, on: ProcessInfo.processInfo.operatingSystemVersion),
             !element.frame.isEmpty, sheet.frame.contains(element.frame)
         else { return false }
         let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", text))
@@ -217,12 +219,9 @@ extension TerminalAccessibilityAuditTests {
         guard app.state == .runningForeground else { return false }
         let screenshot = element.screenshot()
         let rendered = wrappedFolder(in: text, folder: folder, width: element.frame.width)
-        let copyReport =
-            ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
-            && text.hasPrefix("Live terminal Copy totals as of opening this sheet.")
         guard app.state == .runningForeground,
             let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
-            let contrast = SheetTextContrast(image, text: rendered, tahoeCopyReport: copyReport)
+            let contrast = SheetTextContrast(image, text: rendered, layout: layout)
         else { return false }
         let evidence = XCTAttachment(screenshot: screenshot)
         evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)
@@ -230,17 +229,5 @@ extension TerminalAccessibilityAuditTests {
         add(evidence)
         print("Sheet text measured \(contrast.minimumRatio):1 for \(text)")
         return contrast.passes
-    }
-
-    @MainActor
-    private func checkedLabel(_ element: XCUIElement, _ labels: Set<String>) -> String? {
-        guard let text = element.value as? String else { return nil }
-        if labels.contains(text) { return text }
-        let data = element.screenshot().pngRepresentation
-        let sample = NSBitmapImageRep(data: data)?.cgImage.flatMap {
-            SheetTextContrast($0, text: text)
-        }
-        XCTFail("Unexpected label \(text.prefix(60)), measured \(sample?.minimumRatio ?? 0)")
-        return nil
     }
 }

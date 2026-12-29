@@ -83,9 +83,9 @@ extension TerminalAccessibilityAuditTests {
         let details = try XCTUnwrap(consent.firstMatch.value as? String)
         XCTAssertTrue(details.hasPrefix(folder + "\n\n"))
         XCTAssertTrue(details.contains("before confirming it matches"))
-        try auditSheet(
-            sheet, in: app, macOS27: [details, "Open a new Codex pane in this folder?"],
-            tahoe: ["Open a new Codex pane in this folder?"], wrappingFolder: folder)
+        let prompt = "Open a new Codex pane in this folder?"
+        let labels = SheetLabels(macOS27: [details, prompt], tahoe: [prompt])
+        try auditSheet(sheet, in: app, verifying: labels, wrappingFolder: folder)
         confirm.click()
         expectTerminalOutput("Codex ready", in: app)
         app.typeKey("o", modifierFlags: [.command, .shift])

@@ -43,7 +43,8 @@ extension TerminalAccessibilityAuditTests {
         app.typeText("Review")
         XCTAssertEqual(field.value as? String, "Review")
         try auditSheet(
-            sheet, in: app, macOS27: ["Rename Tab", explanation], tahoe: ["Rename Tab"])
+            sheet, in: app,
+            verifying: SheetLabels(macOS27: ["Rename Tab", explanation], tahoe: ["Rename Tab"]))
         app.typeKey(key, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }

@@ -188,7 +188,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.staticTexts[detail].exists)
         XCTAssertTrue(sheet.buttons["Close"].isEnabled)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
-        try auditSheet(sheet, in: app, tahoe: [detail])
+        try auditSheet(sheet, in: app, verifying: SheetLabels(tahoe: [detail]))
         return sheet
     }
 
