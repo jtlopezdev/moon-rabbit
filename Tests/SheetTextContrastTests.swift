@@ -2,9 +2,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import CoreGraphics
+import Foundation
 import Testing
 
 struct SheetTextContrastTests {
+    @Test
+    func limitsPixelVerificationToReproducedVersionsAndLabels() {
+        func labels(_ major: Int, _ minor: Int, _ patch: Int) -> Set<String> {
+            let version = OperatingSystemVersion(
+                majorVersion: major, minorVersion: minor, patchVersion: patch)
+            return SheetTextContrast.labels(
+                on: version, tahoe: ["Counting is paused"], macOS27: ["Counting is on"])
+        }
+        #expect(labels(26, 5, 0).isEmpty)
+        #expect(labels(26, 5, 1) == ["Counting is paused"])
+        #expect(labels(26, 5, 2).isEmpty)
+        #expect(labels(26, 6, 1).isEmpty)
+        #expect(labels(27, 3, 0) == ["Counting is on"])
+        #expect(labels(27, 3, 1) == ["Counting is on"])
+        #expect(labels(27, 4, 0).isEmpty)
+    }
+
     @Test
     func usesUnroundedSRGBContrastInBothAppearances() throws {
         let dark = try sample(background: 0, ink: 255)

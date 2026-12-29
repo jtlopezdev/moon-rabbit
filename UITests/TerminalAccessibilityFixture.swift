@@ -51,34 +51,35 @@ extension TerminalAccessibilityAuditTests {
 
     @MainActor
     func auditSheet(
-        _ sheet: XCUIElement, in app: XCUIApplication, verifying macOS27: Set<String> = [],
+        _ sheet: XCUIElement, in app: XCUIApplication, macOS27: Set<String> = [],
         tahoe: Set<String> = [],
         wrappingFolder folder: String? = nil
     ) throws {
         let sheetFrame = sheet.frame
         XCTAssertFalse(sheetFrame.isEmpty)
-        let title = InactiveWindowTitle(app.windows.firstMatch)
+        let window = app.windows.firstMatch
+        let title = window.title
+        let titles = window.staticTexts.matching(NSPredicate(format: "value == %@", title))
+        let titleFrame = titles.count == 1 ? titles.element.frame : CGRect.null
         let checks: XCUIAccessibilityAuditType = [
             .action, .contrast, .elementDetection, .hitRegion,
         ]
         let labels = SheetTextContrast.labels(
             on: ProcessInfo.processInfo.operatingSystemVersion, tahoe: tahoe, macOS27: macOS27)
-        continueAfterFailure = true
-        defer { continueAfterFailure = false }
         try app.performAccessibilityAudit(for: checks) { issue in
             guard issue.auditType == .contrast, let element = issue.element,
                 element.exists, element.elementType == .staticText
             else { return false }
             // AppKit dims the inactive window title behind the sheet. Each caller
             // audits the complete active window again after dismissing the sheet.
-            if title.matches(element, outside: sheetFrame) {
+            if !titleFrame.isEmpty, !titleFrame.intersects(sheetFrame), element.frame == titleFrame,
+                element.value as? String == title
+            {
                 print("Inactive window title reported: \(issue.compactDescription)")
                 return true
             }
-            let verified = self.verifiedSheetText(
+            return self.verifiedSheetText(
                 element, in: sheet, app: app, labels: labels, folder: folder)
-            if !verified { self.describeSheetFinding(issue, sheet: sheetFrame, title: title.frame) }
-            return verified
         }
     }
 
@@ -218,31 +219,17 @@ extension TerminalAccessibilityAuditTests {
         let screenshot = element.screenshot()
         let rendered = wrappedFolder(in: text, folder: folder, width: element.frame.width)
         guard app.state == .runningForeground,
-            let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
-            let contrast = SheetTextContrast(image, text: rendered)
+            let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage
         else { return false }
+        guard let contrast = SheetTextContrast(image, text: rendered) else {
+            XCTFail(SheetTextContrast.describe(image, text: rendered))
+            return false
+        }
         let evidence = XCTAttachment(screenshot: screenshot)
         evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)
         evidence.lifetime = .keepAlways
         add(evidence)
         print("Sheet text measured \(contrast.minimumRatio):1 for \(text)")
         return contrast.passes
-    }
-}
-
-@MainActor
-private struct InactiveWindowTitle {
-    let text: String
-    let frame: CGRect
-
-    init(_ window: XCUIElement) {
-        text = window.title
-        let matches = window.staticTexts.matching(NSPredicate(format: "value == %@", text))
-        frame = matches.count == 1 ? matches.element.frame : .null
-    }
-
-    func matches(_ element: XCUIElement, outside sheet: CGRect) -> Bool {
-        !frame.isEmpty && !frame.intersects(sheet) && element.frame == frame
-            && element.value as? String == text
     }
 }

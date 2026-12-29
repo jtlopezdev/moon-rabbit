@@ -50,7 +50,7 @@ extension TerminalAccessibilityAuditTests {
         _ = presentFileLink(file.lastPathComponent, in: app)
         let sheet = app.sheets.firstMatch
         expectFileDetails(file.path, in: sheet)
-        try auditSheet(sheet, in: app, verifying: fileAlertLabels, tahoe: ["Open this local file?"])
+        try auditSheet(sheet, in: app, macOS27: fileAlertLabels, tahoe: fileAlertLabels)
         try cancelFileLink(with: .escape, in: app)
         try expectReplies(["<escaped>"], in: app.textViews.element)
 
@@ -74,7 +74,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.frame.contains(clip.frame))
         XCTAssertGreaterThanOrEqual(path.frame.minX, clip.frame.minX - 1)
         XCTAssertLessThanOrEqual(path.frame.maxX, clip.frame.maxX + 1)
-        try auditSheet(sheet, in: app, verifying: fileAlertLabels, tahoe: ["Open this local file?"])
+        try auditSheet(sheet, in: app, macOS27: fileAlertLabels, tahoe: fileAlertLabels)
         // The sheet gives its read-only text view initial keyboard focus.
         app.typeKey(.upArrow, modifierFlags: .command)
         XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))

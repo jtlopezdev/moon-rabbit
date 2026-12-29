@@ -84,7 +84,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(details.hasPrefix(folder + "\n\n"))
         XCTAssertTrue(details.contains("before confirming it matches"))
         try auditSheet(
-            sheet, in: app, verifying: [details, "Open a new Codex pane in this folder?"],
+            sheet, in: app, macOS27: [details, "Open a new Codex pane in this folder?"],
             tahoe: ["Open a new Codex pane in this folder?"], wrappingFolder: folder)
         confirm.click()
         expectTerminalOutput("Codex ready", in: app)

@@ -133,3 +133,36 @@ extension SheetTextContrast {
         }
     }
 }
+
+extension SheetTextContrast {
+    static func describe(_ image: CGImage, text: String) -> String {
+        let width = image.width
+        guard let samples = luminances(in: image) else { return "Transparent sample" }
+        let margins = samples.prefix(width) + samples.suffix(width)
+        guard let ratios = inkRatios(samples, width: width) else {
+            return "Margins \(margins.min() ?? 0) to \(margins.max() ?? 0)"
+        }
+        let rows = stride(from: 0, to: ratios.count, by: width).map { start in
+            Array(ratios[start..<(start + width)])
+        }
+        let lines = rows.split { row in row.allSatisfy { $0 == 1 } }
+        let words = text.split(whereSeparator: \.isWhitespace).count
+        let layout = matchesLayout(lines, height: image.height, text: text)
+        let stats = lines.map { details($0, width: width) }
+        return "Layout \(layout), \(words) words, \(width)x\(image.height) "
+            + stats.joined(separator: " / ")
+    }
+
+    private static func details(_ rows: ArraySlice<[Double]>, width: Int) -> String {
+        let columns = (0..<width).map { x in rows.map { $0[x] }.filter { $0 > 1 } }
+        let runs = columns.split(whereSeparator: \.isEmpty)
+        let gaps = zip(runs, runs.dropFirst()).map { $1.startIndex - $0.endIndex }
+        let stats = measureLine(rows, width: width)
+        let ratio = String(format: "%.2f", stats?.ratio ?? 0)
+        let ink = columns.joined().count
+        let span = "\(runs.first?.startIndex ?? 0)-\(runs.last?.endIndex ?? 0)"
+        let line =
+            "\(rows.startIndex)+\(rows.count) \(ink)px \(span) \(stats?.words ?? 0)w \(ratio)"
+        return line + " gaps " + gaps.map(String.init).joined(separator: ",")
+    }
+}

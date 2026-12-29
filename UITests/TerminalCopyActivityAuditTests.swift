@@ -88,7 +88,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(sheet.buttons["OK"].isEnabled)
         XCTAssertEqual(board.changeCount, change)
         XCTAssertEqual(board.string(forType: .string), " ")
-        try auditSheet(sheet, in: app, verifying: ["Nothing Copied"])
+        try auditSheet(sheet, in: app, macOS27: ["Nothing Copied"])
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         try checkInputAndCopyTotals(in: app)
@@ -139,7 +139,7 @@ extension TerminalAccessibilityAuditTests {
         let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", body))
         XCTAssertEqual(matches.count, 1, "Expected activity text: \(body)")
         try auditSheet(
-            sheet, in: app, verifying: paused ? [body] : ["Counting is on", body],
-            tahoe: paused ? ["Counting is paused"] : [])
+            sheet, in: app, macOS27: paused ? [body] : ["Counting is on", body],
+            tahoe: paused ? ["Counting is paused", body] : [body])
     }
 }
