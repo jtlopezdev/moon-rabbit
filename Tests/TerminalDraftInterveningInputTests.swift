@@ -47,7 +47,7 @@ extension TerminalWindowTests {
         try await waitFor("the raw reader") { session.terminal.string.contains("input-ready") }
         session.dataReceived(slice: Array("\u{1b}[?1049h\u{1b}[?1000;1006h".utf8)[...])
         let insert = try #require(session.prepareSharedInsertion())
-        session.scroll(by: 1, wheel: (0, 0))
+        session.wheel(.init(lines: 1, column: 0, row: 0))
         let report = Data("\u{1b}[<64;1;1M".utf8)
         let bytes = home.appending(path: "bytes")
         try await verifyPastedBytes(report, at: bytes)
@@ -66,7 +66,7 @@ extension TerminalWindowTests {
         session.afterDraft = { observed.append($0) }
         session.scroll(by: 1)
         #expect(observed.isEmpty)
-        session.scroll(by: 1, wheel: (0, 0))
+        session.wheel(.init(lines: 1, column: 0, row: 0))
         let expected = report + Data("\u{1b}[200~fresh\u{1b}[201~".utf8) + report
         try await verifyPastedBytes(expected, at: bytes)
         try #require(observed == [false])

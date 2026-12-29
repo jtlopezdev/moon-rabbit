@@ -1,7 +1,30 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-extension PrismState {
+/// Every input, resize and output step has one linearization point. No call
+/// to AppKit, waiting for space or submission to the PTY inside this lock.
+struct PrismState {
+    private var continuation: PrismMachine
+    private(set) var mutation: UInt64 = 0
+    var writer: PrismWriter?
+    var inBellBurst = false
+    var revision: UInt64 = 0
+
+    init(machine: PrismMachine, writer: PrismWriter? = nil) {
+        continuation = machine
+        self.writer = writer
+    }
+
+    // A paint advances revision. Find must also see every terminal mutation,
+    // even a nonprinting byte. Yield in place to avoid copying the pages.
+    var machine: PrismMachine {
+        _read { yield continuation }
+        _modify {
+            mutation &+= 1
+            yield &continuation
+        }
+    }
+
     mutating func frame() -> PrismFrame {
         revision &+= 1
         return (machine, revision)
@@ -18,16 +41,19 @@ extension PrismState {
         return (.apply, frame())
     }
 
-    // Decide routing and admit input together, even if drawing trails the child.
-    mutating func scroll(by lines: Int, wheel: (column: Int, row: Int)?) -> Bool? {
-        if let wheel,
-            let bytes = machine.wheelReport(
-                lines: lines, column: wheel.column, row: wheel.row)
-        {
-            return input(.bytes(bytes), bracketed: nil, idleOnly: false)
+    enum WheelResult { case local, admitted, refused }
+
+    // Fractional travel belongs to the continuation but cannot invalidate a
+    // Find sample. Commit only completed lines through the tracked machine.
+    mutating func wheel(_ sample: PrismWheelSample) -> WheelResult? {
+        switch continuation.consumeWheel(sample) {
+        case nil: return nil
+        case .scroll(let lines):
+            machine.scroll(by: lines)
+            return .local
+        case .report(let bytes):
+            return input(.bytes(bytes), bracketed: nil, idleOnly: false) ? .admitted : .refused
         }
-        machine.scroll(by: lines)
-        return nil
     }
 
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {

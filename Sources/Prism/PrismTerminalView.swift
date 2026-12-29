@@ -14,6 +14,7 @@ final class PrismTerminalView: NSTextView {
     var onPaste: (@MainActor (String) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onScroll: ((Int) -> Void)?
+    var onWheel: ((PrismWheelSample) -> Void)?
     var optionAsMetaKey = true
     var canCopy: () -> Bool = { true }
     private(set) var copyActivity: TerminalCopyActivity?
@@ -40,7 +41,6 @@ final class PrismTerminalView: NSTextView {
     private var retainedGridHeight: CGFloat?
     var selectionDrag = TerminalSelectionDrag.idle
     var linkPress: (link: PrismLink, dragged: Bool)?
-    private var wheelRemainder: CGFloat = 0
     private var paint = PrismViewPaint(
         font: TerminalFontPreference.systemFont, theme: .moonRabbit, dark: false)
 
@@ -196,20 +196,8 @@ extension PrismTerminalView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let step = event.hasPreciseScrollingDeltas ? paint.cell.height : 1
-        wheelRemainder += event.scrollingDeltaY / step
-        let lines = Int(wheelRemainder)
-        wheelRemainder -= CGFloat(lines)
-        guard lines != 0 else { return }
-        guard let session = fileSession, !event.modifierFlags.contains(.shift) else {
-            onScroll?(lines)
-            return
-        }
-        let location = event.locationInWindow
-        let local = event.window == nil ? window?.convertPoint(fromScreen: location) : location
-        let point = local.map { convert($0, from: nil) } ?? .zero
-        session.scroll(
-            by: lines, wheel: (Int(point.x / paint.cell.width), Int(point.y / paint.cell.height)))
+        guard let sample = wheelSample(event, cell: paint.cell) else { return }
+        onWheel?(sample)
     }
 }
 

@@ -7,7 +7,7 @@ import Foundation
 /// sampled value. Committing can refuse or abandon a retired session.
 struct PrismFindSource: Sendable {
     let cells: Int
-    let page: PrismFindPage?
+    let page: PrismMachine?
     let document: @Sendable () -> PrismFindDocument
     let commit: @MainActor (_ scroll: Int, _ retrying: Bool) -> TerminalFindAdmission?
 }
@@ -21,7 +21,7 @@ struct PrismFindRequest: Sendable {
     private enum Retry: Sendable {
         case rescan
         // Keep the previous session out of the common request value.
-        indirect case verify(PrismFindPage, PrismFindPosition)
+        indirect case verify(PrismMachine, PrismFindPosition)
     }
 
     private var retry: Retry?
@@ -104,7 +104,7 @@ struct PrismFindPosition: Sendable {
     // A hit in older history starts at the top of its destination viewport.
     // Reuse its local offsets only if the entire viewport and the surviving
     // search prefix are still present, including their line boundaries.
-    fileprivate func relocated(from old: PrismFindPage, to next: PrismFindPage) -> Self? {
+    fileprivate func relocated(from old: PrismMachine, to next: PrismMachine) -> Self? {
         let top = old.historyCount - old.scrolledBack - hit.scroll
         guard let kept = next.retainedLinePrefix(of: old, endingBefore: top + old.rows),
             kept.lowerBound <= top

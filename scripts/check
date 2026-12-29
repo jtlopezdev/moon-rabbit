@@ -747,6 +747,11 @@ MoonRabbitTests/TerminalWindowTests/rejectedCopyReportsFailureWithoutRetryOrRoll
 MoonRabbitTests/TerminalWindowTests/prismResizeKeepsTheTextUnderTheReaderWhileTheChildRuns()
 MoonRabbitTests/TerminalWindowTests/prismReplaysWheelRoutingBeforeTheNextFrame()
 MoonRabbitTests/PrismWriterTests/refusingAMultiLineWheelPreservesHistoryAndWriterCapacity()
+MoonRabbitTests/TerminalWindowTests/prismTrackpadDiscardsFractionsBetweenGestures()
+MoonRabbitTests/TerminalWindowTests/prismTrackpadRefusalLeavesPendingFindIntact()
+MoonRabbitTests/TerminalWindowTests/prismTrackpadRefusalSpendsOnlyWholeLines()
+MoonRabbitTests/TerminalWindowTests/prismTrackpadReplaysMomentumBeforeTheNextFrame()
+MoonRabbitTests/TerminalWindowTests/prismTrackpadReportsOnTheLastPointOfEachRow()
 TESTS
     # Unfinished AppKit animations can exhaust the host's dispatch workers
     # and stall PTY writes. Use the same fresh hosts as the Debug selection.

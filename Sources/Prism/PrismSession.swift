@@ -92,6 +92,7 @@ final class PrismSession: TerminalSession {
         }
         stopDelivery()
         terminal.onScroll = nil
+        terminal.onWheel = nil
         terminal.onResize = nil
         return process.terminate()
     }
@@ -153,13 +154,22 @@ extension PrismSession {
             joins: machine.viewportJoins, revision: frame.revision)
     }
 
-    func scroll(by lines: Int, wheel: (column: Int, row: Int)? = nil) {
+    func scroll(by lines: Int) {
         terminal.liveFind?.cancel()
-        let reported = live.withLock { $0.scroll(by: lines, wheel: wheel) }
-        switch reported {
-        case nil: render(viewportMoved: true)
-        case true: drainInput(key: nil)
-        case false: NSSound.beep()
+        live.withLock { $0.machine.scroll(by: lines) }
+        render(viewportMoved: true)
+    }
+
+    func wheel(_ sample: PrismWheelSample) {
+        guard let result = live.withLock({ $0.wheel(sample) }) else { return }
+        switch result {
+        case .local:
+            terminal.liveFind?.cancel()
+            render(viewportMoved: true)
+        case .admitted:
+            terminal.liveFind?.cancel()
+            drainInput(key: nil)
+        case .refused: sound()
         }
     }
 
@@ -222,22 +232,8 @@ extension LiveSize {
     }
 }
 
-typealias PrismFrame = (machine: LiveSession, revision: UInt64)
-
-/// Every input, resize and output step has one linearization point. No call
-/// to AppKit, waiting for space or submission to the PTY inside this lock.
-struct PrismState {
-    // Paints also advance revision. Search needs to distinguish a fresh
-    // paint of the same value from any mutation, even a nonprinting byte.
-    private(set) var mutation: UInt64 = 0
-    var machine: LiveSession {
-        didSet { mutation &+= 1 }
-    }
-    var writer: PrismWriter?
-    var inBellBurst = false
-    var revision: UInt64 = 0
-}
-
+typealias PrismMachine = LiveSession
+typealias PrismFrame = (machine: PrismMachine, revision: UInt64)
+typealias PrismWheelSample = LiveWheelSample
 typealias PrismEffect = LiveEffect
 typealias PrismReport = LiveReport
-typealias PrismFindPage = LiveSession

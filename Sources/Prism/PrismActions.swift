@@ -128,6 +128,7 @@ extension PrismSession {
         terminal.canCopy = { [weak self] in self?.isClosed == false }
         terminal.onResize = { [weak self] in self?.resize(columns: $0, rows: $1) }
         terminal.onScroll = { [weak self] in self?.scroll(by: $0) }
+        terminal.onWheel = { [weak self] in self?.wheel($0) }
         terminal.onInput = { [weak self] in self?.send(input: $0) }
         attention.changed = { [weak self] in self?.onEvent?(.programStatusesChanged) }
     }

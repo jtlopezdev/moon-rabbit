@@ -104,16 +104,22 @@ extension TerminalWindowTests {
         let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 140))
         var lines = [Int]()
         var bytes = [LiveInput]()
+        var samples = [LiveWheelSample]()
         view.onInput = { bytes.append($0) }
         view.onScroll = { lines.append($0) }
+        view.onWheel = { samples.append($0) }
         let wheel = try #require(
             CGEvent(
                 scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0,
                 wheel3: 0))
+        wheel.flags = []
         view.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
         view.keyDown(with: try prismKey("\u{f72c}", code: kVK_PageUp, flags: .shift))
         view.keyDown(with: try prismKey("\u{f72d}", code: kVK_PageDown, flags: .shift))
-        #expect(lines == [3, view.rows, -view.rows])
+        let sample = try #require(samples.first)
+        #expect(samples.count == 1 && sample.delta == 3 * sample.unitsPerLine)
+        #expect(sample.phase == .unphased && sample.target == .cell(column: 0, row: 0))
+        #expect(lines == [view.rows, -view.rows])
         #expect(bytes.isEmpty)
     }
 

@@ -79,7 +79,7 @@ let run = session.replay([
 ])
 ```
 
-A host converts wheel movement to signed whole lines (positive up) and a zero-based cell. Use `.wheel` to let the session choose the route at that step. Use `.scroll(by:)` for an explicitly local action such as Shift-scroll. Exhaustive switches over `LiveObservation` need a `.wheel` case.
+Use `.wheel` for signed whole lines (positive up) at a zero-based cell. Use `.scroll(by:)` for an explicitly local action such as Page Up. Exhaustive switches over `LiveObservation` need both `.wheel` and `.trackpad` cases.
 
 ```swift
 // Given a running 6×2 session with history, at live output with tracking off.
@@ -94,11 +94,36 @@ let late = pending.state.replay([enable, up])
 #expect(late.state.scrolledBack == 0)
 ```
 
-A gesture that starts in history stays local even if it reaches live output. Otherwise `wheelReport` checks the current modes and clamps the cell to the current rectangle. Each report is one input proposal. Declining it preserves the proposal and leaves the viewport in place. Local movement needs no admission. The [wheel tests](Tests/MoonPrismTests/LiveWheelReplayTests.swift) move the gesture across every byte of the mode change.
+A single event that starts in history stays local even if it reaches live output. Otherwise `wheelReport` checks the current modes and clamps the cell to the current rectangle. Each report is one input proposal. Declining it preserves the proposal and leaves the viewport in place. Local movement needs no admission. The [wheel tests](Tests/MoonPrismTests/LiveWheelReplayTests.swift) move the event across every byte of the mode change.
 
 Run `swift test --filter LiveKeyTests` for the [key examples](Tests/MoonPrismTests/LiveKeyTests.swift) and `swift test --filter LiveReplayTests` for byte scripts. The [examples](Tests/MoonPrismTests/LiveReplayTests.swift) also split a UTF-8 character, cursor query and title at every byte boundary. A declined key can still produce an input proposal. A key returns a scrolled viewport to live output only if admitted. Supply an echo separately if the child would echo the key. Launch, end and close belong to the chosen continuation. The replay holds no PTY, performs no writes and records no live session.
 
 Swift string equality treats canonically equivalent spellings as equal. Compare UTF-8 bytes when the exact spelling matters. A prediction can check proposed replies. A separate controlled child must establish receipt.
+
+### Replay fractional movement and momentum
+
+Record each [wheel sample](Sources/MoonPrism/LiveWheelSample.swift), including zero-distance phase changes. Supply the vertical delta and row height in the same integer units. In the example below a row spans twelve units. The fingers travel seven units and momentum supplies the last five. The session keeps signed distance left after whole rows, so reversing direction cancels only unspent distance.
+
+```swift
+// Given a running session with SGR mouse reporting enabled at live output.
+func move(_ delta: Int, _ phase: LiveWheelSample.Phase) -> LiveObservation {
+    let sample = LiveWheelSample(
+        delta: delta, unitsPerLine: 12, phase: phase, target: .cell(column: 2, row: 1))
+    return .trackpad(sample, admitted: true)
+}
+let lifted = session.replay([move(7, .began), move(0, .ended)])
+let coast = lifted.state.replay([move(5, .momentumBegan)])
+let fresh = lifted.state.replay([move(5, .began)])
+#expect(lifted.effects == [[], []])
+#expect(coast.effects == [[.input(Array("\u{1b}[<64;3;2M".utf8))]])
+#expect(fresh.effects == [[]])
+```
+
+- Momentum begins with the remaining direct movement. Supply each observed momentum event in order. Replay uses no timer or inferred deceleration. The last momentum event contributes its delta before the fraction expires.
+- A fresh gesture, cancellation or change in units per line discards the old fraction. Cancellation and nonpositive heights contribute no movement. Unphased samples share distance only with consecutive unphased samples of the same scale.
+- The sample completing a row selects the cell, viewport, modes and admission decision. Supply `.local` for Shift-scroll. Declining a report still spends those whole lines. A later sample in the same gesture can take a different route.
+
+Live hosts call `consumeWheel(_:)` once per sample, then apply the returned local scroll or submit the bytes for admission. Only an admitted report calls `input(_:)`. A nil result leaves the viewport alone. Copies preserve the fraction and phase alongside partial child output. See the [trackpad tests](Tests/MoonPrismTests/LiveTrackpadTests.swift).
 
 ### Test which read produces a report
 
