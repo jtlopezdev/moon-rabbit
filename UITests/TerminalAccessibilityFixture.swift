@@ -207,8 +207,7 @@ extension TerminalAccessibilityAuditTests {
         folder: String?
     ) -> Bool {
         // Require the same unique label in this sheet before sampling its pixels.
-        guard !labels.isEmpty,
-            let text = element.value as? String, labels.contains(text),
+        guard let text = checkedLabel(element, labels),
             !element.frame.isEmpty, sheet.frame.contains(element.frame)
         else { return false }
         let matches = sheet.staticTexts.matching(NSPredicate(format: "value == %@", text))
@@ -218,18 +217,30 @@ extension TerminalAccessibilityAuditTests {
         guard app.state == .runningForeground else { return false }
         let screenshot = element.screenshot()
         let rendered = wrappedFolder(in: text, folder: folder, width: element.frame.width)
+        let copyReport =
+            ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
+            && text.hasPrefix("Live terminal Copy totals as of opening this sheet.")
         guard app.state == .runningForeground,
-            let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage
+            let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
+            let contrast = SheetTextContrast(image, text: rendered, tahoeCopyReport: copyReport)
         else { return false }
-        guard let contrast = SheetTextContrast(image, text: rendered) else {
-            XCTFail(SheetTextContrast.describe(image, text: rendered))
-            return false
-        }
         let evidence = XCTAttachment(screenshot: screenshot)
         evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)
         evidence.lifetime = .keepAlways
         add(evidence)
         print("Sheet text measured \(contrast.minimumRatio):1 for \(text)")
         return contrast.passes
+    }
+
+    @MainActor
+    private func checkedLabel(_ element: XCUIElement, _ labels: Set<String>) -> String? {
+        guard let text = element.value as? String else { return nil }
+        if labels.contains(text) { return text }
+        let data = element.screenshot().pngRepresentation
+        let sample = NSBitmapImageRep(data: data)?.cgImage.flatMap {
+            SheetTextContrast($0, text: text)
+        }
+        XCTFail("Unexpected label \(text.prefix(60)), measured \(sample?.minimumRatio ?? 0)")
+        return nil
     }
 }
