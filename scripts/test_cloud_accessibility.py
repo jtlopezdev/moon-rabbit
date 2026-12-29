@@ -16,7 +16,6 @@ from test_test_results import report
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "ci_scripts"
-REVISION = "a" * 40
 FIRST, SECOND = identifiers(2)
 
 
@@ -32,7 +31,17 @@ class CloudHost(unittest.TestCase):
         app = self.products / "Binaries/0/Accessibility/Moon Rabbit Accessibility.app"
         self.stamp = app / "Contents/Resources/MoonRabbitBuildRevision.txt"
         self.stamp.parent.mkdir(parents=True)
-        self.stamp.write_text(REVISION + "\n")
+        self.manifest = self.products / "MoonRabbitAccessibility.json"
+        self.repo = self.root / "Source"
+        self.repo.mkdir()
+        self.env = git_fixture_environment() | dict(
+            PATH=f"{self.root}:{os.environ['PATH']}", CI_BUILD_ID="build-1",
+            CI_XCODE_SCHEME="MoonRabbitAccessibility", CI_TEST_PRODUCTS_PATH=str(self.products))
+        self.git("init", "-q", "--template=")
+        self.git("commit", "--allow-empty", "-qm", "Target")
+        self.base = self.git("rev-parse", "HEAD")
+        self.env["CI_COMMIT"] = self.base
+        self.stamp.write_text(self.base + "\n")
         self.bundle = self.root / "result bundle.xcresult"
         self.bundle.mkdir()
         (self.bundle / "Info.plist").write_text("info")
@@ -41,8 +50,9 @@ class CloudHost(unittest.TestCase):
         tool = self.root / "xcodebuild"
         tool.write_text("""#!/bin/bash
 set -eu
-[[ $1 == test-without-building && $2 == -testProductsPath && $3 == "$CI_TEST_PRODUCTS_PATH" ]]
-[[ " $* " == *" -destination platform=macOS "* ]]
+[[ $1 == test-without-building && $2 == -project && $3 == MoonRabbit.xcodeproj ]]
+[[ $4 == -scheme && $5 == MoonRabbitAccessibility ]]
+[[ " $* " == *" -destination platform=macOS,arch=arm64 -derivedDataPath $CI_DERIVED_DATA_PATH "* ]]
 [[ " $* " == *" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json "* ]]
 [[ " $* " != *" -only-testing"* && " $* " != *" -skip-testing"* ]]
 [[ "${@: -2:1}" == -test-enumeration-output-path ]]
@@ -59,32 +69,50 @@ printf '%s' "$REPORT"
 """)
         tool.chmod(0o755)
 
-    def check(self, *outcomes, **changes):
-        actual = report(*outcomes, bundle="MoonRabbitUITests", kind="UI test bundle")
-        environment = dict(PATH=f"{self.root}:{os.environ['PATH']}",
-                           CI_XCODE_SCHEME="MoonRabbitAccessibility", CI_XCODEBUILD_ACTION="test-without-building",
-                           CI_COMMIT=REVISION, CI_TEST_PRODUCTS_PATH=str(self.products),
-                           CI_RESULT_BUNDLE_PATH=str(self.bundle),
-                           DISCOVERY=json.dumps(enumeration([SECOND, FIRST])), TMPDIR=str(self.scratch),
-                           REPORT=json.dumps(actual))
-        result = subprocess.run([self.hook], cwd=self.root, env=environment | changes,
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.org", *args],
+            cwd=self.repo, env=self.env, text=True, timeout=10).strip()
+
+    def hook_result(self, **changes):
+        result = subprocess.run([self.hook], cwd=self.root, env=self.env | changes,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(list(self.scratch.iterdir()), [])
         return result
 
+    def discover(self, **changes):
+        params = dict(CI_XCODEBUILD_ACTION="build-for-testing", CI_PRIMARY_REPOSITORY_PATH=str(self.repo),
+                      CI_DERIVED_DATA_PATH=str(self.root / "Derived Data"), TMPDIR=str(self.scratch),
+                      DISCOVERY=json.dumps(enumeration([SECOND, FIRST])))
+        return self.hook_result(**(params | changes))
+
+    def build(self, **changes):
+        result = self.discover(**changes)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stderr
+
+    def check(self, *outcomes, **changes):
+        actual = report(*outcomes, bundle="MoonRabbitUITests", kind="UI test bundle")
+        params = dict(CI_XCODEBUILD_ACTION="test-without-building", CI_RESULT_BUNDLE_PATH=str(self.bundle),
+                      REPORT=json.dumps(actual))
+        return self.hook_result(**(params | changes))
+
 
 class CloudAccessibilityTests(CloudHost):
     def test_no_source_checkout_and_different_result_order(self):
+        discovery = self.build()
+        self.repo.rename(self.root / "Unavailable")
         result = self.check((FIRST, "Passed"), (SECOND, "Passed"))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(REVISION, result.stdout)
+        self.assertIn(self.base, result.stdout)
         script = SCRIPTS.parent / "scripts/partition_accessibility.py"
         (self.root / "tests.json").write_text(json.dumps(enumeration([SECOND, FIRST])))
         discovered = subprocess.run([sys.executable, "-B", script, self.root],
                                     check=True, text=True, capture_output=True, timeout=10)
         digest = discovered.stderr.split("SHA-256 ")[1].strip()
         self.assertEqual(len(digest), 64)
-        self.assertEqual(result.stderr.count(f"2 tests, SHA-256 {digest}"), 2)
+        self.assertIn(f"2 tests, SHA-256 {digest}", discovery)
+        self.assertIn(f"2 tests, SHA-256 {digest}", result.stderr)
         for tests in ([(FIRST, "Passed")], [(FIRST, "Passed"), (identifiers(3)[2], "Passed")]):
             recorded = self.check(*tests)
             self.assertIn("Accessibility recorded:", recorded.stderr)
@@ -100,32 +128,39 @@ class CloudAccessibilityTests(CloudHost):
                         {"DISCOVERY": json.dumps(enumeration([FIRST, FIRST]))},
                         {"DISCOVERY": json.dumps(enumeration([FIRST, "MoonRabbitUITests//bad()"]))}):
             with self.subTest(changes=changes):
-                self.assertNotEqual(self.check((FIRST, "Passed"), (SECOND, "Passed"), **changes).returncode, 0)
+                self.assertNotEqual(self.discover(**changes).returncode, 0)
+                self.assertFalse(self.manifest.exists())
 
     def test_checks_a_changing_inventory_and_extra_results(self):
         third = identifiers(3)[2]
         tests = [(FIRST, "Passed"), (SECOND, "Passed"), (third, "Passed")]
+        self.build()
         self.assertNotEqual(self.check(*tests).returncode, 0)
-        result = self.check(*tests, DISCOVERY=json.dumps(enumeration(identifiers(3))))
+        self.manifest.unlink()
+        self.build(DISCOVERY=json.dumps(enumeration(identifiers(3))))
+        result = self.check(*tests)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_build_stage_and_other_schemes_have_no_test_inputs(self):
+    def test_other_schemes_and_non_test_actions_have_no_test_inputs(self):
         self.stamp.unlink()
-        for changes in ({"CI_XCODEBUILD_ACTION": "build-for-testing"}, {"CI_XCODE_SCHEME": "MoonRabbitCompatibility"}):
+        for changes in ({"CI_XCODEBUILD_ACTION": "archive"}, {"CI_XCODE_SCHEME": "MoonRabbitCompatibility"}):
             with self.subTest(changes=changes):
                 self.assertEqual(self.check(**changes).returncode, 0)
 
     def test_requires_matching_revision_and_result_bundle(self):
+        self.assertNotEqual(self.check((FIRST, "Passed"), (SECOND, "Passed")).returncode, 0)
+        self.build()
         for changes in ({"CI_COMMIT": ""}, {"CI_COMMIT": "b" * 40},
                         {"CI_TEST_PRODUCTS_PATH": ""}, {"CI_RESULT_BUNDLE_PATH": ""}):
             with self.subTest(changes=changes):
                 self.assertNotEqual(self.check((FIRST, "Passed"), (SECOND, "Passed"), **changes).returncode, 0)
-        self.stamp.write_text(REVISION + "-dirty\n")
+        self.stamp.write_text(self.base + "-dirty\n")
         self.assertNotEqual(self.check((FIRST, "Passed"), (SECOND, "Passed")).returncode, 0)
         self.stamp.unlink()
         self.assertNotEqual(self.check((FIRST, "Passed"), (SECOND, "Passed")).returncode, 0)
 
     def test_empty_skipped_failed_or_repeated_results_fail(self):
+        self.build()
         self.assertNotEqual(self.check().returncode, 0)
         self.assertNotEqual(self.check(("MoonRabbitUITests//invalid()", "Passed")).returncode, 0)
         for extra in ([(SECOND, "Skipped")], [(SECOND, "Failed")], [(SECOND, "Passed"), (FIRST, "Passed")]):
@@ -136,43 +171,14 @@ class CloudAccessibilityTests(CloudHost):
 class CloudPullRequestTests(CloudHost):
     def setUp(self):
         super().setUp()
-        self.repo = self.root / "Source"
-        scripts = self.repo / "scripts"
-        scripts.mkdir(parents=True)
-        shutil.copytree(SCRIPTS, self.repo / "ci_scripts")
-        for name in ("stamp-build-revision", "swiftterm-integrity"):
-            shutil.copyfile(SCRIPTS.parent / "scripts" / name, scripts / name)
-        (scripts / "prepare-swiftterm").write_text("mkdir -p .build\n")
-        (self.repo / ".gitignore").write_text("/.build/\n")
-        self.env = git_fixture_environment() | dict(CI_PRIMARY_REPOSITORY_PATH=str(self.repo),
-                                                   CI_XCODE_SCHEME="MoonRabbitAccessibility",
-                                                   CONFIGURATION="Accessibility")
-        self.git("init", "-q", "--template=")
-        self.git("add", ".")
-        self.git("commit", "-qm", "Target")
-        self.base = self.git("rev-parse", "HEAD")
         self.git("commit", "--allow-empty", "-qm", "Source")
         self.source = self.git("rev-parse", "HEAD")
-        self.pr = dict(CI_COMMIT=self.source, CI_PULL_REQUEST_NUMBER="42", CI_BUILD_ID="build-1",
-                       CI_PULL_REQUEST_SOURCE_COMMIT=self.source, CI_PULL_REQUEST_TARGET_COMMIT=self.base)
-
-    def git(self, *args):
-        return subprocess.check_output(
-            ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.org", *args],
-            cwd=self.repo, env=self.env, text=True, timeout=10).strip()
-
-    def prepare(self, **changes):
-        return subprocess.run([self.repo / "ci_scripts/ci_post_clone.sh"], env=self.env | self.pr | changes,
-                              cwd=self.repo, capture_output=True, text=True, timeout=10)
-
-    def build(self):
-        checkout = self.prepare()
-        self.assertEqual(checkout.returncode, 0, checkout.stderr)
-        subprocess.run(["bash", self.repo / "scripts/stamp-build-revision", self.stamp],
-                       cwd=self.repo, check=True, env=self.env, timeout=10)
+        self.env.update(CI_COMMIT=self.source, CI_PULL_REQUEST_NUMBER="42",
+                        CI_PULL_REQUEST_SOURCE_COMMIT=self.source, CI_PULL_REQUEST_TARGET_COMMIT=self.base)
+        self.stamp.write_text(self.source + "\n")
 
     def verify(self, **changes):
-        return self.check((FIRST, "Passed"), (SECOND, "Passed"), **(self.pr | changes))
+        return self.check((FIRST, "Passed"), (SECOND, "Passed"), **changes)
 
     def test_merge_requires_the_exact_parents_and_build(self):
         self.git("checkout", "-q", "--detach", self.base)
@@ -180,10 +186,11 @@ class CloudPullRequestTests(CloudHost):
         target = self.git("rev-parse", "HEAD")
         self.git("merge", "-q", "--no-edit", self.source)
         merge = self.git("rev-parse", "HEAD")
-        self.assertNotEqual(self.prepare().returncode, 0)
-        self.pr["CI_PULL_REQUEST_TARGET_COMMIT"] = target
+        self.assertNotEqual(self.discover().returncode, 0)
+        self.stamp.write_text(merge + "\n")
+        self.assertNotEqual(self.discover().returncode, 0)
+        self.env["CI_PULL_REQUEST_TARGET_COMMIT"] = target
         self.build()
-        self.assertEqual(self.stamp.read_text().strip(), merge)
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         for changes in ({"CI_BUILD_ID": "build-2"}, {"CI_PULL_REQUEST_NUMBER": "43"},
@@ -192,18 +199,17 @@ class CloudPullRequestTests(CloudHost):
                 self.assertNotEqual(self.verify(**changes).returncode, 0)
         self.stamp.write_text(self.source + "\n")
         self.assertNotEqual(self.verify().returncode, 0)
+        self.manifest.unlink()
         self.git("checkout", "-q", "--detach", self.source)
-        self.assertNotEqual(self.prepare().returncode, 0)
+        self.assertNotEqual(self.discover().returncode, 0)
 
     def test_fast_forward_requires_ancestry_and_clean_app(self):
-        self.assertNotEqual(self.prepare(CI_COMMIT=self.base).returncode, 0)
-        self.assertNotEqual(self.prepare(CI_PULL_REQUEST_SOURCE_COMMIT="").returncode, 0)
+        self.assertNotEqual(self.discover(CI_COMMIT=self.base).returncode, 0)
+        self.assertNotEqual(self.discover(CI_PULL_REQUEST_SOURCE_COMMIT="").returncode, 0)
         self.build()
         self.assertEqual(self.verify().returncode, 0)
-        self.assertNotEqual(self.check((FIRST, "Passed"), (SECOND, "Passed"),
-                                       CI_COMMIT=self.source).returncode, 0)
-        self.stamp.with_name("MoonRabbitCloudPR.txt").unlink()
+        self.stamp.write_text(self.source + "-dirty\n")
         self.assertNotEqual(self.verify().returncode, 0)
-        (self.repo / "dirty").touch()
-        self.build()
+        self.stamp.write_text(self.source + "\n")
+        self.env = {key: value for key, value in self.env.items() if not key.startswith("CI_PULL_REQUEST_")}
         self.assertNotEqual(self.verify().returncode, 0)

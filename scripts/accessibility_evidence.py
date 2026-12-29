@@ -32,30 +32,31 @@ def accessibility_tests(enumeration):
     return tests
 
 
-def discover_products(products):
-    # Match Apple's test-without-building destination for the delivered archive.
-    # Xcode 26.6 does not expose native macOS as a named variant.
+def discover_products(root, derived_data):
+    # Only the build host has the project. Its scheme selects native macOS
+    # unambiguously, unlike a standalone .xctestproducts destination.
     with TemporaryDirectory(prefix="moon-rabbit-discovery-") as directory:
         output = Path(directory) / "tests.json"
         result = subprocess.run([
-            "xcodebuild", "test-without-building", "-testProductsPath", products,
-            "-destination", "platform=macOS",
-            "-parallel-testing-enabled", "NO", "-derivedDataPath", Path(directory) / "DerivedData",
+            "xcodebuild", "test-without-building", "-project", "MoonRabbit.xcodeproj",
+            "-scheme", "MoonRabbitAccessibility", "-disableAutomaticPackageResolution",
+            "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", derived_data,
             "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json",
             "-test-enumeration-output-path", output,
-        ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+        ], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
         print(result.stdout, file=sys.stderr)
         result.check_returncode()
         if "warning:" in result.stdout.lower():
             raise ValueError("Xcode reported a warning during UI test discovery.")
-        return accessibility_tests(json.loads(output.read_text(encoding="utf-8")))
+        enumeration = json.loads(output.read_text(encoding="utf-8"))
+        inventory(accessibility_tests(enumeration), "discovered")
+        return enumeration
 
 
-def report_cloud_results(bundle, products):
+def report_cloud_results(bundle, enumeration):
     from check_test_results import read_report, test_outcomes, verify_batch
 
-    expected = discover_products(products)
-    inventory(expected, "discovered")
+    expected = accessibility_tests(enumeration)
     report = read_report(bundle)
     recorded = [test for test, _, _ in test_outcomes(report["testNodes"])]
     inventory(recorded, "recorded")
@@ -63,10 +64,3 @@ def report_cloud_results(bundle, products):
     for failure in failures:
         print(f"error: {failure}", file=sys.stderr)
     return int(bool(failures))
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(report_cloud_results(Path(sys.argv[1]), Path(sys.argv[2])))
-    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
-        sys.exit(f"error: Invalid accessibility evidence: {error}")
