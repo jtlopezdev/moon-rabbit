@@ -9,11 +9,11 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func prismDeliversDropsOnlyToTheOriginalRecipient() async throws {
-        let app = AppFixture(
+        let app = try HostedCommandWindow(
             shellFixture("printf ready; IFS= read -r line; printf 'got<%s>' \"$line\""),
             makeSession: startupSession)
         defer { app.close() }
-        let view = try #require(app.delegate.controllers.first?.prism)
+        let view = app.controller.prism
         try await waitFor("the drop reader") { view.string.hasPrefix("ready") }
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -50,11 +50,11 @@ extension TerminalWindowTests {
 
     @Test
     func prismWaitsForPromisedFilesBeforePasting() async throws {
-        let app = AppFixture(
+        let app = try HostedCommandWindow(
             shellFixture("printf ready; IFS= read -r line; printf 'got<%s>' \"$line\""),
             makeSession: startupSession)
         defer { app.close() }
-        let view = try #require(app.delegate.controllers.first?.prism)
+        let view = app.controller.prism
         try await waitFor("the drop reader") { view.string.hasPrefix("ready") }
         let target = try #require(view.smokeSession.targets.snapshot())
         let fixture = ScreenshotPromiseFixture()

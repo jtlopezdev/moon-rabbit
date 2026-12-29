@@ -25,15 +25,16 @@ extension TerminalWindowTests {
 
     @Test
     func prismFindFitsTheShortestSplit() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"), makeSession: startupSession)
+        let app = try HostedCommandWindow(
+            shellFixture("IFS= read -r line"), makeSession: startupSession)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try app.splitPane(.below, in: controller)
+        let controller = app.controller
+        let window = app.window
+        try app.split(.below)
         window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
         try #require(window.frame.size == window.minSize)
         let view = try #require(controller.terminalView as? PrismTerminalView)
-        try app.press("f", keyCode: 3, in: window)
+        try app.openFind()
         let bar = try #require(view.subviews.compactMap { $0 as? TerminalFindControls }.first)
         let field = try #require(findSearchField(in: bar))
         try chooseFindItem("Regular Expression", in: field)
@@ -59,33 +60,33 @@ extension TerminalWindowTests {
             IFS= read -r line && printf 'reply<%s>\n' "$line"
             IFS= read -r finish
             """#)
-        let app = AppFixture(plan, makeSession: startupSession)
+        let app = try HostedCommandWindow(plan, makeSession: startupSession)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let session = try #require(controller.activePane.session as? PrismSession)
         let view = session.terminal
         try await waitFor("scrollback to fill") { view.string.contains("latest line") }
         try #require(!view.string.contains("archive"))
         try findArchive(in: view, app: app)
         #expect(session.isScrolledBack)
-        try app.performHistoryItem("Return to Live")
-        #expect(!session.isScrolledBack && view.string.contains("latest line"))
-        try app.type("x", keyCode: 7, in: view)
-        try app.type("\r", keyCode: 36, in: view)
+        try app.command("Return to Live", in: "View").activate {
+            !session.isScrolledBack && view.string.contains("latest line")
+        }
+        try app.type("x", in: view)
+        try app.key(.return, in: view)
         try await waitFor("only the intended input") { view.string.contains("reply<x>") }
     }
 
-    private func findArchive(in view: PrismTerminalView, app: AppFixture) throws {
+    private func findArchive(in view: PrismTerminalView, app: HostedCommandWindow) throws {
         let window = try #require(view.window)
-        selectMenuSource(window, in: app)
-        try app.press("f", keyCode: 3, in: window)
+        try app.openFind()
         let field = try #require(findSearchField(in: view))
         try replaceFindQuery("archive", in: field)
         let editor = try #require(field.currentEditor())
-        try app.type("\u{1b}", keyCode: 53, in: editor)
+        try app.key(.escape, in: editor)
         #expect(window.firstResponder === view)
         #expect(view.accessibilityValue()?.contains("archive marker") == true)
         #expect(view.accessibilitySelectedText() == "archive")
-        #expect(app.findPasteboard.string(forType: .string) == "archive")
+        #expect(view.findPasteboard.string(forType: .string) == "archive")
     }
 }

@@ -7,10 +7,10 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func lastFailedCommandFindsNewestFailureAfterWindowReflow() async throws {
-        let app = AppFixture(failedCommandHistory)
+        let app = try HostedCommandWindow(failedCommandHistory)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let terminal = controller.terminal
         try await waitFor("history fixture completes") {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
@@ -22,8 +22,9 @@ extension TerminalWindowTests {
         }
 
         for _ in 0..<2 {
-            try app.performHistoryItem("Jump to Last Failed Command")
-            #expect(terminal.visibleRowsText(0..<1).first?.hasPrefix("latest-failure> ") == true)
+            try app.command("Jump to Last Failed Command", in: "View").activate {
+                terminal.visibleRowsText(0..<1).first?.hasPrefix("latest-failure> ") == true
+            }
         }
     }
 
@@ -49,19 +50,23 @@ extension TerminalWindowTests {
 
     @Test
     func promptMenuItemsMoveBetweenMarkedRows() async throws {
-        let app = AppFixture(promptHistory)
+        let app = try HostedCommandWindow(promptHistory)
         defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let terminal = app.controller.terminal
         try await waitForPromptHistory(in: terminal)
 
-        try app.performHistoryItem("Previous Prompt")
-        #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
-        try app.performHistoryItem("Previous Prompt")
-        #expect(terminal.visibleRowsText(0..<1) == ["first-prompt> command"])
-        try app.performHistoryItem("Previous Prompt")
-        #expect(terminal.visibleRowsText(0..<1) == ["first-prompt> command"])
-        try app.performHistoryItem("Next Prompt")
-        #expect(terminal.visibleRowsText(0..<1) == ["second-prompt> command"])
+        try app.command("Previous Prompt", in: "View").activate {
+            terminal.visibleRowsText(0..<1) == ["second-prompt> command"]
+        }
+        try app.command("Previous Prompt", in: "View").activate {
+            terminal.visibleRowsText(0..<1) == ["first-prompt> command"]
+        }
+        try app.command("Previous Prompt", in: "View").activate {
+            terminal.visibleRowsText(0..<1) == ["first-prompt> command"]
+        }
+        try app.command("Next Prompt", in: "View").activate {
+            terminal.visibleRowsText(0..<1) == ["second-prompt> command"]
+        }
     }
 
     @Test
@@ -197,14 +202,14 @@ extension TerminalWindowTests {
 
     @Test
     func historyMenuPreservesPlainOutputAndSelection() async throws {
-        let app = AppFixture(
+        let app = try HostedCommandWindow(
             shellFixture(
                 #"""
                 for line in $(/usr/bin/jot 160); do printf 'plain-output-%s\n' "$line"; done
                 IFS= read -r line
                 """#))
         defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let terminal = app.controller.terminal
         try await waitFor("plain output") {
             terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
                 .contains("plain-output-160")
@@ -213,14 +218,15 @@ extension TerminalWindowTests {
         terminal.setSelectionRange(
             start: Position(col: 0, row: 40), end: Position(col: 5, row: 40))
 
-        try app.performHistoryItem("Previous Prompt")
-        #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
-        try app.performHistoryItem("Next Prompt")
-        #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
-        try app.performHistoryItem("Select Last Command Output")
-        #expect(terminal.getSelection() == "plain")
-        try app.performHistoryItem("Jump to Last Failed Command")
-        #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
+        for title in [
+            "Previous Prompt", "Next Prompt", "Select Last Command Output",
+            "Jump to Last Failed Command",
+        ] {
+            try app.command(title, in: "View").activate {
+                terminal.visibleRowsText(0..<1) == ["plain-output-41"]
+                    && terminal.getSelection() == "plain"
+            }
+        }
         #expect(terminal.getSelection() == "plain")
     }
 }

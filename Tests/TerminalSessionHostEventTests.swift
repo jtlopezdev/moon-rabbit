@@ -13,17 +13,17 @@ extension TerminalWindowTests {
     func repeatedInputImmediatelyInvalidatesEachRecipientWithoutStatus() async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
+        let app = try HostedSwiftTerm(plan: rawInputReader(in: home))
         defer { app.close() }
-        let terminal = try await readyInputReader(in: app)
+        let terminal = try await readyInputReader(in: app.terminal)
         try #require(terminal.sessionStatuses.isEmpty)
         let first = try #require(terminal.inputTargets.snapshot())
         try #require(terminal.inputTargets.snapshot() === first)
 
-        try app.type("x", keyCode: 7, in: terminal)
+        try app.host.typePrintableASCII("x")
         let second = try #require(terminal.inputTargets.snapshot())
         #expect(second !== first)
-        try app.type("x", keyCode: 7, in: terminal)
+        try app.host.typePrintableASCII("x")
         let third = try #require(terminal.inputTargets.snapshot())
         #expect(third !== second)
         try await verifyPastedBytes(Data("xx".utf8), at: home.appending(path: "bytes"))

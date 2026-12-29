@@ -5,9 +5,9 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func agentWaitKeepsTheFirstMatchAcrossARedraw() async throws {
-        let app = AppFixture(shellFixture("printf 'ready'; IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("printf 'ready'; IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let marker = "[Image #1]"
         try await waitFor("the live shell") {
             agentSmokeTranscript(controller).contains("ready")
@@ -27,9 +27,9 @@ extension TerminalWindowTests {
 
     @Test
     func agentWaitChecksFinalOutputBeforeReportingShellExit() async throws {
-        let app = AppFixture(shellFixture("printf 'finished'"))
+        let app = try HostedCommandWindow(shellFixture("printf 'finished'"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         try await waitFor("the child to exit") { !controller.terminal.process.running }
         try await waitForAgentSmoke("the last line", in: controller) {
             agentSmokeTranscript(controller).contains("finished")

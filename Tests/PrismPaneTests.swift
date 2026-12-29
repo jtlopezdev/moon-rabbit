@@ -9,26 +9,25 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func prismSplitRechecksTheRecipientBeforeDeliveringInput() async throws {
-        let app = AppFixture(splitFixture, makeSession: { PrismSession(frame: $0) })
+        let app = try HostedCommandWindow(splitFixture, makeSession: { PrismSession(frame: $0) })
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
         let left = try #require(controller.focusedCommandSession as? PrismSession)
         try await waitFor("first shell") { left.terminal.string.contains("pid:") }
         let prepared = try #require(left.prepareFileInsertion())
-        try app.press("d", keyCode: 2, in: window)
+        try app.split(.right)
         let right = try #require(controller.focusedCommandSession as? PrismSession)
         try #require(left !== right)
         try await waitFor("second shell") { right.terminal.string.contains("pid:") }
         prepared("wrong")
         left.paste("wrong")
-        try app.type("r", keyCode: 15, in: right.terminal)
-        try app.type("\r", keyCode: 36, in: right.terminal)
+        try app.type("r", in: right.terminal)
+        try app.key(.return, in: right.terminal)
         try await waitFor("right child") { right.terminal.string.contains("reply:r:") }
         #expect(!left.terminal.string.contains("reply:"))
-        try app.pressFocusPaneShortcut(in: window)
-        try app.type("l", keyCode: 37, in: left.terminal)
-        try app.type("\r", keyCode: 36, in: left.terminal)
+        try app.focusOtherPane()
+        try app.type("l", in: left.terminal)
+        try app.key(.return, in: left.terminal)
         try await waitFor("left child") { left.terminal.string.contains("reply:l:") }
         #expect(!right.terminal.string.contains("reply:l:"))
     }

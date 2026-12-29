@@ -47,7 +47,56 @@ extension TerminalWindowTests {
     }
 }
 
-extension SharingSplit {
+/// Only tests which actually keep or share a passage need the installed app menus.
+@MainActor
+protocol FindEvidenceSource {
+    var human: PrismSession { get }
+}
+
+extension SharingSplit: FindEvidenceSource {}
+
+struct HostedFindSplit: FindEvidenceSource {
+    let app: HostedCommandWindow
+    let human: PrismSession
+    let recipient: PrismSession
+    var window: TerminalWindow { app.window }
+}
+
+extension TerminalWindowTests {
+    func withHostedFindSplit(_ verify: (HostedFindSplit) async throws -> Void) async throws {
+        let home = try makeLoginHistoryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let shell = shellFixture(#"/bin/stty raw -echo && printf 'ready' && exec /bin/cat"#)
+        let app = try HostedCommandWindow(shell.startingIn(home.path), makeSession: startupSession)
+        defer { app.close() }
+        let human = try #require(app.controller.activePane.session as? PrismSession)
+        try app.split(.right, launching: rawInputReader(in: home, bracketed: true))
+        let recipient = try #require(app.controller.activePane.session as? PrismSession)
+        try #require(
+            recipient !== human && human.terminal.clipboard === recipient.terminal.clipboard)
+        try await waitFor("two controlled PTYs") {
+            human.terminal.string.hasPrefix("ready")
+                && recipient.terminal.string.contains("input-ready")
+        }
+        try app.focusOtherPane()
+        try #require(app.window.firstResponder === human.terminal)
+        try await verify(HostedFindSplit(app: app, human: human, recipient: recipient))
+        await drainTerminalCallbacks()
+        try #require(recipient.process.sendCount == 0)
+        try #require(try Data(contentsOf: home.appending(path: "bytes")).isEmpty)
+    }
+}
+
+extension FindEvidenceSource {
+    func findEvidence(_ query: String, forward: Bool) {
+        let view = human.terminal
+        view.findPasteboard.clearContents()
+        #expect(view.findPasteboard.setString(query, forType: .string))
+        let item = NSMenuItem()
+        item.tag = Int((forward ? NSFindPanelAction.next : .previous).rawValue)
+        view.performFindPanelAction(item)
+    }
+
     func displayEvidence(_ body: String, until marker: String) async throws {
         let view = human.terminal
         let revision = human.liveRevision

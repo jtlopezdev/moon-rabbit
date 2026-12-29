@@ -8,21 +8,23 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func findFitsTheActivePaneAtMinimumWindowWidth(split: Bool) throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let terminal = split ? try app.splitRight(in: controller) : controller.terminal
+        let controller = app.controller
+        let window = app.window
+        if split { try app.split(.right) }
+        let terminal = controller.terminal
         terminal.scrollerStyle = .overlay
         window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try app.openFind()
         window.contentView?.layoutSubtreeIfNeeded()
 
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.selectAll(nil)
-        try app.type("q", keyCode: UInt16(kVK_ANSI_Q), in: editor)
+        try #require(window.firstResponder === editor)
+        try app.prepared.host.typePrintableASCII("q")
         #expect(terminal.bounds.width <= (split ? 120 : 260))
         terminal.applyScrollerState(.init(isEnabled: true, doubleValue: 0.5, knobProportion: 0.2))
         terminal.showOverlayScroller()
@@ -48,11 +50,11 @@ extension TerminalWindowTests {
 
     @Test
     func findMenuTogglesSearchOptions() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        let controller = app.controller
+        let window = app.window
+        try app.openFind()
         let bar = try activeFindBar(in: controller.terminal)
         let field = try #require(findSearchField(in: bar))
         #expect(bar.options == SearchOptions())

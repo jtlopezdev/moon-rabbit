@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import Carbon.HIToolbox
 import SwiftTerm
 import Testing
 
@@ -13,15 +12,15 @@ extension TerminalWindowTests {
     func findTakesTwoStepsThroughOneCellWithoutSplittingTheAccessibleSelection() async throws {
         let accent = "e\u{301}"
         let line = accent + "x"
-        let app = AppFixture(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
         defer { app.close() }
         let (pane, field) = try await openRegexSearch(for: line, app: app)
         try replaceFindQuery(".", in: field)
         let editor = try #require(field.currentEditor())
         expectRegexStep(1, text: accent, at: 0, in: pane)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        try app.key(.return, in: editor)
         expectRegexStep(2, text: accent, at: 0, in: pane)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        try app.key(.return, in: editor)
         expectRegexStep(3, text: "x", at: accent.utf16.count, in: pane)
         try chooseFindItem("Find Previous", in: field)
         expectRegexStep(2, text: accent, at: 0, in: pane)
@@ -44,7 +43,7 @@ extension TerminalWindowTests {
     @Test
     func reopeningFindKeepsTheExactExpressionAndReportsTheMiss() async throws {
         let line = "\u{e9}"
-        let app = AppFixture(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
         defer { app.close() }
         let (pane, field) = try await openRegexSearch(for: line, app: app)
         try replaceFindQuery(line, in: field)
@@ -53,16 +52,16 @@ extension TerminalWindowTests {
         try replaceFindQuery(expression, in: field)
         try expectNoRegexMatch(expression, in: pane, field: field)
         let editor = try #require(field.currentEditor())
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.key(.escape, in: editor)
         #expect(pane.window?.firstResponder === pane)
         let reopened = try openFindField(in: pane, app: app)
         try expectNoRegexMatch(expression, in: pane, field: reopened)
     }
 
-    private func openRegexSearch(for text: String, app: AppFixture) async throws
+    private func openRegexSearch(for text: String, app: HostedCommandWindow) async throws
         -> (LocalProcessTerminalView, NSSearchField)
     {
-        let pane = try #require(app.delegate.controllers.first?.terminal)
+        let pane = app.controller.terminal
         try await waitFor("the exact text in the first cell") {
             pane.visibleRowsText(0..<1).first?.utf8.elementsEqual(text.utf8) == true
         }

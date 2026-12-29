@@ -18,22 +18,18 @@ extension TerminalWindowTests {
     ) async throws {
         let appearance = try #require(NSAppearance(named: name))
         let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
-        let app = AppFixture(shellFixture(splitColorScript(dark: dark)))
+        let app = try HostedCommandWindow(shellFixture(splitColorScript(dark: dark)))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         window.appearance = appearance
         let first = controller.terminal
-        if direction == .right {
-            _ = try app.splitRight(in: controller)
-        } else {
-            try app.press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
-        }
+        try app.splitByShortcut(direction)
         let second = controller.terminal
         try #require(first !== second)
         try #require(controller.terminalWindow?.splitDirection == direction)
         for pane in [second, first] {
-            if pane === first { try app.pressFocusPaneShortcut(in: window) }
+            if pane === first { try app.focusOtherPane() }
             try #require(controller.terminal === pane && window.firstResponder === pane)
             try await checkSplitBackgrounds(
                 in: controller, appearance: appearance, first: pane === first)
@@ -42,13 +38,14 @@ extension TerminalWindowTests {
 
     @Test
     func focusEdgeSurvivesRoundingOfADeepColorBackground() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let controller = app.controller
+        let window = app.window
         let appearance = try #require(NSAppearance(named: .darkAqua))
         window.appearance = appearance
-        let pane = try app.splitRight(in: controller)
+        try app.split(.right)
+        let pane = controller.terminal
         let split = try #require(pane.superview?.superview as? NSSplitView)
         // The gold accent clears 3:1 at 16 bits but falls below it over the rounded #887878.
         pane.feed(text: "\u{1b}]11;#881178017801\u{7}")
@@ -64,14 +61,16 @@ extension TerminalWindowTests {
     func onlyChangedActiveBackgroundsInvalidateTheDivider() throws {
         let sessions = CompositionSessions()
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = AppFixture(plan, makeSession: sessions.make)
+        let app = try HostedCommandWindow(plan, makeSession: sessions.make)
         defer { app.close() }
-        let window = try #require(app.delegate.controllers.first?.window)
+        let window = app.window
         let left = try #require(sessions.created.first)
-        try app.press("d", keyCode: 2, in: window)
+        try app.splitByShortcut(.right)
         let right = try #require(sessions.created.last)
         try #require(window.firstResponder === right.view)
         let split = try #require(right.view.superview?.superview as? NSSplitView)
+        // Hidden windows do not create the display layer that receives invalidations.
+        split.wantsLayer = true
         let layer = try #require(split.layer)
         window.display()
         layer.displayIfNeeded()

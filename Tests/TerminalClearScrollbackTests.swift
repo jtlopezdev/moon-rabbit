@@ -8,25 +8,26 @@ extension TerminalWindowTests {
     @Test
     func clearingScrollbackPreservesLiveRowsAndResumesFollowingOutput() async throws {
         let fixture = ClearScrollbackFixture()
-        let app = AppFixture(fixture.plan)
+        let app = try HostedCommandWindow(fixture.plan)
         defer {
             app.close()
             try? FileManager.default.removeItem(at: fixture.gate)
         }
-        let controller = try #require(app.delegate.controllers.first)
-        let sibling = controller.terminal
-        let terminal = try app.splitRight(in: controller)
+        let sibling = app.controller.terminal
+        try app.split(.right)
+        let terminal = app.controller.terminal
         try await waitFor("both panes to print scrollback and live output") {
             [terminal, sibling].allSatisfy { scrollbackText($0).contains("live-tail") }
         }
         try prepareHistoricalSelection(in: terminal)
-        let item = try clearScrollbackItem(in: app)
-        item.menu?.update()
-        #expect(item.isEnabled)
-        try sendClear(item, in: app)
+        let item = try app.item("Clear Scrollback", in: "Edit")
+        #expect(item.keyEquivalent == "k" && item.keyEquivalentModifierMask == .command)
+        try app.prepared.menuItem(item, in: app.root, target: app.delegate).activate {
+            !terminal.canScroll
+        }
         expectClearedHistory(in: terminal)
         #expect(scrollbackText(sibling).contains("archive-marker"))
-        #expect(terminal.process.running && controller.window?.firstResponder === terminal)
+        #expect(terminal.process.running && app.window.firstResponder === terminal)
 
         try Data().write(to: fixture.gate)
         try await waitFor("the live edge to follow new output without keyboard input") {
@@ -37,17 +38,16 @@ extension TerminalWindowTests {
     @Test
     func clearScrollbackLeavesAlternateAndHiddenNormalContentIntact() async throws {
         let fixture = ClearScrollbackFixture()
-        let app = AppFixture(fixture.plan)
+        let app = try HostedCommandWindow(fixture.plan)
         defer {
             app.close()
             try? FileManager.default.removeItem(at: fixture.gate)
         }
         let controller = try await openAlternateScreen(in: app, gate: fixture.gate)
         let terminal = controller.terminal
-        let item = try clearScrollbackItem(in: app)
-        item.menu?.update()
-        #expect(!item.isEnabled)
-        try sendClear(item, in: app)
+        let item = try app.item("Clear Scrollback", in: "Edit")
+        #expect(try !app.prepared.menuItem(item, in: app.root, target: app.delegate).enabled)
+        try app.sendStaleAction(item)
         #expect(scrollbackText(terminal).contains("alternate marker"))
         #expect(
             String(decoding: terminal.getBufferAsData(kind: .normal), as: UTF8.self)
@@ -57,7 +57,7 @@ extension TerminalWindowTests {
     @Test
     func clearScrollbackRechecksTheDisplayedBufferAfterValidation() async throws {
         let fixture = ClearScrollbackFixture()
-        let app = AppFixture(fixture.plan)
+        let app = try HostedCommandWindow(fixture.plan)
         defer {
             app.close()
             try? FileManager.default.removeItem(at: fixture.gate)
@@ -77,18 +77,16 @@ extension TerminalWindowTests {
         #expect(terminal.getSelection() == "alternate marker")
     }
 
-    private func openAlternateScreen(in app: AppFixture, gate: URL) async throws
+    private func openAlternateScreen(in app: HostedCommandWindow, gate: URL) async throws
         -> TerminalWindowController
     {
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let terminal = controller.terminal
         let session = controller.activePane.session
         try await waitFor("the normal history to finish printing") {
             scrollbackText(terminal).contains("live-tail") && session.hasScrollableHistory
         }
-        let item = try clearScrollbackItem(in: app)
-        item.menu?.update()
-        try #require(item.isEnabled)
+        try #require(try app.command("Clear Scrollback", in: "Edit").enabled)
         // A single gate both releases the child and chooses its next screen.
         try Data("alternate".utf8).write(to: gate, options: .atomic)
         try await waitFor("the alternate screen to open") {

@@ -35,13 +35,14 @@ extension TerminalWindowTests {
 
     @Test
     func kittyAssembliesWithTheSameIDStayIndependentAcrossSplitPanes() async throws {
-        let app = AppFixture(kittyNotificationShell)
+        let app = try HostedCommandWindow(kittyNotificationShell)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let left = controller.terminal
-        let right = try app.splitRight(in: controller)
+        try app.split(.right)
+        let right = controller.terminal
         let probe = NotificationProbe()
-        probe.install(in: app)
+        probe.install(in: app.delegate)
 
         left.send(txt: "start-Left\n")
         right.send(txt: "start-Right\n")
@@ -62,14 +63,12 @@ extension TerminalWindowTests {
     @Test(arguments: [true, false])
     func oversizedKittyFrameSuppressesItsMatchingCompletionAndRecovers(mainline: Bool) async throws
     {
-        let app =
-            mainline
-            ? AppFixture(kittyNotificationShell, makeSession: startupSession)
-            : AppFixture(kittyNotificationShell)
+        let app = try HostedCommandWindow(
+            kittyNotificationShell, makeSession: mainline ? startupSession : nil)
         defer { app.close() }
         let probe = NotificationProbe()
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
+        probe.install(in: app.delegate)
+        let controller = app.controller
         if mainline {
             controller.prism.sendText("oversized\n")
         } else {

@@ -53,7 +53,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismTTYDeliveryThroughTheFirstResponder() async throws {
-        let app = AppFixture(
+        let app = try HostedCommandWindow(
             shellFixture(
                 #"""
                 /bin/stty -echo
@@ -63,11 +63,11 @@ extension TerminalWindowTests {
                 """#),
             makeSession: startupSession)
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let controller = app.controller
         let view = try #require(controller.terminalView as? PrismTerminalView)
         try await waitFor("prism prompt") { view.string.contains("ready") }
-        for key in ["x", "x"] { try app.type(key, keyCode: 7, in: view) }
-        try app.type("\r", keyCode: 36, in: view)
+        for key in ["x", "x"] { try app.type(key, in: view) }
+        try app.key(.return, in: view)
         try await waitFor("prism repeated keystrokes") { view.string.contains("result<xx>") }
     }
 }
