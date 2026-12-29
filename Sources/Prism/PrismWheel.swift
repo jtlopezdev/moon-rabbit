@@ -1,0 +1,45 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import AppKit
+
+extension PrismTerminalView {
+    func wheelSample(_ event: NSEvent, cell: CGSize) -> PrismWheelSample? {
+        // Record point and line deltas at the same fixed precision. Keep
+        // the row height separate so rounding never depends on the font.
+        let scale: CGFloat = 65_536
+        let step = event.hasPreciseScrollingDeltas ? cell.height : 1
+        guard let delta = Int(exactly: (event.scrollingDeltaY * scale).rounded()),
+            let height = Int(exactly: (step * scale).rounded()), height > 0
+        else { return nil }
+        return PrismWheelSample(
+            delta: delta, unitsPerLine: height, phase: event.wheelPhase,
+            target: wheelTarget(event, cell: cell))
+    }
+
+    private func wheelTarget(_ event: NSEvent, cell: CGSize) -> PrismWheelSample.Target {
+        guard !event.modifierFlags.contains(.shift) else { return .local }
+        let location = event.locationInWindow
+        let local = event.window == nil ? window?.convertPoint(fromScreen: location) : location
+        let point = local.map { convert($0, from: nil) } ?? .zero
+        return .cell(
+            column: Int(exactly: (point.x / cell.width).rounded(.towardZero)) ?? 0,
+            row: Int(exactly: (point.y / cell.height).rounded(.towardZero)) ?? 0)
+    }
+}
+
+extension NSEvent {
+    fileprivate var wheelPhase: PrismWheelSample.Phase {
+        if momentumPhase.contains(.cancelled) || phase.contains(.cancelled) { return .cancelled }
+        if momentumPhase.contains(.ended) { return .momentumEnded }
+        if momentumPhase.contains(.began) { return .momentumBegan }
+        if !momentumPhase.isEmpty { return .momentumChanged }
+        return directPhase
+    }
+
+    private var directPhase: PrismWheelSample.Phase {
+        if phase.contains(.ended) { return .ended }
+        if phase.contains(.began) || phase.contains(.mayBegin) { return .began }
+        return phase.isEmpty ? .unphased : .changed
+    }
+}

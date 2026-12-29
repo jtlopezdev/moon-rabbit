@@ -10,6 +10,8 @@ public enum LiveObservation: Equatable, Sendable {
     /// Signed whole lines (positive up) at a zero-based cell. Admission
     /// applies only if the current session proposes a mouse report.
     case wheel(lines: Int, column: Int, row: Int, admitted: Bool)
+    /// One observed sample, including zero-distance phase transitions.
+    case trackpad(LiveWheelSample, admitted: Bool)
     case resize(LiveSize)
     /// Always move the local viewport, even when mouse reporting is active.
     case scroll(by: Int)
@@ -43,7 +45,7 @@ extension LiveSession {
         switch observation {
         case .output(let bytes):
             return receive(bytes[...])
-        case .input, .key, .wheel:
+        case .input, .key, .wheel, .trackpad:
             return proposeInput(observation)
         case .resize(let size):
             _ = resize(size)
@@ -63,13 +65,21 @@ extension LiveSession {
         case .key(let key, let modifiers, let admitted):
             proposal = input(encode(.key(key, modifiers: modifiers)), admitted: admitted)
         case .wheel(let lines, let column, let row, let admitted):
-            guard let bytes = wheelReport(lines: lines, column: column, row: row) else {
-                scroll(by: lines)
-                return []
-            }
-            proposal = input(bytes, admitted: admitted)
+            let sample = LiveWheelSample(lines: lines, column: column, row: row)
+            proposal = applyWheel(sample, admitted: admitted)
+        case .trackpad(let sample, let admitted):
+            proposal = applyWheel(sample, admitted: admitted)
         default: return []
         }
         return proposal.map { [$0] } ?? []
+    }
+
+    private mutating func applyWheel(_ sample: LiveWheelSample, admitted: Bool) -> LiveEffect? {
+        switch consumeWheel(sample) {
+        case .report(let bytes): return input(bytes, admitted: admitted)
+        case .scroll(let lines): scroll(by: lines)
+        case nil: break
+        }
+        return nil
     }
 }

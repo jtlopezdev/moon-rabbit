@@ -54,6 +54,7 @@ public struct LiveSession: Sendable {
     public private(set) var size: LiveSize
     private var parser = LiveParser()
     private var terminal: LiveTerminal
+    var wheel = LiveWheelAccumulator()
 
     public init(size: LiveSize, historyLimit: Int = 2_000) {
         self.size = size
