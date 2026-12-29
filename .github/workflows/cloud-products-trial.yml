@@ -30,6 +30,34 @@ jobs:
               exit 1
             }
           if grep -i 'warning:' "$scratch/build.log"; then exit 1; fi
-          cp -L ci_scripts/*.py "$scratch"
-          cd "$scratch"
-          python3 -B -c 'import sys, accessibility_evidence as e; e.inventory(e.discover_products(sys.argv[1]), "discovered")' "$products"
+          python3 -B - "$scratch" "$products" <<'PY'
+          import json, pathlib, subprocess, sys
+          sys.path.insert(0, "scripts")
+          from accessibility_evidence import accessibility_tests, inventory
+          scratch = pathlib.Path(sys.argv[1])
+          archive = ["-testProductsPath", sys.argv[2]]
+          project = ["-project", "MoonRabbit.xcodeproj", "-scheme", "MoonRabbitAccessibility",
+                     "-disableAutomaticPackageResolution", "-destination", "platform=macOS,arch=arm64",
+                     "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "ONLY_ACTIVE_ARCH=YES"]
+          failures = []
+          for name, args in [
+              ("project", project),
+              ("default", archive),
+              ("empty", archive + ["-destination", "platform=macOS,arch=arm64,variant="]),
+          ]:
+              print(f"Trial {name}", flush=True)
+              output = scratch / f"{name}.json"
+              result = subprocess.run(["xcodebuild", "test-without-building", *args,
+                  "-derivedDataPath", scratch / ("DerivedData" if name == "project" else name),
+                  "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json",
+                  "-test-enumeration-output-path", output], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              print(result.stdout, flush=True)
+              if result.returncode or "warning:" in result.stdout.lower():
+                  failures.append(name)
+              elif output.is_file():
+                  inventory(accessibility_tests(json.loads(output.read_text())), name)
+              else:
+                  failures.append(name)
+          if failures:
+              sys.exit(f"Rejected destinations: {failures}")
+          PY
