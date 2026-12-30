@@ -58,7 +58,11 @@ jobs:
   approval:
     name: Review ${{ needs.review.outputs.tag }} for production
     needs: review
-    if: needs.review.outputs.digest != ''
+    if: github.run_attempt == '1' && needs.review.outputs.digest != ''
+    # Only a verified candidate can replace a waiting review. Never cancel publication.
+    concurrency:
+      group: moon-rabbit-production-approval
+      cancel-in-progress: true
     environment:
       name: production
       url: ${{ needs.review.outputs.url }}

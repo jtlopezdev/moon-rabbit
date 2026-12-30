@@ -66,6 +66,12 @@ def review_digest(release):
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+def confirm_draft(endpoint, digest):
+    current = json.loads(gh("api", endpoint))
+    if not current["draft"] or current["prerelease"] or review_digest(current) != digest:
+        raise ReleaseError("The draft changed during verification. Start a fresh review.")
+
+
 def prepare_review(repo, tag, signing_run):
     releases = list_api(f"repos/{repo}/releases?per_page=100")
     if signing_run:
@@ -88,13 +94,18 @@ def prepare_review(repo, tag, signing_run):
     run = verify_build_artifacts(repo, candidate)
     if signing_run and str(run) != signing_run:
         raise ReleaseError("The draft does not match the completed signing run.")
+    # A slow artifact check must not displace the review for a replacement draft.
+    digest = review_digest(release)
+    confirm_draft(f"repos/{repo}/releases/{release['id']}", digest)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"## [Review {tag}]({release['html_url']})\n", file=summary)
+        print("To publish this build, choose **Review deployments → production → Approve and deploy**. "
+              "Rejecting deletes this draft. Cancel the run to keep it.\n", file=summary)
         print(f"Commit `{candidate.commit}` · [Signing run](https://github.com/{repo}/actions/runs/{run})\n",
               file=summary)
         print(f"DMG SHA-256 `{candidate.app.sha256}`\n\n{candidate.notes}", file=summary)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        print(f"tag={tag}\ndigest={review_digest(release)}\nurl={release['html_url']}", file=output)
+        print(f"tag={tag}\ndigest={digest}\nurl={release['html_url']}", file=output)
 
 
 def verify_publication(repo, releases, candidate):
@@ -136,9 +147,7 @@ def publish_release(repo, tag, *, digest, reject=False):
     if was_draft:
         verify_publication(repo, releases, candidate)
         endpoint = f"{repository}/releases/{release['id']}"
-        current = json.loads(gh("api", endpoint))
-        if not current["draft"] or current["prerelease"] or review_digest(current) != digest:
-            raise ReleaseError("The draft changed during verification. Start a fresh review.")
+        confirm_draft(endpoint, digest)
         release = json.loads(gh(
             "api", endpoint, "--method", "PATCH", "--input", "-",
             input_text=json.dumps({"draft": False, "make_latest": "true"}),

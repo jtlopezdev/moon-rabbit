@@ -1,0 +1,32 @@
+#!/bin/bash
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+app=$1
+dmg=$2
+identity=$3
+keychain=$4
+identifier=$5
+
+# A valid code signature alone doesn't establish that macOS can read the disk image.
+# Recreate the image from the same signed app before making any submission to Apple.
+for attempt in 1 2; do
+    bash scripts/package-app "$app" "$dmg"
+    echo "Checking the unsigned disk image (attempt $attempt)"
+    if hdiutil verify "$dmg"; then
+        codesign --sign "$identity" --keychain "$keychain" --timestamp --identifier "$identifier" "$dmg"
+        codesign --verify --strict --verbose=2 "$dmg"
+        echo "Checking the signed disk image (attempt $attempt)"
+        if hdiutil verify "$dmg"; then
+            exit 0
+        fi
+    fi
+    if [[ "$attempt" == 1 ]]; then
+        echo '::notice::Disk image verification failed. Rebuilding once from the signed app.'
+    fi
+done
+
+echo '::error::Both disk images failed verification. Stopping before notarization.'
+exit 1

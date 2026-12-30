@@ -4,6 +4,7 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -12,6 +13,69 @@ from test_quality_workflow import WORKFLOW, run_step
 
 RELEASE = WORKFLOW.with_name("signed-build.yml")
 PRODUCTION = WORKFLOW.with_name("production.yml")
+RETRY = WORKFLOW.with_name("retry-mac.yml")
+
+
+class MacRetryTests(unittest.TestCase):
+    mac = dict(id=10, name="Debug", conclusion="cancelled", labels=["macos-26"], steps=[], runner_id=0)
+    gate = dict(name="quality", conclusion="failure")
+
+    def retry(self, jobs, *, expected_status=0, **changes):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            gh = root / "gh"
+            gh.write_text("""#!/bin/bash
+run=repos/fixture/repo/actions/runs/42
+case "$*" in
+  "api $run/attempts/$ATTEMPT/jobs?per_page=100") echo "$JOBS" ;;
+  "api repos/fixture/repo/check-runs/10/annotations") echo "$ANNOTATIONS" ;;
+  "api repos/fixture/repo/check-runs/11/annotations") echo "${SECOND_ANNOTATIONS-$ANNOTATIONS}" ;;
+  "api repos/fixture/repo/commits/main --jq .sha") echo "$HEAD_SHA" ;;
+  "api $run --jq "*) echo "$CURRENT" ;;
+  "api --method POST $run/rerun-failed-jobs") echo retry ;;
+  *) exit 2 ;;
+esac
+""")
+            gh.chmod(0o755)
+            values = dict(
+                PATH=f"{root}:/usr/bin:/bin", GITHUB_REPOSITORY="fixture/repo", RUN_ID="42",
+                ATTEMPT="1", CURRENT="1", GITHUB_SHA="abc", HEAD_SHA="abc", GITHUB_STEP_SUMMARY=str(root / "summary"),
+                JOBS=json.dumps(dict(jobs=jobs, total_count=len(jobs))),
+                ANNOTATIONS='[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]',
+            )
+            result = run_step("Retry only jobs that GitHub could not assign", workflow=RETRY, **(values | changes))
+            self.assertEqual(result.returncode, expected_status, result)
+            return result.stdout.strip()
+
+    def test_retry_unassigned_macs_after_quality_or_signing_without_restarting_successes(self):
+        sequoia = self.mac | dict(id=11, labels=["macos-15"])
+        self.assertEqual(self.retry([self.mac, self.gate, dict(conclusion="skipped")]), "retry")
+        self.assertEqual(self.retry([dict(conclusion="success"), sequoia, self.mac], ATTEMPT="2", CURRENT="2"), "retry")
+        self.assertEqual(self.retry([self.mac, sequoia], SECOND_ANNOTATIONS="[]"), "")
+
+    def test_real_failures_cancellations_and_superseded_runs_are_left_alone(self):
+        self.assertEqual(self.retry([self.gate]), "")
+        for change in (dict(conclusion="failure"), dict(runner_id=1), dict(steps=[{}]), dict(labels=["ubuntu-slim"])):
+            self.assertEqual(self.retry([self.mac, self.mac | change, self.gate]), "")
+        for change in (dict(HEAD_SHA="newer"), dict(CURRENT="2"), dict(CURRENT=""),
+                       dict(ANNOTATIONS='[{"message":"Cancelled by user"}]'), dict(ANNOTATIONS="[]")):
+            self.assertEqual(self.retry([self.mac], **change), "")
+        for attempt in ("3", "4"):
+            self.assertEqual(self.retry([self.mac], ATTEMPT=attempt, CURRENT=attempt, expected_status=1), "")
+        self.assertEqual(self.retry([self.mac], ATTEMPT="3", CURRENT="4"), "")
+        self.assertEqual(self.retry([self.mac], ATTEMPT="3", CURRENT="3", HEAD_SHA="newer"), "")
+        self.assertEqual(self.retry([], JOBS=json.dumps(dict(jobs=[self.mac], total_count=101))), "")
+
+    def test_only_automatic_main_runs_can_request_retries(self):
+        workflow = RETRY.read_text()
+        self.assertIn("workflows: [Quality, Moon Rabbit release]", workflow)
+        self.assertIn("branches: [main]", workflow)
+        self.assertIn("github.event.workflow_run.conclusion == 'failure'", workflow)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", workflow)
+        self.assertIn("github.event.workflow_run.head_sha == github.sha", workflow)
+        self.assertIn("github.event.workflow_run.event == 'push'", workflow)
+        self.assertNotIn("actions/checkout", workflow)
+        self.assertNotIn("contents: write", workflow)
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
@@ -77,6 +141,41 @@ esac
         self.assertEqual(self.step(step, LABELS='["release:minor"]', VERSION="0.6.0"),
                          (0, "ready=true\nversion=0.6.0\n"))
 
+    def test_repackage_only_on_image_verification_failure(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "scripts/package-app").write_text('echo "package $1 $2"\nexit "$PACKAGE_STATUS"\n')
+            for name, body in (
+                ("codesign", 'echo "$1 ${!#}"\nif [[ "$1" == --verify ]]; then exit "$VERIFY_STATUS"; fi\nexit "$SIGN_STATUS"'),
+                ("hdiutil", 'echo "$1 $2"\nread -r status || exit 2\nexit "$status"'),
+            ):
+                tool = root / name
+                tool.write_text(f"#!/bin/bash\n{body}\n")
+                tool.chmod(0o755)
+            package = ["package Moon Rabbit.app Moon Rabbit.dmg", "verify Moon Rabbit.dmg"]
+            signed = package + ["--sign Moon Rabbit.dmg", "--verify Moon Rabbit.dmg", "verify Moon Rabbit.dmg"]
+            for checks, changes, calls, status in (
+                ("0 0", {}, signed, 0),
+                ("1 0 0", {}, package + signed, 0),
+                ("0 1 0 0", {}, signed + signed, 0),
+                ("0 1 0 1", {}, signed + signed, 1),
+                ("1 1", {}, package + package, 1),
+                ("0", dict(SIGN_STATUS="3"), signed[:3], 3),
+                ("0", dict(VERIFY_STATUS="5"), signed[:4], 5),
+                ("", dict(PACKAGE_STATUS="4"), package[:1], 4),
+            ):
+                env = dict(PATH=f"{root}:/bin", PACKAGE_STATUS="0", SIGN_STATUS="0", VERIFY_STATUS="0")
+                result = subprocess.run(
+                    ["/bin/bash", Path(__file__).resolve().with_name("package-signed-dmg"),
+                     "Moon Rabbit.app", "Moon Rabbit.dmg", "identity", "keychain", "id"],
+                    cwd=root, env=env | changes, input=checks.replace(" ", "\n") + "\n",
+                    text=True, capture_output=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, status, result)
+                self.assertEqual([line for line in result.stdout.splitlines() if not line.startswith(("::", "Checking"))],
+                                 calls)
+
     def test_only_verified_disk_images_reach_notarytool(self):
         with TemporaryDirectory() as directory:
             calls = Path(directory) / "calls"
@@ -113,6 +212,17 @@ esac
         self.assertIn("DIGEST: ${{ needs.review.outputs.digest }}", production)
         for file in (workflow, production):
             self.assertIn("concurrency: moon-rabbit-release-writes", file)
+
+    def test_only_a_fresh_verified_approval_can_cancel_a_waiting_approval(self):
+        before, rest = PRODUCTION.read_text().split("\n  approval:\n")
+        approval, decision = rest.split("\n  decision:\n")
+        self.assertIn("needs: review", approval)
+        self.assertIn("if: github.run_attempt == '1' && needs.review.outputs.digest != ''", approval)
+        self.assertIn("concurrency:\n      group: moon-rabbit-production-approval\n      cancel-in-progress: true", approval)
+        self.assertIn("environment:\n      name: production", approval)
+        self.assertNotIn("cancel-in-progress", before + decision)
+        self.assertIn("concurrency: moon-rabbit-release-writes", decision)
+        self.assertIn("needs.approval.result == 'success' || needs.approval.result == 'failure'", decision)
 
     def test_production_requires_a_matching_review_even_if_environment_rules_are_missing(self):
         with TemporaryDirectory() as temporary:

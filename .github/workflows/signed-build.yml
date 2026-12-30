@@ -263,9 +263,7 @@ jobs:
           build=$(plutil -extract CFBundleVersion raw -o - "$info")
           bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$info")
           dmg="$RUNNER_TEMP/moon-rabbit-$version-build-$build-arm64-run-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT.dmg"
-          bash scripts/package-app "$RELEASE_APP" "$dmg"
-          codesign --sign "$identity" --keychain "$keychain" --timestamp --identifier "$bundle_id.dmg" "$dmg"
-          codesign --verify --strict --verbose=2 "$dmg"
+          bash scripts/package-signed-dmg "$RELEASE_APP" "$dmg" "$identity" "$keychain" "$bundle_id.dmg"
           printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
       - name: Notarize and staple the disk image
         env:
@@ -511,4 +509,9 @@ jobs:
             --appcast "$RELEASE_APPCAST" --appcast-sha256 "$RELEASE_APPCAST_SHA256" \
             --quality-url "$QUALITY_URL" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             <<< "$RELEASE_NOTES")
-          printf '[Review the verified Moon Rabbit v%s draft](%s)\n' "$RELEASE_VERSION" "$draft_url" >> "$GITHUB_STEP_SUMMARY"
+          {
+            printf '## [Moon Rabbit v%s draft](%s)\n\n' "$RELEASE_VERSION" "$draft_url"
+            printf 'After this run finishes, open [Review Moon Rabbit release](%s/%s/actions/workflows/production.yml) ' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY"
+            printf 'for signing run **%s**. Approve **production** there to publish and verify the downloads.\n' "$GITHUB_RUN_NUMBER"
+          } >> "$GITHUB_STEP_SUMMARY"
