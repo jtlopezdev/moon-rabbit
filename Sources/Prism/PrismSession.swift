@@ -160,17 +160,20 @@ extension PrismSession {
         render(viewportMoved: true)
     }
 
-    func wheel(_ sample: PrismWheelSample) {
-        guard let result = live.withLock({ $0.wheel(sample) }) else { return }
-        switch result {
-        case .local:
+    @discardableResult
+    func wheel(_ sample: PrismWheelSample) -> PrismWheelReceipt {
+        let receipt = live.withLock { $0.wheel(sample) }
+        switch receipt.step.action {
+        case .scroll:
             terminal.liveFind?.cancel()
             render(viewportMoved: true)
-        case .admitted:
+        case .report where receipt.admitted:
             terminal.liveFind?.cancel()
             drainInput(key: nil)
-        case .refused: sound()
+        case .report: sound()
+        case nil: break
         }
+        return receipt
     }
 
     func clearScrollback() {
@@ -237,3 +240,9 @@ typealias PrismFrame = (machine: PrismMachine, revision: UInt64)
 typealias PrismWheelSample = LiveWheelSample
 typealias PrismEffect = LiveEffect
 typealias PrismReport = LiveReport
+
+struct PrismWheelReceipt {
+    let step: LiveWheelStep
+    let admitted: Bool
+    var observation: LiveObservation { .trackpad(step.sample, admitted: admitted) }
+}

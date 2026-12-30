@@ -26,33 +26,34 @@ public enum LiveObservation: Equatable, Sendable {
 }
 
 public struct LiveReplay: Sendable {
-    public let state: LiveSession
+    public private(set) var state: LiveSession
     /// One ordered group per observation, including empty groups. These are
     /// proposals even if the host declined input. Replay performs no I/O.
-    public let effects: [[LiveEffect]]
-}
+    public private(set) var effects = [[LiveEffect]]()
+    /// One entry per wheel or trackpad observation, including partial rows.
+    public private(set) var wheelSteps = [LiveWheelStep]()
 
-extension LiveSession {
-    /// Run a synthetic continuation without changing this session. Supply
-    /// lifecycle boundaries with start, end and close on the chosen branch.
-    public func replay(_ observations: [LiveObservation]) -> LiveReplay {
-        var branch = self
-        let effects = observations.map { branch.apply($0) }
-        return LiveReplay(state: branch, effects: effects)
+    fileprivate init(from session: LiveSession, observations: [LiveObservation]) {
+        state = session
+        effects.reserveCapacity(observations.count)
+        for observation in observations {
+            let group = apply(observation)
+            effects.append(group)
+        }
     }
 
     private mutating func apply(_ observation: LiveObservation) -> [LiveEffect] {
         switch observation {
         case .output(let bytes):
-            return receive(bytes[...])
+            return state.receive(bytes[...])
         case .input, .key, .wheel, .trackpad:
             return proposeInput(observation)
         case .resize(let size):
-            _ = resize(size)
+            _ = state.resize(size)
         case .scroll(let lines):
-            scroll(by: lines)
+            state.scroll(by: lines)
         case .clearHistory:
-            clearHistory()
+            state.clearHistory()
         }
         return []
     }
@@ -61,9 +62,10 @@ extension LiveSession {
         let proposal: LiveEffect?
         switch observation {
         case .input(let bytes, let admitted):
-            proposal = input(bytes, admitted: admitted)
+            proposal = state.input(bytes, admitted: admitted)
         case .key(let key, let modifiers, let admitted):
-            proposal = input(encode(.key(key, modifiers: modifiers)), admitted: admitted)
+            let bytes = state.encode(.key(key, modifiers: modifiers))
+            proposal = state.input(bytes, admitted: admitted)
         case .wheel(let lines, let column, let row, let admitted):
             let sample = LiveWheelSample(lines: lines, column: column, row: row)
             proposal = applyWheel(sample, admitted: admitted)
@@ -75,11 +77,17 @@ extension LiveSession {
     }
 
     private mutating func applyWheel(_ sample: LiveWheelSample, admitted: Bool) -> LiveEffect? {
-        switch consumeWheel(sample) {
-        case .report(let bytes): return input(bytes, admitted: admitted)
-        case .scroll(let lines): scroll(by: lines)
-        case nil: break
-        }
-        return nil
+        let step = state.applyWheel(sample)
+        wheelSteps.append(step)
+        guard case .report(let bytes) = step.action else { return nil }
+        return state.input(bytes, admitted: admitted)
+    }
+}
+
+extension LiveSession {
+    /// Run a synthetic continuation without changing this session. Supply
+    /// lifecycle boundaries with start, end and close on the chosen branch.
+    public func replay(_ observations: [LiveObservation]) -> LiveReplay {
+        LiveReplay(from: self, observations: observations)
     }
 }

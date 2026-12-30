@@ -41,19 +41,16 @@ struct PrismState {
         return (.apply, frame())
     }
 
-    enum WheelResult { case local, admitted, refused }
-
-    // Fractional travel belongs to the continuation but cannot invalidate a
-    // Find sample. Commit only completed lines through the tracked machine.
-    mutating func wheel(_ sample: PrismWheelSample) -> WheelResult? {
-        switch continuation.consumeWheel(sample) {
-        case nil: return nil
-        case .scroll(let lines):
-            machine.scroll(by: lines)
-            return .local
-        case .report(let bytes):
-            return input(.bytes(bytes), bracketed: nil, idleOnly: false) ? .admitted : .refused
+    // Apply the sample once, before output can change its route. Only local
+    // scrolling or an admitted input invalidates a pending Find sample.
+    mutating func wheel(_ sample: PrismWheelSample) -> PrismWheelReceipt {
+        let step = continuation.applyWheel(sample)
+        if case .scroll = step.action { mutation &+= 1 }
+        var admitted = false
+        if case .report(let bytes) = step.action {
+            admitted = input(.bytes(bytes), bracketed: nil, idleOnly: false)
         }
+        return PrismWheelReceipt(step: step, admitted: admitted)
     }
 
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {

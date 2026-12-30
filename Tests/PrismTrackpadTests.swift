@@ -111,10 +111,12 @@ extension TerminalWindowTests {
         try view.trackpad(0, .ended)
         let pending = session.sampleForFind().0
         let enable = Array((String(repeating: "\n", count: view.rows) + "Z\u{1b}[?1000;1006h").utf8)
-        let samples = try deliverMomentum(session, height: height, enable: enable)
+        let (receipts, observations) = try deliverMomentum(session, height: height, enable: enable)
+        #expect(receipts.map(\.admitted) == [false, true, true, false])
         let up = Array("\u{1b}[<64;1;1M".utf8)
         let down = Array("\u{1b}[<65;1;1M".utf8)
-        let run = pending.replay(samples)
+        let run = pending.replay(observations)
+        #expect(run.wheelSteps == receipts.map(\.step))
         #expect(run.effects == [[], [], [.input(up)], [.input(down)], []])
         #expect(run.state.scrolledBack == 1 && session.machine.scrolledBack == 1)
         #expect(run.state.viewport() == session.machine.viewport() && !view.string.contains("Z"))
@@ -123,14 +125,17 @@ extension TerminalWindowTests {
     }
 
     private func deliverMomentum(_ session: PrismSession, height: Int32, enable: [UInt8]) throws
-        -> [LiveObservation]
+        -> ([PrismWheelReceipt], [LiveObservation])
     {
         let view = session.terminal
         let send = try #require(view.onWheel)
+        var receipts = [PrismWheelReceipt]()
         var observations = [LiveObservation]()
         view.onWheel = {
-            observations.append(.trackpad($0, admitted: true))
-            send($0)
+            guard let receipt = send($0) else { return nil }
+            receipts.append(receipt)
+            observations.append(receipt.observation)
+            return receipt
         }
         defer { view.onWheel = send }
         try view.trackpad(1, momentum: .begin)
@@ -145,7 +150,7 @@ extension TerminalWindowTests {
         #expect(session.inputRevision == 2)
         try view.trackpad(height, .began, shift: true)
         #expect(session.inputRevision == 2)
-        return observations
+        return (receipts, observations)
     }
 }
 

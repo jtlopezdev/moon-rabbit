@@ -123,7 +123,9 @@ let fresh = lifted.state.replay([move(5, .began)])
 - A fresh gesture, cancellation or change in units per line discards the old fraction. Cancellation and nonpositive heights contribute no movement. Unphased samples share distance only with consecutive unphased samples of the same scale.
 - The sample completing a row selects the cell, viewport, modes and admission decision. Supply `.local` for Shift-scroll. Declining a report still spends those whole lines. A later sample in the same gesture can take a different route.
 
-Live hosts call `consumeWheel(_:)` once per sample, then apply the returned local scroll or submit the bytes for admission. Only an admitted report calls `input(_:)`. A nil result leaves the viewport alone. Copies preserve the fraction and phase alongside partial child output. See the [trackpad tests](Tests/MoonPrismTests/LiveTrackpadTests.swift).
+Call `applyWheel(_:)` once per sample. It applies a local scroll and returns the sample, requested action and resulting reader offset. A scroll can request five lines and move only two at the history limit. For a proposed report, submit its bytes for admission and call `input(_:)` only on acceptance. Hosts that apply local scrolling themselves can use the lower-level `consumeWheel(_:)` instead.
+
+To reproduce a gesture, keep the starting session and supply each `.trackpad` observation with the actual admission decision. Include intervening child output, resizes and other observations in order. A copy made at lift retains the fraction and any partial control sequence. Compare `replay.wheelSteps` with the live steps. It contains one entry per wheel or trackpad observation, including zero-distance transitions. A scroll up and back can leave the same final viewport and empty effects as two idle events. See the [trackpad tests](Tests/MoonPrismTests/LiveTrackpadTests.swift).
 
 ### Test which read produces a report
 
