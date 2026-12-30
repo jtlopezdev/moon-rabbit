@@ -77,6 +77,26 @@ esac
         self.assertEqual(self.step(step, LABELS='["release:minor"]', VERSION="0.6.0"),
                          (0, "ready=true\nversion=0.6.0\n"))
 
+    def test_only_verified_disk_images_reach_notarytool(self):
+        with TemporaryDirectory() as directory:
+            calls = Path(directory) / "calls"
+            for name, body in (
+                ("hdiutil", 'echo "$1 $2" >> "$CALLS"\nexit "$VERIFY_STATUS"'),
+                ("xcrun", 'echo "$1 $2 $3" >> "$CALLS"\nexit 64'),
+            ):
+                tool = Path(directory) / name
+                tool.write_text(f"#!/bin/bash\n{body}\n")
+                tool.chmod(0o755)
+            verify = "verify Moon Rabbit.dmg"
+            submit = "notarytool submit Moon Rabbit.dmg"
+            for status, expected, exit_code in (("1", [verify], 1), ("0", [verify, submit], 64)):
+                calls.write_text("")
+                result = run_step("Notarize and staple the disk image", workflow=RELEASE, PATH=directory,
+                                  RELEASE_DMG="Moon Rabbit.dmg", VERIFY_STATUS=status, CALLS=str(calls),
+                                  APPLE_ID="fixture", APPLE_TEAM_ID="fixture", APPLE_NOTARY_PASSWORD="fixture")
+                self.assertEqual(calls.read_text().splitlines(), expected)
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+
     def test_automatic_runs_cannot_publish(self):
         workflow = RELEASE.read_text()
         self.assertIn("github.event.workflow_run.head_sha == github.sha", workflow)
