@@ -407,6 +407,7 @@ test_release() {
     bash scripts/check-prism-linkage "$app/Contents/MacOS/Moon Rabbit" Release "$prefix-test-prism.log"
     cat > "$prefix-test-selection" <<'TESTS'
 MoonRabbitTests/TerminalWindowTests/prismRepliesInOrderAndDrainsFinalOutput()
+MoonRabbitTests/TerminalWindowTests/prismHonorsTheShellsBackwardTabCapability()
 MoonRabbitTests/TerminalWindowTests/prismTTYDeliveryThroughTheFirstResponder()
 MoonRabbitTests/TerminalWindowTests/prismFindReachesHistoryAndReturnsInputToTheSameChild()
 MoonRabbitTests/TerminalWindowTests/nativeServicesReceivesTheSameTextAsCopy(soft:literal:)

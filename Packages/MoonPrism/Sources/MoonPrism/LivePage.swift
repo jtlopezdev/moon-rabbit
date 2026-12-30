@@ -122,6 +122,14 @@ extension LivePage {
         interrupt()
     }
 
+    mutating func tab(by stops: Int) {
+        let spacing = 8
+        // Count from the ceiling when moving left and the floor when moving right.
+        // A stop at the cursor itself never counts.
+        let start = stops < 0 ? (column + spacing - 1) / spacing : column / spacing
+        move(row: row, column: (start + stops) * spacing)
+    }
+
     mutating func margins(top: Int, bottom: Int) {
         guard top >= 0, top < bottom, bottom < rows else { return }
         self.top = top
