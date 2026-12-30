@@ -76,6 +76,78 @@ extension TerminalWindowTests {
         #expect(window.tab.accessoryView == nil)
     }
 
+    @Test
+    func prismResizeKeepsBothReportsOnPromptRepaint() async throws {
+        try await checkPromptAfterResize(repaint: true)
+    }
+
+    @Test
+    func prismResizeKeepsOnlyTheResultOnANewPrompt() async throws {
+        try await checkPromptAfterResize(repaint: false)
+    }
+
+    private func promptProbe(repaint: Bool) -> ShellLaunchPlan {
+        let prefix = repaint ? #"\r\033[2K"# : ""
+        return shellFixture(
+            #"""
+            /bin/stty -echo || exit 1
+            printf '\033[500;1H\033]133;A\007$ \033]133;B\007'
+            printf '\033]7501;state=done\007\033]7501;state=blocked:id=build/test\007'
+            IFS= read -r line || exit 2
+            printf '\#(prefix)\033]133;A\007$ after'
+            IFS= read -r line
+            """#)
+    }
+
+    private func checkPromptAfterResize(repaint: Bool) async throws {
+        let plan = promptProbe(repaint: repaint)
+        let app = try HostedCommandWindow(plan, makeSession: { PrismSession(frame: $0) })
+        defer { app.close() }
+        let session = try #require(app.controller.activePane.session as? PrismSession)
+        let window = app.window
+        try await waitFor("both reports at the bottom prompt") {
+            window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
+                && session.terminal.string.contains("$ ")
+        }
+        try await checkPromptBadge(session, window: window, repaint: repaint)
+    }
+
+    private func shrinkPromptWindow(_ window: TerminalWindow, session: PrismSession) throws {
+        let before = session.machine.size
+        try #require(session.machine.cursor?.row == before.rows - 1)
+        let size = window.contentRect(forFrameRect: window.frame).size
+        let height = size.height - session.terminal.minimumViewportSize.height
+        window.setContentSize(NSSize(width: size.width, height: height))
+        session.terminal.layoutSubtreeIfNeeded()
+        try #require(session.machine.rows == before.rows - 1)
+        try #require(session.machine.columns == before.columns)
+        #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
+    }
+
+    private func checkPromptBadge(
+        _ session: PrismSession, window: TerminalWindow, repaint: Bool
+    ) async throws {
+        let records = session.attention.statuses
+        let episodes = session.attentionEpisodes
+        try #require(records.map(\.state) == [.done, .blocked])
+        try #require(episodes[.resultReady] != nil && episodes[.needsInput] != nil)
+        try shrinkPromptWindow(window, session: session)
+        #expect(session.attention.statuses == records)
+        #expect(session.attentionEpisodes == episodes)
+        try #require(session.writer.enqueue([13]) == true)
+        #expect(session.attentionEpisodes == episodes)
+        try await waitFor("child printed the next prompt") {
+            session.terminal.string.contains("$ after")
+        }
+        await drainTerminalCallbacks()
+        #expect(session.isRunning)
+        #expect(session.attention.statuses == (repaint ? records : Array(records.prefix(1))))
+        #expect(session.attentionEpisodes[.resultReady] == episodes[.resultReady])
+        #expect(session.attentionEpisodes[.needsInput] == (repaint ? episodes[.needsInput] : nil))
+        let label = repaint ? "Needs Input" : "Result Ready"
+        #expect(window.tab.accessoryView?.accessibilityLabel() == label)
+    }
+
     private var programProbe: ShellLaunchPlan {
         shellFixture(
             #"""

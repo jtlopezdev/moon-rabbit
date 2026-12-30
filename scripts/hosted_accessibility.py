@@ -213,6 +213,8 @@ HIDDEN_WINDOW_TESTS = (
     "prismRepliesInOrderAndDrainsFinalOutput()",
     "prismResetClearsBothReportsAndTheBadgeBeforeMoreOutput()",
     "prismResizeChangesTheActualChildAndItsNextReply()",
+    "prismResizeKeepsBothReportsOnPromptRepaint()",
+    "prismResizeKeepsOnlyTheResultOnANewPrompt()",
     "prismResizeKeepsTheTextUnderTheReaderWhileTheChildRuns()",
     "prismRunsInteractiveZshWithoutUserConfiguration()",
     "prismSamplesNewPasteControlsBeforeAdmittingThePayload()",

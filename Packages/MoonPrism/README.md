@@ -37,7 +37,11 @@ The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replac
 
 Mouse tracking modes 1000, 1002 and 1003 with SGR mode 1006 enable `wheelReport(lines:column:row:)`. Pass zero-based cell coordinates. The proposal contains up to 500 wheel presses per event. A nil result leaves scrolling to the host. OSC 8 sets untrusted hyperlink metadata on subsequently printed cells until a closing OSC 8. The host chooses whether to offer a link. Reading and export contain only the displayed text.
 
-The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the OSC 7501 capability query, matching its BEL or ST terminator, and the OSC 133 prompt markers used to clear active attention. The host validates status fields and supplies the observed foreground group. Repaint detection uses row and scroll position. It does not track prompts through reflow or maintain a navigation index.
+The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the OSC 7501 capability query, matching its BEL or ST terminator, and the OSC 133 prompt markers used to clear active attention. The host validates status fields and supplies the observed foreground group.
+
+Moon Prism remembers one prompt row on the normal page. A repeated primary `OSC 133;A` on that row is a repaint. Submission (`C` or `D`) and switching pages retire that position. A secondary marker can still belong to the existing group. The literal `OSC 133;P` marks a position without reporting a fresh prompt.
+
+Full-page scrolling, line insertion and deletion, and [resize](Tests/MoonPrismTests/LivePromptResizeTests.swift) follow the prompt row independently of the cursor and the reader. Scrolling inside partial margins leaves the prompt at its screen position. A resize emits no report. If the row is discarded or rewrapped into the middle of another row, the next primary A counts as fresh.
 
 The [width rules](Sources/MoonPrism/LiveGlyph.swift) use one or two columns per visible glyph and cap a cluster at 128 UTF-8 bytes. Ambiguous widths use one column. Font shaping and terminal-specific emoji widths are outside this contract. A presentation selector following a resize can narrow a glyph in place without undoing a prior wrap.
 
@@ -129,7 +133,7 @@ To reproduce a gesture, keep the starting session and supply each `.trackpad` ob
 
 ### Test which read produces a report
 
-Two identical reports can hide a timing error. The [prompt tests](Tests/MoonPrismTests/LiveParserReportTests.swift) move to column 1 of the bottom row and send `P X P P` without spaces. Each `P` is `OSC 133;A` terminated by BEL or ST. The first marker opens a prompt. After the printable `X`, the second marker scrolls the page and opens a new prompt even with zero scrollback. The third repaints that prompt and stays silent.
+Two identical reports can hide a timing error. The [prompt tests](Tests/MoonPrismTests/LiveParserReportTests.swift) move to column 1 of the bottom row and send `A X A A` without spaces. Each `A` is `OSC 133;A` terminated by BEL or ST. The first marker opens a prompt. After the printable `X`, the second marker scrolls the page and opens a new prompt even with zero scrollback. The third repaints that prompt and stays silent.
 
 1. Mark the byte offsets just after the first and second terminators in the input. Include any leading CRLF pairs in those offsets.
 2. Start a fresh session for each cut from zero through the full byte count. Expect one report in the first read for each marked offset at or before the cut. Expect the remaining reports in the second read. Compare each array separately, including repeats and empty arrays.

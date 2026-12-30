@@ -13,6 +13,7 @@ struct LivePage: Sendable {
     var pending = false
     var saved = Cursor(row: 0, column: 0, pending: false)
     var scrollCount: UInt64 = 0
+    var prompt = LivePromptGroup()
     var retained: LivePageHistory
     // A reader points into history. Keep the column when widening joins the
     // first visible glyph to an earlier row, so narrowing can find it again.
@@ -172,6 +173,8 @@ extension LivePage {
             let amount = min(lines, rows)
             scrollCount &+= UInt64(amount)
             retainTopRows(amount)
+        } else if keep {
+            movePrompt(from: top, by: -max(-rows, lines))
         }
         shift(from: top, by: lines, keep: keep)
     }
@@ -179,13 +182,26 @@ extension LivePage {
     mutating func retainTopRows(_ amount: Int) {
         let total = historyCount + amount
         for line in lines.prefix(amount).suffix(retained.limit) { retained.append(line) }
+        prompt.dropFirst(total - historyCount)
         if let reader { placeReader(reader, dropping: total - historyCount) }
     }
 
     mutating func editLines(_ count: Int) {
         guard (top...bottom).contains(row) else { return }
-        shift(from: row, by: -max(-rows, count), keep: false)
+        let offset = min(rows, max(-rows, count))
+        movePrompt(from: row, by: offset)
+        shift(from: row, by: -offset, keep: false)
         column = 0
+    }
+
+    // Reverse scrolling and explicit line edits move rows without growing
+    // history. A row displaced beyond the edited region has been discarded.
+    private mutating func movePrompt(from start: Int, by offset: Int) {
+        guard let row = prompt.row else { return }
+        let affected = (historyCount + start)...(historyCount + bottom)
+        guard affected.contains(row) else { return }
+        let moved = row + offset
+        prompt.row = affected.contains(moved) ? moved : nil
     }
 
     private mutating func shift(from start: Int, by count: Int, keep: Bool) {

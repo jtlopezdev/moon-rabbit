@@ -36,17 +36,33 @@ struct LiveParserPrompt {
 }
 
 /// One open prompt, without retaining command text or a navigation index.
-/// Match a repaint by its row, counting full-page departures even without scrollback.
+/// Count from the oldest retained row. Losing that row prevents a primary
+/// repaint match, but does not turn a secondary marker into a new prompt.
 struct LivePromptGroup: Sendable {
-    private var origin: UInt64?
+    var row: Int?
+    private var hasPrimary = false
     private var reusable = false
 
-    mutating func submitted() { reusable = false }
+    mutating func submitted() {
+        // B or I may enable reuse again, but only for a new prompt position.
+        row = nil
+        reusable = false
+    }
 
-    mutating func opens(_ marker: LiveParserPrompt, at row: UInt64) -> Bool {
+    mutating func dropFirst(_ count: Int) {
+        guard let row else { return }
+        self.row = row < count ? nil : row - count
+    }
+
+    private mutating func mark(_ row: Int) {
+        hasPrimary = true
+        self.row = row
+    }
+
+    mutating func opens(_ marker: LiveParserPrompt, at row: Int) -> Bool {
         switch marker.action {
         case "A", "N": return begin(marker, at: row)
-        case "P" where marker.kind == "i": origin = row
+        case "P" where marker.kind == "i": mark(row)
         case "B", "I": reusable = true
         case "C", "D": submitted()
         default: break
@@ -54,12 +70,12 @@ struct LivePromptGroup: Sendable {
         return false
     }
 
-    private mutating func begin(_ marker: LiveParserPrompt, at row: UInt64) -> Bool {
+    private mutating func begin(_ marker: LiveParserPrompt, at row: Int) -> Bool {
         guard marker.kind != "r" else { return false }
-        let reuse = marker.kind == "s" ? origin != nil : reusable && origin == row
+        let reuse = marker.kind == "s" ? hasPrimary : reusable && self.row == row
         reusable = true
         guard marker.kind != "c", marker.action == "N" || !reuse else { return false }
-        origin = row
+        mark(row)
         return marker.action == "A"
     }
 }
