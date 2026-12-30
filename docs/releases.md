@@ -1,6 +1,21 @@
 # Releasing Moon Rabbit
 
-Release a small set of user-facing changes when it is ready and you can watch for reports. A weekly reminder can help during active development. Ship urgent fixes as soon as the candidate passes the relevant checks. Keep running Quality on every merge.
+## Ship with one approval
+
+1. [Label the PR](#classify-pull-requests-while-reviewing-them) and merge it into `main`. With [automatic drafts enabled](#prepare-candidates-automatically), GitHub runs Quality, builds and notarizes the app, tests the installed copy on Sequoia and prepares the Sparkle update. GitHub skips signing when there are no new release notes.
+2. Open the waiting [Review Moon Rabbit release](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/production.yml) run. [Verify the draft](#verify-and-publish-the-draft) and choose **Review deployments → production → Approve and deploy**. GitHub publishes that exact build as Latest and checks the public feed and download. Wait for the final job to pass.
+
+Want to include another PR? Leave the request waiting. When the next draft passes verification, GitHub automatically cancels the previous approval request, even if the version stays the same. Failed builds and runs with no new draft leave the request alone. Publication already in progress continues.
+
+### If a release stops
+
+| What you see | What to do |
+| --- | --- |
+| A Mac never started | [Retry unavailable release Macs](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/retry-mac.yml) retries failed jobs twice for the latest automatic Quality or signing run on `main` when GitHub confirms a runner shortage. If capacity is still unavailable, choose **Re-run failed jobs** on the original run later. |
+| A test, build or signing command failed | Open the first failing job in [Quality](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/quality.yml) or [Moon Rabbit release](https://github.com/jtlopezdev/moon-rabbit/actions/workflows/signed-build.yml). Fix the failure before retrying. Downstream workflows can show **Skipped**. |
+| Disk image verification failed | The signing job recreates the DMG once from the signed app. If both attempts fail, check whether the unsigned or signed image failed. Neither image goes to Apple. |
+| The draft is ready but the review was canceled | Run **Review Moon Rabbit release** on `main` with the draft tag. This starts a fresh review without rebuilding. |
+| Publication succeeded but a public download check timed out | Choose **Re-run failed jobs** on the review. This rechecks the published release without changing Latest. |
 
 ## Download a preview from GitHub Actions
 
@@ -66,7 +81,7 @@ Set up a `sparkle-publishing` environment restricted to the `main` branch and ad
 
 ## Prepare candidates automatically
 
-Set the repository Actions variable `AUTO_DRAFT_RELEASE` to `true` to prepare signed drafts after successful Quality pushes to `main`. Leave it unset for manual builds. The first release is always manual. A manually dispatched Quality run cannot qualify a commit for signing. Re-run the original Quality push if a runner was unavailable.
+Set the repository Actions variable `AUTO_DRAFT_RELEASE` to `true` to prepare signed drafts after successful Quality pushes to `main`. Leave it unset for manual builds. The first release is always manual. Only the original Quality push and its reruns qualify a commit for signing. Automatic retries never approve production, retry a canceled workflow or repeat a completed signing job when a later Mac is unavailable.
 
 **Moon Rabbit release** checks that the push still matches `main`, finds the highest published stable release and resolves the next version and notes. Unclassified changes fail the run. Already published commits and ranges with no user-facing changes skip signing. When the version and generated notes match the pending draft, an internal merge leaves the candidate in place. A manual build can refresh it.
 
@@ -84,7 +99,7 @@ In **Settings > Environments**, create `production`. Restrict deployments to the
 
 1. Wait for Quality to pass on `main`. After the first release, the workflow stops before signing if the release range includes unclassified changes or has no changes labeled for release.
 2. For a manual build, open **Actions > Moon Rabbit release > Run workflow**, select `main` and run the workflow. The workflow verifies the passing Quality run for the exact selected commit and builds the release with the same pinned Xcode. It signs the Release app with Hardened Runtime, packages and signs the disk image, then submits the DMG to Apple and staples the ticket to the DMG. It checks the disk image with Gatekeeper and mounts it read-only to verify the app and the Applications shortcut. A separate GitHub-hosted Sequoia Mac checks the final DMG digest, copies the app, ejects the image, checks the signature and Gatekeeper assessment, then launches the app and observes a persistent terminal shell. This job uses a disposable account with no signing credentials. [Apple’s distribution packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution#Notarize-your-product)
-3. Open **Review the verified Moon Rabbit draft** in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches the DMG, source ZIP, debug symbols, and `appcast.xml`, then verifies all four GitHub SHA-256 digests. The feed contains the signature of the final notarized DMG and the Release Drafter notes. The source ZIP contains the matching Moon Rabbit source, build scripts, and pinned SwiftTerm and Sparkle source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
+3. Open the linked draft in the workflow summary. The draft targets the signed commit, includes the Release Drafter notes and build details, and lists the minimum macOS version. The workflow attaches the DMG, source ZIP, debug symbols, and `appcast.xml`, then verifies all four GitHub SHA-256 digests. The feed contains the signature of the final notarized DMG and the Release Drafter notes. The source ZIP contains the matching Moon Rabbit source, build scripts, and pinned SwiftTerm and Sparkle source. [GitHub CLI release guide](https://cli.github.com/manual/gh_release_create)
 4. Review the notes and use the attached DMG for testing. The direct download link becomes available after publication. Sparkle shows the notes captured when the candidate was built. Preserve the hidden build record. If you edit the draft, open **Actions > Review Moon Rabbit release > Run workflow** on `main` and enter its tag to start a fresh review.
 
 ## Verify and publish the draft
@@ -118,7 +133,7 @@ xcrun dwarfdump --uuid "/path/to/Moon Rabbit.app.dSYM"
 
 Publish within the 30-day retention window for the Actions artifacts. The publisher uses the run number in the DMG name to find the successful signing workflow on `main` for the same commit. It requires the original DMG, source, symbols and feed digests to match independently of the editable draft. If any artifact expired, review and retire the old draft and build a new candidate. Published releases can still be rechecked after artifact expiration.
 
-Open **Actions > Review Moon Rabbit release** and check the summary against the build you tested. Choose **Review deployments > production > Approve and deploy** to ship. **Reject** discards the matching workflow draft. Cancel a review to keep the draft without approving it. A replaced draft invalidates the old decision even if the version is unchanged. Use the newest review.
+Open **Actions > Review Moon Rabbit release** and check the summary against the build you tested. Choose **Review deployments > production > Approve and deploy** to ship. **Reject** discards the matching workflow draft. Cancel a review to keep the draft without approving it. If GitHub cancels your review because a new draft is ready, verify the replacement before approving it. An earlier approval cannot publish a replacement, even if the version is unchanged.
 
 The final job checks the recorded decision, release ID, tag, commit, notes, file names and checksums. It verifies the original signing artifacts again, publishes as Latest and checks the public Sparkle feed and DMG anonymously. Wait for this job to pass. If the public downloads time out, use **Re-run failed jobs** to verify the same release without publishing twice or reversing a rollback. Start a fresh review for a different candidate.
 

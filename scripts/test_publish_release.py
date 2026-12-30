@@ -54,6 +54,7 @@ class PublishReleaseTests(unittest.TestCase):
         release = self.release()
         self.list_api.return_value = [release]
         self.verify_build_artifacts.return_value = 42
+        self.gh.return_value = json.dumps(release)
         with TemporaryDirectory() as directory:
             output = Path(directory) / "output"
             summary = Path(directory) / "summary"
@@ -68,6 +69,21 @@ class PublishReleaseTests(unittest.TestCase):
                 self.assertIn(f"digest={review_digest(release)}", output.read_text())
                 self.assertIn(COMMIT, summary.read_text())
                 self.assertIn(CANDIDATE.app.sha256, summary.read_text())
+
+    def test_changed_draft_cannot_replace_a_waiting_review_after_artifact_checks(self):
+        self.list_api.return_value = [self.release()]
+        self.verify_build_artifacts.return_value = 42
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            summary = Path(directory) / "summary"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)):
+                for change in (dict(draft=False), dict(prerelease=True), dict(name="Updated"), dict(id=13)):
+                    self.gh.return_value = json.dumps(self.release(**change))
+                    with self.subTest(change=change), self.assertRaisesRegex(ReleaseError, "changed during verification"):
+                        prepare_review(REPO, CANDIDATE.tag, "")
+                    self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
+                    self.assertFalse(output.exists())
+                    self.assertFalse(summary.exists())
 
     def test_stale_approval_and_rejection_cannot_act_on_a_replacement(self):
         digest = review_digest(self.release())
