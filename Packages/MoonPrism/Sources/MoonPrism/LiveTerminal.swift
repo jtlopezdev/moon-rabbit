@@ -21,7 +21,6 @@ struct LiveTerminal: Sendable {
     private var saved = LiveStyle()
     private var otherSaved = LiveStyle()
     private var normalStyle = LiveStyle()
-    private var prompt = LivePromptGroup()
 
     init(size: LiveSize, historyLimit: Int) {
         self.historyLimit = historyLimit
@@ -79,8 +78,7 @@ struct LiveTerminal: Sendable {
             page.move(row: page.row, column: 0)
             page.lineFeed()
         }
-        let row = page.scrollCount &+ UInt64(page.row)
-        guard prompt.opens(marker, at: row) else { return nil }
+        guard page.prompt.opens(marker, at: page.historyCount + page.row) else { return nil }
         return .report(code: 133, text: text)
     }
 
@@ -129,7 +127,7 @@ struct LiveTerminal: Sendable {
         guard alternate != enabled else { return }
         let clear = enabled ? mode == 1049 : mode == 1047
         if enabled { normalStyle = style }
-        prompt.submitted()
+        page.prompt.submitted()
         page.followOutput()
         swap(&page, &other)
         swap(&saved, &otherSaved)

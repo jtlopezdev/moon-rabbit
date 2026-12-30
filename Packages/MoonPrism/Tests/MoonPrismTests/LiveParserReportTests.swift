@@ -219,6 +219,15 @@ extension LiveParserReportTests {
         #expect(child.read("\u{1b}[6n") == [.reply(Array("\u{1b}[\(bottom);1R".utf8))])
     }
 
+    @Test(arguments: [1, 4], ["L", "M"])
+    func lineEditsPreservePromptsOutsideTheEditedRows(row: Int, action: String) throws {
+        var child = try promptSession(rows: 4, limit: 1)
+        let place = "\u{1b}[\(row);1H"
+        #expect(child.read(place + marker("A") + "$") == [boundary("A")])
+        #expect(child.read("\u{1b}[1;3r\u{1b}[2;1H\u{1b}[\(action)").isEmpty)
+        #expect(child.read(place + marker("A")).isEmpty)
+    }
+
     @Test
     func promptScrollKeepsTheSavedViewportUntilItsOldestRowIsEvicted() throws {
         var parent = try promptSession(rows: 2, limit: 2)

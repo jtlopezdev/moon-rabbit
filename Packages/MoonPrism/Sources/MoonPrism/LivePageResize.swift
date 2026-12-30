@@ -9,6 +9,7 @@ extension LivePage {
         } else {
             reflow(columns: columns, rows: rows)
         }
+        if let row = prompt.row, row >= historyCount + rows { prompt.row = nil }
         self.columns = columns
         top = 0
         bottom = rows - 1
@@ -55,12 +56,13 @@ extension LivePage {
     }
 
     private mutating func reflow(columns: Int, rows: Int) {
-        var layout = LivePageLayout(columns: columns, rows: rows, history: retained, reader: reader)
+        var layout = LivePageLayout(
+            columns: columns, rows: rows, history: retained, reader: reader, prompt: prompt.row)
         var current = cursor
         var previous = saved
         var printed: Cursor?
         for (index, line) in lines.dropLast(unused).enumerated() {
-            layout.append(line) { piece in
+            layout.append(line, startsPrompt: historyCount + index == prompt.row) { piece in
                 current = piece.project(cursor, on: index) ?? current
                 previous = piece.project(saved, on: index) ?? previous
                 if let lastPrint {
@@ -72,12 +74,22 @@ extension LivePage {
         place(layout.place(current, used: used, source: cursor))
         saved = layout.place(previous, used: used, source: saved)
         lastPrint = printed.flatMap { layout.survivingGlyph($0) }
+        let firstUnused = historyCount + used
+        if let row = prompt.row {
+            prompt.row = row < firstUnused ? layout.promptRow : layout.total + row - firstUnused
+        }
+        install(layout: &layout)
+    }
+
+    private mutating func install(layout: inout LivePageLayout) {
+        let rows = layout.rows
         unused = max(0, rows - layout.total)
         layout.finish()
         lines = layout.output.takeNewest(rows - unused, replacingWith: LiveRowGrid())
         lines += repeatElement(LiveRowGrid(), count: unused)
         retained = LivePageHistory(limit: retained.limit)
         for line in layout.output { retained.append(line) }
+        prompt.dropFirst(layout.top - historyCount)
         placeReader(layout.reader, dropping: layout.top - historyCount)
     }
 }
@@ -90,26 +102,41 @@ struct LivePageLayout {
     var output: LivePageHistory
     private(set) var total = 0
     private(set) var reader: Cursor?
+    private(set) var promptRow: Int?
     var top: Int { max(0, total - rows) }
     private var line = LiveRowGrid()
 
-    init(columns: Int, rows: Int, history: LivePageHistory, reader: Cursor? = nil) {
+    init(
+        columns: Int, rows: Int, history: LivePageHistory, reader: Cursor? = nil, prompt: Int? = nil
+    ) {
         self.columns = columns
         self.rows = rows
         let limit = min(history.limit, Int.max - rows) + rows
         output = LivePageHistory(limit: limit)
         var projected: Cursor?
         for (index, line) in history.enumerated() {
-            append(line) { piece in
+            append(line, startsPrompt: index == prompt) { piece in
                 if let reader { projected = piece.project(reader, on: index) ?? projected }
             }
         }
         self.reader = projected
     }
 
+    mutating func append(_ source: LiveRowGrid, startsPrompt: Bool, emit: (Piece) -> Void) {
+        guard startsPrompt else { return append(source, emit: emit) }
+        // A wrapped row can join the middle of its predecessor. Only keep
+        // a repaint target if the original row start is still a row start.
+        var aligned: Int?
+        append(source) { piece in
+            if piece.source.lowerBound == 0 && piece.column == 0 { aligned = piece.row }
+            emit(piece)
+        }
+        promptRow = aligned
+    }
+
     // A row that starts a line and fits already has the required layout.
     // A later continuation can still extend it by copy-on-write.
-    mutating func append(_ source: LiveRowGrid, emit: (Piece) -> Void) {
+    private mutating func append(_ source: LiveRowGrid, emit: (Piece) -> Void) {
         guard !source.joined, source.cells.count <= columns else {
             return append(source.cells, origin: source.origin, emit: emit)
         }
