@@ -34,6 +34,42 @@ struct LiveTrackpadTests {
     }
 
     @Test
+    func aReturnToLiveCannotHideALocalScroll() throws {
+        let start = try running()
+        let up = move(10, .began, target: .local)
+        let down = LiveObservation.wheel(lines: -1, column: 2, row: 1, admitted: false)
+        let roundTrip = start.replay([up, down])
+        let still = start.replay([move(0, .began), move(0, .ended)])
+        #expect(roundTrip.effects == still.effects && still.effects == [[], []])
+        #expect(roundTrip.state.viewport() == still.state.viewport())
+        #expect(roundTrip.wheelSteps.map(\.scrolledBack) == [1, 0])
+        #expect(roundTrip.wheelSteps.map(\.action) == [.scroll(by: 1), .scroll(by: -1)])
+        #expect(still.wheelSteps.map(\.action) == [nil, nil])
+        #expect(still.wheelSteps.map(\.sample.phase) == [.began, .ended])
+        let missingUp = start.replay([down])
+        #expect(missingUp.effects == [[self.down]])
+        #expect(missingUp.wheelSteps.map(\.scrolledBack) == [0])
+    }
+
+    @Test
+    func clampedScrollAndRefusedReportKeepTheirDistinctActions() throws {
+        let start = try running()
+        let local = move(50, .began, target: .local)
+        let turn = move(-20, .changed, admitted: false)
+        let script = [local, local, turn, .clearHistory, turn]
+        let run = start.replay(script)
+        let bytes = Array(String(repeating: "\u{1b}[<65;3;2M", count: 2).utf8)
+        #expect(run.wheelSteps.map(\.scrolledBack) == [2, 2, 0, 0])
+        #expect(
+            run.wheelSteps.map(\.action) == [
+                .scroll(by: 5), .scroll(by: 5), .scroll(by: -2), .report(bytes),
+            ])
+        #expect(run.effects == [[], [], [], [], [.input(bytes)]])
+        #expect(start.replay(script).wheelSteps == run.wheelSteps)
+        #expect(start.historyCount == 2 && run.state.historyCount == 0)
+    }
+
+    @Test
     func momentumCompletesTheDirectMovementOnEachBranch() throws {
         let start = try running()
         let prefix = start.replay([move(5, .began), move(2), move(1, .ended)])

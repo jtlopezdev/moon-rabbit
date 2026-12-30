@@ -31,32 +31,50 @@ private final class ControlledWrite: Sendable {
     }
 }
 
+private func reportingState(writer: PrismWriter) throws -> PrismState {
+    let size = try #require(LiveSize(columns: 6, rows: 2))
+    var state = PrismState(machine: LiveSession(size: size), writer: writer)
+    try #require(state.machine.start() == true)
+    _ = state.machine.receive(Array("A\r\nB\r\nC\u{1b}[?1000;1006h".utf8)[...])
+    return state
+}
+
 extension TerminalWindowTests {
     @Test
     func prismTrackpadRefusalSpendsOnlyWholeLines() throws {
         let press = Array("\u{1b}[<64;3;2M".utf8)
         let transport = ControlledWrite()
         let writer = transport.writer(limit: press.count)
-        let size = try #require(LiveSize(columns: 6, rows: 2))
-        var state = PrismState(machine: LiveSession(size: size), writer: writer)
-        try #require(state.machine.start() == true)
-        _ = state.machine.receive(Array("A\r\nB\r\nC\u{1b}[?1000;1006h".utf8)[...])
+        var state = try reportingState(writer: writer)
         let version = state.mutation
         let partial = LiveWheelSample(
             delta: 3, unitsPerLine: 10, phase: .changed, target: .cell(column: 2, row: 1))
         let large = LiveWheelSample(
             delta: 24, unitsPerLine: 10, phase: .changed, target: .cell(column: 2, row: 1))
-        #expect(state.wheel(partial) == nil)
-        #expect(state.wheel(large) == .refused)
+        let start = state.machine
+        let pending = state.wheel(partial)
+        let refused = state.wheel(large)
+        #expect(pending.step.action == nil && !pending.admitted)
+        #expect(refused.step.action == .report(press + press) && !refused.admitted)
+        #expect(refused.observation == .trackpad(large, admitted: false))
         #expect(state.mutation == version && state.machine.scrolledBack == 0)
         #expect(writer.isIdle && transport.writes.isEmpty)
-        let sample = state.machine.replay([.trackpad(partial, admitted: true)])
-        #expect(sample.effects == [[.input(press)]])
-        try #require(state.wheel(partial) == .admitted)
+        let accepted = state.wheel(partial)
+        try #require(accepted.admitted)
+        #expect(accepted.observation == .trackpad(partial, admitted: true))
+        verifyWheelReplay([pending, refused, accepted], from: start, press: press)
         writer.drain()
         try #require(transport.writes == [press])
         transport.completions[0](true)
         #expect(writer.isIdle && state.mutation != version)
+    }
+
+    private func verifyWheelReplay(
+        _ receipts: [PrismWheelReceipt], from start: LiveSession, press: [UInt8]
+    ) {
+        let replay = start.replay(receipts.map(\.observation))
+        #expect(replay.wheelSteps == receipts.map(\.step))
+        #expect(replay.effects == [[], [.input(press + press)], [.input(press)]])
     }
 }
 
@@ -67,20 +85,17 @@ struct PrismWriterTests {
         let press = Array("\u{1b}[<64;3;2M".utf8)
         let transport = ControlledWrite()
         let writer = transport.writer(limit: press.count)
-        let size = try #require(LiveSize(columns: 6, rows: 2))
-        var state = PrismState(machine: LiveSession(size: size), writer: writer)
-        try #require(state.machine.start() == true)
-        _ = state.machine.receive(Array("A\r\nB\r\nC\u{1b}[?1000;1006h".utf8)[...])
+        var state = try reportingState(writer: writer)
         let version = state.mutation
         let refused = state.machine.replay([.wheel(lines: 2, column: 2, row: 1, admitted: false)])
         #expect(refused.effects == [[.input(press + press)]])
         #expect(refused.state.scrolledBack == 0)
         let result = state.wheel(.init(lines: 2, column: 2, row: 1))
-        #expect(result == .refused)
+        #expect(!result.admitted && result.step.action == .report(press + press))
         #expect(state.mutation == version && state.machine.scrolledBack == 0)
         #expect(writer.isIdle && transport.writes.isEmpty)
         let accepted = state.wheel(.init(lines: 1, column: 2, row: 1))
-        try #require(accepted == .admitted)
+        try #require(accepted.admitted && accepted.step.action == .report(press))
         writer.drain()
         try #require(transport.writes == [press])
         transport.completions[0](true)

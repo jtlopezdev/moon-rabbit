@@ -39,7 +39,23 @@ public enum LiveWheelAction: Equatable, Sendable {
     case report([UInt8])
 }
 
+/// One sample, its requested action and the actual reader offset after
+/// local scrolling. A report is still a proposal awaiting host admission.
+public struct LiveWheelStep: Equatable, Sendable {
+    public let sample: LiveWheelSample
+    public let action: LiveWheelAction?
+    public let scrolledBack: Int
+}
+
 extension LiveSession {
+    /// Consume the sample and apply any local scroll exactly once. For a
+    /// report, call input(_:) only if the host admits the proposed bytes.
+    public mutating func applyWheel(_ sample: LiveWheelSample) -> LiveWheelStep {
+        let action = consumeWheel(sample)
+        if case .scroll(let lines) = action { scroll(by: lines) }
+        return LiveWheelStep(sample: sample, action: action, scrolledBack: scrolledBack)
+    }
+
     /// Consume the distance once, even if the host declines a proposed report.
     /// Apply the returned action with scroll(by:) or, after admission, input(_:).
     public mutating func consumeWheel(_ sample: LiveWheelSample) -> LiveWheelAction? {

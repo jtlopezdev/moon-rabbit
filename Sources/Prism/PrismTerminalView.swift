@@ -14,7 +14,7 @@ final class PrismTerminalView: NSTextView {
     var onPaste: (@MainActor (String) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onScroll: ((Int) -> Void)?
-    var onWheel: ((PrismWheelSample) -> Void)?
+    var onWheel: ((PrismWheelSample) -> PrismWheelReceipt?)?
     var optionAsMetaKey = true
     var canCopy: () -> Bool = { true }
     private(set) var copyActivity: TerminalCopyActivity?
@@ -197,7 +197,7 @@ extension PrismTerminalView {
 
     override func scrollWheel(with event: NSEvent) {
         guard let sample = wheelSample(event, cell: paint.cell) else { return }
-        onWheel?(sample)
+        _ = onWheel?(sample)
     }
 }
 

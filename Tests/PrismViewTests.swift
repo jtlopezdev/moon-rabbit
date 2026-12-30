@@ -106,7 +106,10 @@ extension TerminalWindowTests {
         var samples = [LiveWheelSample]()
         view.onInput = { bytes.append($0) }
         view.onScroll = { lines.append($0) }
-        view.onWheel = { samples.append($0) }
+        view.onWheel = {
+            samples.append($0)
+            return nil
+        }
         let wheel = try #require(
             CGEvent(
                 scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0,
