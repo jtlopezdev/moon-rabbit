@@ -276,6 +276,7 @@ jobs:
         run: |
           : "${APPLE_ID:?Set APPLE_ID in the macos-signing environment}"
           : "${APPLE_NOTARY_PASSWORD:?Set APPLE_NOTARY_PASSWORD in the macos-signing environment}"
+          hdiutil verify "$RELEASE_DMG"
           notary_auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_NOTARY_PASSWORD")
           submission=$(xcrun notarytool submit "$RELEASE_DMG" "${notary_auth[@]}" --output-format json)
           submission_id=$(jq -er '.id | strings' <<< "$submission")
