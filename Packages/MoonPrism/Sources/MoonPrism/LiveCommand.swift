@@ -120,11 +120,13 @@ extension LiveTerminal {
     }
 
     private mutating func position(_ value: LiveCommand) {
-        let target = min(home + value.count - 1, origin ? page.bottom : page.rows - 1)
         switch value.action {
-        case "H", "f": page.move(row: target, column: max(0, value.second - 1))
-        case "d": page.move(row: target, column: page.column)
+        case "H", "f", "d":
+            let row = min(home + value.count - 1, origin ? page.bottom : page.rows - 1)
+            let column = value.action == "d" ? page.column : max(0, value.second - 1)
+            page.move(row: row, column: column)
         case "G", "\u{60}": page.move(row: page.row, column: value.count - 1)
+        case "Z": page.tab(by: -value.count)
         case "C", "a", "D":
             let delta = value.action == "D" ? -value.count : value.count
             page.move(row: page.row, column: page.column + delta)

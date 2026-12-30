@@ -9,6 +9,28 @@ import Testing
 
 extension TerminalWindowTests {
     @Test
+    func prismHonorsTheShellsBackwardTabCapability() async throws {
+        let probe = ShellProbe(makeSession: startupSession)
+        defer { probe.session.close() }
+        let view = try #require(probe.session.view as? PrismTerminalView)
+        probe.session.launch(
+            shellFixture(
+                #"""
+                /bin/stty -echo -icanon -opost min 0 time 20 || exit 1
+                printf '\033[2;1H\t\t\033[6n'
+                # Use the system entry for the child's TERM, even with a private ~/.terminfo.
+                TERMINFO=/usr/share/terminfo /usr/bin/tput cbt || exit 2
+                printf '\033[6nX\033[2Z\033[6nY'
+                expected=$(printf '\033[2;17R\033[2;9R\033[2;1R')
+                actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
+                [ "$actual" = "$expected" ] || exit 3
+                """#))
+        try await probe.waitForEnd()
+        #expect(probe.endings == [.exited(0)])
+        #expect(view.string.hasPrefix("\nY       X\n"))
+    }
+
+    @Test
     func prismRepliesInOrderAndDrainsFinalOutput() async throws {
         let probe = ShellProbe(makeSession: startupSession)
         defer { probe.session.close() }

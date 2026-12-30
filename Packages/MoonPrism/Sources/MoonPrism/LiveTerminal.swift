@@ -86,7 +86,7 @@ struct LiveTerminal: Sendable {
         switch code {
         case 7: return .bell
         case 8, 13: page.move(row: page.row, column: code == 8 ? page.column - 1 : 0)
-        case 9: page.move(row: page.row, column: (page.column / 8 + 1) * 8)
+        case 9: page.tab(by: 1)
         case 10...12: page.lineFeed()
         default: break
         }

@@ -196,6 +196,7 @@ HIDDEN_WINDOW_TESTS = (
     "prismFindReachesHistoryAndReturnsInputToTheSameChild()",
     "prismFindRebasesItsOccurrenceWhenHistoryLeavesThePage()",
     "prismFindSkipsTallerOccurrencesOnBothSidesOfAVisibleMatch()",
+    "prismHonorsTheShellsBackwardTabCapability()",
     "prismKeepsReportsAcrossPageChangesAndResultsAcrossPrompts()",
     "prismKeepsTheForegroundGroupAtOutputReceipt()",
     "prismLaunchReportsTheFallbackEvenWhenTheProgramExits127()",
