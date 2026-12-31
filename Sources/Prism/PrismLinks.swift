@@ -38,12 +38,12 @@ final class PrismLinks: TerminalLinkPresenter {
 
     private func destination(_ link: PrismLink) -> URL? {
         switch link {
-        case .path(let path): destination(path)
+        case .path(let path): resolveLocalFile(path)
         case .visible(let url), .labeled(let url): url
         }
     }
 
-    private func destination(_ path: String) -> URL? {
+    private func resolveLocalFile(_ path: String) -> URL? {
         guard let session, session.foregroundActivity() == .shell,
             let directory = session.directorySample().current, directory.hasPrefix("/"),
             Self.printable(path)

@@ -44,6 +44,25 @@ extension TerminalWindowTests {
         }
     }
 
+    @Test
+    func prismFileConsentDoesNotFollowARedirectedPath() async throws {
+        try await withFileLink { view, window, file in
+            var opened = [URL]()
+            view.smokeSession.links.open = { opened.append($0) }
+            try await view.clickFileLink(in: window)
+            let other = file.deletingLastPathComponent().appending(path: "other.txt")
+            let manager = FileManager.default
+            try Data().write(to: other)
+            try manager.removeItem(at: file)
+            try manager.createSymbolicLink(at: file, withDestinationURL: other)
+            try await chooseFileButton("Open File", in: window)
+            #expect(opened.isEmpty)
+            try await view.clickFileLink(in: window)
+            try await chooseFileButton("Open File", in: window)
+            #expect(opened == [other.resolvingSymlinksInPath()])
+        }
+    }
+
     private func withFileLink(
         script: String = "printf './read.txt\\n'; IFS= read -r line", longPath: Bool = false,
         check: @MainActor (PrismTerminalView, NSWindow, URL) async throws -> Void
