@@ -1,0 +1,163 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: MPL-2.0
+
+// Stream rows into a bounded destination. Narrowing very wide lines
+// must not allocate a row for each evicted character.
+struct LivePageLayout {
+    let columns: Int
+    let rows: Int
+    var output: LivePageHistory
+    private(set) var total = 0
+    private(set) var reader: Cursor?
+    private(set) var promptRow: Int?
+    var top: Int { max(0, total - rows) }
+    private var line = LiveRowGrid()
+
+    init(
+        columns: Int, rows: Int, history: LivePageHistory, reader: Cursor? = nil, prompt: Int? = nil
+    ) {
+        self.columns = columns
+        self.rows = rows
+        let limit = min(history.limit, Int.max - rows) + rows
+        // Keep the last row open. A continuation on the screen can still extend it.
+        if !history.isEmpty && history.allSatisfy({ $0.fitsWithoutReflow(columns) }) {
+            output = history.withLimit(limit)
+            total = history.count
+            line = output.takeNewest(1, replacingWith: LiveRowGrid())[0]
+            self.reader = reader.map {
+                Cursor(row: $0.row, column: min($0.column, columns - 1), pending: false)
+            }
+            promptRow = prompt.flatMap { history.indices.contains($0) ? $0 : nil }
+            return
+        }
+        output = LivePageHistory(limit: limit)
+        var projected: Cursor?
+        for index in history.indices {
+            let line = history[index]
+            let tracked = index == reader?.row || index == prompt || !line.anchors.isEmpty
+            if !tracked, appendHistory(line) { continue }
+            append(line, startsPrompt: index == prompt) { piece in
+                if let reader { projected = piece.project(reader, on: index) ?? projected }
+            }
+        }
+        self.reader = projected
+    }
+
+    mutating func append(_ source: LiveRowGrid, startsPrompt: Bool, emit: (Piece) -> Void) {
+        guard startsPrompt else { return append(source, emit: emit) }
+        // A wrapped row can join the middle of its predecessor. Only keep
+        // a repaint target if the original row start is still a row start.
+        var aligned: Int?
+        append(source) { piece in
+            if piece.source.lowerBound == 0 && piece.column == 0 { aligned = piece.row }
+            emit(piece)
+        }
+        promptRow = aligned
+    }
+
+    private mutating func append(_ source: LiveRowGrid, emit: (Piece) -> Void) {
+        guard !source.joined, source.count <= columns else {
+            return append(
+                source.count, origin: source.origin, anchors: source.anchors,
+                take: source.portion, emit: emit)
+        }
+        begin(source)
+        emit(piece(source.indices, final: true))
+    }
+
+    mutating func append(
+        _ count: Int, origin: LiveRowGrid.Origin, anchors: [LiveCommandAnchor] = [],
+        take: (Range<Int>) -> LiveRowGrid, emit: (Piece) -> Void
+    ) {
+        // The first retained row can continue an evicted prefix.
+        if total == 0 || origin != .wrapped { begin(LiveRowGrid(origin: origin)) }
+        var start = 0
+        var next = 0
+        while next < count {
+            let cut = min(count, next + columns - line.count)
+            line.append(take(next..<cut))
+            next = cut
+            guard next < count else { break }
+            // A wide head in the last slot belongs with its tail on the next row.
+            let head = line.splitWideHead()
+            let end = next - (head == nil ? 0 : 1)
+            emitPart(start..<end, final: false, anchors: anchors, emit: emit)
+            begin(LiveRowGrid(origin: .wrapped))
+            if let head { line.append(head) }
+            start = end
+        }
+        emitPart(start..<count, final: true, anchors: anchors, emit: emit)
+    }
+
+    private mutating func emitPart(
+        _ range: Range<Int>, final: Bool, anchors: [LiveCommandAnchor], emit: (Piece) -> Void
+    ) {
+        let part = piece(range, final: final)
+        for var anchor in anchors {
+            let source = Cursor(row: 0, column: anchor.column, pending: false)
+            guard let target = part.project(source, on: 0) else { continue }
+            anchor.column = anchor.kind.column(at: target)
+            line.mark(anchor)
+        }
+        emit(part)
+    }
+
+    private mutating func begin(_ next: LiveRowGrid) {
+        if total > 0 { finish() }
+        line = next
+        total += 1
+    }
+
+    mutating func finish() {
+        line.compact()
+        output.append(line)
+    }
+
+    // Only stored slots contribute to the span. A gap before a wide glyph has no source.
+    private func piece(_ source: Range<Int>, final: Bool) -> Piece {
+        Piece(
+            source: source, row: total - 1, column: line.count - source.count,
+            columns: columns, final: final)
+    }
+}
+
+extension LivePageLayout {
+    // Most retained rows carry no position to project. Take independent
+    // slices directly, or add a whole continuation to the open row. Leave
+    // a continuation crossing a cut to the general layout below.
+    private mutating func appendHistory(_ source: LiveRowGrid) -> Bool {
+        if source.joined {
+            guard total > 0, source.count <= columns - line.count else { return false }
+            line.append(source)
+        } else if source.count <= columns {
+            begin(source)
+        } else {
+            splitHistory(source)
+        }
+        return true
+    }
+
+    // The open row and the first fragment are both complete. Write them
+    // together. Keep the last fragment open for the next continuation.
+    private mutating func splitHistory(_ source: LiveRowGrid) {
+        var start = 0
+        let count = source.count
+        while count - start > columns {
+            let cut = source.cut(at: start + columns)
+            var next = source.portion(start..<cut)
+            next.origin = start == 0 ? source.origin : .wrapped
+            next.compact()
+            if start == 0 && total > 0 {
+                line.compact()
+                output.append(line, next)
+            } else {
+                output.append(next)
+            }
+            total += 1
+            start = cut
+        }
+        line = source.portion(start..<count)
+        line.origin = .wrapped
+        total += 1
+    }
+}

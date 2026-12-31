@@ -49,7 +49,12 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
         let index = slot(count)
         let page = index / Self.pageSize
         let cell = index % Self.pageSize
-        if page == pages.count { pages.append([]) }
+        if page == pages.count {
+            pages.append([])
+            // Keep a short history cheap. Once past a page, allocate each
+            // new page just once during sustained output or reflow.
+            if page > 0 { pages[page].reserveCapacity(Swift.min(Self.pageSize, limit - index)) }
+        }
         if cell == pages[page].count {
             pages[page].append(row)
         } else {
@@ -85,5 +90,29 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
         }
         count -= amount
         return rows
+    }
+}
+
+extension RetainedRows {
+    // Two completed rows often land together. Only extend the initialized
+    // prefix of an existing page. Wraps, reused slots and page boundaries
+    // follow the normal append rules.
+    mutating func append(_ first: Row, _ second: Row) {
+        let page = count / Self.pageSize
+        let cell = count % Self.pageSize
+        if oldest == 0, limit - count >= 2, cell + 1 < Self.pageSize, page < pages.count,
+            pages[page].count == cell
+        {
+            Self.append(first, second, to: &pages[page])
+            count += 2
+        } else {
+            append(first)
+            append(second)
+        }
+    }
+
+    private static func append(_ first: Row, _ second: Row, to page: inout [Row]) {
+        page.append(first)
+        page.append(second)
     }
 }
