@@ -130,8 +130,7 @@ struct HostedTerminal {
         application.windowSelection = { [window] in
             TerminalWindowSelection(key: window, main: window, ordered: [])
         }
-        let element = try #require(
-            try prepared.host.byRole(.textArea, name: "Terminal").all().first)
+        let element = try prepared.host.byRole(.textArea, name: "Terminal").exactlyOne()
         // The terminal takes keys but is a read-only NSTextView, so Element.focus() refuses it.
         try #require(window.makeFirstResponder(session.terminal))
         left = HostedPane(element: element, terminal: session.terminal)
