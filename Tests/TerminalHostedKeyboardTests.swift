@@ -109,14 +109,18 @@ struct HostedTerminal {
     let find = privatePasteboard()
     let plan: ShellLaunchPlan
 
-    init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
-        plan = shellFixture(
+    private static func shell(setup: String) -> ShellLaunchPlan {
+        shellFixture(
             """
             /bin/stty -echo || exit 1
             printf 'latest line\\n'
             \(setup)
             while IFS= read -r command; do printf 'fixture received %s\\n' "$command"; done
             """)
+    }
+
+    init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
+        plan = Self.shell(setup: setup)
         application =
             delegate
             ?? TerminalApplicationDelegate(
@@ -130,7 +134,9 @@ struct HostedTerminal {
         application.windowSelection = { [window] in
             TerminalWindowSelection(key: window, main: window, ordered: [])
         }
-        let element = try prepared.host.byRole(.textArea, name: "Terminal").exactlyOne()
+        // Keep the original element after a split adds a second Terminal match.
+        let panes = try prepared.host.byRole(.textArea, name: "Terminal").all()
+        let element = try #require(panes.first)
         // The terminal takes keys but is a read-only NSTextView, so Element.focus() refuses it.
         try #require(window.makeFirstResponder(session.terminal))
         left = HostedPane(element: element, terminal: session.terminal)
