@@ -61,7 +61,7 @@ extension TerminalApplicationDelegate {
                 let origin = TerminalKeptOrigin(
                     terminal: source.window as? TerminalWindow,
                     continuous: scope == .viewport
-                        || (source.session.view as? NSTextView)?.selectedRanges.count == 1)
+                        || (source.session.view as? NSTextView)?.selectionCoordinates.count == 1)
                 let value = source.session.captureReading(scope, byteLimit: 1_048_576)
                 return ((source.window, value, origin), value.outcome(for: scope))
             }

@@ -22,6 +22,14 @@ struct LiveCommandAnchor: Sendable {
     var completed = false
 }
 
+extension LiveCommandAnchor.Kind {
+    // B and I mark an insertion point, which can be past the last printed
+    // prompt cell. Keep that distinction even when a resize ends at the cut.
+    func column(at cursor: Cursor) -> Int {
+        cursor.column + (self == .input && cursor.pending ? 1 : 0)
+    }
+}
+
 extension LiveRowGrid {
     mutating func mark(_ anchor: LiveCommandAnchor) {
         anchors.removeAll { $0.kind == anchor.kind && $0.column == anchor.column }
@@ -30,12 +38,33 @@ extension LiveRowGrid {
 
     mutating func shiftAnchors(by delta: Int, from start: Int, columns: Int) {
         guard !anchors.isEmpty else { return }
+        // The right cut is either the end of the deletion or the beginning
+        // of the suffix that insertion pushes off the page.
+        let end = (delta > 0 ? columns : start) - delta
+        for cut in [start, end] where bisectsWideGlyph(at: cut) {
+            anchors.removeAll { ((cut - 1)...cut).contains($0.column) }
+        }
         anchors = anchors.compactMap { anchor in
             guard anchor.column >= start else { return anchor }
             var moved = anchor
             moved.column += delta
             return (start..<columns).contains(moved.column) ? moved : nil
         }
+    }
+
+    mutating func eraseAnchors(_ range: Range<Int>) {
+        guard !anchors.isEmpty, !range.isEmpty else { return }
+        let start = range.lowerBound - (bisectsWideGlyph(at: range.lowerBound) ? 1 : 0)
+        let end = range.upperBound + (bisectsWideGlyph(at: range.upperBound) ? 1 : 0)
+        // Zsh marks the new prompt before clearing from the cursor. Keep
+        // that boundary, but retire a completed prompt on either erased cell.
+        anchors.removeAll {
+            (start..<end).contains($0.column) && ($0.column != range.lowerBound || $0.completed)
+        }
+    }
+
+    private func bisectsWideGlyph(at column: Int) -> Bool {
+        column > 0 && column < count && self[column].width == 0
     }
 
     mutating func complete(_ id: UInt64, status: UInt8?) -> Bool {
@@ -96,7 +125,8 @@ struct LiveCommandHistory: Sendable {
 
 extension LivePage {
     mutating func anchor(_ sequence: UInt64, _ kind: LiveCommandAnchor.Kind) {
-        lines[row].mark(LiveCommandAnchor(sequence: sequence, kind: kind, column: column))
+        lines[row].mark(
+            LiveCommandAnchor(sequence: sequence, kind: kind, column: kind.column(at: cursor)))
     }
 
     mutating func complete(_ id: UInt64, status: UInt8?) {
@@ -171,8 +201,8 @@ extension LiveCommandHistory {
         if reportsClick { return Array("\u{1b}[<0;\(column + 1);\(row + 1)M".utf8) }
         let range = min(column, page.column)..<max(column, page.column)
         // Never guess how a shell counts wide characters or unwritten columns.
-        guard movesByLine, range.upperBound <= line.count,
-            line[range].allSatisfy({ $0.width == 1 && !$0.style.concealed })
+        guard movesByLine, range.upperBound <= line.count, !line[column].text.isEmpty,
+            line[range].allSatisfy({ $0.width == 1 && !$0.style.concealed && !$0.text.isEmpty })
         else { return [] }
         let arrow = (applicationCursor ? "\u{1b}O" : "\u{1b}[") + (column < page.column ? "D" : "C")
         return Array(String(repeating: arrow, count: range.count).utf8)

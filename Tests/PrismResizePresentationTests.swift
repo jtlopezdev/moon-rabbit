@@ -40,6 +40,7 @@ extension TerminalWindowTests {
         try #require(view.selectedPlainText == "AB\nEF")
         view.session.resize(columns: 2, rows: 1)
         #expect(view.string == "GH")
+        #expect(view.selectionCoordinates.count == 2 && view.selectionCoordinates.hasSelection)
         #expect(view.selectedRange().length == 0 && view.hasSelection)
         #expect(view.accessibilitySelectedTextRanges() == selection)
         #expect(view.accessibilitySelectedText() == "AB\nEF")
@@ -71,5 +72,25 @@ extension TerminalWindowTests {
         #expect(!earlier.isCurrent)
         view.session.render()
         #expect(view.selectedPlainText == (replace ? nil : "CDEF"))
+    }
+
+    @Test
+    func closingOnClippedSelectionCannotReopenTheSession() throws {
+        let view = try preparedResize("\u{1b}[?1049habcdefgh")
+        let session = view.session
+        view.select(5..<8)
+        try #require(view.selectedPlainText == "fgh")
+        let center = NotificationCenter.default
+        let token = center.addObserver(
+            forName: NSTextView.didChangeSelectionNotification, object: view, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                if !session.hasTextSelection && session.terminal.onInput != nil { session.close() }
+            }
+        }
+        defer { center.removeObserver(token) }
+        session.resize(columns: 4, rows: 2)
+        #expect(session.isClosed)
+        #expect(!session.sendText("lost"))
     }
 }

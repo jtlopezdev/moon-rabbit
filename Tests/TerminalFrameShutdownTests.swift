@@ -32,7 +32,7 @@ extension TerminalWindowTests {
         weak var view: PrismTerminalView?
         weak var owner: PrismSession?
         weak var output: PrismOutput?
-        try autoreleasepool {
+        let held = try autoreleasepool {
             let session = PrismSession(frame: TerminalWindow.defaultContentRect)
             view = session.terminal
             owner = session
@@ -41,10 +41,14 @@ extension TerminalWindowTests {
             session.dataReceived(slice: Array("frame to finish after close".utf8)[...])
             try #require(session.sampleForFind().0.export().contains("frame to finish"))
             session.close()
+            return session.pendingDraw()
         }
         #expect(owner == nil)
         #expect(output != nil)
         await drainTerminalCallbacks()
+        // Let AppKit release its temporary layout references while keeping
+        // the production draw callback alive until after both weak checks.
         try await eventually(view == nil && output == nil)
+        held()
     }
 }

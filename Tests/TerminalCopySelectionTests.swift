@@ -23,6 +23,7 @@ extension TerminalWindowTests {
         try #require(fixture.board.setData(richText, forType: .html))
         let change = fixture.board.changeCount
         let findChange = fixture.find.changeCount
+        #expect(view.session.canUseSelectionForFind == literal)
         try #require(view.validateUserInterfaceItem(fixture.copy))
         #expect(fixture.activity.count(.emptySelection) == 0)
         view.copy(fixture.copy)

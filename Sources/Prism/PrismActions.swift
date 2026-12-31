@@ -17,6 +17,16 @@ extension PrismSession {
     var backgroundColor: NSColor { terminal.backgroundColor }
     var minimumViewportSize: CGSize { terminal.minimumViewportSize }
     var hasTextSelection: Bool { terminal.hasSelection }
+    var canUseSelectionForFind: Bool {
+        guard hasTextSelection else { return false }
+        // A physical separator at a soft wrap has no searchable text.
+        // Avoid extracting an entire scrollback selection to validate a menu.
+        if let span = terminal.historySelection {
+            if span.last.offset > 0 || span.first.row == span.last.row { return true }
+            return terminal.selectedPlainText?.isEmpty == false
+        }
+        return terminal.selectedRange().length > 1 || terminal.selectedPlainText?.isEmpty == false
+    }
     var supportsSemanticHistory: Bool { !isClosed && machine.hasPrompt }
     var optionAsMetaKey: Bool {
         get { terminal.optionAsMetaKey }

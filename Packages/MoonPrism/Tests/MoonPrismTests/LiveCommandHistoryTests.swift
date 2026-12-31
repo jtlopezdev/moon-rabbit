@@ -154,3 +154,73 @@ struct LiveCommandHistoryTests {
         #expect(session.encode(click).isEmpty)
     }
 }
+
+extension LiveCommandHistoryTests {
+    @Test
+    func clicksCannotCrossOrTargetUnwrittenColumns() throws {
+        var session = try terminal(12, 2)
+        let prompt = mark("A;cl=line") + ">" + mark("B")
+        session.read(prompt + "a\u{1b}[3CZ")
+        #expect(session.encode(.promptClick(column: 1, row: 0)).isEmpty)
+        session.read("\u{1b}[2G")
+        #expect(session.encode(.promptClick(column: 2, row: 0)).isEmpty)
+        session.read("a   Z")
+        let arrows = String(repeating: "\u{1b}[D", count: 5)
+        #expect(session.encode(.promptClick(column: 1, row: 0)) == Array(arrows.utf8))
+    }
+
+    @Test(arguments: [("cl=line", "\u{1b}[D"), ("click_events=1", "\u{1b}[<0;5;1M")])
+    func pendingInputStartsAfterTheLastPromptCell(mode: String, bytes: String) throws {
+        var session = try terminal(4, 3)
+        session.read(mark("A;" + mode) + "abcd" + mark("B") + "z")
+        #expect(session.resize(try liveSize(2, 3)) == true)
+        #expect(session.resize(try liveSize(8, 3)) == true)
+        #expect(session.encode(.promptClick(column: 3, row: 0)).isEmpty)
+        #expect(session.encode(.promptClick(column: 4, row: 0)) == Array(bytes.utf8))
+    }
+
+    @Test
+    func aMarkerCanPrecedeTheFirstPrintedCellOnAnAddressedRow() throws {
+        var session = try terminal(12, 4)
+        session.read("\u{1b}[2;1H" + mark("A"))
+        #expect(session.hasPrompt)
+        #expect(session.resize(try liveSize(10, 4)) == true)
+        #expect(session.commands.map(\.row) == [1])
+        session.read("go\r\n" + mark("C") + "done\u{1b}[4;1H" + mark("D;0"))
+        #expect(session.commands.first?.outputRows == 2..<3)
+        #expect(session.resize(try liveSize(8, 4)) == true)
+        #expect(session.commands.first?.status == 0)
+        #expect(session.commands.first?.outputRows == 2..<3)
+    }
+
+    @Test(arguments: [3, 4])
+    func aBlankPromptRowMovesOnlyWhileItFits(height: Int) throws {
+        var session = try terminal(4, 4)
+        session.read("abc\u{1b}[3;1H" + mark("A"))
+        #expect(session.resize(try liveSize(2, height)) == true)
+        #expect(session.commands.map(\.row) == (height == 4 ? [3] : []))
+        #expect(session.resize(try liveSize(4, 4)) == true)
+        #expect(session.commands.map(\.row) == (height == 4 ? [2] : []))
+    }
+
+    @Test(arguments: ["X", "P", "@"])
+    func breakingAWidePromptThroughItsTailRetiresItsAnchor(edit: String) throws {
+        var session = try terminal(8, 2)
+        session.read(mark("P") + "界" + mark("C") + mark("D;17"))
+        session.read(mark("P") + "z" + mark("C") + mark("D;18"))
+        #expect(session.commands.compactMap(\.status) == [17, 18])
+        session.read("\u{1b}[2G\u{1b}[" + edit)
+        #expect(session.commands.compactMap(\.status) == [18])
+    }
+
+    @Test(arguments: ["X", "P", "@"])
+    func theFarEdgeOfAnEditAlsoDropsClippedWideAnchors(edit: String) throws {
+        var session = try terminal(4, 2)
+        let line = "ab" + mark("P") + "界" + mark("C") + mark("D;17")
+        let tail = "\u{1b}[4G" + mark("P") + mark("C") + mark("D;18")
+        session.read(line + tail)
+        #expect(session.commands.compactMap(\.status) == [17, 18])
+        session.read("\r\u{1b}[" + (edit == "@" ? "@" : "3" + edit))
+        #expect(session.commands.isEmpty)
+    }
+}

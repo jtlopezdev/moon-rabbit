@@ -104,13 +104,7 @@ extension LiveRowGrid {
     }
 
     mutating func erase(_ range: Range<Int>) {
-        // Zsh marks the new prompt before it clears the display from the
-        // cursor. Keep that boundary, but retire an erased completed prompt.
-        if !anchors.isEmpty {
-            anchors.removeAll {
-                range.contains($0.column) && ($0.column != range.lowerBound || $0.completed)
-            }
-        }
+        eraseAnchors(range)
         guard !range.isEmpty, range.lowerBound < cells.count else { return }
         makeEditable()
         breakWide(at: range.lowerBound)

@@ -60,6 +60,54 @@ extension TerminalWindowTests {
     }
 }
 
+extension TerminalWindowTests {
+    @Test(arguments: [false, true])
+    func offscreenAnchorEditsRetireEdgeSelection(pending: Bool) throws {
+        let fixture = try PrismDragFixture().scoped()
+        let view = fixture.view
+        fixture.session.launch(.waitingForInput)
+        view.feed(text: (1...80).map { "row \($0) 界" }.joined(separator: "\r\n"))
+        let start = fixture.point(column: 4, row: view.rows - 2)
+        try fixture.window.drag(view, from: start, to: fixture.point(column: 0, row: 0)) { _ in
+            view.advanceSelection()
+            view.advanceSelection()
+            let top = fixture.top
+            #expect(view.selectedPlainText?.hasSuffix("row ") == true)
+            // The original anchor is now just below the viewport. Change
+            // only that row, leaving every visible character intact.
+            let edit = "\u{1b}[\(view.rows - 1);1H!"
+            fixture.session.dataReceived(slice: Array(edit.utf8)[...])
+            if !pending { fixture.session.render() }
+            view.advanceSelection()
+            #expect(fixture.top == top)
+            #expect(view.accessibilitySelectedText() == nil)
+        }
+        #expect(view.selectedPlainText == nil)
+        view.copy(nil)
+        fixture.expectBoard()
+    }
+
+    @Test
+    func shiftEdgeDragExtendsTheExistingSelection() throws {
+        let fixture = try PrismDragFixture().scoped()
+        let view = fixture.view
+        fixture.session.launch(.waitingForInput)
+        view.feed(text: (1...80).map { "row \($0) 界" }.joined(separator: "\r\n"))
+        let initial = fixture.top
+        let row = (view.string as NSString).range(of: "row \(initial + 4) 界")
+        try #require(row.location != NSNotFound)
+        view.setSelectedRange(NSRange(location: row.location, length: 4))
+        try fixture.window.drag(
+            view, from: fixture.point(column: 0, row: 2), to: fixture.point(column: 0, row: 0),
+            modifiers: [.shift]
+        ) { _ in
+            view.advanceSelection()
+            #expect(fixture.top == initial - 1)
+        }
+        fixture.expectRows((initial - 1)..<(initial + 4))
+    }
+}
+
 extension PrismDragFixture {
     fileprivate var top: Int { session.machine.document.viewport.lowerBound + 1 }
 

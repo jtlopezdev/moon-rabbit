@@ -11,7 +11,7 @@ final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     private weak var view: NSTextView?
     private let reference: TerminalCitation?
     private let evidence: TerminalSelectionEvidence
-    private let ranges: [NSValue]
+    private let selection: TerminalSelectionCoordinates
 
     init?(_ application: TerminalApplicationDelegate, for view: NSTextView) {
         guard let session = application.readingSource?.session,
@@ -20,7 +20,7 @@ final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
         self.application = application
         self.view = view
         self.evidence = evidence
-        ranges = view.selectedRanges
+        selection = view.selectionCoordinates
         reference = TerminalCitation(in: application, view: view)
     }
 
@@ -42,7 +42,7 @@ final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let application, let view, application.readingSource?.session.view === view,
-            view.selectedRanges == ranges
+            view.selectionCoordinates == selection
         else { return false }
         if item.action == #selector(reveal(_:)) {
             // An established address can survive a spinner update. Capturing

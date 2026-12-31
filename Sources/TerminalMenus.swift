@@ -128,7 +128,7 @@ extension TerminalApplicationDelegate: NSMenuItemValidation {
         },
         #selector(useSelectionForFind(_:)): { app, _ in
             app.focusedReader?.hasTextSelection
-                ?? (app.focusedCommandSession?.hasTextSelection == true)
+                ?? (app.focusedCommandSession?.canUseSelectionForFind == true)
         },
         #selector(clearScrollback(_:)): { app, _ in
             app.focusedCommandSession?.hasScrollableHistory == true

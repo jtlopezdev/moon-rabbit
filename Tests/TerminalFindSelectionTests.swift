@@ -50,7 +50,7 @@ extension TerminalWindowTests {
         try expectRejectedFind(item, in: app)
         if emptyBlock { try #require(window.firstResponder === terminal) }
         item.menu?.update()
-        #expect(item.isEnabled == emptyBlock)
+        #expect(!item.isEnabled)
     }
 
     private func selectFindRange(

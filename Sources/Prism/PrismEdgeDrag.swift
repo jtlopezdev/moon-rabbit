@@ -6,8 +6,16 @@ import AppKit
 struct PrismEdgeDrag {
     let origin: NSPoint
     let anchor: PrismPosition
+    // TextKit can reinstall a viewport-only selection before the next event.
+    // Keep the full passage independently until the gesture ends.
+    var passage: PrismHistorySelection?
     var advanced = false
     var advancing = false
+
+    func survives(from old: PrismDocument, to next: PrismDocument) -> Bool {
+        guard let passage else { return true }
+        return next.rebased(passage, from: old) == passage
+    }
 }
 
 extension PrismTerminalView {
@@ -18,11 +26,8 @@ extension PrismTerminalView {
             event.modifierFlags.isDisjoint(with: [.option, .command, .control]),
             let session = fileSession, session.hasScrollableHistory, displayedRevision != nil
         else { return super.mouseDown(with: event) }
-        let origin = convert(event.locationInWindow, from: nil)
-        let index = characterIndexForInsertion(at: origin)
-        guard index != NSNotFound else { return super.mouseDown(with: event) }
-        let anchor = position(at: index, in: session.machine.document)
-        edgeDrag = PrismEdgeDrag(origin: origin, anchor: anchor)
+        edgeDrag = edgeGesture(event, in: session.machine.document)
+        guard edgeDrag != nil else { return super.mouseDown(with: event) }
         let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.advanceSelection() }
         }
@@ -36,6 +41,28 @@ extension PrismTerminalView {
         if edgeDrag?.advanced == true, let window {
             extendSelection(to: convert(window.mouseLocationOutsideOfEventStream, from: nil))
         }
+    }
+
+    private func edgeGesture(_ event: NSEvent, in document: PrismDocument) -> PrismEdgeDrag? {
+        let origin = convert(event.locationInWindow, from: nil)
+        let index = characterIndexForInsertion(at: origin)
+        guard index != NSNotFound else { return nil }
+        let press = position(at: index, in: document)
+        guard event.modifierFlags.contains(.shift), hasSelection else {
+            return PrismEdgeDrag(origin: origin, anchor: press)
+        }
+        // Keep the far endpoint of an extended selection. Leave ambiguous
+        // presses inside a range and disjoint selections entirely to TextKit.
+        guard historySelections.count <= 1, selectedRanges.count == 1 else { return nil }
+        let range = selectedRange()
+        let selection =
+            historySelection
+            ?? document.selection(
+                from: position(at: range.location, in: document),
+                to: position(at: NSMaxRange(range), in: document))
+        guard let selection, press <= selection.first || press >= selection.last else { return nil }
+        let anchor = press <= selection.first ? selection.last : selection.first
+        return PrismEdgeDrag(origin: origin, anchor: anchor, passage: selection)
     }
 
     func cancelForRepaint() {
@@ -69,7 +96,8 @@ extension PrismTerminalView {
     private func advanceHistory(_ session: PrismSession, by delta: Int) -> Bool {
         let (sample, revision) = session.sampleForFind()
         let shown = session.machine
-        guard !sample.document.viewportMoved(from: shown.document),
+        guard edgeDrag?.survives(from: shown.document, to: sample.document) == true,
+            !sample.document.viewportMoved(from: shown.document),
             sample.sharesViewportRows(0..<shown.rows, with: shown)
         else { return false }
         edgeDrag?.advancing = true
@@ -79,13 +107,22 @@ extension PrismTerminalView {
     }
 
     private func extendSelection(to point: NSPoint) {
-        guard let drag = edgeDrag, let machine = fileSession?.machine else { return }
+        guard let drag = edgeDrag, let session = fileSession else { return }
+        let machine = session.machine
+        if displayedRevision != session.liveRevision {
+            let (sample, _) = session.sampleForFind()
+            guard drag.survives(from: machine.document, to: sample.document) else {
+                return cancelSelectionDrag()
+            }
+        }
         let height = gridCellSize.height
         let last = (CGFloat(machine.rows) - 0.5) * height
         let location = NSPoint(
             x: min(bounds.width, max(0, point.x)), y: min(last, max(height / 2, point.y)))
         let index = characterIndexForInsertion(at: location)
         guard index != NSNotFound else { return cancelSelectionDrag() }
-        selectHistory(from: drag.anchor, to: position(at: index, in: machine.document))
+        let point = position(at: index, in: machine.document)
+        edgeDrag?.passage = machine.document.selection(from: drag.anchor, to: point)
+        selectHistory(from: drag.anchor, to: point)
     }
 }

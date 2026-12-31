@@ -11,7 +11,7 @@ final class TerminalAskButton: NSButton {
     private weak var application: TerminalApplicationDelegate?
     private var citation: TerminalCitation?
     private var pressing = false
-    private var held: (view: NSTextView, ranges: [NSValue])?
+    private var held: (view: NSTextView, selection: TerminalSelectionCoordinates)?
 
     init(_ application: TerminalApplicationDelegate) {
         self.application = application
@@ -45,7 +45,7 @@ final class TerminalAskButton: NSButton {
 
     private func refresh() {
         guard !pressing else { return }
-        let selected = terminal?.selectedRanges.contains { $0.rangeValue.length > 0 } == true
+        let selected = terminal?.selectionCoordinates.hasSelection == true
         guard selected, let terminal, let application else {
             citation = nil
             if !isHidden {
@@ -75,7 +75,7 @@ final class TerminalAskButton: NSButton {
     // the action under the pointer if the selection or reading disappears.
     override func mouseDown(with event: NSEvent) {
         guard !pressing, let terminal else { return }
-        held = (terminal, terminal.selectedRanges)
+        held = (terminal, terminal.selectionCoordinates)
         pressing = true
         super.mouseDown(with: event)
         pressing = false
@@ -101,7 +101,7 @@ final class TerminalAskButton: NSButton {
             application.readingSource?.session.view === terminal
                 || application.checkedQuestionSource?.selectedView === terminal
         else { return false }
-        if let held, held.view !== terminal || held.ranges != terminal.selectedRanges {
+        if let held, held.view !== terminal || held.selection != terminal.selectionCoordinates {
             return false
         }
         guard let citation else {

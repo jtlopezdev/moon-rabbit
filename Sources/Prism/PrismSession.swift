@@ -5,11 +5,6 @@ import AppKit
 import MoonPrism
 import Synchronization
 
-typealias PrismMachine = LiveSession
-typealias PrismSize = LiveSize
-typealias PrismEffect = LiveEffect
-typealias PrismReport = LiveReport
-
 /// AppKit supplies geometry and keyboard events. The host owns the PTY.
 /// A single Moon Prism continuation interprets every byte in both directions.
 @MainActor
@@ -118,9 +113,9 @@ final class PrismSession: TerminalSession {
         }
         guard live.withLock({ $0.machine.end(reason) }) else { return }
         outputDrainTimedOut = timedOut
-        let ended = live.withLock { $0.machine }
-        terminal.prepareSelection(from: machine, to: ended)
-        machine = ended
+        let prior = machine
+        machine = live.withLock { $0.machine }
+        terminal.prepareSelection(from: prior, to: machine)
         stopDelivery()
         render()
         switch reason {
@@ -157,8 +152,7 @@ extension PrismSession {
             return state.resize(size, from: prior, preserving: original)
         }
         guard let result else { return }
-        terminal.prepareResize(result, from: prior, original: original)
-        display(result.frame)
+        display(result.frame) { terminal.prepareResize(result, from: $0, original: original) }
     }
 
     func render(viewportMoved: Bool = false) {
@@ -168,12 +162,16 @@ extension PrismSession {
 
     private func present(_ frame: PrismFrame, viewportMoved: Bool) {
         if viewportMoved { terminal.selectedReferenceWatch = nil }
-        terminal.prepareSelection(from: machine, to: frame.machine)
-        display(frame)
+        display(frame) { terminal.prepareSelection(from: $0, to: frame.machine) }
     }
 
-    private func display(_ frame: PrismFrame) {
+    private func display(_ frame: PrismFrame, prepare: (PrismMachine) -> Void) {
+        // Selection notifications can synchronously close or repaint this pane.
+        let previous = terminal.displayedRevision
+        let prior = machine
         machine = frame.machine
+        prepare(prior)
+        guard !isClosed, previous == terminal.displayedRevision else { return }
         terminal.show(
             machine.viewportContent, cursor: machine.cursor,
             joins: machine.viewportJoins, revision: frame.revision)
@@ -227,7 +225,7 @@ extension PrismSession {
 extension PrismSession {
     nonisolated func dataReceived(slice: ArraySlice<UInt8>) {
         output.receive(slice, consume: consume)
-        output.invalidate { [weak self] in self?.render() }
+        output.invalidate(pendingDraw())
     }
 
     private nonisolated func consume(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin)

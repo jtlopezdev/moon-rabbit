@@ -83,7 +83,7 @@ extension PrismTerminalView {
             historySelections = []
             return
         }
-        if moved { cancelSelectionDrag() }
+        if moved || edgeDrag?.survives(from: old, to: current) == false { cancelSelectionDrag() }
         guard selectionDrag != .cancelled else {
             historySelections = []
             return

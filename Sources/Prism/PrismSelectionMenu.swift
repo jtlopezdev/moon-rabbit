@@ -3,6 +3,26 @@
 
 import AppKit
 
+// A viewport can project several disjoint passages onto one TextKit range,
+// or two different history selections onto the very same highlight.
+struct TerminalSelectionCoordinates: Equatable {
+    let visible: [NSValue]
+    let history: [PrismHistorySelection]
+
+    var count: Int { history.isEmpty ? visible.count : history.count }
+    var hasSelection: Bool {
+        !history.isEmpty || visible.contains { $0.rangeValue.length > 0 }
+    }
+}
+
+extension NSTextView {
+    var selectionCoordinates: TerminalSelectionCoordinates {
+        let terminal = self as? PrismTerminalView
+        let history = terminal?.selectionDrag == .cancelled ? [] : terminal?.historySelections ?? []
+        return TerminalSelectionCoordinates(visible: selectedRanges, history: history)
+    }
+}
+
 extension PrismTerminalView {
     override func menu(for event: NSEvent) -> NSMenu? {
         // NSTextView can select a word while preparing its menu. Only offer
@@ -11,14 +31,15 @@ extension PrismTerminalView {
             let controller = window.windowController as? TerminalWindowController,
             let application = controller.draftPairing?.application
         else { return super.menu(for: event) }
-        let ranges = selectedRanges
-        let selected = clickedSelection(event, ranges: ranges)
+        let selection = selectionCoordinates
+        let selected = clickedSelection(event, ranges: selection.visible)
         var items = selected ? TerminalSelectionMenu(application, for: self)?.items() ?? [] : []
         if let item = TerminalDraftMenu.contextualItem(controller.draftPairing) {
             items.append(item)
         }
         let standard = super.menu(for: event)
-        guard !items.isEmpty, !selected || selectedRanges == ranges, window.firstResponder === self
+        guard !items.isEmpty, !selected || selectionCoordinates == selection,
+            window.firstResponder === self
         else {
             return standard
         }

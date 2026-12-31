@@ -49,6 +49,7 @@ final class CompositionSession: TerminalSession {
     private(set) var historyActions: [TerminalHistoryAction] = []
     var isScrolledBack = false
     var hasTextSelection = false
+    var canUseSelectionForFind: Bool { hasTextSelection }
     var latestProgramStatuses: [ProgramStatus] = [] {
         didSet { episodes = episodes.observing(latestProgramStatuses) }
     }

@@ -28,6 +28,7 @@ protocol TerminalSession: AnyObject {
     var supportsSemanticHistory: Bool { get }
     var isScrolledBack: Bool { get }
     var hasTextSelection: Bool { get }
+    var canUseSelectionForFind: Bool { get }
     var optionAsMetaKey: Bool { get set }
     var isActivePane: (@MainActor () -> Bool)? { get set }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }

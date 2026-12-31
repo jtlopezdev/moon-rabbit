@@ -4,6 +4,11 @@
 import AppKit
 import MoonPrism
 
+typealias PrismMachine = LiveSession
+typealias PrismSize = LiveSize
+typealias PrismEffect = LiveEffect
+typealias PrismReport = LiveReport
+
 typealias PrismPosition = LivePosition
 typealias PrismHistorySelection = LiveSelection
 typealias PrismDocument = LiveDocument

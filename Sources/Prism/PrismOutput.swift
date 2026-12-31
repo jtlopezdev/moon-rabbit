@@ -161,3 +161,9 @@ final class PrismOutput: Sendable {
         }
     }
 }
+
+extension PrismSession {
+    nonisolated func pendingDraw() -> @MainActor @Sendable () -> Void {
+        { [weak self] in self?.render() }
+    }
+}

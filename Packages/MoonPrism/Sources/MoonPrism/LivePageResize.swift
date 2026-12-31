@@ -83,10 +83,12 @@ extension LivePage {
 
     private mutating func install(layout: inout LivePageLayout) {
         let rows = layout.rows
+        let fill = lines.suffix(unused)
         unused = max(0, rows - layout.total)
         layout.finish()
         lines = layout.output.takeNewest(rows - unused, replacingWith: LiveRowGrid())
-        lines += repeatElement(LiveRowGrid(), count: unused)
+        lines += fill.prefix(unused)
+        lines += repeatElement(LiveRowGrid(), count: rows - lines.count)
         retained = layout.output.withLimit(retained.limit)
         prompt.dropFirst(layout.top - historyCount)
         placeReader(layout.reader, dropping: layout.top - historyCount)
@@ -186,7 +188,7 @@ struct LivePageLayout {
         for var anchor in anchors {
             let source = Cursor(row: 0, column: anchor.column, pending: false)
             guard let target = part.project(source, on: 0) else { continue }
-            anchor.column = target.column
+            anchor.column = anchor.kind.column(at: target)
             line.mark(anchor)
         }
         emit(part)
