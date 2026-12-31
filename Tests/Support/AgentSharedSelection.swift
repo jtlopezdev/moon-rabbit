@@ -82,7 +82,7 @@ struct AgentSharedSelection {
     func insert(in controller: TerminalWindowController, collapsedPreview: String? = nil)
         async throws
     {
-        try reviewAndInsert()
+        try await reviewAndInsert()
         try await waitForAgentSmoke("the shared selection in the agent composer", in: controller) {
             if let collapsedPreview { return pane.string.contains(collapsedPreview) }
             return pane.string.contains("\(id):1") && pane.string.contains("1 | cache miss")
@@ -101,7 +101,7 @@ struct AgentSharedSelection {
         return result
     }
 
-    private func reviewAndInsert() throws {
+    private func reviewAndInsert() async throws {
         let selection = app.delegate.windowSelection
         app.delegate.selectWindow(window)
         defer { app.delegate.windowSelection = selection }
@@ -109,7 +109,11 @@ struct AgentSharedSelection {
         let review = try #require(alertButton("Review Draft", in: panel))
         try #require(panel.expanded && !review.isHiddenOrHasHiddenAncestor)
         try #require(writes.input.isEmpty)
+        let revision = pane.smokeSession.inputRevision
         try #require(review.accessibilityPerformPress())
+        // A separate user action must not race the focus report from review.
+        try await eventually(pane.smokeSession.writer.isIdle)
+        try #require(pane.smokeSession.inputRevision == revision)
         try #require(writes.input.isEmpty)
         try #require(window.firstResponder === pane && !pane.isHiddenOrHasHiddenAncestor)
         try #require(!pane.frame.intersects(panel.frame))

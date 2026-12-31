@@ -149,6 +149,7 @@ extension TerminalSession {
     func selectedReference() -> String? { nil }
     func watchSelectedReference() -> @MainActor (Bool) -> Bool { { _ in false } }
     func watchDraftJob() -> (@MainActor () -> Bool)? { nil }
+    func withDraftFocus<T>(_ action: () -> T) -> T { action() }
     func draftIssue(for text: String) -> DraftInsertionIssue? { .disconnected }
     func prepareSharedInsertion() -> (@MainActor (String) -> Bool)? { nil }
 }

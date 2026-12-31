@@ -7,7 +7,7 @@ import Synchronization
 
 @testable import MoonRabbit
 
-private final class ControlledWrite: Sendable {
+final class ControlledWrite: Sendable {
     private struct State {
         var writes = [[UInt8]]()
         var completions = [@Sendable (Bool) -> Void]()

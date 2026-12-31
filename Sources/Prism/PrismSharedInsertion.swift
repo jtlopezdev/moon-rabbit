@@ -4,6 +4,8 @@
 import AppKit
 
 extension PrismSession {
+    func withDraftFocus<T>(_ action: () -> T) -> T { writer.withDraftFocus(action) }
+
     func watchDraftJob() -> (@MainActor () -> Bool)? {
         guard isRunning, let job = process.foregroundJob(), !job.isShell,
             let origin = output.generation(for: job), origin.isCurrent
@@ -30,7 +32,7 @@ extension PrismSession {
         let focused = window?.firstResponder === terminal && window?.attachedSheet == nil
         return DraftDestination(
             current: isRunning, live: !isScrolledBack, bracketed: bracketedPaste,
-            idle: writer.isIdle, focused: focused && isActivePane?() == true,
+            idle: writer.acceptsDraft, focused: focused && isActivePane?() == true,
             composing: terminal.composition.hasMarkedText())
     }
 

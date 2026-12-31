@@ -68,6 +68,7 @@ protocol TerminalSession: AnyObject {
 
     /// A non-shell foreground generation, independent of individual keystrokes.
     func watchDraftJob() -> (@MainActor () -> Bool)?
+    func withDraftFocus<T>(_ action: () -> T) -> T
     func draftIssue(for text: String) -> DraftInsertionIssue?
 
     /// Bind the menu action to the current recipient. Only an explicit user

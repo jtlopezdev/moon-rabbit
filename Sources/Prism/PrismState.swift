@@ -91,7 +91,7 @@ struct PrismState {
     // Automatic replies affect neither the reading position nor a pending Find.
     mutating func focus(_ focused: Bool) -> Bool? {
         guard case .reply(let bytes) = continuation.focus(focused) else { return nil }
-        return writer?.admit(bytes) == true
+        return writer?.admit(bytes, focusGain: focused) == true
     }
 
     mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
