@@ -46,6 +46,13 @@ extension TerminalWindowTests {
     enum FindPage {
         case wide, tall
 
+        static let cases: [(FindPage, Int, String, Bool, FindResult)] = [
+            (.wide, 1, "C界x", true, (1, 2..<6, "xlater")),
+            (.wide, 0, "later", true, (-1, 3..<8, nil)),
+            (.tall, 3, "ABCDEF", true, (0, 0..<7, nil)),
+            (.tall, 3, "ABCDEF", false, (0, 0..<7, nil)),
+        ]
+
         var rows: [PrismFindDocument.Row] {
             if self == .wide {
                 return [
@@ -58,12 +65,7 @@ extension TerminalWindowTests {
         }
     }
 
-    @Test(arguments: [
-        (FindPage.wide, 1, "C界x", true, (1, 2..<6, "xlater" as String?)),
-        (.wide, 0, "later", true, (-1, 3..<8, nil)),
-        (.tall, 3, "ABCDEF", true, (0, 0..<7, nil)),
-        (.tall, 3, "ABCDEF", false, (0, 0..<7, nil)),
-    ])
+    @Test(arguments: FindPage.cases)
     func prismFindFitsTheVisibleRows(
         _ page: FindPage, first: Int, query: String, forward: Bool,
         expected: FindResult
