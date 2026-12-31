@@ -2,9 +2,14 @@ import Synchronization
 
 @testable import MoonRabbit
 
-extension SystemAppearanceTerminalView {
+extension PrismTerminalView {
     func receivePromisedFiles(_ receivers: [NSFilePromiseReceiver]) -> Bool {
         receiveDrop(receivers.map(TerminalDropItem.promise))
+    }
+
+    func receiveDrop(_ items: [TerminalDropItem]) -> Bool {
+        guard let target = session.targets.snapshot() else { return false }
+        return receiveDrop(items, for: target)
     }
 }
 

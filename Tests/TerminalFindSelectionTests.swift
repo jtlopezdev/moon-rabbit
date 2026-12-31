@@ -1,5 +1,4 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -22,8 +21,8 @@ extension TerminalWindowTests {
         let editor = try #require(window.firstResponder as? NSTextView)
         #expect(editor.string == "beta")
         #expect(board.string(forType: .string) == "beta")
-        #expect(original.getSelection() == "alpha")
-        #expect(!original.subviews.contains { $0 is any TerminalFindBar })
+        #expect(original.selectedPlainText == "alpha")
+        #expect(!original.subviews.contains { $0 is TerminalFindControls })
     }
 
     @Test(arguments: [false, true])
@@ -38,7 +37,7 @@ extension TerminalWindowTests {
         item.menu?.update()
         if emptyBlock {
             try #require(item.isEnabled)
-            try selectBlankBlock(in: terminal)
+            try terminal.selectWrapGap()
             try #require(window.firstResponder === terminal)
         } else {
             #expect(!item.isEnabled)
@@ -51,26 +50,14 @@ extension TerminalWindowTests {
         try expectRejectedFind(item, in: app)
         if emptyBlock { try #require(window.firstResponder === terminal) }
         item.menu?.update()
-        #expect(!item.isEnabled)
-    }
-
-    private func selectBlankBlock(in terminal: LocalProcessTerminalView) throws {
-        let cell = try #require(terminal.cellDimension)
-        let y = terminal.bounds.maxY - cell.height / 2
-        // Option-drag the space between alpha and beta. Block copy trims trailing spaces.
-        try terminal.dragSelection(
-            from: NSPoint(x: 5.5 * cell.width, y: y), to: NSPoint(x: 6.5 * cell.width, y: y),
-            modifiers: .option)
-        try #require(terminal.selectionActive && terminal.getSelection() == "")
+        #expect(item.isEnabled == emptyBlock)
     }
 
     private func selectFindRange(
-        _ columns: Range<Int>, in terminal: LocalProcessTerminalView
+        _ columns: Range<Int>, in terminal: PrismTerminalView
     ) async throws {
         try await expectOutput("alpha beta", in: terminal.transcript)
-        terminal.setSelectionRange(
-            start: Position(col: columns.lowerBound, row: 0),
-            end: Position(col: columns.upperBound, row: 0))
+        terminal.select(columns)
     }
 
     private func useSelectionForFindItem(in app: AppFixture) throws -> NSMenuItem {
@@ -85,7 +72,7 @@ extension TerminalWindowTests {
         let board = terminal.findPasteboard
         let previous = board.changeCount
         try app.dispatch(item)
-        #expect(!terminal.subviews.contains { $0 is any TerminalFindBar })
+        #expect(!terminal.subviews.contains { $0 is TerminalFindControls })
         #expect(board.changeCount == previous)
         #expect(board.string(forType: .string) == "prior search")
     }

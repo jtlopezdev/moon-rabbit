@@ -74,9 +74,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             terminalWindow?.sharingSidebar?.current?.trackCitationFocus(responder)
             if let view = responder as? NSView { responderFocused(view) }
+            updateTerminalFocus()
             onKeyboardFocusChanged?(nil)
         }
         window.onTabSelected = { [weak self] in
+            self?.updateTerminalFocus()
             self?.onKeyboardFocusChanged?(nil)
             self?.acknowledgeViewedPane()
         }

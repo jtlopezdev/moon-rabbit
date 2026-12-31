@@ -1,5 +1,4 @@
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -21,7 +20,7 @@ extension TerminalWindowTests {
         #expect(textValues(in: titlebar.view).contains("Review"))
 
         try receiveDirectoryBurst("etc", in: controller.terminal)
-        await drainTerminalCallbacks()
+        controller.refreshVisibleDirectoryTitle()
         controller.simulateTerminalTitle("New logs")
         #expect(window.title == "Review" && window.tab.toolTip == "/private/etc")
         try #require(window.makeFirstResponder(original))

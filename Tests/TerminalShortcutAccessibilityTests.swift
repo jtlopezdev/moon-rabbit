@@ -4,14 +4,13 @@
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     private func appMenus() throws -> (NSMenu, NSMenu) {
         // Inventory the app's menus before macOS adds Dictation and other system commands.
         let delegate = TerminalApplicationDelegate(
             launchPlan: .emptyScript, defaults: AppFixture.isolatedDefaults()
-        ) { SwiftTermSession(frame: $0) }
+        ) { PrismSession(frame: $0) }
         delegate.installSecureKeyboard { _ in noErr }
         let main = delegate.makeMenu(windowMenu: delegate.makeWindowMenu())
         let view = try #require(main.item(withTitle: "View")?.submenu)
@@ -101,9 +100,12 @@ extension TerminalWindowTests {
         }
     }
 
-    private func requireMouseTracking(in panes: [LocalProcessTerminalView]) async throws {
-        try await eventually(panes.allSatisfy { $0.currentMouseMode == .buttonEventTracking })
-        try #require(panes.allSatisfy { $0.allowMouseReporting })
+    private func requireMouseTracking(in panes: [PrismTerminalView]) async throws {
+        try await eventually(
+            panes.allSatisfy {
+                $0.session.machine.wheelReport(lines: 1, column: 0, row: 0)
+                    == Array("\u{1b}[<64;1;1M".utf8)
+            })
     }
 
     private var mouseTrackingPrompt: String {
@@ -121,7 +123,7 @@ extension TerminalWindowTests {
     }
 
     private func dismissSearches(
-        in window: NSWindow, app: AppFixture, terminal: LocalProcessTerminalView
+        in window: NSWindow, app: AppFixture, terminal: PrismTerminalView
     ) async throws {
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: terminal, modifiers: .command)
         let editor = try #require(window.firstResponder as? NSTextView)

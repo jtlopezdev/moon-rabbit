@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Dispatch
-import SwiftTerm
 import Synchronization
 
 @testable import MoonRabbit
@@ -10,62 +9,56 @@ import Synchronization
 extension TerminalWindowTests {
     @Test
     func paneReceiverSurvivesAttentionSetupAndGetsEachEventInOrder() async throws {
-        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
-        defer {
-            terminal.terminate()
-            _ = terminal.updateUiClosed()
+        let session = PrismSession.child()
+        let recorder = TerminalEventRecorder(session)
+        session.receive("\u{1b}]0;Before launch\u{7}")
+        #expect(recorder.events.isEmpty)
+        try await session.launch(
+            shellFixture(hostEventScript), until: "host-ready", for: "the reader")
+        try await eventually(session.programStatuses.first?.id == "fixture")
+        #expect(session.programStatuses.first?.state == .done)
+        #expect(session.attentionEpisodes.isEmpty)
+        #expect(recorder.events == [.title("Fixture")])
+
+        for key in ["x", "x", "\n"] {
+            let before = session.inputRevision
+            try #require(session.sendText(key))
+            #expect(session.inputRevision == before + 1)
         }
-        let receiver = HostEventRecorder()
-        terminal.setHostEventReceiver(receiver)
-        let attention = TerminalProgramAttention(terminal: terminal) { nil }
-        terminal.feed(text: "\u{1B}]0;Before launch\u{7}")
-        #expect(receiver.events == [.title("Before launch")])
-        #expect(attention.attentionEpisodes.isEmpty)
-        terminal.startProcess(executable: "/bin/sh", args: ["-c", hostEventScript])
-        try await terminal.expectVisibleLine("host-ready")
-        #expect(terminal.programStatusRecords.isEmpty)
-        for key in ["x", "x", "\n"] { terminal.send(txt: key) }
-        try await terminal.expectVisibleLine("host-received")
-        try expectHostEventOrder(receiver.events)
+        try await session.terminal.expectVisibleLine("host-received")
+        try await eventually(session.programStatuses.isEmpty)
+        #expect(recorder.events == [.title("Fixture")])
     }
 
     @Test
     func replacingTheReceiverReleasesItOutsideTheParserLock() async throws {
-        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
-        defer { _ = terminal.updateUiClosed() }
+        let output = PrismOutput()
+        defer { output.close() }
         let releasedOutsideLock = Mutex(false)
-        let feed = terminal.feedSender
-        terminal.setHostEventReceiver(
-            ReleasingHostEventReceiver {
-                let parsed = DispatchSemaphore(value: 0)
-                DispatchQueue.global().async {
-                    feed.feed(text: "\u{1B}]0;Retired\u{7}receiver released")
-                    parsed.signal()
-                }
-                let received = parsed.wait(timeout: .now() + .seconds(2)) == .success
-                releasedOutsideLock.withLock { $0 = received }
-            })
+        installReceiver(on: output) {
+            let parsed = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                output.receive([120]) { _, _ in [.title("Retired", nil)] }
+                parsed.signal()
+            }
+            let received = parsed.wait(timeout: .now() + .seconds(2)) == .success
+            releasedOutsideLock.withLock { $0 = received }
+        }
 
-        let replacement = HostEventRecorder()
-        terminal.setHostEventReceiver(replacement)
+        var titles = [String]()
+        output.start(
+            login: nil, read: { nil },
+            deliver: { record in
+                if case .title(let title, _) = record { titles.append(title) }
+            })
         #expect(releasedOutsideLock.withLock { $0 })
-        try await terminal.expectVisibleLine("receiver released")
-        #expect(replacement.events == [.title("Retired")])
+        try await eventually(titles == ["Retired"])
     }
 
-    private func expectHostEventOrder(_ events: [TerminalHostEvent]) throws {
-        try #require(events.count == 7)
-        #expect(Array(events.prefix(2)) == [.title("Before launch"), .title("Fixture")])
-        guard case .programStatus(.report(let status)) = events[2] else {
-            Issue.record("Expected a decoded program status after the title")
-            return
-        }
-        #expect(status.id == "fixture")
-        #expect(status.state == .done)
-        #expect(
-            Array(events.dropFirst(3)) == [
-                .userInput, .userInput, .userInput, .programStatus(.clear(id: "fixture")),
-            ])
+    private func installReceiver(on output: PrismOutput, onRelease: @escaping @Sendable () -> Void)
+    {
+        let receiver = ReleasingHostEventReceiver(onRelease: onRelease)
+        output.start(login: nil, read: { nil }, deliver: { _ in withExtendedLifetime(receiver) {} })
     }
 
     private var hostEventScript: String {
@@ -80,25 +73,12 @@ extension TerminalWindowTests {
     }
 }
 
-private final class HostEventRecorder: TerminalHostEventReceiver {
-    private let recorded = Mutex<[TerminalHostEvent]>([])
-
-    var events: [TerminalHostEvent] { recorded.withLock { $0 } }
-
-    func receive(_ event: TerminalHostEvent) -> Bool {
-        recorded.withLock { $0.append(event) }
-        return false
-    }
-}
-
-private final class ReleasingHostEventReceiver: TerminalHostEventReceiver {
+private final class ReleasingHostEventReceiver: Sendable {
     private let onRelease: @Sendable () -> Void
 
     init(onRelease: @escaping @Sendable () -> Void) {
         self.onRelease = onRelease
     }
-
-    func receive(_: TerminalHostEvent) -> Bool { false }
 
     deinit { onRelease() }
 }
@@ -107,86 +87,69 @@ extension TerminalWindowTests {
     @Test
     func repeatedInputImmediatelyInvalidatesEachRecipientWithoutStatus() async throws {
         let home = try temporaryHome()
-        let app = try HostedSwiftTerm(plan: rawInputReader(in: home)).scoped()
+        let app = try HostedPrism(plan: rawInputReader(in: home)).scoped()
         let terminal = try await readyInputReader(in: app.terminal)
         try #require(terminal.sessionStatuses.isEmpty)
-        let first = try #require(terminal.inputTargets.snapshot())
-        try #require(terminal.inputTargets.snapshot() === first)
+        let targets = terminal.session.targets
+        let first = try #require(targets.snapshot())
+        try #require(targets.snapshot() === first)
 
         try app.host.typePrintableASCII("x")
-        let second = try #require(terminal.inputTargets.snapshot())
+        let second = try #require(targets.snapshot())
         #expect(second !== first)
         try app.host.typePrintableASCII("x")
-        let third = try #require(terminal.inputTargets.snapshot())
+        let third = try #require(targets.snapshot())
         #expect(third !== second)
         try await verifyPastedBytes(Data("xx".utf8), at: home.appending(path: "bytes"))
     }
 
     @Test
-    func recipientInvalidationPrecedesAttentionAndPreservesItsRefreshDecision() throws {
-        let job = TerminalForegroundJob(shellPID: getpid(), shellGroup: getpgrp(), group: getpgrp())
-        let targets = TerminalInputTargets { job }
+    func recipientInvalidationPrecedesAttentionAndPreservesItsRefreshDecision() async throws {
+        let session = PrismSession.child()
+        try await session.launch(.prompt("ready"), until: "ready", for: "the input target")
+        let targets = session.targets
         let pending = try #require(targets.snapshot())
-        let attention = RecipientObserver(targets: targets)
-        let receiver = TerminalSessionHostEvents(targets: targets, attention: attention)
-        #expect(receiver.receive(.title("Ready")))
-        #expect(attention.observed === pending)
-        #expect(!receiver.receive(.userInput))
+        var observed = [TerminalInputTarget?]()
+        session.onEvent = { event in
+            if case .programStatusesChanged = event { observed.append(targets.snapshot()) }
+        }
+        session.receive("\u{1b}]0;Ready\u{7}\u{1b}]7501;state=done\u{7}")
+        try await eventually(observed.count == 1)
+        #expect(observed[0] === pending)
+        try #require(session.sendText("x"))
         let next = try #require(targets.snapshot())
         #expect(next !== pending)
-        #expect(attention.observed === next)
-        #expect(receiver.receive(.programStatus(.clearActive)))
-        #expect(attention.observed === next)
+        try #require(observed.count == 2)
+        #expect(observed[1] === next)
+        session.receive("\u{1b}]7501;state=clear\u{7}")
+        try await eventually(session.programStatuses.isEmpty)
+        #expect(observed.count == 2 && targets.snapshot() === next)
     }
-}
 
-private final class RecipientObserver: TerminalHostEventReceiver {
-    private let targets: TerminalInputTargets
-    private let target = Mutex<TerminalInputTarget?>(nil)
-
-    init(targets: TerminalInputTargets) { self.targets = targets }
-
-    var observed: TerminalInputTarget? { target.withLock { $0 } }
-
-    func receive(_ event: TerminalHostEvent) -> Bool {
-        let current = targets.snapshot()
-        target.withLock { $0 = current }
-        return event != .userInput
-    }
-}
-
-extension TerminalWindowTests {
     @Test
     func oscObserversReceiveTheirOwnBoundedPrefixWithoutChangingOrder() async throws {
-        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
-        defer { _ = terminal.updateUiClosed() }
-        let short = OSCObserverProbe()
-        let medium = OSCObserverProbe()
-        let full = OSCObserverProbe()
-        let one = terminal.observeOscEvents(codes: [99], payloadPrefixLimit: 4, short.record)
-        let two = terminal.observeOscEvents(codes: [99], payloadPrefixLimit: 8, medium.record)
-        let observeUnbounded = terminal.observeOscEvents(codes:_:)
-        let all = observeUnbounded([99], full.record)
-        defer { withExtendedLifetime([one, two, all]) {} }
-
-        terminal.feedSender.feed(text: "\u{1B}]99;abcd\u{7}\u{1B}]99;abcdefghijk\u{1B}\\")
-        try await waitFor("both reports to reach all OSC observers") { full.payloads.count == 2 }
-        #expect(short.payloads == ["abcd", "abcde"])
-        #expect(medium.payloads == ["abcd", "abcdefghi"])
-        #expect(full.payloads == ["abcd", "abcdefghijk"])
-        one.cancel()
-        terminal.feedSender.feed(text: "\u{1B}]99;after cancel\u{7}")
-        try await waitFor("the OSC observer fence") { full.payloads.count == 3 }
-        #expect(short.payloads.count == 2)
-        #expect(medium.payloads.last == "after can")
-    }
-}
-
-private final class OSCObserverProbe: Sendable {
-    private let recorded = Mutex<[String]>([])
-    var payloads: [String] { recorded.withLock { $0 } }
-
-    func record(_ event: TerminalOscEvent) {
-        recorded.withLock { $0.append(String(decoding: event.payload, as: UTF8.self)) }
+        let session = PrismSession.child()
+        try await session.launch(.prompt("ready"), until: "ready", for: "the OSC reader")
+        var payloads = [[UInt8]]()
+        session.output.start(
+            login: nil, read: { nil },
+            deliver: { record in
+                if case .event(.kitty(let bytes)) = record { payloads.append(bytes) }
+            })
+        let oversized = String(repeating: "x", count: 6_000)
+        // The Kitty assembler needs the first overflow byte to reject the entire message.
+        session.receive("\u{1b}]99;abcd\u{7}\u{1b}]99;" + oversized)
+        session.receive("\u{1b}\\\u{1b}]99;end\u{7}")
+        #expect(payloads.isEmpty)
+        try await eventually(payloads.count == 3)
+        let limit = KittyNotificationFragment.payloadPrefixLimit + 1
+        #expect(
+            payloads == [
+                Array("abcd".utf8), Array(oversized.utf8.prefix(limit)), Array("end".utf8),
+            ])
+        session.output.stop()
+        session.receive("\u{1b}]99;after cancel\u{7}")
+        await drainTerminalCallbacks()
+        #expect(payloads.count == 3)
     }
 }

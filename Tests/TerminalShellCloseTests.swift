@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [
@@ -75,7 +74,7 @@ extension TerminalWindowTests {
             #expect(terminal.process.sendCount == sends && !job.hasExited)
             try await terminal.sendLine("fg", until: terminal.process.foregroundJob() == job)
         }
-        try await finishAtIdlePrompt(in: controller, app: app)
+        try finishAtIdlePrompt(in: controller, app: app)
     }
 
     private func startWorkingReader(in controller: TerminalWindowController) async throws
@@ -97,15 +96,15 @@ extension TerminalWindowTests {
     }
 
     private func finishAtIdlePrompt(in controller: TerminalWindowController, app: AppFixture)
-        async throws
+        throws
     {
         let terminal = controller.terminal
         terminal.send(txt: "finish\n")
-        try await waitFor("the job to consume the intended input and exit") {
-            agentSmokeTranscript(controller).contains("done:finish")
+        // Inspect the stale working report before the main-actor poll clears it.
+        try whileHoldingMainActor("the job to consume the intended input and exit") {
+            terminal.parsedText.contains("done:finish")
                 && terminal.process.foregroundJob()?.isShell == true
         }
-        await drainTerminalCallbacks()
         try #require(terminal.sessionStatuses.first?.state == .working)
         #expect(!controller.requiresCloseConfirmation)
         let window = try #require(controller.window)

@@ -1,8 +1,9 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import Carbon.HIToolbox
+
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     enum LinkAnswer: CaseIterable {
@@ -14,10 +15,12 @@ extension TerminalWindowTests {
         let (app, controller, window) = try AppFixture(.waitingForInput).openWindow()
         let terminal = controller.terminal
         try #require(terminal.window === window)
-        let target = try #require(URL(string: "moonrabbit-fixture://example/item"))
+        let target = try #require(URL(string: "https://example.org/item"))
         var opened: [URL] = []
-        terminal.activateLink(
-            target.absoluteString, params: [:], isExplicit: true, open: { opened.append($0) })
+        terminal.session.links.open = { opened.append($0) }
+        terminal.feed(text: "\u{1b}]8;;\(target.absoluteString)\u{7}item\u{1b}]8;;\u{7}")
+        try #require(terminal.session.links.link(at: 2) == .labeled(target))
+        try clickTerminalLink(in: terminal, window: window)
         if answer != .closeImmediately {
             try await waitFor("the link confirmation to appear") { window.attachedSheet != nil }
         }
@@ -27,10 +30,6 @@ extension TerminalWindowTests {
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         try await answerLink(answer, in: sheet, app: app, opened: opened)
-        if answer == .openAfterExit {
-            try await waitFor("the confirmed target to open") { opened == [target] }
-            return
-        }
         try await waitFor("the link confirmation to close") { window.attachedSheet == nil }
         await drainTerminalCallbacks()
         #expect(opened == (answer == .open ? [target] : []))
@@ -41,23 +40,46 @@ extension TerminalWindowTests {
     func returnDismissesTheLinkDestinationWithoutOpeningIt(blocked: Bool) async throws {
         let (app, terminal) = try AppFixture(.waitingForInput).openTerminal()
         let window = try #require(terminal.window)
-        let prefix = blocked ? "/unqualified-" : "moonrabbit-fixture://example/"
+        let prefix = blocked ? "./unqualified-" : "https://example.org/"
         let target = prefix + String(repeating: "W", count: 500) + "end"
         var opened: [URL] = []
-        terminal.activateLink(target, params: [:], isExplicit: true, open: { opened.append($0) })
-        try await eventually(window.attachedSheet?.firstResponder is NSTextView)
+        terminal.session.links.open = { opened.append($0) }
+        if blocked {
+            terminal.feed(text: target)
+            try #require(terminal.session.links.link(at: 2) == .path(target))
+        } else {
+            terminal.feed(text: "\u{1b}]8;;\(target)\u{7}item\u{1b}]8;;\u{7}")
+            let url = try #require(URL(string: target))
+            try #require(terminal.session.links.link(at: 2) == .labeled(url))
+        }
+        try clickTerminalLink(in: terminal, window: window)
+        try await eventually(window.attachedSheet?.isVisible == true)
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
-        let text = try #require(sheet.firstResponder as? NSTextView)
-        let content = try #require(sheet.contentView)
-        try verifyLongDestination(target, label: "Link destination", in: content, app: app)
-        let button = try accessibleAlertButton(blocked ? "OK" : "Cancel", in: content)
-        #expect(sheet.defaultButtonCell?.controlView === button)
-        try app.type(.enter, in: text)
+        try await dismissDestination(target, blocked: blocked, in: sheet, app: app)
         try await waitFor("Return to dismiss the link destination") { window.attachedSheet == nil }
         await drainTerminalCallbacks()
         #expect(opened.isEmpty)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
+    }
+
+    private func dismissDestination(
+        _ target: String, blocked: Bool, in sheet: NSWindow, app: AppFixture
+    ) async throws {
+        let content = try #require(sheet.contentView)
+        let button = try accessibleAlertButton(blocked ? "OK" : "Cancel", in: content)
+        #expect(sheet.defaultButtonCell?.controlView === button)
+        if blocked {
+            #expect(textValues(in: content).contains("Relative file unavailable"))
+            let enter = try app.keyEvent(
+                "\r", keyCode: UInt16(kVK_Return), in: sheet, modifiers: [])
+            app.application.sendEvent(enter)
+        } else {
+            try await eventually(sheet.firstResponder is NSTextView)
+            let text = try #require(sheet.firstResponder as? NSTextView)
+            try verifyLongDestination(target, label: "Link destination", in: content, app: app)
+            try app.type(.enter, in: text)
+        }
     }
 
     private func closeLink(
@@ -81,9 +103,9 @@ extension TerminalWindowTests {
             let (controller, window) = try app.firstWindow()
             try await controller.terminal.sendLine(
                 "exit", until: window.title == "Moon Rabbit — Shell exited")
-            try #require(window.attachedSheet === sheet)
-            let content = try #require(sheet.contentView)
-            try #require(alertButton("Open Link", in: content)).performClick(nil)
+            // Prism retires consent on natural exit, even while the pane stays visible.
+            try await eventually(window.attachedSheet == nil)
+            #expect(!controller.terminal.session.links.hasPendingConsent)
             return
         }
         let content = try #require(sheet.contentView)
@@ -100,41 +122,50 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func explicitLinkClicksPreserveTheDestinationBytes(reverse: Bool) async throws {
-        // Both OSC 8 payloads have the same cache slot on f109f0d.
         let base = "https://example.org/2063/"
-        let paths = [base + "\u{e9}", base + "e\u{301}"]
-        let targets = reverse ? Array(paths.reversed()) : paths
-        let line = targets.map { "\u{1B}]8;id=x;\($0)\u{7}link\u{1B}]8;;\u{7}" }.joined()
+        let raw = [base + "\u{e9}", base + "e\u{301}"]
+        let escaped = [base + "%C3%A9", base + "e%CC%81"]
+        let order = reverse ? [1, 0] : [0, 1]
+        let targets = order.map { raw[$0] }
+        let line = labeledLinks(targets)
         let app = AppFixture(.prompt("'%s' '\(line)'")).scoped()
-        let terminal = try #require(
-            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
-        try await eventually(terminal.visibleRowsText(0..<1), equals: ["linklink"])
-        try verifyLinkClicks(in: terminal, targets: targets)
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        try await terminal.expectVisibleLine("linklink")
+        // Distinct UTF-8 spellings compare equal as Swift Strings. The adjacent
+        // OSC 8 attributes must retain both, even when the URL policy rejects them.
+        let attributed = terminal.attributedString()
+        for (index, target) in targets.enumerated() {
+            let attribute = attributed.attribute(
+                .terminalHyperlink, at: 4 * index, effectiveRange: nil)
+            let value = try #require(attribute as? String)
+            #expect(value.utf8.elementsEqual(target.utf8))
+        }
+        let addresses = order.map { escaped[$0] }
+        terminal.feed(text: "\r" + labeledLinks(addresses))
+        try await verifyLinkClicks(in: terminal, targets: addresses)
     }
 
-    private func verifyLinkClicks(in terminal: SystemAppearanceTerminalView, targets: [String])
-        throws
-    {
+    private func labeledLinks(_ targets: [String]) -> String {
+        targets.map { "\u{1B}]8;id=x;\($0)\u{7}link\u{1B}]8;;\u{7}" }.joined()
+    }
+
+    private func verifyLinkClicks(in terminal: PrismTerminalView, targets: [String]) async throws {
         let window = try #require(terminal.window)
-        let cell = try #require(terminal.cellDimension)
-        var requests: [TerminalLinkRequest] = []
-        terminal.onLinkRequest = {
-            requests.append($0)
-            return true
-        }
+        var opened = [URL]()
+        terminal.session.links.open = { opened.append($0) }
         for (index, target) in targets.enumerated() {
-            let point = NSPoint(
-                x: (CGFloat(4 * index) + 1.5) * cell.width,
-                y: terminal.bounds.maxY - cell.height / 2)
-            try #require(terminal.visibleRect.contains(point))
-            let location = terminal.convert(point, to: nil)
-            terminal.mouseDown(with: try window.linkClick(.leftMouseDown, at: location))
-            try #require(requests.count == index)
-            terminal.mouseUp(with: try window.linkClick(.leftMouseUp, at: location))
-            try #require(requests.count == index + 1)
-            let request = requests[index]
-            #expect(request.isExplicit && request.params["id"] == "x")
-            #expect(Array(request.link.utf8) == Array(target.utf8))
+            let position = 4 * index + 1
+            let url = try #require(URL(string: target))
+            try #require(terminal.session.links.link(at: position) == .labeled(url))
+            try clickTerminalLink(in: terminal, window: window, at: position)
+            try #require(opened.count == index)
+            try await eventually(window.attachedSheet?.isVisible == true)
+            let content = try #require(window.attachedSheet?.contentView)
+            let label = try #require(firstSubview(TerminalTextLabel.self, in: content))
+            #expect(label.stringValue.utf8.elementsEqual(target.utf8))
+            try accessibleAlertButton("Open Link", in: content).performClick(nil)
+            try await eventually(opened.count == index + 1 && window.attachedSheet == nil)
+            #expect(opened[index].absoluteString.utf8.elementsEqual(target.utf8))
         }
     }
 }
@@ -151,11 +182,10 @@ extension TerminalWindowTests {
         let fixture = try RelativeFileFixture()
         defer { fixture.remove() }
         var opened: [URL] = []
-        let app = AppFixture(fixture.plan) { frame in
-            SwiftTermSession(frame: frame, openRelativeFile: { _, url in opened.append(url) })
-        }
+        let app = AppFixture(fixture.plan)
         defer { app.close() }
         let terminal = try #require(app.delegate.controllers.first?.terminal)
+        terminal.session.links.open = { opened.append($0) }
         let window = try #require(terminal.window)
         try await eventually(terminal.visibleRowsText(0..<1), equals: [fixture.displayedLink])
         try cancelLink(press, in: terminal, window: window)
@@ -163,20 +193,23 @@ extension TerminalWindowTests {
         try #require(window.attachedSheet == nil)
         #expect(window.firstResponder === terminal)
         #expect(opened.isEmpty)
-        try clickRelativeLink(in: terminal, window: window)
+        try clickTerminalLink(in: terminal, window: window)
         try await cancelConfirmation(for: fixture.file, in: window)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
         #expect(opened.isEmpty)
     }
 
     private func cancelLink(
-        _ press: CancelledLinkPress, in terminal: LocalProcessTerminalView, window: NSWindow
+        _ press: CancelledLinkPress, in terminal: PrismTerminalView, window: NSWindow
     ) throws {
-        let link = try relativeLinkPoint(in: terminal)
-        let blank = try relativeLinkPoint(in: terminal, row: 2)
-        let start = press == .enterOnRelease ? blank : link
+        let link = try linkPoint(in: terminal)
+        let blank = terminal.convert(NSPoint(x: 25, y: 80), to: nil)
         let end = press == .enterOnRelease || press == .dragOutAndBack ? link : blank
-        terminal.mouseDown(with: try window.linkClick(.leftMouseDown, at: start))
+        // A release entering from outside must not activate a link without a matching press.
+        if press != .enterOnRelease {
+            terminal.mouseDown(with: try window.linkClick(.leftMouseDown, at: link))
+            try #require(terminal.linkPress != nil)
+        }
         try #require(window.attachedSheet == nil)
         if press == .dragAway || press == .dragOutAndBack {
             terminal.mouseDragged(with: try window.linkClick(.leftMouseDragged, at: blank))

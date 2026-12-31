@@ -13,15 +13,10 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 app="$1"
 output="$2"
-swiftterm="$root/.build/Dependencies/SwiftTerm"
 executable="$app/Contents/MacOS/Moon Rabbit"
 
 if [[ ! -f "$app/Contents/Info.plist" || ! -f "$executable" || ! -x "$executable" ]]; then
     printf 'error: Expected a built Moon Rabbit.app at %s\n' "$app" >&2
-    exit 1
-fi
-if [[ ! -s "$swiftterm/LICENSE" ]]; then
-    printf 'error: SwiftTerm license is missing. Run make tools before packaging.\n' >&2
     exit 1
 fi
 if [[ ( "$output" != *.zip && "$output" != *.dmg ) || -d "$output" ]]; then
@@ -33,7 +28,7 @@ if [[ "$output" == *.dmg && -d "$source_output" ]]; then
     printf 'error: Expected a source ZIP file path at %s\n' "$source_output" >&2
     exit 1
 fi
-source "$root/scripts/swiftterm-integrity"
+source "$root/scripts/git-environment"
 clear_git_overrides
 status=$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal)
 if [[ -n "$status" ]]; then
@@ -41,11 +36,6 @@ if [[ -n "$status" ]]; then
     exit 1
 fi
 source_commit=$(git -C "$root" rev-parse --verify HEAD)
-revision=$(git -C "$root" show "$source_commit:Config/SwiftTermRevision")
-marker="$swiftterm/.moon-rabbit-pin"
-[[ -f "$marker" && ! -L "$marker" && $(cat "$marker") == "$revision" ]] ||
-    swiftterm_error "$swiftterm" "Prepare SwiftTerm at the pinned revision before packaging."
-verify_swiftterm_checkout "$swiftterm" "$revision"
 
 output_directory="$(cd "$(dirname "$output")" && pwd -P)"
 staging="$(mktemp -d "$output_directory/.moon-rabbit-package.XXXXXXXX")"
@@ -55,7 +45,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 contents="$staging/contents"
 source="$contents/Source"
-vendor="$source/Vendor/SwiftTerm"
 ditto "$app" "$contents/Moon Rabbit.app"
 build_revision="$contents/Moon Rabbit.app/Contents/Resources/MoonRabbitBuildRevision.txt"
 if [[ ! -f "$build_revision" ]]; then
@@ -68,20 +57,13 @@ if [[ "$(cat "$build_revision")" != "$source_commit" ]]; then
     exit 1
 fi
 
-mkdir -p "$vendor"
+mkdir -p "$source"
 git -C "$root" archive "$source_commit" | tar -xf - -C "$source"
-vendor_paths=(
-    LICENSE LICENSE-MoonRabbit MOON-RABBIT.md Package.swift Plugins Sources
-    scripts/regen_unicode_width_data.py swifterm-terminfo
-)
-git -C "$swiftterm" archive "$revision" "${vendor_paths[@]}" | tar -xf - -C "$vendor"
-# Git export attributes can omit or rewrite pinned files even on a clean checkout.
-if ! git --no-optional-locks -C "$swiftterm" --work-tree="$vendor" diff --quiet "$revision" -- "${vendor_paths[@]}"; then
-    printf 'error: Exported SwiftTerm files differ from the pin. Check Git export attributes.\n' >&2
+# A clean checkout can still omit or rewrite engine files through Git export attributes.
+if ! git --no-optional-locks -C "$root" --work-tree="$source" diff --quiet "$source_commit" -- Packages/MoonPrism; then
+    printf 'error: Exported Moon Prism files differ from the source commit. Check Git export attributes.\n' >&2
     exit 1
 fi
-printf '%s\n' "$revision" > "$source/Vendor/SwiftTermRevision"
-swiftterm_manifest "$vendor" "$revision" > "$source/Vendor/SwiftTerm.mtree"
 
 sparkle="$root/.build/SourcePackages/checkouts/Sparkle"
 lockfile="$source/MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
@@ -98,15 +80,15 @@ mkdir -p "$source/Vendor/Sparkle"
 git -C "$sparkle" archive "$sparkle_revision" | tar -xf - -C "$source/Vendor/Sparkle"
 
 cp "$source/LICENSE" "$contents/LICENSE"
-cp "$vendor/LICENSE" "$contents/SwiftTerm-LICENSE.txt"
 cp -R "$source/LICENSES" "$contents/LICENSES"
+cp "$source/Packages/MoonPrism/LICENSE" "$contents/LICENSES/MoonPrism.txt"
 cp "$source/Vendor/Sparkle/LICENSE" "$contents/LICENSES/Sparkle.txt"
 archive="$staging/package.${output##*.}"
 if [[ "$output" == *.dmg ]]; then
     ln -s /Applications "$contents/Applications"
     licenses="$contents/Licenses and Notices"
     mkdir -m 755 "$licenses"
-    mv "$contents/LICENSE" "$contents/SwiftTerm-LICENSE.txt" "$contents/LICENSES" "$licenses/"
+    mv "$contents/LICENSE" "$contents/LICENSES" "$licenses/"
     # The separate source archive may contain upstream binary test fixtures.
     mv "$source" "$staging/Source"
     ditto -c -k --sequesterRsrc --keepParent "$staging/Source" "$staging/source.zip"

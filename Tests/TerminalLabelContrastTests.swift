@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
-    func feedbackRetainsContrastForInvalidPatternsAndNoMatches() throws {
+    func feedbackRetainsContrastForInvalidPatternsAndNoMatches() async throws {
         let (app, terminal) = try AppFixture(.waitingForInput).openTerminal()
         let field = try openFindField(in: terminal, app: app)
         let editor = try #require(field.currentEditor() as? NSTextView)
@@ -15,6 +14,7 @@ extension TerminalWindowTests {
         for (query, expected) in [("[", invalidPatternMessage), ("missing", "No matches")] {
             try replaceFindQuery(query, in: field)
             try app.type(.enter, in: editor)
+            try await terminal.waitForFind()
             bar.window?.contentView?.layoutSubtreeIfNeeded()
             let feedback = try #require(visibleFindFeedback(in: bar).first)
             try #require(feedback.stringValue == expected)

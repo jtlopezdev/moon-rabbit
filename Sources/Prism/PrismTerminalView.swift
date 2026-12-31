@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
-import Carbon.HIToolbox
 
 /// The session supplies a window of cells. AppKit owns only its projection,
 /// current selection, and keyboard focus. It never appends or echoes input.
@@ -21,6 +20,9 @@ final class PrismTerminalView: NSTextView {
     let filePromises = TerminalFilePromises()
     weak var fileSession: PrismSession?
     lazy var findPasteboard = NSPasteboard(name: .find)
+    var makeFindControls: (TerminalRuntimeLog?) -> TerminalFindControls = {
+        TerminalFindControls(log: $0)
+    }
     private(set) var liveFind: PrismFind?
     var findSource: () -> PrismFindSource? = { nil }
     private(set) var joins = [Bool]()
@@ -39,13 +41,21 @@ final class PrismTerminalView: NSTextView {
     private var lines = [[PrismCell]]()
     private var cursor: (row: Int, column: Int)?
     private var retainedGridHeight: CGFloat?
+    private let selectionLayout = PrismSelectionLayout()
     var selectionDrag = TerminalSelectionDrag.idle
     var linkPress: (link: PrismLink, dragged: Bool)?
-    private var paint = PrismViewPaint(
+    var mouse = PrismMouse()
+    var edgeDrag: PrismEdgeDrag?
+    var historyReadingCache: PrismHistoryReading?
+    var historySelections: [PrismHistorySelection] = [] {
+        didSet { historyReadingCache = nil }
+    }
+    private(set) var paint = PrismViewPaint(
         font: TerminalFontPreference.systemFont, theme: .moonRabbit, dark: false)
 
     override convenience init(frame: NSRect) {
         self.init(usingTextLayoutManager: false)
+        textContainer?.replaceLayoutManager(selectionLayout)
         composition.setAccessibilityElement(false)
         addSubview(composition)
         isEditable = false
@@ -60,6 +70,7 @@ final class PrismTerminalView: NSTextView {
         registerForDraggedTypes([.fileURL] + TerminalFilePromises.draggedTypes)
         setAccessibilityLabel("Terminal")
         applyFont(paint.font)
+        installMouseTracking()
     }
 
     func applyTheme(_ theme: TerminalTheme) {
@@ -73,15 +84,7 @@ final class PrismTerminalView: NSTextView {
         if retainedGridHeight != nil { superview?.needsLayout = true }
         self.font = font
         backgroundColor = theme.backgroundColor
-        // AppKit replaces the fill when focus moves to the inspector.
-        // Match the native ink for inactive selections in the reader.
-        selectedTextAttributes =
-            copyActivity == nil
-            ? [.foregroundColor: theme.backgroundColor, .backgroundColor: theme.foregroundColor]
-            : [
-                .foregroundColor: NSColor.selectedTextColor,
-                .backgroundColor: NSColor.selectedTextBackgroundColor,
-            ]
+        applySelectionPalette(theme)
         updateGrid()
         refresh()
     }
@@ -116,26 +119,29 @@ final class PrismTerminalView: NSTextView {
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
         let rewrapped = self.joins != joins
         if rewrapped {
-            cancelSelectionDrag()
+            cancelForRepaint()
             self.joins = joins
             selectedReferenceWatch = nil
-            setPresentedSelection(NSRange(location: 0, length: 0))
+            projectSelection(NSRange(location: 0, length: 0))
         }
         if self.lines.replaceFrame(with: lines) { refresh() }
         displayedRevision = revision
+        projectHistory()
         needsDisplay = true
     }
 
     private func refresh() {
+        selectionLayout.clearSelection()
         rowBreaks.removeAll(keepingCapacity: true)
-        let next = paint.text(lines, breaks: &rowBreaks)
+        let next = paint.text(
+            lines, breaks: &rowBreaks, stored: fileSession?.machine.alternate == false)
         defer { needsDisplay = true }
         if displaysSameText(as: next) {
             textStorage?.applyPrismAttributes(from: next)
             return
         }
         let selected = selectedRanges
-        cancelSelectionDrag()
+        cancelForRepaint()
         let preserve = selectionDrag == .idle && keepsReference(in: next)
         restoringSelection = true
         defer { restoringSelection = false }
@@ -147,7 +153,9 @@ final class PrismTerminalView: NSTextView {
             setSelectedRange(NSRange(location: 0, length: 0))
         }
     }
+}
 
+extension PrismTerminalView {
     var cursorRect: NSRect {
         let cell = paint.cell
         return NSRect(
@@ -157,6 +165,8 @@ final class PrismTerminalView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        let ranges = selectedRange().length == 0 ? [] : selectedRanges
+        selectionLayout.select(ranges, ink: theme.backgroundColor)
         super.draw(dirtyRect)
         if composition.hasMarkedText() {
             composition.draw(at: cursorRect.origin, font: paint.font, theme: theme)
@@ -168,29 +178,18 @@ final class PrismTerminalView: NSTextView {
         paint.colors(for: style).text.setFill()
         cursorRect.fill()
     }
-
 }
 
 extension PrismTerminalView {
-    override func keyDown(with event: NSEvent) {
-        guard window == nil || window?.firstResponder === self else { return }
-        guard !event.modifierFlags.contains(.command) else { return super.keyDown(with: event) }
-        let key = PrismViewKey(event: event, meta: optionAsMetaKey)
-        if composition.hasMarkedText() || key.isText, composition.consume(event) { return }
-        if event.modifierFlags.contains(.shift), let delta = pageDelta(Int(event.keyCode)) {
-            onScroll?(delta)
-            return
-        }
-        if let input = key.input { onInput?(input) }
+    private func applySelectionPalette(_ theme: TerminalTheme) {
+        selectionLayout.selectionFill = theme.foregroundColor
+        selectedTextAttributes = [
+            .foregroundColor: theme.backgroundColor,
+            .backgroundColor: selectionLayout.selectionFill,
+        ]
     }
 
-    private func pageDelta(_ code: Int) -> Int? {
-        switch code {
-        case kVK_PageUp: rows
-        case kVK_PageDown: -rows
-        default: nil
-        }
-    }
+    var gridCellSize: CGSize { paint.cell }
 
     override func scrollWheel(with event: NSEvent) {
         guard let sample = wheelSample(event, cell: paint.cell) else { return }

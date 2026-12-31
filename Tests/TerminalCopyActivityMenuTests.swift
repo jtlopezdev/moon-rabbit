@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -141,12 +139,12 @@ extension TerminalWindowTests {
     func copyTotalsRespectPauseAcrossNestedPasteboardCalls() async throws {
         let fixture = CopyRoutingFixture().scoped()
         let controller = try #require(fixture.app.delegate.controllers.first)
-        let view = try #require(controller.terminalView as? SystemAppearanceTerminalView)
+        let view = controller.terminal
         _ = try await fixture.selectOutput(in: view, board: fixture.left)
         let activity = fixture.activity
         for startPaused in [true, false] {
             activity.isPaused = startPaused
-            view.copySelection(recording: activity) { _ in
+            view.attemptCopy(using: activity) { _ in
                 activity.isPaused = true
                 activity.isPaused = false
                 return true
@@ -154,7 +152,7 @@ extension TerminalWindowTests {
             #expect(activity.runtime.events.isEmpty)
             #expect(activity.count(.writeAccepted) == 0)
         }
-        view.copySelection(recording: activity) { _ in
+        view.attemptCopy(using: activity) { _ in
             activity.runtime.clear()
             return true
         }
@@ -171,7 +169,7 @@ extension TerminalWindowTests {
         let menu = try await CopyMenu(fixture.app, in: controller)
         let before = fixture.left.changeCount
         try menu.validate(for: terminal)
-        terminal.selectNone()
+        terminal.select(0..<0)
         menu.chooseCopy()
         fixture.expectUntouched(fixture.left, since: before)
         try await checkCopyWarning(
@@ -191,13 +189,13 @@ extension TerminalWindowTests {
     func rejectedCopyReportsFailureWithoutRetryOrRollback() async throws {
         let fixture = CopyRoutingFixture().scoped()
         let controller = try #require(fixture.app.delegate.controllers.first)
-        let terminal = try #require(controller.terminalView as? SystemAppearanceTerminalView)
+        let terminal = controller.terminal
         let board = fixture.left
         let selection = try await fixture.selectOutput(in: terminal, board: board)
         let menu = try await CopyMenu(fixture.app, in: controller)
         try menu.validate(for: terminal)
         var attempts = [String]()
-        terminal.copySelection(recording: fixture.activity) { text in
+        terminal.attemptCopy(using: fixture.activity) { text in
             attempts.append(text)
             board.clearContents()
             #expect(board.setString("another writer", forType: .string))
@@ -208,8 +206,7 @@ extension TerminalWindowTests {
             menu, app: fixture.app, title: "Copy Failed",
             detail: "The clipboard may be empty. Try copying again.")
         #expect(attempts == [selection])
-        #expect(
-            board.changeCount == after && board.string(forType: .string) == "another writer")
+        #expect(board.changeCount == after && board.string(forType: .string) == "another writer")
         #expect(fixture.activity.count(.writeFailed) == 1)
         #expect(fixture.activity.count(.writeAccepted) == 0)
         try await fixture.checkInput(in: [terminal])
@@ -230,5 +227,12 @@ extension TerminalWindowTests {
         try app.sendEscape(to: sheet)
         try await eventually(menu.window.attachedSheet == nil && menu.window.isKeyWindow)
         try menu.checkFocus(menu.controller.terminal)
+    }
+}
+
+extension PrismTerminalView {
+    fileprivate func attemptCopy(using activity: TerminalCopyActivity, write: (String) -> Bool) {
+        activity.copySelection(
+            from: self, isOpen: canCopy, selection: { selectedPlainText }, write: write)
     }
 }

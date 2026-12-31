@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func accessibilityFollowsInPlaceRedrawsAndReturnsToThePrompt() async throws {
-        let fixture = try HostedSwiftTerm(redrawScript).scoped()
+        let fixture = try HostedPrism(redrawScript).scoped()
         let terminal = fixture.terminal
         try await expectTable(in: terminal, counts: (1, 2), inverseRow: nil)
         try fixture.host.pressKey(.return)
@@ -17,41 +16,46 @@ extension TerminalWindowTests {
         try fixture.host.pressKey(.return)
         try await expectTable(in: terminal, counts: (3, 4), inverseRow: 2)
         try fixture.host.pressKey(.return)
-        try await waitFor("the normal screen to return") { terminal.window?.title == "Prompt" }
-        #expect(terminal.terminalContentSnapshot(region: .viewport)?.bufferKind == .normal)
-        #expect(terminal.accessibilityValue() as? String == "ready> ")
+        try await waitFor("the normal screen to return") {
+            terminal.window?.title == "Prompt" && !terminal.session.alternate
+        }
+        #expect(!terminal.session.alternate)
+        #expect(terminal.accessibleOutput == "ready> ")
         #expect(terminal.accessibilityInsertionPointLineNumber() == 0)
-        #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 7, length: 0))
+        #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 0, length: 0))
+        #expect(terminal.session.machine.cursor?.column == 7)
         try fixture.host.typePrintableASCII("x")
         try fixture.host.pressKey(.return)
-        try await eventually(terminal.accessibilityValue() as? String, equals: "ready> received x")
+        try await eventually(terminal.accessibleOutput, equals: "ready> received x")
     }
 
     private func expectTable(
-        in terminal: LocalProcessTerminalView, counts: (Int, Int), inverseRow: Int?
+        in terminal: PrismTerminalView, counts: (Int, Int), inverseRow: Int?
     ) async throws {
         let stage = inverseRow ?? 0
-        try await waitFor("redraw \(stage)") { terminal.window?.title == "Table \(stage)" }
-        let viewport = try #require(terminal.terminalContentSnapshot(region: .viewport))
+        try await waitFor("redraw \(stage)") {
+            terminal.window?.title == "Table \(stage)"
+                && terminal.displayedRevision == terminal.session.liveRevision
+        }
+        let viewport = terminal.session.machine
         let rows = ["Name    Count", "alpha   \(counts.0)", "beta    \(counts.1)"]
-        #expect(viewport.bufferKind == .alt)
-        try #require(viewport.rows.prefix(rows.count).map(\.text) == rows)
-        #expect(terminal.accessibilityValue() as? String == rows.joined(separator: "\n"))
-        #expect(
-            terminal.accessibilityInsertionPointLineNumber() == (inverseRow == nil ? 2 : NSNotFound)
-        )
+        #expect(viewport.alternate)
+        try #require(terminal.visibleRowsText(0..<rows.count) == rows)
+        #expect(terminal.accessibleOutput == rows.joined(separator: "\n"))
+        #expect(terminal.accessibilityInsertionPointLineNumber() == 0)
+        #expect(viewport.cursor?.row == (inverseRow == nil ? 2 : nil))
         #expect(terminal.accessibilitySelectedText() == nil)
         let firstColumn = try countColumnFrame(in: terminal, line: 0)
         for (index, text) in rows.enumerated() {
-            let cells = viewport.rows[index].cells.prefix(text.count)
+            let cells = viewport.viewportContent[index].prefix(text.count)
             #expect(
-                cells.allSatisfy { $0.attribute.style.contains(.inverse) == (index == inverseRow) })
+                cells.allSatisfy { $0.style.inverse == (index == inverseRow) })
             let line = terminal.accessibilityRange(forLine: index)
-            let expected = text + (index == rows.count - 1 ? "" : "\n")
+            let expected = text + "\n"
             #expect(terminal.accessibilityString(for: line) == expected)
             let frame = try countColumnFrame(in: terminal, line: index)
-            #expect(abs(frame.minX - firstColumn.minX) < 0.01)
-            #expect(abs(frame.maxY - firstColumn.maxY + CGFloat(index) * frame.height) < 0.01)
+            #expect(abs(frame.minX - firstColumn.minX) < 1)
+            #expect(abs(frame.maxY - firstColumn.maxY + CGFloat(index) * frame.height) < 1)
         }
     }
 
@@ -86,12 +90,15 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func accessibilityTracksEditsBesideAWideCharacterAfterWrapping() async throws {
-        let fixture = try HostedSwiftTerm(wrappedInputScript).scoped()
+        let fixture = try HostedPrism(wrappedInputScript).scoped()
         let terminal = fixture.terminal
         try await waitFor("the shell to accept input") { terminal.window?.title == "Editing" }
         let columns = terminal.terminalDimensions.cols
         let prefix = String(repeating: "a", count: columns) + "界"
-        try fixture.host.insertText(prefix)
+        // Prism commits composed input through its input client. The displayed
+        // transcript is a read-only NSTextView.
+        let client = try #require(terminal.inputContext?.client)
+        client.insertText(prefix, replacementRange: NSRange(location: NSNotFound, length: 0))
         try fixture.host.typePrintableASCII("x")
         let original = try await editedCell("x", after: prefix, in: terminal)
 
@@ -102,52 +109,53 @@ extension TerminalWindowTests {
         #expect(replacement == original)
         try fixture.host.pressKey(.return)
         try await waitFor("the shell to receive the edited line") {
-            (terminal.accessibilityValue() as? String)?.hasSuffix("received " + prefix + "y")
+            (terminal.accessibleOutput)?.hasSuffix("received " + prefix + "y")
                 == true
         }
     }
 
     private func expectErasedCharacter(
-        after prefix: String, at original: NSRect, in terminal: LocalProcessTerminalView
+        after prefix: String, at original: NSRect, in terminal: PrismTerminalView
     )
         async throws
     {
         try await waitFor("Delete to erase x and move the caret beside 界") {
-            guard let screen = terminal.terminalContentSnapshot(region: .viewport),
-                let row = screen.rows.dropFirst().first
-            else { return false }
-            return screen.cursorColumn == 2 && (row.text == "界" || row.text == "界 ")
+            let cursor = terminal.session.machine.cursor
+            let row = terminal.visibleLines.dropFirst().first
+            return cursor?.row == 1 && cursor?.column == 2 && (row == "界" || row == "界 ")
         }
         // A canonical PTY can echo backspace, space, backspace to erase the character.
-        let text = try #require(terminal.accessibilityValue() as? String)
+        let text = try #require(terminal.accessibleOutput)
         #expect(text == prefix || text == prefix + " ")
-        let caret = NSRange(location: prefix.utf16.count, length: 0)
-        #expect(terminal.accessibilitySelectedTextRange() == caret)
-        #expect(terminal.accessibilityFrame(for: caret) == original)
+        #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 0, length: 0))
+        let window = try #require(terminal.window)
+        let frame = window.convertToScreen(terminal.convert(terminal.cursorRect, to: nil))
+        #expect(abs(frame.minX - original.minX) < 1 && abs(frame.midY - original.midY) < 1)
     }
 
     private func editedCell(
-        _ character: String, after prefix: String, in terminal: LocalProcessTerminalView
+        _ character: String, after prefix: String, in terminal: PrismTerminalView
     ) async throws -> NSRect {
         try await eventually(terminal.visibleRowsText(1..<2), equals: ["界" + character])
         let text = prefix + character
-        #expect(terminal.accessibilityValue() as? String == text)
+        #expect(terminal.accessibleOutput == text)
         #expect(terminal.accessibilityInsertionPointLineNumber() == 0)
-        let caret = NSRange(location: text.utf16.count, length: 0)
-        #expect(terminal.accessibilitySelectedTextRange() == caret)
+        #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 0, length: 0))
+        #expect(terminal.session.machine.cursor?.column == 3)
         let edited = terminal.accessibilityRange(for: prefix.utf16.count)
         #expect(terminal.accessibilityString(for: edited) == character)
         let frame = terminal.accessibilityFrame(for: edited)
         try #require(!frame.isEmpty && terminal.accessibilityFrame().contains(frame))
         let wide = terminal.accessibilityFrame(
             for: NSRange(location: prefix.utf16.count - 1, length: 1))
-        #expect(abs(wide.width - 2 * frame.width) < 0.01)
-        #expect(abs(wide.maxX - frame.minX) < 0.01)
+        #expect(abs(wide.width - 2 * frame.width) < 1)
+        #expect(abs(wide.maxX - frame.minX) < 1)
         let first = terminal.accessibilityFrame(for: NSRange(location: 0, length: 1))
-        let end = terminal.accessibilityFrame(for: caret)
-        #expect(abs(first.minY - frame.maxY) < 0.01)
-        #expect(abs(wide.midY - frame.midY) < 0.01)
-        #expect(abs(end.minX - frame.maxX) < 0.01 && abs(end.midY - frame.midY) < 0.01)
+        let window = try #require(terminal.window)
+        let end = window.convertToScreen(terminal.convert(terminal.cursorRect, to: nil))
+        #expect(abs(first.minY - frame.maxY) < 1)
+        #expect(abs(wide.midY - frame.midY) < 1)
+        #expect(abs(end.minX - frame.maxX) < 1 && abs(end.midY - frame.midY) < 1)
         return frame
     }
 

@@ -93,7 +93,7 @@ class HostedSelectionTests(ScriptCase):
     local_test = "MoonRabbitTests/TerminalHostedAccessibilityTests/localKeys()"
     windows = ["MoonRabbitTests/TerminalWindowTests/" + name for name in hosted.HIDDEN_WINDOW_TESTS]
     families = [name for name in SCENARIO_ROWS if name.startswith(hosted.HOSTED_SUITE + "/")]
-    expected = [local_test, *hosted.EXPORT_CASES, *families, *windows]
+    expected = [local_test, *hosted.EXPORT_CASES, *families, *windows, *hosted.COMMAND_METHODS]
 
     def test_rejects_ordinary_debug_builds_before_discovery(self):
         agent = {"CFBundleIdentifier": "local.test.agent", "LSBackgroundOnly": True}
@@ -107,6 +107,7 @@ class HostedSelectionTests(ScriptCase):
     def test_excludes_sibling_suites_and_unreviewed_window_tests(self):
         others = [
             "MoonRabbitTests/TerminalWindowTests/opensWindow()",
+            "MoonRabbitTests/TerminalCompletedCommandTests/unreviewed()",
             "MoonRabbitTests/TerminalHostedAccessibilityTestsExtra/opensWindow()",
             "MoonRabbitUITests/TerminalHostedAccessibilityTests/localKeys()",
         ]
@@ -144,6 +145,13 @@ class HostedSelectionTests(ScriptCase):
             hosted.selected_tests(enumeration(self.windows))
         with self.assertRaises(ValueError):
             hosted.selected_tests(enumeration(self.expected[:-1]))
+
+    def test_requires_each_optimized_command_replay(self):
+        self.assertIn("MoonRabbitTests/TerminalCompletedCommandTests/anAbortedInputCannotAcquireACompletion()",
+                      hosted.COMMAND_METHODS)
+        for missing in hosted.COMMAND_METHODS:
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "Missing hidden tests"):
+                hosted.selected_tests(enumeration([test for test in self.expected if test != missing]))
 
     def test_duplicate_reviewed_methods_cannot_run_twice(self):
         with patch.object(hosted, "WINDOW_METHODS", [*self.windows, self.windows[0]]):

@@ -31,17 +31,37 @@ Start with [the interaction test](Tests/MoonPrismTests/InteractionTests.swift) t
 
 When you scroll into history, the first visible cell anchors the top row. Widening can expose earlier text on that row. Narrowing again follows the original cell. If it is evicted, reading continues from the start of the oldest remaining row. The viewport resumes following output when the anchor reaches the live screen, the host admits nonempty input, history is cleared or the terminal switches pages.
 
+A [document selection](Tests/MoonPrismTests/LiveSelectionTests.swift) can cross the viewport in either direction. Read `session.document` once per presentation. Its `rows` start at the oldest retained row and `viewport` identifies the visible slice. Pass two physical row numbers with UTF-16 insertion offsets to `selection(from:to:)`. Invalid positions and split surrogate pairs are rejected. Read `text(for:)` for the literal selection with concealed cells masked and soft wraps joined. Use `text(in:)` or `content(in:)` for individual physical rows and wrap flags.
+
+Keep the original drag anchor when reversing direction. Between same-size presentations, use `rebased(_:from:)` on the next document before reusing a selection. It accounts for evicted predecessors and rejects a changed grid, a page switch or a selection whose rows no longer share the same layout. The check applies to two snapshots. It does not establish continuous provenance.
+
+For a [resize with a selection](Tests/MoonPrismTests/LiveSelectionReflowTests.swift), supply an array of ranges from the current document to `session.resize(size, preserving: &ranges)`. If output arrived since the last presentation, rebase the ranges through those edits first. The resize updates the grid and ranges together, keeping their order. A rejected resize leaves both unchanged.
+
+Reflow matches hard lines from the end of retained output and counts UTF-16 units from each line’s end. This keeps the intended occurrence even when a repeated prefix scrolls out of history. A start at a soft wrap belongs to the next row, an end to the previous row. Height changes transfer rows between the screen and history. The alternate page clips columns in place. If eviction or clipping removes any selected text, the array is cleared to avoid returning a partial selection.
+
 For actions on visible text, sample `viewportClips` with the cells and `viewportJoins`. A row can have a missing beginning even after deletion separated it from its predecessor. Its ending can continue below the viewport or into hidden columns. A consumer can decline a proposed path touching either clipped edge. Repainting over a detached prefix without first erasing it can leave that beginning uncertain.
 
 The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replacement, common C0 and ESC actions, cursor motion and addressing, region scrolling, insert/delete, erase, saved cursor, delayed wrap, basic SGR with indexed and RGB colors, alternate pages, application cursor keys and bracketed paste mode. It answers status, position, primary device attributes and text-area size queries. Titles, bells and selected notification and status reports become host proposals. OSC 52 produces a host proposal. The host validates clipboard requests and owns consent and delivery. Unsupported strings such as DCS are discarded. CSI accepts up to 512 parameter bytes and 64 values of at most 65,535 each. Text OSC commands are limited to 4,096 bytes. For Kitty notifications (OSC 99), the decoder forwards up to 5,122 raw bytes after the command delimiter. This covers 1,024 metadata bytes, the separator, 4,096 encoded bytes and one overflow byte. The host can then discard a corrupt assembly through its matching completion. Excessive string nesting discards input until cancellation or end of stream.
 
-[Horizontal tabs](Tests/MoonPrismTests/LiveTabTests.swift) use fixed stops at columns 1, 9, 17 and so on. HT advances to the next stop. CSI Ps Z moves back Ps stops, counting from the first stop strictly to the left. An omitted or zero count means one. Both motions stay on the current row, stop at the page edge and cancel pending wrap without writing cells.
+[Horizontal tabs](Tests/MoonPrismTests/LiveTabTests.swift) start with stops every eight columns, at 9, 17 and so on. HT advances one stop. CSI Ps I advances Ps stops and CSI Ps Z goes back Ps stops. Counting excludes the current column. A missing or zero count means one. Movement stays on the current row, stops at the page edge and cancels pending wrap without writing cells.
 
-Mouse tracking modes 1000, 1002 and 1003 with SGR mode 1006 enable `wheelReport(lines:column:row:)`. Pass zero-based cell coordinates. The proposal contains up to 500 wheel presses per event. A nil result leaves scrolling to the host. OSC 8 sets untrusted hyperlink metadata on subsequently printed cells until a closing OSC 8. The host chooses whether to offer a link. Reading and export contain only the displayed text.
+ESC H sets a stop at the cursor. CSI g or CSI 0 g clears that stop and CSI 3 g clears all stops. Both pages share the stops. Narrowing hides stops beyond the right edge until the page widens. A full reset restores the defaults.
+
+[Mode requests](Tests/MoonPrismTests/LiveModeQueryTests.swift) use DECRQM. For example, `ESC [ ? 2004 $ p` asks whether bracketed paste is on. The final p produces one reply, `ESC [ ? 2004 ; 1 $ y` for set, 2 for reset or 0 for an unrecognized mode. Spaces here separate the bytes for readability. Repeated requests get repeated replies.
+
+The ANSI form queries insert mode (4). The private form queries application cursor keys (1), origin (6), wrap (7), cursor visibility (25), the active page (47, 1047, 1049), mouse tracking (9, 1000, 1002, 1003), focus reporting (1004), SGR mouse coordinates (1006) and bracketed paste (2004). The three page numbers report the same active page. Setting a tracking mode replaces the previous one and resetting any tracking mode turns tracking off. A request needs exactly one numeric parameter. Malformed requests and other intermediates have no effect.
+
+[Mouse reporting](#replay-mouse-input) follows the active tracking mode and coordinate encoding. OSC 8 sets untrusted hyperlink metadata on subsequently printed cells until a closing OSC 8. The host chooses whether to offer a link. Reading and export contain only the displayed text.
+
+Supply keyboard focus changes with `focus(_:)` or replay them with `.focus`. A session starts focused. The host can set the initial state before launch. With mode 1004 enabled, losing focus produces an `ESC [ O` reply and gaining focus produces `ESC [ I`. Repeated observations of the same focus produce no reply. Neither report counts as user input.
+
+A shell can opt in to a [prompt click](Tests/MoonPrismTests/LiveCommandHistoryTests.swift) with OSC 133. A click on input marked by `B` or `I` on the cursor row proposes a single SGR press for `click_events=1` or cursor keys for `cl=line`. The latter requires a run of visible single-width cells. A click before the input, during scrollback or after submission has no effect. Pass the zero-based cell to `encode(.promptClick(column:row:))`. Apply the proposed bytes as one input only if the host accepts them.
 
 The [report tests](Tests/MoonPrismTests/LiveParserReportTests.swift) cover the OSC 7501 capability query, matching its BEL or ST terminator, and the OSC 133 prompt markers used to clear active attention. The host validates status fields and supplies the observed foreground group.
 
-Moon Prism remembers one prompt row on the normal page. A repeated primary `OSC 133;A` on that row is a repaint. Submission (`C` or `D`) and switching pages retire that position. A secondary marker can still belong to the existing group. The literal `OSC 133;P` marks a position without reporting a fresh prompt.
+For attention reports, Moon Prism tracks the current prompt row on the normal page. A repeated primary `OSC 133;A` on that row is a repaint. Submission (`C` or `D`) and switching pages retire that position. A secondary marker can still belong to the existing group. The literal `OSC 133;P` marks a position without reporting a fresh prompt.
+
+For [command navigation](Tests/MoonPrismTests/LiveCommandHistoryTests.swift), `hasPrompt` checks the active document and `commands` lists surviving prompt positions in command order. Each position moves with the marked cells through scrollback and reflow. A matching `C` followed by `D` completes a command. A missing or invalid decimal exit status leaves `status` unknown. Only nonempty output with both boundaries at column zero has an `outputRows` range. The host decides whether that range fits its selection. Erasing a completed prompt, evicting its row or resetting the terminal removes its entry. Alternate-page markers are ignored.
 
 Full-page scrolling, line insertion and deletion, and [resize](Tests/MoonPrismTests/LivePromptResizeTests.swift) follow the prompt row independently of the cursor and the reader. Scrolling inside partial margins leaves the prompt at its screen position. A resize emits no report. If the row is discarded or rewrapped into the middle of another row, the next primary A counts as fresh.
 
@@ -85,7 +105,36 @@ let run = session.replay([
 ])
 ```
 
-Use `.wheel` for signed whole lines (positive up) at a zero-based cell. Use `.scroll(by:)` for an explicitly local action such as Page Up. Exhaustive switches over `LiveObservation` need both `.wheel` and `.trackpad` cases.
+### Replay mouse input
+
+At live output, [Moon Prism](Sources/MoonPrism/LiveMouse.swift) follows the active [xterm tracking mode](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-X10-compatibility-mode). Mode 9 (X10) reports only left, middle and right button presses, without modifiers. It leaves wheel events local. Mode 1000 reports presses, releases and wheel steps. Mode 1002 adds drags. Mode 1003 also reports unpressed motion. Motion requires a change of cell after the last admitted pointer report. The host reserves local gestures, then supplies a `LiveMouseSample` with zero-based column and row.
+
+| Encoding | Press and motion | Release |
+| --- | --- | --- |
+| Legacy (1006 off) | `ESC [ M` and three raw bytes. Add 32 to the button code and each one-based coordinate. Coordinates saturate at 223 before encoding. | Same format with button code 3. |
+| SGR (1006 on) | `ESC [ <` and the decimal button code, column and row separated by semicolons, then `M`. Coordinates are one-based across the full grid. | Keep the button code and end with `m`. |
+
+The coordinate encoding is independent of the tracking mode, including X10. Both formats clamp positions to the grid first. Left, middle and right use codes 0, 1 and 2. Motion adds 32, with code 35 for an unpressed move. Wheel presses use 64 for up and 65 for down. In modes 1000, 1002 and 1003, Shift, Alt and Control add 4, 8 and 16.
+
+Inspect `mouseAction(_:)` and apply the decision to the same continuation before another event. A `.local` action leaves selection to the host when tracking is off, the reader is in history or the child has stopped. Consume `.ignored` without writing. For `.report(bytes)`, call `applyMouse(_:admitted:)` with the writer’s actual decision. A refused press cannot start a drag. A refused release still ends the physical gesture. Call `cancelMouse()` when the host loses the gesture. A focus loss or change of page, grid size, viewport offset, tracking mode or encoding also cancels it.
+
+```swift
+// Given a running session at live output with at least four columns and two rows.
+let press = LiveMouseSample(.press(.left), column: 2, row: 1)
+let drag = LiveMouseSample(.drag(.left), column: 3, row: 1)
+let run = session.replay([
+    .output(Array("\u{1b}[?1002;1006h".utf8)), .mouse(press, admitted: true),
+    .mouse(drag, admitted: false), .mouse(drag, admitted: true), .mouse(drag, admitted: true),
+])
+let moved = LiveEffect.input(Array("\u{1b}[<32;4;2M".utf8))
+#expect(run.effects == [[], [.input(Array("\u{1b}[<0;3;2M".utf8))], [moved], [moved], []])
+```
+
+Replay records a route in `mouseActions` for each `.mouse` observation. Unpressed motion produces a passive `.reply`. Button reports produce `.input`. Use `.cancelMouse` for host cancellation. See the [wire tests](Tests/MoonPrismTests/LiveMouseTests.swift) and [replay tests](Tests/MoonPrismTests/LiveMouseReplayTests.swift).
+
+### Replay wheel steps
+
+Use `.wheel` for signed whole lines (positive up) at a zero-based cell. For modifiers, use `.trackpad` with a `LiveWheelSample`. Use `.scroll(by:)` for an explicitly local action such as Page Up. `wheelReport(lines:column:row:modifiers:)` proposes up to 500 presses per event. A nil result leaves scrolling to the host.
 
 ```swift
 // Given a running 6×2 session with history, at live output with tracking off.
@@ -147,9 +196,11 @@ For example, on a one-row page with BEL, put the first 17 bytes in the first rea
 
 Run `swift test --filter LiveReflowTests` from this package. The [session tests](Tests/MoonPrismTests/LiveReflowTests.swift) narrow 1,000 columns to 37. Predict the visible cells and the next `CSI 6n` reply independently for 1,000 ASCII letters and for 250 copies of `a界e` with U+0301 on the e. The wide glyph occupies two slots and the accent adds none. Keep the original session to check that resizing a copy leaves it unchanged.
 
-The [pass check](Tests/MoonPrismTests/LiveReflowPass.swift) records each index as the emitter reads a lazy sequence. Expect exactly `0..<1000` in order, including the continuation slots. For every emitted piece, try projecting each insertion position, including pending wrap at the end. Record every successful projection before the next piece can overwrite it. Expect exactly `0...1000` in order. A cut belongs to the following piece, even when a wide glyph leaves a gap.
+The [pass check](Tests/MoonPrismTests/LiveReflowPass.swift) supplies a lazy row and records each index in the ranges requested by the emitter. Expect exactly `0..<1000` in order, including the continuation slots. For every emitted piece, try projecting each insertion position, including pending wrap at the end. Record every successful projection before the next piece can overwrite it. Expect exactly `0...1000` in order. A cut belongs to the following piece, even when a wide glyph leaves a gap.
 
-Challenge each assertion separately in a disposable copy of [the layout](Sources/MoonPrism/LivePageResize.swift). Read the first element once before the loop to duplicate a visit. Restore it, then change `target < source.upperBound` to `<=` to project a cut twice. The final cursor can still look right. Restore the control and rerun the tests. To check for scans in the caller too, wrap the row's cells in a collection that records each subscript before passing them to the emitter. Check the same index trace after the call.
+Challenge each assertion separately in a disposable copy of [the layout](Sources/MoonPrism/LivePageResize.swift). Insert `_ = take(0..<1)` before the loop to duplicate a visit. Restore it, then change `target < source.upperBound` to `<=` to project a cut twice. The final cursor can still look right. Restore the control and rerun the tests.
+
+The [fragment tests](Tests/MoonPrismTests/LiveFragmentTests.swift) check storage reuse without a clock. A split can share its original cells, and adjacent fragments of the same buffer can rejoin. A fragment that would keep more than four times its own cell count alive gets a separate copy. Edit a wide glyph on the second row, widen again and check the text of both the edited session and the original snapshot. Also check the exact UTF-8 spelling and UTF-16 positions of disjoint selections across multiple pages of repeated text.
 
 ## Keep and follow
 
@@ -290,7 +341,7 @@ The [cursor-placement test](Tests/MoonPrismTests/ResizeTests.swift) starts with 
 | 2 | `AB`, `CD` | `EF`, `G`, blank | `ABCDEFG\n\n` |
 | 6 again | None | `ABCDEF`, `G`, blank | `ABCDEFG\n\n` |
 
-Moon Prism lays out the text before placing the cursor. This deliberately differs from SwiftTerm cases where cursor placement determines whether a paragraph reflows. The engine joins full-width continuations, preserves hard breaks and splits each retained line at the new width. It keeps the newest physical rows that fit. Widening can bring history back onto the board, but cannot recover evictions. If fewer rows remain than the board height, the engine appends blank rows. Those rows contribute to the exported line endings while present. On a later width change, unused fill rows give way to returning text before anything is evicted. Width alone preserves the original screen’s blank rows. Once a height reduction removes an untouched initial row, growing adds fresh fill in its place if no history returns. For example, writing `ABCD` on a two-by-two screen, widening to four columns, then returning to two restores both original rows even with zero history.
+Moon Prism lays out the text before placing the cursor. Cursor placement does not determine whether a paragraph reflows. The engine joins full-width continuations, preserves hard breaks and splits each retained line at the new width. It keeps the newest physical rows that fit. Widening can bring history back onto the board, but cannot recover evictions. If fewer rows remain than the board height, the engine appends blank rows. Those rows contribute to the exported line endings while present. On a later width change, unused fill rows give way to returning text before anything is evicted. Width alone preserves the original screen’s blank rows. Once a height reduction removes an untouched initial row, growing adds fresh fill in its place if no history returns. For example, writing `ABCD` on a two-by-two screen, widening to four columns, then returning to two restores both original rows even with zero history.
 
 - **Cursor and input.** Carry the insertion offset within the line, counting a pending wrap as one position past the last cell. At the exact end of a full line, keep the cursor in the final cell with a wrap pending. Clamp a position in excess padding to the last column and a position above the board to the top row. If the cursor was on a fill row that no longer fits, it lands on the bottom row. A partial control sequence continues at the new geometry for every resize.
 - **Following.** A width change issues one `.reflow` edit. Include it in the path. A [watch on `CDEF`](Tests/MoonPrismTests/ReflowWatchTests.swift) can split into `CD` and `EF` and later reunite. Read `watch.spans` in order. The original `row` and `columns` properties describe the first fragment. Losing any cell to history, eviction or discarded padding ends following, even if its spelling later returns. The edit stores coordinates without keeping the text.

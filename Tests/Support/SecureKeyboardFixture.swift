@@ -2,7 +2,6 @@ import AppKitTesting
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 @MainActor
 final class SecureKeyboardFixture {
@@ -41,7 +40,7 @@ final class SecureKeyboardFixture {
     private static func openApp(probe: SecureKeyboardProbe) -> AppFixture {
         let delegate = TerminalApplicationDelegate(
             launchPlan: ProgramBadgeFixture.shell, defaults: AppFixture.isolatedDefaults()
-        ) { SwiftTermSession(frame: $0) }
+        ) { PrismSession(frame: $0) }
         delegate.terminalAttention.isApplicationActive = { probe.active }
         delegate.terminalAttention.keyWindow = { probe.keyWindow }
         delegate.installSecureKeyboard(using: probe.apply)

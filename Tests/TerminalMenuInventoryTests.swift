@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -148,6 +146,7 @@ extension TerminalWindowTests {
 
 private let menuInventoryShell = shellFixture(
     #"""
+    printf '\033]133;A\007'
     i=0
     while [ "$i" -lt 100 ]; do
         printf 'history %s\n' "$i"
@@ -168,10 +167,12 @@ extension AppFixture {
         let terminal = try hasSplit ? splitRight(in: current) : current.terminal
         try #require(window.makeFirstResponder(terminal))
         try await eventually(
-            terminal.canScroll && terminal.visibleLines.contains("modal menu ready"))
+            terminal.session.hasScrollableHistory
+                && terminal.visibleLines.contains("modal menu ready"))
         terminal.selectAll(nil)
-        terminal.scroll(toPosition: 0)
-        try #require(terminal.getSelection()?.contains("modal menu ready") == true)
+        terminal.session.scroll(by: .max)
+        try #require(terminal.selectedPlainText?.contains("modal menu ready") == true)
+        try #require(terminal.selectedPlainText?.contains("history") == true)
         return window
     }
 

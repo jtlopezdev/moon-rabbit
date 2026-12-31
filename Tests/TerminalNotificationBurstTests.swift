@@ -1,7 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
 import UserNotifications
 
 @testable import MoonRabbit
@@ -28,18 +27,13 @@ extension TerminalWindowTests {
         #expect(reports.map(\.body) == ["ready"] + (0..<7).map { "Report \($0)" })
     }
 
-    private func feedBeforeMainQueueDrains(_ text: String, into terminal: LocalProcessTerminalView)
+    private func feedBeforeMainQueueDrains(_ text: String, into terminal: PrismTerminalView)
         throws
     {
-        // A trailing non-notification on SwiftTerm's serial observer queue fences the burst.
-        let fence = DispatchSemaphore(value: 0)
-        let token = terminal.observeOscEvents(codes: [777], payloadPrefixLimit: 1) { _ in
-            fence.signal()
-        }
-        defer { token.cancel() }
-        terminal.feedSender.feed(text: text + "\u{1B}]777;end\u{7}")
-        let reached = fence.wait(timeout: .now() + 5)
-        try #require(reached == .success)
+        let session = terminal.session
+        try #require(session.isRunning)
+        // Intake queues all records synchronously. This burst fits in a single delivery turn.
+        session.receive(text)
     }
 
     @Test(arguments: [false, true])

@@ -14,7 +14,8 @@ extension PrismTerminalView {
         else { return nil }
         return PrismWheelSample(
             delta: delta, unitsPerLine: height, phase: event.wheelPhase,
-            target: wheelTarget(event, cell: cell))
+            target: wheelTarget(event, cell: cell), modifiers: event.modifierFlags.terminalModifiers
+        )
     }
 
     private func wheelTarget(_ event: NSEvent, cell: CGSize) -> PrismWheelSample.Target {
@@ -25,6 +26,24 @@ extension PrismTerminalView {
         return .cell(
             column: Int(exactly: (point.x / cell.width).rounded(.towardZero)) ?? 0,
             row: Int(exactly: (point.y / cell.height).rounded(.towardZero)) ?? 0)
+    }
+}
+
+extension PrismSession {
+    @discardableResult
+    func wheel(_ sample: PrismWheelSample) -> PrismWheelReceipt {
+        let receipt = admitWheel(sample)
+        switch receipt.step.action {
+        case .scroll:
+            terminal.liveFind?.cancel()
+            render(viewportMoved: true)
+        case .report where receipt.admitted:
+            terminal.liveFind?.cancel()
+            drainInput(key: nil)
+        case .report: sound()
+        case nil: break
+        }
+        return receipt
     }
 }
 

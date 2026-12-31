@@ -1,5 +1,4 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 @MainActor
 func makeAgentSmokeApp(
@@ -80,9 +79,7 @@ struct AppFixture: TestFixture {
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
         defaults: UserDefaults = AppFixture.isolatedDefaults(),
         directoryTitlePolling: TerminalDirectoryTitlePolling = .init(),
-        // Historical AppKit controls exercise SwiftTerm internals in the test bundle.
-        // Production startup, native UI audits and agent runs use the app factory.
-        makeSession: @escaping TerminalSessionFactory = { SwiftTermSession(frame: $0) }
+        makeSession: @escaping TerminalSessionFactory = startupSession
     ) {
         // Share queries between this app's panes without touching the user's Find pasteboard.
         let board = NSPasteboard.withUniqueName()
@@ -91,7 +88,6 @@ struct AppFixture: TestFixture {
             directoryTitlePolling: directoryTitlePolling
         ) { frame in
             let session = makeSession(frame)
-            (session.view as? LocalProcessTerminalView)?.findPasteboard = board
             (session.view as? PrismTerminalView)?.findPasteboard = board
             return session
         }
@@ -204,7 +200,7 @@ struct AppFixture: TestFixture {
     // In a background host, ⌘D can split a different window because AppKit supplies
     // no key or main window and menu routing falls back to window order.
     func activateAndSplitRight(in controller: TerminalWindowController) async throws
-        -> LocalProcessTerminalView
+        -> PrismTerminalView
     {
         let window = try #require(controller.window)
         try await activateTestWindow(window)
@@ -214,7 +210,7 @@ struct AppFixture: TestFixture {
         return try splitRight(in: controller)
     }
 
-    func splitRight(in controller: TerminalWindowController) throws -> LocalProcessTerminalView {
+    func splitRight(in controller: TerminalWindowController) throws -> PrismTerminalView {
         let window = try #require(controller.window)
         let original = controller.terminal
         try press(.splitRight, in: window)

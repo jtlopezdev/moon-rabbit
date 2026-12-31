@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 struct FindInput {
@@ -23,7 +21,7 @@ struct FindInput {
     // An extra Return or even one stray character changes this transcript.
     @MainActor
     func expectLines(
-        _ lines: [String], in pane: LocalProcessTerminalView, marker: String, pending: String = ""
+        _ lines: [String], in pane: PrismTerminalView, marker: String, pending: String = ""
     ) async throws {
         let expected = [prompt] + (lines + [pending + marker]).map { "got <\($0)>" }
         pane.send(txt: marker + "\r")

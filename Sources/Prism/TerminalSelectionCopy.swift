@@ -4,6 +4,9 @@
 import AppKit
 import MoonPrism
 
+typealias PrismPosition = LivePosition
+typealias PrismHistorySelection = LiveSelection
+typealias PrismDocument = LiveDocument
 typealias PrismCell = LiveCell
 typealias PrismColor = LiveColor
 typealias PrismStyle = LiveStyle
@@ -84,10 +87,19 @@ extension PrismSession {
     /// layout, while a hard line break is part of the client's literal text.
     func selectedReference() -> String? {
         let range = terminal.selectedRange()
-        guard !isClosed, terminal.selectedRanges.count == 1, (10...128).contains(range.length),
+        guard !isClosed, selectionFitsViewport, terminal.selectedRanges.count == 1,
+            (10...128).contains(range.length),
             let token = terminal.passage(in: range)?.string
         else { return nil }
         return token.utf8.count <= 128 ? token : nil
+    }
+
+    // A clipped token must never authorize an action on a shorter reference.
+    private var selectionFitsViewport: Bool {
+        guard let selection = terminal.historySelections.first else { return true }
+        guard terminal.historySelections.count == 1 else { return false }
+        let visible = machine.document.viewport
+        return visible.contains(selection.first.row) && visible.contains(selection.last.row)
     }
 
     func selectionEvidence() -> TerminalSelectionEvidence? {
@@ -95,9 +107,14 @@ extension PrismSession {
             isCurrent(revision)
         else { return nil }
         let ranges = terminal.selectedRanges
+        let history = terminal.historySelections
         return TerminalSelectionEvidence(
             current: { [weak self] in self?.isCurrent(revision) == true },
             restore: { [weak terminal] in
+                if !history.isEmpty {
+                    terminal?.selectHistory(history)
+                    return terminal?.historySelections == history
+                }
                 terminal?.selectedRanges = ranges
                 return terminal?.selectedRanges == ranges
             })
@@ -139,8 +156,9 @@ extension PrismTerminalView {
         if item.action == #selector(paste(_:)) {
             return acceptsTerminalPaste && clipboard.availableType(from: [.string]) != nil
         }
-        if item.action == #selector(copy(_:)), selectionDrag == .cancelled || !canCopy() {
-            return false
+        if item.action == #selector(copy(_:)) {
+            guard selectionDrag != .cancelled, canCopy() else { return false }
+            if !historySelections.isEmpty { return true }
         }
         return super.validateUserInterfaceItem(item)
     }

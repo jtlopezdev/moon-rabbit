@@ -1,5 +1,4 @@
 import Darwin
-import SwiftTerm
 import Synchronization
 
 @testable import MoonRabbit

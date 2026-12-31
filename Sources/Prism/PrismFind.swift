@@ -3,8 +3,7 @@
 
 import AppKit
 
-/// The query and its current occurrence belong to the pane. Read a fresh
-/// document on each command. Never retain the child's transcript here.
+/// Each pane keeps its own query and occurrence. Read a fresh document on each command.
 @MainActor
 final class PrismFind {
     // A worker is already idle when its completion runs. Even a synchronous
@@ -23,8 +22,15 @@ final class PrismFind {
         if wasPending { bar.showFeedback(.clear) }
     }
 
+    func resized(
+        from old: PrismMachine, to new: PrismMachine,
+        before: [PrismHistorySelection], after: [PrismHistorySelection]
+    ) {
+        position = position?.resized(from: old, to: new, before: before, after: after)
+    }
+
     init(view: PrismTerminalView) {
-        bar = TerminalFindControls(log: view.copyActivity?.runtime)
+        bar = view.makeFindControls(view.copyActivity?.runtime)
         bar.isHidden = true
         bar.onEndEditing = { [weak self] in self?.cancel() }
         bar.onCommand = { [weak self, weak view] command in
@@ -74,6 +80,7 @@ final class PrismFind {
         switch command {
         case .edit, .options:
             cancel()
+            bar.showFeedback(.clear)
             if case .edit = command { saveQuery(view) }
             select(in: view, forward: true, after: nil)
         case .navigate(let forward): navigate(in: view, forward: forward)
@@ -107,8 +114,7 @@ final class PrismFind {
             }
             return
         }
-        // A command during completion replaces the old request and its
-        // directions. A queued direction advances directly from finish.
+        // A command during completion replaces the old request and its directions.
         cancel()
         advance(in: view, forward: forward)
     }
@@ -166,7 +172,9 @@ extension PrismFind {
             self.finish(result, decision: decision, in: view, owns: owns)
         }
         if background {
-            clear(in: view, feedback: .clear, owns: owns)
+            // Repeating Find on an unchanged miss must not announce it again
+            // when the worker completes. Edits already cleared the old message.
+            view.setPresentedSelection(NSRange(location: 0, length: 0))
             guard owns() else { return }
             worker.run(search: work, finish: finish)
         } else {
@@ -194,10 +202,8 @@ extension PrismFind {
 
     private func show(_ result: PrismFindResult, in view: PrismTerminalView, owns: () -> Bool) {
         switch result {
-        case .found(let match):
-            show(match, in: view, owns: owns)
-        case .missing:
-            clear(in: view, feedback: .notFound, owns: owns)
+        case .found(let match): show(match, in: view, owns: owns)
+        case .missing: clear(in: view, feedback: .notFound, owns: owns)
         case .invalid:
             clear(in: view, feedback: .message("Invalid regular expression"), owns: owns)
         }

@@ -38,7 +38,16 @@ final class TerminalProcess: Sendable {
 
     private let drainTimeout: DispatchTimeInterval
 
-    init(drainTimeout: DispatchTimeInterval = .milliseconds(500)) {
+    typealias Escalation = @Sendable (@escaping @Sendable () -> Void) -> Void
+    private let scheduleEscalation: Escalation
+
+    init(
+        drainTimeout: DispatchTimeInterval = .milliseconds(500),
+        scheduleEscalation: @escaping Escalation = {
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(500), execute: $0)
+        }
+    ) {
+        self.scheduleEscalation = scheduleEscalation
         self.drainTimeout = drainTimeout
     }
 
@@ -125,7 +134,7 @@ final class TerminalProcess: Sendable {
             return true
         }
         guard sent else { return nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(500)) { [self] in
+        scheduleEscalation { [self] in
             state.withLock { value in
                 if value.pid > 0 { kill(value.pid, SIGKILL) }
             }
@@ -218,12 +227,19 @@ extension TerminalProcess {
     func directorySample() -> ShellDirectorySample {
         state.withLock { value in
             value.launch?.sample(exited: value.pid == 0)
-            let path = value.launch?.path
-            let live = value.pid > 0 && path != nil
-            let current =
-                live && value.launch?.confirmed == true
-                ? ShellDirectorySample.directory(of: value.pid) : nil
-            return ShellDirectorySample(launch: path, current: current, hasChild: live)
+            return ShellDirectorySample.read(
+                launch: value.launch?.path, confirmed: value.launch?.confirmed == true,
+                pid: value.pid, directory: ShellDirectorySample.directory(of:))
         }
+    }
+}
+
+extension ShellDirectorySample {
+    static func read(
+        launch: String?, confirmed: Bool, pid: pid_t, directory: (pid_t) -> String?
+    ) -> Self {
+        let live = pid > 0 && launch != nil
+        return Self(
+            launch: launch, current: live && confirmed ? directory(pid) : nil, hasChild: live)
     }
 }

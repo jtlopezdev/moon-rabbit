@@ -10,8 +10,10 @@ final class PrismAttention {
     private var state = ProgramAttentionState()
     var statuses: [ProgramStatus] { state.statuses }
     private(set) var episodes = AttentionEpisodes()
-    private var task: Task<Void, Never>?
+    private(set) var pendingPoll: Task<Void, Never>?
     var changed: (() -> Void)?
+
+    deinit { pendingPoll?.cancel() }
 
     func receive(title: String, job: TerminalForegroundJob?) {
         let requiresAction = ProgramAttention.codexTitleRequiresAction(title)
@@ -52,17 +54,17 @@ final class PrismAttention {
         state = next
         let prior = episodes
         episodes = episodes.observing(state.statuses)
-        if !state.jobs.isEmpty && task == nil { watch() }
+        if !state.jobs.isEmpty && pendingPoll == nil { watch() }
         if episodes != prior { changed?() }
     }
 
     private func watch() {
-        task = Task { [weak self] in
+        pendingPoll = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled, let self else { return }
                 if !poll() {
-                    task = nil
+                    pendingPoll = nil
                     return
                 }
             }
@@ -76,11 +78,18 @@ final class PrismAttention {
         return !state.jobs.isEmpty
     }
 
-    func stop() {
-        task?.cancel()
-        task = nil
-        state = ProgramAttentionState()
-        episodes = AttentionEpisodes()
+    func stop(keepingResult: Bool = false) {
+        pendingPoll?.cancel()
+        pendingPoll = nil
+        // The exited pane still displays the result. Preserve its episode
+        // without keeping a job, title or pending question alive.
+        if keepingResult, let result = statuses.first(where: \.hasReadyResult) {
+            state = ProgramAttentionState().receivingStatus(result)
+            episodes = episodes.observing(state.statuses)
+        } else {
+            state = ProgramAttentionState()
+            episodes = AttentionEpisodes()
+        }
     }
 }
 

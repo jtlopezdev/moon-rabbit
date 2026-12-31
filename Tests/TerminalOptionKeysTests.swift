@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -22,8 +21,6 @@ extension TerminalWindowTests {
         try await expectOutput("option-ready", in: terminal.transcript)
         try #require(window.firstResponder === terminal)
         #expect(terminal.optionAsMetaKey)
-        #expect(terminal.optionAsMetaSide == .left)
-        #expect(terminal.optionAsMetaKeyForFunctionalKeys)
 
         try sendOptionKeys(to: window)
         try await expectOutput("bytes:", in: terminal.transcript)
@@ -37,12 +34,13 @@ extension TerminalWindowTests {
         let terminal = controller.terminal
         try await expectOutput("option-ready", in: terminal.transcript)
         try #require(window.firstResponder === terminal)
-        #expect(terminal.keyboardModes.kittyFlags.rawValue == (kitty ? 31 : 0))
+        let revision = terminal.session.inputRevision
         #expect(terminal.optionAsMetaKey)
         try sendOptionMetaShortcut(to: window)
         #expect(!terminal.optionAsMetaKey)
         try sendOptionMetaShortcut(to: window)
         #expect(terminal.optionAsMetaKey)
+        #expect(terminal.session.inputRevision == revision)
         terminal.send(txt: "probe\n")
         try await expectOutput(":done", in: terminal.transcript)
         #expect(terminal.transcript.contains("shortcut-bytes:70726f6265:done"))

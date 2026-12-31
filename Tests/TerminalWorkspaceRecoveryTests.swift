@@ -1,5 +1,4 @@
 import Foundation
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -201,17 +200,13 @@ extension TerminalWindowTests {
     }
 
     private func changeReportedDirectory(
-        of terminal: LocalProcessTerminalView, in window: NSWindow, explicitTitleFirst: Bool
+        of terminal: PrismTerminalView, in window: NSWindow, explicitTitleFirst: Bool
     ) async throws {
-        let session = try #require(terminal.processDelegate as? SwiftTermSession)
-        let recorder = TerminalEventRecorder(session)
-        terminal.processDelegate = recorder
-        defer { terminal.processDelegate = session }
         if explicitTitleFirst {
             try await terminal.sendLine("rename", until: window.title == "Build output")
         }
 
-        try await terminal.sendLine("report", until: recorder.events.contains(.directory))
+        try await terminal.sendLine("report", until: window.tab.toolTip == "/private/etc")
         if !explicitTitleFirst {
             #expect(window.tab.toolTip == "/private/etc")
             try await terminal.sendLine("rename", until: window.title == "Build output")

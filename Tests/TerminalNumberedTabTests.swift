@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 

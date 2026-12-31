@@ -87,8 +87,12 @@ struct TerminalHostedAccessibilityTests {
         try fixture.openFind().typePrintableASCII("archive")
         try fixture.dismissFind()
         try await fixture.waitForOutput("archive marker")
+        let view = fixture.controller.terminal
+        try #require(view.selectedPlainText == "archive")
         fixture.controller.paneCommandSession?.performHistoryAction(.returnToLive)
         try await fixture.waitForOutput("live-tail")
+        #expect(view.selectedPlainText == "archive")
+        #expect(view.accessibilitySelectedText() == "archive")
         try await fixture.submit("after", to: fixture.left, expecting: ["after"])
     }
 }
@@ -102,6 +106,7 @@ struct HostedTerminal: TestFixture {
     let window: TerminalWindow
     let left: HostedPane
     let find: NSPasteboard
+    private let clipboard = privatePasteboard()
     let plan: ShellLaunchPlan
 
     init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
@@ -119,6 +124,7 @@ struct HostedTerminal: TestFixture {
                 makeSession: { PrismSession(frame: $0) })
         controller = application.makeTerminalTab(nil)
         let session = try #require(controller.activePane.session as? PrismSession)
+        session.terminal.clipboard = clipboard
         window = try #require(controller.terminalWindow)
         prepared = try PreparedWindow(window)
         application.windowSelection = { [window] in
@@ -154,6 +160,7 @@ struct HostedTerminal: TestFixture {
     func split() async throws -> HostedPane {
         controller.split(.right, plan: plan) { frame in
             let session = PrismSession(frame: frame)
+            session.terminal.clipboard = clipboard
             session.terminal.findPasteboard = find
             return session
         }

@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 @MainActor
@@ -39,7 +37,7 @@ enum ProgramBadgeFixture {
                         printf '\033[?1003h\033]7501;app=fixture-mouse:state=done\007'
                         bytes=$(/bin/dd bs=1 count=12 2>/dev/null | /usr/bin/od -An -v -tx1 | /usr/bin/tr -d '[:space:]')
                         /bin/stty "$mode" || exit 1
-                        printf '\rmouse=<%s>\n' "$bytes" ;;
+                        printf '\033[?1003l\rmouse=<%s>\n' "$bytes" ;;
                     block-child) printf '\033]7501;app=fixture-build:state=working\007\033]7501;id=prompt:state=blocked\007' ;;
                     clear-child) printf '\033]7501;id=prompt:state=clear\007' ;;
                     redraw) printf '\033[?2026h\033[39m\033[49m\033[0m\033[11;3H\033[?25h\033[?2026l\033]0;Fixture redraw complete\007' ;;
@@ -50,8 +48,7 @@ enum ProgramBadgeFixture {
             """#)
     }
 
-    static func expectReplies(_ lines: [String], in terminal: LocalProcessTerminalView) async throws
-    {
+    static func expectReplies(_ lines: [String], in terminal: PrismTerminalView) async throws {
         // Let the shell consume all preceding input, including any stray submissions.
         try await writeLine("barrier", in: terminal)
         let rows = terminal.visibleLines
@@ -59,12 +56,12 @@ enum ProgramBadgeFixture {
         #expect(rows.filter { $0.hasPrefix("fixture=") } == expected)
     }
 
-    static func writeLine(_ value: String, in terminal: LocalProcessTerminalView) async throws {
+    static func writeLine(_ value: String, in terminal: PrismTerminalView) async throws {
         terminal.send(txt: value + "\n")
         try await awaitLine(value, in: terminal)
     }
 
-    static func awaitLine(_ value: String, in terminal: LocalProcessTerminalView) async throws {
+    static func awaitLine(_ value: String, in terminal: PrismTerminalView) async throws {
         try await terminal.expectVisibleLine("fixture=<\(value)>")
     }
 }

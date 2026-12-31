@@ -4,7 +4,6 @@
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [SplitDirection.right, .below], [NSScroller.Style.legacy, .overlay])
@@ -18,22 +17,20 @@ extension TerminalWindowTests {
         try app.split(direction)
         let second = controller.terminal
         try #require(window.splitDirection == direction && second !== first)
+        // A system style change must not resize a grid that has no native scroller.
+        if style == .legacy { notifyScrollerPreferenceChanged() }
         for pane in [first, second] {
-            // A preferred scroller change can consume two columns without moving the divider.
-            let view = try #require(pane as? SystemAppearanceTerminalView)
-            view.stopFollowingSystemScrollerStyle()
-            pane.scrollerStyle = style
             try await pane.expectSplitGrid(marker: "initial")
         }
         try await resize(app, focused: second, sibling: first, along: direction)
         try app.focusOtherPane()
         try await resize(app, focused: first, sibling: second, along: direction)
-        #expect(first.scrollerStyle == style && second.scrollerStyle == style)
+        #expect(first.enclosingScrollView == nil && second.enclosingScrollView == nil)
     }
 
     private func resize(
-        _ app: HostedCommandWindow, focused: LocalProcessTerminalView,
-        sibling: LocalProcessTerminalView, along direction: SplitDirection
+        _ app: HostedCommandWindow, focused: PrismTerminalView,
+        sibling: PrismTerminalView, along direction: SplitDirection
     ) async throws {
         let window = try #require(focused.window)
         let initial = direction.extent(in: focused.frame.size)
@@ -62,7 +59,7 @@ extension TerminalWindowTests {
     }
 
     private func expectLargerGrid(
-        _ larger: TerminalDimensions, than smaller: TerminalDimensions,
+        _ larger: (cols: Int, rows: Int), than smaller: (cols: Int, rows: Int),
         along direction: SplitDirection
     ) {
         if direction == .right {
@@ -93,7 +90,8 @@ extension TerminalWindowTests {
     }
 
     @Test(arguments: [SplitDirection.right, .below])
-    func resizeMenuStopsAtEachLimitAndRejectsStaleActions(_ direction: SplitDirection) throws {
+    func resizeMenuStopsAtEachLimitAndRejectsStaleActions(_ direction: SplitDirection) async throws
+    {
         let (app, controller, window) = try HostedCommandWindow(splitFixture).openWindow()
         try app.split(direction)
         for title in ["Grow Pane", "Shrink Pane"] {
@@ -106,13 +104,13 @@ extension TerminalWindowTests {
             #expect(window.splitDividerFraction == limit)
             try expectDividerLimit(limit, in: controller.terminal)
         }
-        try expectHostedFindAtLimit(in: controller.terminal, app: app)
+        try await expectHostedFindAtLimit(in: controller.terminal, app: app)
     }
 
     func expectHostedFindAtLimit(
-        in pane: LocalProcessTerminalView, app: HostedCommandWindow,
+        in pane: PrismTerminalView, app: HostedCommandWindow,
         whileEditing changeLayout: () throws -> Void = {}
-    ) throws {
+    ) async throws {
         try app.openFind()
         let bar = try activeFindBar(in: pane)
         let field = try #require(findSearchField(in: bar))
@@ -120,6 +118,7 @@ extension TerminalWindowTests {
         try chooseFindItem("Regular Expression", in: field)
         try #require(app.window.firstResponder === editor)
         try app.prepared.host.typePrintableASCII("[")
+        try await pane.waitForFind()
         try changeLayout()
         try expectInvalidFindVisible(in: pane, editor: editor)
     }
@@ -136,9 +135,9 @@ extension TerminalWindowTests {
     }
 
     func expectFindAtLimit(
-        in pane: LocalProcessTerminalView, app: AppFixture,
+        in pane: PrismTerminalView, app: AppFixture,
         whileEditing changeLayout: () throws -> Void = {}
-    ) throws {
+    ) async throws {
         let window = try #require(pane.window)
         try app.press(.find, in: window)
         let bar = try activeFindBar(in: pane)
@@ -146,6 +145,7 @@ extension TerminalWindowTests {
         let editor = try #require(field.currentEditor() as? NSTextView)
         try chooseFindItem("Regular Expression", in: field)
         try app.type("[", keyCode: UInt16(kVK_ANSI_LeftBracket), in: editor)
+        try await pane.waitForFind()
         try changeLayout()
         try expectInvalidFindVisible(in: pane, editor: editor)
     }

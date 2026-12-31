@@ -3,6 +3,18 @@
 
 @testable import MoonRabbit
 
+extension TerminalHostedAccessibilityTests {
+    @Test
+    func shellReceivesModeReportsInOrderBeforeDrawing() async throws {
+        let (probe, session) = try ShellProbe.prism()
+        try await session.launch(replyProbe(modeQuestions), until: "ready", for: "mode queries")
+        try #require(session.send([120]))
+        try whileHoldingMainActor("mode replies at the child") { !session.process.running }
+        try await probe.expectEnd(.exited(7))
+        #expect(session.terminal.string.contains("answered"))
+    }
+}
+
 extension TerminalWindowTests {
     @Test(arguments: [
         (false, "waiting for the first key", "the child to check both replies", "published ending"),
@@ -83,6 +95,16 @@ private final class ReplyLog {
         }
     }
 }
+
+private let modeQuestions = #"""
+    printf '\033[8$p\033[?1007$p\033[c\033[6n'
+    expected=$(printf '\033[8;0$y\033[?1007;0$y\033[?1;2c\033[1;6R')
+    [ "$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)" = "$expected" ] || exit 4
+    printf '\033[?2004h\033[?2004$p\033[?2004$p\033[?2004l\033[?2004$p'
+    expected=$(printf '\033[?2004;1$y\033[?2004;1$y\033[?2004;2$y')
+    [ "$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)" = "$expected" ] || exit 5
+    printf '\033[Hanswered'
+    """#
 
 private let columnQuestions = #"""
     for column in 3 8; do

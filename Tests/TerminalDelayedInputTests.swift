@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 enum DelayedInputKind: String, CaseIterable {
     case paste, clipboard, promise, filePicker
@@ -57,9 +56,10 @@ extension TerminalWindowTests {
         -> AppFixture
     {
         AppFixture(plan) {
-            SwiftTermSession(
-                frame: $0, parentEnvironment: ["HOME": home.path],
-                clipboardPasteboard: board, isClipboardTarget: { _ in true })
+            let session = PrismSession(frame: $0, parentEnvironment: ["HOME": home.path])
+            session.terminal.clipboard = board
+            session.clipboard = PrismClipboard(session: session, isTargetWindow: { _ in true })
+            return session
         }
     }
 
@@ -86,7 +86,7 @@ extension TerminalWindowTests {
 private struct DelayedInputReader {
     let app: AppFixture
     let controller: TerminalWindowController
-    let terminal: SystemAppearanceTerminalView
+    let terminal: PrismTerminalView
     let window: NSWindow
     let bytes: URL
     let promise = DeferredScreenshotPromiseFixture()
@@ -96,7 +96,7 @@ private struct DelayedInputReader {
         let controller = try #require(app.delegate.controllers.first)
         self.app = app
         self.controller = controller
-        terminal = try #require(controller.terminal as? SystemAppearanceTerminalView)
+        terminal = controller.terminal
         window = try #require(controller.window)
         bytes = home.appending(path: "bytes")
         let script = #"""
@@ -136,7 +136,7 @@ private struct DelayedInputReader {
             let path = try #require(TerminalFileDrop.pasteText(for: [file.path]))
             return Data((path + " ").utf8)
         }
-        if kind == .paste { terminal.pasteText("pending\n") }
+        if kind == .paste { terminal.session.paste("pending\n") }
         try await waitFor("the approval sheet") { window.attachedSheet != nil }
         let payload = kind == .paste ? "pending\r" : "\u{1b}]52;p;c2VjcmV0\u{1b}\\"
         return Data(payload.utf8)
@@ -169,12 +169,12 @@ private struct DelayedInputReader {
         let beforeFreshKeys = try Data(contentsOf: bytes)
         #expect(beforeFreshKeys == expected)
         try #require(window.makeFirstResponder(terminal))
-        let before = terminal.process.sendCount
+        let before = terminal.session.inputRevision
         try app.type(.x, .x, in: terminal)
         try await waitForBytes(beforeFreshKeys.count + 2)
         await drainTerminalCallbacks()
         let final = try Data(contentsOf: bytes)
-        #expect(terminal.process.sendCount == before + 2)
+        #expect(terminal.session.inputRevision == before + 2)
         #expect(final == expected + Data("xx".utf8))
     }
 
@@ -186,7 +186,6 @@ private struct DelayedInputReader {
             }
             #expect(!FileManager.default.fileExists(atPath: folder.path))
         }
-        // SwiftTerm records each send synchronously, before the asynchronous PTY write.
         #expect(terminal.process.sendCount == sends)
     }
 

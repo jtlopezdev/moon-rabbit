@@ -6,6 +6,16 @@ import Carbon.HIToolbox
 import MoonPrism
 
 typealias PrismInput = LiveInput
+typealias PrismMouseSample = LiveMouseSample
+typealias PrismMouseButton = LiveMouseSample.Button
+
+typealias PrismWheelSample = LiveWheelSample
+
+struct PrismWheelReceipt {
+    let step: LiveWheelStep
+    let admitted: Bool
+    var observation: LiveObservation { .trackpad(step.sample, admitted: admitted) }
+}
 
 struct PrismViewKey {
     let event: NSEvent
@@ -44,13 +54,7 @@ struct PrismViewKey {
         kVK_F9: .f9, kVK_F10: .f10, kVK_F11: .f11, kVK_F12: .f12,
     ]
 
-    private var modifiers: LiveKey.Modifiers {
-        var result = LiveKey.Modifiers()
-        if flags.contains(.shift) { result.insert(.shift) }
-        if flags.contains(.option) { result.insert(.alt) }
-        if flags.contains(.control) { result.insert(.control) }
-        return result
-    }
+    private var modifiers: LiveKey.Modifiers { flags.terminalModifiers }
 
     private var sequence: PrismInput? {
         if let wordMotion { return .bytes(Array(wordMotion.utf8)) }
@@ -85,5 +89,15 @@ struct PrismViewKey {
         case 64...95, 97...122: return ascii & 31
         default: return nil
         }
+    }
+}
+
+extension NSEvent.ModifierFlags {
+    var terminalModifiers: LiveKey.Modifiers {
+        var result = LiveKey.Modifiers()
+        if contains(.shift) { result.insert(.shift) }
+        if contains(.option) { result.insert(.alt) }
+        if contains(.control) { result.insert(.control) }
+        return result
     }
 }

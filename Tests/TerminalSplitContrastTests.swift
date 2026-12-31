@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QuartzCore
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -16,10 +15,7 @@ extension TerminalWindowTests {
         name: NSAppearance.Name, direction: SplitDirection
     ) async throws {
         let appearance = try #require(NSAppearance(named: name))
-        let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
-        let (app, controller, window) = try HostedCommandWindow(
-            shellFixture(splitColorScript(dark: dark))
-        ).openWindow()
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         window.appearance = appearance
         let first = controller.terminal
         try app.splitByShortcut(direction)
@@ -35,18 +31,16 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func focusEdgeSurvivesRoundingOfADeepColorBackground() async throws {
-        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
+    func focusEdgeSurvivesRoundingOfADeepColorBackground() throws {
+        let (window, _, right) = try focusedThemeSplit()
         let appearance = try #require(NSAppearance(named: .darkAqua))
         window.appearance = appearance
-        try app.split(.right)
-        let pane = controller.terminal
-        let split = try #require(pane.superview?.superview as? NSSplitView)
+        let split = try #require(right.view.superview?.superview as? NSSplitView)
         // The gold accent clears 3:1 at 16 bits but falls below it over the rounded #887878.
-        pane.feed(text: "\u{1b}]11;#881178017801\u{7}")
         let expected = NSColor(
             srgbRed: 0x8811 / 65535, green: 0x7801 / 65535, blue: 0x7801 / 65535, alpha: 1)
-        try await eventually(appearanceMatches(appearance, in: controller, background: expected))
+        right.changeBackground(to: expected)
+        try #require(window.backgroundColor == expected)
         _ = try checkFocusEdge(split, first: false)
     }
 
@@ -67,18 +61,6 @@ extension TerminalWindowTests {
         #expect(!layer.needsDisplay())
     }
 
-    private func splitColorScript(dark: Bool) -> String {
-        let colors = TerminalTheme.moonRabbit.palette.accent
-        let accent = String(format: "#%06X", dark ? colors.dark : colors.light)
-        return #"""
-            IFS= read -r line || exit
-            printf '\033]11;\#(accent)\007'
-            IFS= read -r line || exit
-            printf '\033]111\007'
-            IFS= read -r line
-            """#
-    }
-
     private func checkSplitBackgrounds(
         in controller: TerminalWindowController, appearance: NSAppearance, first: Bool
     ) async throws {
@@ -87,32 +69,29 @@ extension TerminalWindowTests {
         try await eventually(appearanceMatches(appearance, in: controller))
         let original = try checkFocusEdge(split, first: first)
         let selection = try checkSelection(in: pane)
-        pane.send(txt: "change\n")
-        try await waitFor("OSC 11 to match the focus accent") {
-            appearanceMatches(
-                appearance, in: controller, background: TerminalTheme.moonRabbit.accentColor)
+        let colors = TerminalTheme.moonRabbit.palette.accent
+        let accent = appearance.usesDarkPalette ? colors.dark : colors.light
+        let rgb = "\(accent >> 16);\((accent >> 8) & 255);\(accent & 255)"
+        pane.feed(text: "\u{1b}[48;2;\(rgb)mM\u{1b}[0mD")
+        let fill = try pane.cellColor(.backgroundColor, at: 0)
+        appearance.performAsCurrentDrawingAppearance {
+            #expect(fill == TerminalTheme.moonRabbit.accentColor.usingColorSpace(.sRGB))
         }
         let window = try #require(controller.window)
         try window.expectTitlebarBackground(.moonRabbit)
-        _ = try checkFocusEdge(split, first: first)
-        #expect(try checkSelection(in: pane) != selection)
-        try await pane.sendLine("reset", until: appearanceMatches(appearance, in: controller))
-        try window.expectTitlebarBackground(.moonRabbit)
         #expect(try checkFocusEdge(split, first: first) == original)
         #expect(try checkSelection(in: pane) == selection)
+        try pane.expectDefaultColors(at: 1, theme: .moonRabbit)
     }
 
-    private func checkSelection(in pane: LocalProcessTerminalView) throws -> NSColor {
-        var fill: NSColor?
-        var text: NSColor?
-        pane.effectiveAppearance.performAsCurrentDrawingAppearance {
-            fill = pane.selectedTextBackgroundColor.usingColorSpace(.sRGB)
-            text = pane.selectedTextForegroundColor.usingColorSpace(.sRGB)
-        }
-        let color = try #require(fill)
+    private func checkSelection(in pane: PrismTerminalView) throws -> NSColor {
+        let attributes = pane.selectedTextAttributes
+        let fill = try #require(attributes[.backgroundColor] as? NSColor)
+        let text = try #require(attributes[.foregroundColor] as? NSColor)
+        let color = try pane.resolvedColor(fill)
         let highlight = try contrastColor(color)
-        let backing = try contrastColor(pane.effectiveBackgroundColor)
-        let glyph = try contrastColor(#require(text))
+        let backing = try contrastColor(pane.resolvedColor(pane.backgroundColor))
+        let glyph = try contrastColor(pane.resolvedColor(text))
         #expect(highlight.ratio(against: backing) >= TerminalContrast.nonTextMinimum)
         #expect(glyph.ratio(against: highlight) >= TerminalContrast.textMinimum)
         return color

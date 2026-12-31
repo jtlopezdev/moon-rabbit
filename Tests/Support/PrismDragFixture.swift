@@ -73,20 +73,35 @@ final class PrismTrackingWindow: NSWindow {
         #expect(drags == (again ? 2 : 1))
     }
 
-    func click(_ view: PrismTerminalView) throws {
-        let down = try mouse(.leftMouseDown, 4, 4, view)
-        let up = try mouse(.leftMouseUp, 4, 4, view)
+    func drag(
+        _ view: PrismTerminalView, from start: NSPoint, to end: NSPoint,
+        modifiers: NSEvent.ModifierFlags = [], during: ((NSEvent.EventType) -> Void)? = nil
+    ) throws {
+        let down = try mouse(.leftMouseDown, start.x, start.y, view, modifiers)
+        let drag = try mouse(.leftMouseDragged, end.x, end.y, view, modifiers)
+        let up = try mouse(.leftMouseUp, end.x, end.y, view, modifiers)
+        track(view, down: down, events: [drag, up], during: during)
+        #expect(drags == 1)
+    }
+
+    func click(_ view: PrismTerminalView, column: Int = 0, row: Int = 0) throws {
+        let cell = try view.selectionCellSize()
+        let x = (CGFloat(column) + 0.5) * cell.width
+        let y = (CGFloat(row) + 0.5) * cell.height
+        let down = try mouse(.leftMouseDown, x, y, view)
+        let up = try mouse(.leftMouseUp, x, y, view)
         track(view, down: down, events: [up])
         #expect(drags == 0)
     }
 
-    func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ view: NSTextView)
-        throws -> NSEvent
-    {
+    func mouse(
+        _ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ view: NSTextView,
+        _ modifiers: NSEvent.ModifierFlags = []
+    ) throws -> NSEvent {
         let point = NSPoint(x: x + view.textContainerOrigin.x, y: y + view.textContainerOrigin.y)
         return try #require(
             NSEvent.mouseEvent(
-                with: type, location: view.convert(point, to: nil), modifierFlags: [],
+                with: type, location: view.convert(point, to: nil), modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
     }
@@ -146,5 +161,36 @@ struct PrismDragFixture: TestFixture {
             #expect(view.accessibilityString(for: range) == text)
         }
         if boardUnchanged { expectBoard() }
+    }
+}
+
+extension PrismDragFixture {
+    static func launchWithMenu(_ plan: ShellLaunchPlan) throws -> (
+        AppFixture, PrismTerminalView, NSPasteboard
+    ) {
+        let fixture = try Self().scoped()
+        return (fixture.installMenuAndLaunch(plan), fixture.view, fixture.board)
+    }
+
+    func installMenuAndLaunch(_ plan: ShellLaunchPlan) -> AppFixture {
+        let app = AppFixture(
+            unlaunched: TerminalApplicationDelegate(
+                launchPlan: .emptyScript, defaults: AppFixture.isolatedDefaults(),
+                makeSession: startupSession)
+        ).scoped()
+        NSApp.mainMenu = app.delegate.makeMenu(windowMenu: app.delegate.makeWindowMenu())
+        session.launch(plan)
+        return app
+    }
+}
+
+extension PrismTerminalView {
+    func selectionCellSize() throws -> CGSize {
+        PrismViewPaint(font: try #require(font), theme: .moonRabbit, dark: false).cell
+    }
+
+    func dragSelection(from start: NSPoint, to end: NSPoint) throws {
+        let window = try #require(window as? PrismTrackingWindow)
+        try window.drag(self, from: start, to: end)
     }
 }

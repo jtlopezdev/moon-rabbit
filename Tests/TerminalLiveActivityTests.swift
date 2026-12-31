@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -20,13 +18,13 @@ extension TerminalWindowTests {
         let written = fixture.left.changeCount
         // Simulate an already dispatched command after losing focus and selection.
         try #require(window.makeFirstResponder(nil))
-        view.selectNone()
+        view.setSelectedRange(NSRange(location: 0, length: 0))
         view.copy(copy)
         #expect(fixture.left.changeCount == written)
         try fixture.select(fixture.marker, in: view, board: fixture.left)
         let restored = fixture.left.changeCount
         window.close()
-        try #require(view.getSelection() == fixture.marker)
+        try #require(view.selectedPlainText == fixture.marker)
         view.copy(copy)
         #expect(fixture.left.changeCount == restored)
         let events = fixture.activity.runtime.events
@@ -126,7 +124,7 @@ extension CopyRoutingFixture {
         return fixture
     }
 
-    fileprivate func selectMarker() async throws -> LocalProcessTerminalView {
+    fileprivate func selectMarker() async throws -> PrismTerminalView {
         let view = try #require(app.delegate.controllers.first?.terminal)
         try #require(view.findPasteboard === app.findPasteboard && left.name != .general)
         try await eventually(view.visibleRowsText(0..<1), equals: [marker + " " + marker])

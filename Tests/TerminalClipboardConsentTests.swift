@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -25,7 +23,7 @@ extension TerminalWindowTests {
         let changeCount = board.changeCount
         let (app, pane) = try AppFixture.clipboard(consentPrompt, board: board).openTerminal()
         let window = try #require(pane.window)
-        try #require(pane.selectionPasteboard === board)
+        try #require(pane.clipboard === board)
         try await eventually(pane.visibleRowsText(0..<1), equals: ["ready"])
         if request == .paste {
             try app.pasteThroughMenu(in: window)
@@ -38,7 +36,7 @@ extension TerminalWindowTests {
         #expect(board.changeCount == changeCount && board.string(forType: .string) == "dummy\n")
     }
 
-    private func verifyInputAfterCancellation(in pane: LocalProcessTerminalView, app: AppFixture)
+    private func verifyInputAfterCancellation(in pane: PrismTerminalView, app: AppFixture)
         async throws
     {
         try app.type(.x, .enter, in: pane)
@@ -94,7 +92,7 @@ extension TerminalWindowTests {
     {
         let window = try #require(controller.window)
         try await eventually(controller.terminal.visibleRowsText(0..<1), equals: ["ready"])
-        controller.terminal.pasteText("discard\n")
+        controller.terminal.session.paste("discard\n")
         return (window, try #require(window.attachedSheet))
     }
 }
@@ -135,9 +133,8 @@ extension TerminalWindowTests {
         #expect(pasteboard.string(forType: .string) == "original")
 
         window.makeKeyAndOrderFront(nil)
-        terminal.setSelectionRange(
-            start: Position(col: 0, row: 0), end: Position(col: "write-ready".count, row: 0))
-        try #require(terminal.getSelection() == "write-ready")
+        terminal.select(0..<"write-ready".count)
+        try #require(terminal.selectedPlainText == "write-ready")
         try app.copyThroughMenu(in: window)
         #expect(pasteboard.string(forType: .string) == "write-ready")
     }
@@ -205,7 +202,7 @@ extension AppFixture {
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     fileprivate func requestClipboardWrite(_ text: String) async throws {
         try await expectOutput("write-ready", in: transcript)
         let marker = sendClipboardWrite(text)

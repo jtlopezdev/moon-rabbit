@@ -1,28 +1,26 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func onlyAConfirmedLiveChildCanSupplyTheCurrentDirectory() {
         var reads: [pid_t] = []
-        func read(_ launch: LocalProcessLaunchDirectory?, _ pid: pid_t) -> ShellDirectorySample {
-            ShellDirectorySample.read(launch: launch, pid: pid) {
+        func read(_ launch: String?, _ pid: pid_t, confirmed: Bool = true) -> ShellDirectorySample {
+            ShellDirectorySample.read(launch: launch, confirmed: confirmed, pid: pid) {
                 reads.append($0)
                 return "/actual"
             }
         }
-        let pending = read(.pending("/project"), 42)
+        let pending = read("/project", 42, confirmed: false)
         #expect(pending == ShellDirectorySample(launch: "/project", current: nil, hasChild: true))
-        let ended = read(.ready("/home"), 0)
+        let ended = read("/home", 0)
         #expect(ended == ShellDirectorySample(launch: "/home", current: nil, hasChild: false))
-        #expect(read(.failed(ENOENT), 42).launch == nil)
+        #expect(read(nil, 42, confirmed: false).hasChild == false)
         #expect(read(nil, 42).current == nil)
         #expect(reads.isEmpty)
-        let running = read(.ready("/home"), 42)
+        let running = read("/home", 42)
         #expect(
             running == ShellDirectorySample(launch: "/home", current: "/actual", hasChild: true))
         #expect(reads == [42])

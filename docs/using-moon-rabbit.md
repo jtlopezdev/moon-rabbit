@@ -36,6 +36,7 @@ To find a pane across windows, press **⌘⇧P**. You can combine search terms. 
 | Copy the prompt from a draft | ⌘Return |
 | Reveal the saved lines for a selected reference | ⌘⇧R |
 | Scroll through earlier output | Trackpad, mouse wheel, ⇧Page Up or ⇧Page Down |
+| Go to the previous or next marked prompt | ⌘↑ or ⌘↓ |
 | Open a web link | ⌘-click |
 | Clear scrollback and keep the live screen | ⌘K |
 | Save scrollback and the live screen as text | ⌘⇧S |
@@ -46,17 +47,21 @@ Right Option types symbols and accents from your Mac keyboard layout. Left Optio
 
 Moon Rabbit opens your account’s login shell and falls back to `/bin/zsh` if the shell is unavailable. It sets `SHELL` to the path it launches.
 
-Moon Prism uses prompt markers to clear active task status. Previous Prompt, Next Prompt, Jump to Last Failed Command and Select Last Command Output are currently unavailable. Use Find to locate earlier output.
+When your shell marks its prompts, press **⌘↑** or **⌘↓** to move between them in the focused pane. Choose **View > Jump to Last Failed Command** to revisit the most recent command with a reported failure.
+
+Choose **View > Select Last Command Output** to select a completed command’s output. The entire output can span many screens. It must still be in scrollback or on screen, and the shell must mark the start and end on line boundaries. Use **⌘F** for shells without prompt markers.
 
 ## Find and save output
 
-Use the trackpad or mouse wheel to scroll through the transcript in Codex. Programs that request SGR mouse tracking handle scrolling themselves. Hold Shift to scroll Moon Rabbit’s own history when available. Full-screen programs have no local history on the alternate screen.
+Use the trackpad or mouse wheel to scroll through the transcript in Codex. Programs that request mouse tracking can receive clicks, drags, pointer movement and scrolling at live output. Hold Shift to select text or scroll Moon Rabbit’s own history. Option-drag makes a rectangular selection. Full-screen programs have no local history on the alternate screen.
 
 Command-click an HTTP or HTTPS address to open it in your browser. If the terminal shows a label instead of the destination, check the address in the confirmation sheet and choose **Open Link**. Return and Escape cancel.
 
 Each pane keeps up to 20,000 lines of scrollback, even after its shell exits. Press **⌘F** to search. The search field’s menu has options for case, whole words, and regular expressions. Press Escape to close Find and keep the match selected.
 
-When you’re scrolled back, choose **View > Return to Live** to see the latest output and follow new lines in the focused terminal. This preserves scrollback and sends nothing to the program. You can also use it to see the final output after the shell exits. Copy a selection before moving away from it. A change to the displayed text can clear it.
+When you’re scrolled back, choose **View > Return to Live** to see the latest output and follow new lines in the focused terminal. This preserves scrollback and sends nothing to the program. You can also use it to see the final output after the shell exits. A selection can stay in place while you scroll.
+
+Drag to the top or bottom row and hold to extend a selection through earlier or later output. Release to stop. **⌘A** selects all retained text in the pane. **⌘C** copies the whole selection, including lines outside the window. The selection follows the text when you resize a window or split. It clears if the selected text is overwritten, drops out of scrollback, or gets cut off on the alternate screen.
 
 To save the output as text, choose **File > Export Scrollback…** before closing the pane.
 

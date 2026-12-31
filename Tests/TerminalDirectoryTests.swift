@@ -1,5 +1,4 @@
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -33,7 +32,7 @@ extension TerminalWindowTests {
     }
 
     private func addDirectoryTab(in app: AppFixture, to first: TerminalWindowController)
-        async throws -> LocalProcessTerminalView
+        async throws -> PrismTerminalView
     {
         let window = try #require(first.window)
         let second = try app.open(.newTab, in: window)
@@ -50,26 +49,23 @@ extension TerminalWindowTests {
         poll: DirectoryPoll
     ) async throws {
         let terminal = controller.terminal
-        let session = try #require(terminal.processDelegate as? SwiftTermSession)
-        let recorder = TerminalEventRecorder(session)
-        terminal.processDelegate = recorder
-        defer { terminal.processDelegate = session }
+        let recorder = TerminalEventRecorder(terminal.session)
         try receiveDirectoryBurst("tmp", in: terminal)
-        await drainTerminalCallbacks()
+        try await poll.advance()
         #expect(window.tab.title == "tmp" && window.tab.toolTip == "/private/tmp")
         #expect(window.tabGroup?.selectedWindow !== window)
-        #expect(recorder.events == [.directory])
+        #expect(recorder.events.isEmpty)
 
         poll.eligibleWindow = nil
         try receiveDirectoryBurst("var", in: terminal)
-        await drainTerminalCallbacks()
+        try await poll.advance()
         #expect(window.tab.title == "tmp")
-        #expect(recorder.events == [.directory, .directory])
+        #expect(recorder.events.isEmpty)
     }
 
     private func checkSplitReports(
-        in controller: TerminalWindowController, left: LocalProcessTerminalView,
-        right: LocalProcessTerminalView, poll: DirectoryPoll
+        in controller: TerminalWindowController, left: PrismTerminalView,
+        right: PrismTerminalView, poll: DirectoryPoll
     ) async throws {
         let window = try #require(controller.window)
         try await changeDirectory(to: "etc", in: left)
@@ -111,22 +107,22 @@ extension TerminalWindowTests {
         try host.checkIsolation()
     }
 
-    func receiveDirectoryBurst(_ folder: String, in terminal: LocalProcessTerminalView)
+    func receiveDirectoryBurst(_ folder: String, in terminal: PrismTerminalView)
         throws
     {
         terminal.send(txt: "report-\(folder)\n")
         try whileHoldingMainActor("the directory report to parse before UI delivery") {
-            terminal.visibleLines.contains { $0.hasPrefix("reported:/private/\(folder)") }
+            terminal.parsedText.contains("reported:/private/\(folder)")
         }
     }
 
     private func verifyExplicitTitle(
-        in window: NSWindow, terminal: LocalProcessTerminalView, poll: DirectoryPoll
+        in window: NSWindow, terminal: PrismTerminalView, poll: DirectoryPoll
     ) async throws {
         try await terminal.sendLine("title", until: window.tab.title == "Logs")
         try window.expectCenteredWindowTitle("Logs")
         try receiveDirectoryBurst("etc", in: terminal)
-        await drainTerminalCallbacks()
+        try await poll.advance()
         #expect(window.tab.title == "Logs" && window.tab.toolTip == "/private/etc")
         try await changeDirectory(to: "tmp", in: terminal)
         try await poll.advance()
@@ -137,7 +133,7 @@ extension TerminalWindowTests {
         #expect(window.tab.toolTip == "/private/tmp")
     }
 
-    private func changeDirectory(to folder: String, in terminal: LocalProcessTerminalView)
+    private func changeDirectory(to folder: String, in terminal: PrismTerminalView)
         async throws
     {
         try await terminal.sendLine(

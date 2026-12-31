@@ -127,7 +127,8 @@ struct PrismViewReading {
 
 extension PrismTerminalView {
     private var sourceText: String { textStorage?.terminalSource.string ?? string }
-    private var reading: PrismViewReading { PrismViewReading(sourceText, joins: joins) }
+    private var viewportReading: PrismViewReading { PrismViewReading(sourceText, joins: joins) }
+    private var reading: PrismViewReading { historyReading?.document ?? viewportReading }
 
     func displaysSameText(as next: NSAttributedString) -> Bool {
         guard string.utf8.elementsEqual(next.string.utf8) else { return false }
@@ -142,17 +143,24 @@ extension PrismTerminalView {
         return NSAccessibility.unignoredChildren(from: bars)
     }
 
-    var selectedPlainText: String? { selectedPassage?.string }
+    var selectedPlainText: String? {
+        guard selectionDrag != .cancelled else { return nil }
+        if !historySelections.isEmpty { return historyPlainText }
+        return selectedPassage?.string
+    }
 
     override func accessibilityValue() -> String? { reading.text as String }
     override func accessibilityNumberOfCharacters() -> Int { reading.text.length }
     override func accessibilityVisibleCharacterRange() -> NSRange {
-        NSRange(location: 0, length: reading.text.length)
+        historyReading?.visible ?? NSRange(location: 0, length: viewportReading.text.length)
     }
     override func accessibilitySelectedText() -> String? { selectedPlainText }
-    override func accessibilitySelectedTextRange() -> NSRange { reading.logical(selectedRange()) }
+    override func accessibilitySelectedTextRange() -> NSRange {
+        historyReading?.selected ?? viewportReading.logical(selectedRange())
+    }
     override func accessibilitySelectedTextRanges() -> [NSValue]? {
-        let sample = reading
+        if let historyReading { return historyReading.ranges.map { NSValue(range: $0) } }
+        let sample = viewportReading
         return selectedRanges.map { NSValue(range: sample.logical($0.rangeValue)) }
     }
     override func accessibilityString(for range: NSRange) -> String? {
@@ -160,20 +168,31 @@ extension PrismTerminalView {
     }
 
     override func setAccessibilitySelectedTextRange(_ range: NSRange) {
-        guard let layout = reading.physical(range) else { return }
+        if let historyReading {
+            guard let ends = historyReading.endpoints(for: range) else { return }
+            selectHistory(from: ends.first, to: ends.last)
+            return
+        }
+        guard let layout = viewportReading.physical(range) else { return }
         setSelectedRange(layout)
     }
 
     override func setAccessibilitySelectedTextRanges(_ ranges: [NSValue]?) {
         guard let ranges, !ranges.isEmpty else { return }
-        let sample = reading
-        let layout = ranges.compactMap { sample.physical($0.rangeValue) }
+        if ranges.count == 1 { return setAccessibilitySelectedTextRange(ranges[0].rangeValue) }
+        let history = historyReading
+        let sample = history?.document ?? viewportReading
+        let layout = ranges.compactMap { value -> NSRange? in
+            if let history { return history.local(value.rangeValue) }
+            return sample.physical(value.rangeValue)
+        }
         guard layout.count == ranges.count else { return }
         selectedRanges = layout.map { NSValue(range: $0) }
     }
 
     override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
-        reading.attributed(attributedString(), in: range)
+        if let historyReading { return historyReading.attributed(range, in: self) }
+        return viewportReading.attributed(attributedString(), in: range)
     }
 
     override func accessibilityRTF(for range: NSRange) -> Data? {
@@ -181,7 +200,8 @@ extension PrismTerminalView {
     }
 
     override func accessibilityStyleRange(for index: Int) -> NSRange {
-        let sample = reading
+        if let historyReading { return historyReading.style(at: index, in: self) }
+        let sample = viewportReading
         guard let layout = sample.physical(NSRange(location: index, length: 1)) else {
             return PrismViewReading.missing
         }
@@ -189,7 +209,10 @@ extension PrismTerminalView {
     }
 
     override func accessibilityInsertionPointLineNumber() -> Int {
-        let sample = reading
+        if let historyReading {
+            return historyReading.document.line(for: historyReading.selected.location)
+        }
+        let sample = viewportReading
         return sample.line(for: sample.logical(selectedRange()).location)
     }
 
@@ -203,11 +226,16 @@ extension PrismTerminalView {
     }
 
     override func accessibilityFrame(for range: NSRange) -> NSRect {
-        guard let layout = reading.physical(range) else { return .zero }
+        if let historyReading {
+            guard let layout = historyReading.local(range, clipping: true) else { return .zero }
+            return super.accessibilityFrame(for: layout)
+        }
+        guard let layout = viewportReading.physical(range) else { return .zero }
         return super.accessibilityFrame(for: layout)
     }
 
     override func accessibilityRange(for point: NSPoint) -> NSRange {
-        reading.logical(super.accessibilityRange(for: point))
+        let local = super.accessibilityRange(for: point)
+        return historyReading?.logical(local) ?? viewportReading.logical(local)
     }
 }

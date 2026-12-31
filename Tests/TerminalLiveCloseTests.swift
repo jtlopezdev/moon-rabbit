@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 enum LiveCloseAction: CaseIterable {
     case pane, tab, quit
@@ -56,9 +55,9 @@ private struct LiveCloseTarget {
     let app: AppFixture
     let action: LiveCloseAction
     let window: NSWindow
-    let terminal: LocalProcessTerminalView
+    let terminal: PrismTerminalView
     let session: any TerminalSession
-    let original: LocalProcessTerminalView
+    let original: PrismTerminalView
     let bytes: URL
     let closed: URL
 
@@ -86,6 +85,9 @@ private struct LiveCloseTarget {
         terminal.send(txt: #"exec /bin/bash --noprofile --norc "$HOME/reader""# + "\n")
         try await expectOutput("reader-ready:\(job.shellPID)", in: transcript)
         try #require(terminal.process.foregroundJob() == job)
+        if reportsWorking {
+            try await eventually(terminal.sessionStatuses.first?.state == .working)
+        }
         try #require((terminal.sessionStatuses.first?.state == .working) == reportsWorking)
     }
 
@@ -125,9 +127,9 @@ private struct LiveCloseTarget {
     }
 
     func verifyShutdown() async throws {
-        try await waitFor("the approved reader to exit") { !session.isRunning }
+        try await waitFor("the approved reader to exit") { !terminal.process.running }
         await drainTerminalCallbacks()
-        #expect(session.isClosed)
+        #expect(session.isClosed && !session.isRunning)
         #expect(try Data(contentsOf: closed) == Data("T".utf8))
         #expect(try Data(contentsOf: bytes) == Data("xx".utf8))
         if action != .quit {

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -16,11 +15,12 @@ extension TerminalWindowTests {
         try await eventually([first, second].allSatisfy { $0.visibleRowsText(0..<1) == ["go go"] })
         let field = try enterFindQuery("go", in: second, app: app)
         let editor = try #require(field.currentEditor() as? NSTextView)
+        try #require(second.accessibilitySelectedTextRange() == NSRange(location: 0, length: 2))
         let portrait = NSSize(width: 320, height: 512)
         let landscape = NSSize(width: portrait.height, height: portrait.width)
         for size in [portrait, landscape, NSSize(width: 512, height: 256), portrait] {
             try fitTerminal(second, to: size)
-            try expectSearchAfterResize(in: second, field: field, editor: editor, app: app)
+            try await expectSearchAfterResize(in: second, field: field, editor: editor, app: app)
             #expect(controller.terminal === second)
             #expect(first.accessibilitySelectedText() == nil)
         }
@@ -44,30 +44,32 @@ extension TerminalWindowTests {
     }
 
     private func expectSearchAfterResize(
-        in terminal: LocalProcessTerminalView, field: NSSearchField, editor: NSTextView,
+        in terminal: PrismTerminalView, field: NSSearchField, editor: NSTextView,
         app: AppFixture
-    ) throws {
+    ) async throws {
         let window = try #require(terminal.window)
         let bar = try activeFindBar(in: terminal)
         try expectFindFits(bar: bar, field: field, in: terminal)
         #expect(field.currentEditor() === editor && window.firstResponder === editor)
         #expect(field.stringValue == "go")
-        let before = terminal.searchMatchSummary("go")
-        try #require(before.total == 2)
-        for step in 0..<2 {
-            let next = (before.index + step) % 2 + 1
+        try await terminal.waitForFind()
+        // Resizing can replace the document and clear its native selection.
+        // Find should start at the first hit if there is no active match.
+        let selected = terminal.accessibilitySelectedTextRange()
+        let first = selected == NSRange(location: 0, length: 2)
+        for next in first ? [3, 0] : [0, 3] {
             try app.type(.enter, in: editor)
-            #expect(terminal.searchMatchSummary("go").index == next)
+            try await terminal.waitForFind()
             #expect(terminal.accessibilitySelectedText() == "go")
             #expect(
                 terminal.accessibilitySelectedTextRange()
-                    == NSRange(location: next == 1 ? 0 : 3, length: 2))
+                    == NSRange(location: next, length: 2))
             #expect(window.firstResponder === editor)
         }
     }
 
     private func expectIndependentReplies(
-        active: LocalProcessTerminalView, inactive: LocalProcessTerminalView,
+        active: PrismTerminalView, inactive: PrismTerminalView,
         app: AppFixture
     ) async throws {
         let window = try #require(active.window)
@@ -83,7 +85,7 @@ extension TerminalWindowTests {
     }
 
     private func expectReply(
-        _ text: String, key: Int, in terminal: LocalProcessTerminalView,
+        _ text: String, key: Int, in terminal: PrismTerminalView,
         row: Int = 1, app: AppFixture
     ) async throws {
         let window = try #require(terminal.window)

@@ -4,6 +4,8 @@
 /// Text and host shortcuts arrive as bytes. Keep terminal keys symbolic until admission.
 public enum LiveInput: Equatable, Sendable {
     case bytes([UInt8])
+    /// An unmodified click on the current shell input, in zero-based cells.
+    case promptClick(column: Int, row: Int)
     case key(LiveKey, modifiers: LiveKey.Modifiers = [])
 }
 
@@ -50,6 +52,7 @@ extension LiveSession {
     public func encode(_ request: LiveInput) -> [UInt8] {
         switch request {
         case .bytes(let bytes): bytes
+        case .promptClick(let column, let row): promptClick(column: column, row: row)
         case .key(let key, let modifiers): encode(key, modifiers)
         }
     }

@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -78,35 +76,33 @@ extension TerminalWindowTests {
         case wrapped, blank, history
     }
 
-    // Identical visible cells. A wrap at a narrow margin still needs a newline.
+    // Identical visible cells. Only a hard line break contributes a newline.
     @Test(arguments: [
         (
             ExportScreen.wrapped, 2,
-            "\u{1B}[1;5HEFGH\u{1B}[?69h\u{1B}[1;4s\u{1B}[HAAAAI\u{1B}[?69l\u{1B}[H", "AAAAEFGH\nI\n"
+            "AAAAEFGH\r\nI\u{1B}[H", "AAAAEFGH\nI\n"
         ),
         (ExportScreen.wrapped, 2, "AAAAEFGHI\u{1B}[?69l\u{1B}[H", "AAAAEFGHI\n"),
         (.blank, 1, "\u{1B}[1;4H", ""), (.blank, 2, "\u{1B}[2;4H", "\n\n"),
-        (.history, 2, "12345678X\r\nlast", "5678X\nlast\n"),
+        (.history, 2, "12345678X\r\nlast", "12345678X\nlast\n"),
     ])
     func exportCapturesScreenBytes(screen: ExportScreen, rows: Int, input: String, expected: String)
         async throws
     {
         let (app, terminal) = try AppFixture(.waitingForInput).openTerminal()
-        terminal.resize(cols: screen == .wrapped ? 8 : 4, rows: rows)
-        if screen == .history { terminal.changeScrollback(1) }
+        terminal.session.resize(columns: screen == .wrapped ? 8 : 4, rows: rows)
         terminal.feed(text: "\u{1B}[2J\u{1B}[H\u{1B}[3J" + input)
         if screen == .wrapped {
-            let snapshot = try #require(terminal.terminalContentSnapshot(region: .all))
-            try #require(snapshot.rows.map(\.text) == ["AAAAEFGH", "I"])
+            try #require(terminal.visibleLines == ["AAAAEFGH", "I"])
         }
         if screen == .history {
-            terminal.scroll(toPosition: 0)
+            terminal.session.scroll(by: 1)
             try #require(terminal.visibleRowsText(0..<2) == ["5678", "X"])
         }
         let chooser = try app.chooseExportDestination(on: terminal)
         if screen == .history {
-            terminal.clearScrollback()
-            try #require(!terminal.canScroll)
+            terminal.session.clearScrollback()
+            try #require(!terminal.session.hasScrollableHistory)
         }
         let bytes = try await savedBytes(from: chooser)
         #expect(bytes == Data(expected.utf8))
@@ -119,7 +115,7 @@ extension TerminalWindowTests {
         let terminal = controller.terminal
         try await waitFor("the child to exit with its final output") {
             !controller.activePane.session.isRunning
-                && terminal.getBufferAsData().contains(Data("界xZ".utf8))
+                && terminal.string.contains("     Z ")
         }
         let rows = terminal.terminalDimensions.rows
         try #require(rows >= 3)

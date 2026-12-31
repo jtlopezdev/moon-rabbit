@@ -2,16 +2,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
-import SwiftTerm
+import MoonPrism
 
 @testable import MoonRabbit
 
-private final class StatusWitness: TerminalDelegate {
-    func send(source: Terminal, data: ArraySlice<UInt8>) {}
-}
-
 @MainActor
 struct PrismAttentionTests {
+    @Test(arguments: [false, true])
+    func exitKeepsOnlyAnUnacknowledgedResultUntilClose(acknowledged: Bool) throws {
+        let attention = PrismAttention()
+        attention.receive(status: "state=blocked:id=question", job: nil)
+        attention.receive(status: "state=done", job: nil)
+        let episode = try #require(attention.episodes.current[.resultReady])
+        let result = ProgramStatus(id: "", state: .done, isAcknowledged: false)
+        if acknowledged { attention.acknowledge() }
+        attention.stop(keepingResult: true)
+        #expect(attention.statuses == (acknowledged ? [] : [result]))
+        #expect(attention.episodes.current == (acknowledged ? [:] : [.resultReady: episode]))
+        #expect(!attention.poll())
+        attention.stop()
+        #expect(attention.statuses.isEmpty && attention.episodes.current.isEmpty)
+    }
+
     @Test
     func resetForgetsActionTitlesAndStartsANewEpisode() throws {
         let attention = PrismAttention()
@@ -58,9 +70,9 @@ struct PrismAttentionTests {
     }
 
     @Test
-    func blockedAndClearMatchThePinnedTerminal() {
-        let witness = StatusWitness()
-        let terminal = Terminal(delegate: witness)
+    func blockedAndClearFollowTheReportStream() throws {
+        var terminal = LiveSession(size: try #require(LiveSize(columns: 20, rows: 4)))
+        try #require(terminal.start() == true)
         let attention = PrismAttention()
         let steps = [
             ("state=blocked:id=", false),
@@ -75,10 +87,10 @@ struct PrismAttentionTests {
             ("state=clear:msg=bad!", false),
         ]
         for (body, expected) in steps {
-            terminal.feed(text: "\u{1b}]7501;\(body)\u{7}")
+            let bytes = Array("\u{1b}]7501;\(body)\u{7}".utf8)
+            let reports = terminal.receive(bytes[...])
+            try #require(reports == [.report(code: 7501, text: body)])
             attention.receive(status: body, job: nil)
-            let blocked = terminal.programStatusRecords.contains { $0.state == .blocked }
-            #expect(blocked == expected, "Reference report \(body)")
             #expect((attention.episodes.current[.needsInput] != nil) == expected, "\(body)")
         }
     }

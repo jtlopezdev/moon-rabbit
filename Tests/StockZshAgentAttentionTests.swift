@@ -1,6 +1,5 @@
 import Carbon.HIToolbox
 import Darwin
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -102,13 +101,13 @@ extension TerminalWindowTests {
                 .enablingHistory(.bundled(), zshDirectory: nil)
         }
         return AppFixture(plan) { frame in
-            SwiftTermSession(
+            PrismSession(
                 frame: frame, parentEnvironment: ["HOME": historyHome ?? "/private/tmp"])
         }
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     func waitForStockZsh() async throws -> pid_t {
         send(txt: #"printf '%s-%s\n' stock-zsh ready"# + "\n")
         try await expectOutput("stock-zsh-ready\n", in: transcript)
@@ -143,7 +142,7 @@ extension LocalProcessTerminalView {
         try await waitFor("the original zsh to own the foreground again") {
             process.running && process.shellPid == shell
                 && process.foregroundJob()?.group == shell
-                && terminalInputStateSnapshot()?.bracketedPasteMode == true
+                && session.bracketedPaste
         }
     }
 

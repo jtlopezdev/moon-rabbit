@@ -2,20 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
-/// Keep the legacy terminal, PTY and title callbacks, without launching the application delegate.
+/// Exercise the production terminal, PTY and title callbacks, without launching the application delegate.
 @MainActor
-struct HostedSwiftTerm: TestFixture {
+struct HostedPrism: TestFixture {
     private let controller: TerminalWindowController
     private let mount: AppKitHost
     private let board: NSPasteboard
     private let recipient: Element
-    var terminal: LocalProcessTerminalView { controller.terminal }
+    var terminal: PrismTerminalView { controller.terminal }
 
-    // SwiftTerm's AX text area reports disabled even while its native view accepts keys.
     // Check the original recipient before each local event and verify the shell's reply.
     var host: AppKitHost {
         get throws {
@@ -29,14 +27,15 @@ struct HostedSwiftTerm: TestFixture {
 
     init(plan: ShellLaunchPlan) throws {
         let clipboard = NSPasteboard.withUniqueName()
-        let session = SwiftTermSession(
+        let session = PrismSession(
             frame: TerminalWindow.defaultContentRect, clipboardPasteboard: clipboard)
+        session.terminal.findPasteboard = privatePasteboard()
         let owner = TerminalWindowController(session: session)
         do {
             let window = try #require(owner.window)
             let host = try AppKitHost(window: window)
             try #require(window.makeFirstResponder(session.terminal))
-            recipient = try host.byRole(.textArea).exactlyOne()
+            recipient = try host.byRole(.textArea, name: "Terminal").exactlyOne()
             try #require(try recipient.isFocused)
             mount = host
             controller = owner

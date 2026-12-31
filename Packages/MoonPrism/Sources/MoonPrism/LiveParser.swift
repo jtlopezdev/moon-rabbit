@@ -12,7 +12,7 @@ enum LiveToken: Sendable, Equatable {
     case print(Unicode.Scalar)
     case control(UInt8)
     case escape(UInt8)
-    case csi(prefix: UInt8?, parameters: [Int], final: UInt8)
+    case csi(prefix: UInt8?, parameters: [Int], final: UInt8, intermediate: UInt8? = nil)
     case osc(LiveReport, bell: Bool)
 
     static func osc(code: Int, text: String, bell: Bool) -> Self {
@@ -24,7 +24,7 @@ enum LiveToken: Sendable, Equatable {
 /// transport boundary ends a UTF-8 scalar or an escape sequence.
 struct LiveParser: Sendable {
     private enum Phase: Sendable {
-        case ground, escape, designation, csi, string
+        case ground, escape, designation, csi, modeQuery, string
     }
 
     private var phase = Phase.ground
@@ -35,6 +35,9 @@ struct LiveParser: Sendable {
     private var kitty = false
     private var openStrings = [UInt8]()
     private var escaped = false
+
+    // An ASCII byte interrupting UTF-8 must first emit a replacement glyph.
+    var isGround: Bool { phase == .ground && !utf8.pending }
 
     mutating func accept(_ byte: UInt8) -> [LiveToken] {
         if utf8.interrupted(by: byte) {
@@ -75,7 +78,7 @@ struct LiveParser: Sendable {
         switch phase {
         case .ground: return utf8.decode(byte)
         case .escape: return escape(byte)
-        case .csi: return csi(byte)
+        case .csi, .modeQuery: return csi(byte)
         case .designation:
             phase = byte >= 48 ? .ground : .designation
             return []
@@ -104,12 +107,27 @@ struct LiveParser: Sendable {
     }
 
     private mutating func csi(_ byte: UInt8) -> [LiveToken] {
-        if (64...126).contains(byte) {
-            phase = .ground
-            defer { payload = nil }
-            return payload.flatMap { LiveToken.command($0, final: byte) }.map { [$0] } ?? []
+        // The '$' intermediate ends the parameters. Only a final 'p' can
+        // complete this request. Never reinterpret '$h' as a mode change.
+        if byte == 36, phase == .csi {
+            phase = .modeQuery
+            return []
         }
-        if !(48...63).contains(byte) || payload?.count == 512 { payload = nil }
+        if (64...126).contains(byte) {
+            defer {
+                phase = .ground
+                payload = nil
+            }
+            guard let payload else { return [] }
+            let token =
+                phase == .modeQuery
+                ? LiveToken.modeQuery(payload, final: byte)
+                : LiveToken.command(payload, final: byte)
+            return token.map { [$0] } ?? []
+        }
+        if phase == .modeQuery || !(48...63).contains(byte) || payload?.count == 512 {
+            payload = nil
+        }
         payload?.append(byte)
         return []
     }

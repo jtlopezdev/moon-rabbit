@@ -1,5 +1,4 @@
 import Foundation
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -47,13 +46,13 @@ extension TerminalWindowTests {
         let lines = 0..<terminal.terminalDimensions.rows
         try await eventually(terminal.visibleRowsText(lines).contains(expected))
         try app.performHistoryItem("Select Last Command Output")
-        #expect(terminal.getSelection() == nil)
+        #expect(terminal.selectedPlainText == nil)
         terminal.send(
             txt: #"/bin/bash -c 'printf "child-prompt=<%s>\n" "${PROMPT_COMMAND-}"'"# + "\n")
         try await eventually(terminal.visibleRowsText(lines).contains("child-prompt=<>"))
     }
 
-    private func exerciseLoginHistory(in terminal: LocalProcessTerminalView, app: AppFixture)
+    private func exerciseLoginHistory(in terminal: PrismTerminalView, app: AppFixture)
         async throws
     {
         terminal.send(txt: #"printf 'fail-output\n'; false"# + "\n")
@@ -67,9 +66,8 @@ extension TerminalWindowTests {
                 }
         }
         try app.performHistoryItem("Select Last Command Output")
-        let output = try #require(terminal.getSelection())
-        #expect(output.contains("status=1\n"))
-        #expect(output.contains("row-75"))
+        let output = try #require(terminal.selectedPlainText)
+        #expect(output.components(separatedBy: "\n") == ["status=1"] + (1...75).map { "row-\($0)" })
         #expect(!output.contains("fail-output"))
         try app.performHistoryItem("Jump to Last Failed Command")
         #expect(terminal.visibleRowsText(0..<1).first?.contains("printf 'fail-output") == true)
@@ -77,7 +75,7 @@ extension TerminalWindowTests {
         #expect(terminal.visibleRowsText(0..<1).first?.contains("printf 'status=") == true)
     }
 
-    private func exerciseSystemBashHistory(in terminal: LocalProcessTerminalView, app: AppFixture)
+    private func exerciseSystemBashHistory(in terminal: PrismTerminalView, app: AppFixture)
         async throws
     {
         terminal.send(txt: "false | true\n")
@@ -101,7 +99,7 @@ extension TerminalWindowTests {
             to: home.appending(path: ".bash_profile"), atomically: true, encoding: .utf8)
     }
 
-    private func expectPromptContinuesPartialOutput(in terminal: LocalProcessTerminalView)
+    private func expectPromptContinuesPartialOutput(in terminal: PrismTerminalView)
         async throws
     {
         terminal.send(txt: #"printf '%s' 'partial-output'"# + "\n")

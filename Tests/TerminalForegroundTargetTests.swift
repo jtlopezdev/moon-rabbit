@@ -5,7 +5,6 @@ import AppKitTesting
 import Foundation
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -15,7 +14,7 @@ extension TerminalWindowTests {
         let terminal = controller.terminal
         let shell = try await terminal.readyForegroundTarget()
 
-        terminal.pasteText("stale-approval\n")
+        terminal.session.paste("stale-approval\n")
         let sheet = try #require(window.attachedSheet)
         try terminal.startNewForegroundTarget(shell: shell)
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
@@ -26,7 +25,7 @@ extension TerminalWindowTests {
     func promisedFileDoesNotFollowANewForegroundJob() async throws {
         let app = AppFixture(foregroundTargetShell).scoped()
         let terminal = try #require(
-            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
+            app.delegate.controllers.first?.terminal as? PrismTerminalView)
         let shell = try await terminal.readyForegroundTarget()
         let promise = ScreenshotPromiseFixture()
 
@@ -59,12 +58,10 @@ extension TerminalWindowTests {
     @Test
     func foregroundJobChangeInvalidatesPreparedFileInsertion() async throws {
         let home = try temporaryHome()
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        let terminal = try #require(session.view as? SystemAppearanceTerminalView)
-        let host = try AppKitHost(terminal).scoped()
-        defer { _ = session.close() }
-        try host.byRole(.textArea).exactlyOne().focus()
-        session.launch(handoffShell(in: home))
+        let fixture = try HostedPrism(plan: handoffShell(in: home)).scoped()
+        let host = try fixture.host
+        let terminal = fixture.terminal
+        let session = terminal.session
         try await waitFor("the initial shell") {
             FileManager.default.fileExists(atPath: home.appending(path: "ready").path)
         }
@@ -101,7 +98,7 @@ extension TerminalWindowTests {
     }
 
     private func startReader(
-        in home: URL, replacing shell: TerminalForegroundJob, terminal: SystemAppearanceTerminalView
+        in home: URL, replacing shell: TerminalForegroundJob, terminal: PrismTerminalView
     ) async throws -> URL {
         // Typing a command would itself cancel the older insertion.
         try Data().write(to: home.appending(path: "advance"))
@@ -114,7 +111,7 @@ extension TerminalWindowTests {
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     fileprivate func readyForegroundTarget() async throws -> Int32 {
         try await expectOutput("shell-target-ready", in: terminalText())
         let shell = process.shellPid
@@ -128,7 +125,7 @@ extension LocalProcessTerminalView {
             guard let target = process.foregroundJob(), target.group != shell else {
                 return false
             }
-            return terminalText().contains("new-target-ready")
+            return parsedText.contains("new-target-ready")
         }
     }
 

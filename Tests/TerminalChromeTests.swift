@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -22,47 +20,33 @@ extension TerminalWindowTests {
     func runningSessionFollowsSystemAppearanceChanges() async throws {
         let light = try #require(NSAppearance(named: .aqua))
         let dark = try #require(NSAppearance(named: .darkAqua))
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window).scoped()
-        window.appearance = light
-        controller.open(appearanceFixture())
-        try await expectOutput("initial:2", in: controller.terminal.transcript)
-        let pid = controller.terminal.process.shellPid
-        window.appearance = dark
-        try await waitFor("the running session to switch to dark appearance") {
-            appearanceMatches(dark, in: controller)
-                && controller.terminal.transcript.contains("dark:1")
+        let (_, controller, window) = try HostedCommandWindow(appearanceFixture).openWindow()
+        let pane = controller.terminal
+        try await pane.expectVisibleLine("initial")
+        let pid = pane.process.shellPid
+        for (appearance, phase) in [(light, "initial"), (dark, "dark"), (light, "light")] {
+            window.appearance = appearance
+            try await eventually(appearanceMatches(appearance, in: controller))
+            try pane.expectDefaultColors(at: 0, theme: .moonRabbit)
+            pane.send(txt: phase + "\n")
+            try await pane.expectVisibleLine("received-" + phase)
+            #expect(pane.process.running)
+            #expect(pane.process.shellPid == pid)
         }
-        window.appearance = light
-        try await waitFor("the running session to switch back to light appearance") {
-            appearanceMatches(light, in: controller)
-                && controller.terminal.transcript.contains("light:2")
-        }
-        #expect(controller.terminal.process.running)
-        #expect(controller.terminal.process.shellPid == pid)
     }
 
     @Test
-    func terminalBackgroundChangesLeaveTheTitlebarBackedAndGridUnobscured() async throws {
-        let (controller, window) = try AppFixture(
-            shellFixture(
-                #"""
-                printf 'ready\n'
-                IFS= read -r line
-                printf '\033]11;#2468AC\007'
-                IFS= read -r line
-                """#)
-        ).scoped().firstWindow()
+    func terminalBackgroundChangesLeaveTheTitlebarBackedAndGridUnobscured() throws {
+        let (_, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         #expect(window.styleMask.contains(.fullSizeContentView))
         #expect(window.toolbar == nil)
         #expect(window.titlebarSeparatorStyle == .none)
         try controller.expectBackedTitlebarAndUnobscuredGrid()
         let original = window.backgroundColor
         #expect(controller.backgroundMatches())
-        try await expectOutput("ready", in: controller.terminal.transcript)
-        controller.terminal.send(txt: "recolor\n")
-        try await eventually(window.backgroundColor != original && controller.backgroundMatches())
-        try controller.expectBackedTitlebarAndUnobscuredGrid()
+        controller.applyTheme(.mercuryMist)
+        #expect(window.backgroundColor != original && controller.backgroundMatches())
+        try controller.expectBackedTitlebarAndUnobscuredGrid(theme: .mercuryMist)
     }
 
     @Test
@@ -111,31 +95,31 @@ extension TerminalWindowTests {
         try await eventually(group.windows.count == 2 && group.isTabBarVisible)
         #expect(group.selectedWindow?.frame.width == windowWidth)
     }
-
-    private func appearanceFixture() -> ShellLaunchPlan {
-        shellFixture(
-            #"""
-            stty raw -echo || exit
-            printf '\033[?2031h\033[?996n'
-            for phase in initial dark light; do
-                reply=$(dd bs=1 count=9 2>/dev/null | cut -c 8)
-                printf '%s:%s\r\n' "$phase" "$reply"
-            done
-            IFS= read -r line
-            """#)
-    }
 }
+
+// Appearance reporting is unsupported. Its mode query must say so, and
+// a system appearance change must not inject bytes before the next input.
+private let appearanceFixture = shellFixture(
+    #"""
+    stty raw -echo || exit
+    printf '\033[?2031h\033[?996n\033[?2031$p'
+    reply=$(dd bs=1 count=11 2>/dev/null)
+    [ "$reply" = "$(printf '\033[?2031;0$y')" ] || exit 1
+    printf 'initial\r\n'
+    while IFS= read -r line; do printf 'received-%s\r\n' "$line"; done
+    """#)
 
 extension TerminalWindowController {
     fileprivate func backgroundMatches() -> Bool {
-        guard let layerColor = terminal.layer?.backgroundColor else { return false }
-        return NSColor(cgColor: layerColor)?.usingColorSpace(.sRGB)
+        terminal.backgroundColor.usingColorSpace(.sRGB)
             == window?.backgroundColor.usingColorSpace(.sRGB)
     }
 
-    fileprivate func expectBackedTitlebarAndUnobscuredGrid() throws {
+    fileprivate func expectBackedTitlebarAndUnobscuredGrid(theme: TerminalTheme = .moonRabbit)
+        throws
+    {
         let window = try #require(self.window)
-        try window.expectTitlebarBackground(.moonRabbit)
+        try window.expectTitlebarBackground(theme)
         let content = try #require(window.contentView)
         content.layoutSubtreeIfNeeded()
         let terminalFrame = terminal.convert(terminal.bounds, to: content)

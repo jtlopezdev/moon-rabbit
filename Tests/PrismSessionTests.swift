@@ -171,7 +171,7 @@ extension TerminalWindowTests {
     @Test
     func prismKeepsScrollbackWithoutClaimingPromptCommands() async throws {
         let (app, controller, window) = try AppFixture(
-            promptHistory, makeSession: { PrismSession(frame: $0) }
+            shellFixture("jot 150; echo history-ready; read -r done"), makeSession: startupSession
         ).openWindow()
         let session = try #require(controller.focusedCommandSession as? PrismSession)
         app.selectMenuSource(window)

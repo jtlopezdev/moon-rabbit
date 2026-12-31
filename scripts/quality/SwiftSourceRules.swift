@@ -61,6 +61,8 @@ private final class SourceRuleVisitor: SyntaxVisitor {
             report("Keep Moon Prism independent of \(module).", .prismImport, at: node)
         } else if isPolicy, !Self.policyModules.contains(module) {
             report("Pass data into policy from \(module) at the boundary.", .policyImport, at: node)
+        } else if module == "SwiftTerm" {
+            report("Use Moon Prism in the app and its tests.", .appDependencyImport, at: node)
         } else if isAppSource, let restriction = appImportRestriction(module) {
             report("Import \(module) only \(restriction).", .appDependencyImport, at: node)
         }
@@ -69,8 +71,6 @@ private final class SourceRuleVisitor: SyntaxVisitor {
 
     private func appImportRestriction(_ module: String) -> String? {
         switch module {
-        case "SwiftTerm":
-            return "in tests"
         case "MoonPrism":
             let adapters = [
                 "TerminalSelectionCopy.swift", "PrismSession.swift", "PrismViewKey.swift",

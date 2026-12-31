@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -49,7 +47,7 @@ extension TerminalWindowTests {
         try await focused.waitForPromptHistory()
         let originalTopRow = original.visibleRowsText(0..<1)
 
-        try app.type("\u{F700}", keyCode: 126, in: focused, modifiers: .command)
+        try expectPromptShortcutHandled(true, in: window, app: app)
         #expect(focused.visibleRowsText(0..<1) == ["second-prompt> command"])
         try app.press("\u{F700}", keyCode: 126, in: window)
         #expect(focused.visibleRowsText(0..<1) == ["first-prompt> command"])
@@ -83,9 +81,9 @@ extension TerminalWindowTests {
         try await eventually(terminal.visibleRowsText(0..<1), equals: ["alternate screen"])
 
         try expectPromptShortcutHandled(false, in: window, app: app)
-        try app.type("\u{F700}", keyCode: 126, in: terminal, modifiers: .command)
+        try app.type("\u{F700}", keyCode: 126, in: terminal)
         terminal.send(txt: "\n")
-        try await eventually(terminal.visibleRowsText(0..<1), equals: ["received Kitty Up"])
+        try await eventually(terminal.visibleRowsText(0..<1), equals: ["received Up"])
         terminal.send(txt: "\n")
         try await terminal.waitForPromptHistory()
         try expectPromptShortcutHandled(true, in: window, app: app)
@@ -122,8 +120,8 @@ extension TerminalWindowTests {
         }
 
         try app.performHistoryItem("Select Last Command Output")
-        #expect(tab.terminal.getSelection() == "first-line\n\nlast-line")
-        #expect(first.terminal.getSelection() == nil)
+        #expect(tab.terminal.selectedPlainText == "first-line\n\nlast-line")
+        #expect(first.terminal.selectedPlainText == nil)
     }
 
     @Test
@@ -137,20 +135,19 @@ extension TerminalWindowTests {
         ).scoped()
         let terminal = app.controller.terminal
         try await terminal.expectVisibleLine("plain-output-160")
-        terminal.scrollTo(row: 40)
-        terminal.setSelectionRange(
-            start: Position(col: 0, row: 40), end: Position(col: 5, row: 40))
+        terminal.session.scroll(by: terminal.session.machine.historyCount - 40)
+        terminal.select(0..<5)
 
         for title in [
             "Previous Prompt", "Next Prompt", "Select Last Command Output",
             "Jump to Last Failed Command",
         ] {
-            try app.command(title, in: "View").activate {
-                terminal.visibleRowsText(0..<1) == ["plain-output-41"]
-                    && terminal.getSelection() == "plain"
-            }
+            #expect(try !app.command(title, in: "View").enabled)
+            try app.sendStaleAction(app.item(title, in: "View"))
+            #expect(terminal.visibleRowsText(0..<1) == ["plain-output-41"])
+            #expect(terminal.selectedPlainText == "plain")
         }
-        #expect(terminal.getSelection() == "plain")
+        #expect(terminal.selectedPlainText == "plain")
     }
 }
 
@@ -174,11 +171,11 @@ extension TerminalWindowTests {
         let firstTop = first.visibleRowsText(0..<1)
         let secondTop = second.visibleRowsText(0..<1)
 
-        try app.type("\u{F700}", keyCode: 126, in: first, modifiers: .command)
+        try expectPromptShortcutHandled(false, in: firstWindow, app: app)
         #expect(first.visibleRowsText(0..<1) == firstTop)
         #expect(second.visibleRowsText(0..<1) == secondTop)
 
-        try app.type("\u{F700}", keyCode: 126, in: second, modifiers: .command)
+        try expectPromptShortcutHandled(true, in: secondWindow, app: app)
         #expect(second.visibleRowsText(0..<1) == ["second-prompt> command"])
     }
 }
@@ -214,8 +211,8 @@ let promptHistory = shellFixture(
     if IFS= read -r line && [ "$line" = alternate ]; then
         printf '\033[?1049h\033[Halternate screen\n\033[>1u'
         IFS= read -r line
-        if [ "$line" = "$(printf '\033[1;9A')" ]; then
-            printf '\033[Hreceived Kitty Up\n'
+        if [ "$line" = "$(printf '\033[A')" ]; then
+            printf '\033[H\033[2Kreceived Up\n'
         fi
         IFS= read -r line
         printf '\033[<u\033[?1049l'
@@ -223,7 +220,7 @@ let promptHistory = shellFixture(
     fi
     """#)
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     func waitForPromptHistory() async throws {
         try await expectVisibleLine("history-ready")
     }

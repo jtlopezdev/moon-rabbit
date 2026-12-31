@@ -19,6 +19,14 @@ extension LiveToken {
         return .osc(code: command, text: text, bell: bell)
     }
 
+    static func modeQuery(_ bytes: [UInt8], final: UInt8) -> Self? {
+        let privateMode = bytes.first == 63
+        let digits = bytes.dropFirst(privateMode ? 1 : 0)
+        guard final == 112, !digits.isEmpty, let mode = number(digits) else { return nil }
+        return .csi(
+            prefix: privateMode ? 63 : nil, parameters: [mode], final: final, intermediate: 36)
+    }
+
     static func command(_ bytes: [UInt8], final: UInt8) -> Self? {
         var fields = bytes[...]
         var prefix: UInt8?

@@ -4,7 +4,6 @@
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [SplitDirection.right, .below], [false, true])
@@ -62,14 +61,13 @@ extension TerminalWindowTests {
         let (controller, window) = try fixture.app.firstWindow()
         let first = controller.terminal
         let second = try await fixture.split(.right, in: controller)
-        second.scrollerStyle = .legacy
         let field = try enterFindQuery("ready", in: second, app: fixture.app)
-        let scroller = try #require(second.subviews.compactMap { $0 as? NSScroller }.first)
+        let controls = try activeFindBar(in: second)
         let split = try #require(second.superview?.superview as? TerminalSplitView)
         try fixture.app.press(.focusOtherPane, in: window)
         try #require(window.firstResponder === first)
         window.contentView?.layoutSubtreeIfNeeded()
-        for view in [field, scroller] as [NSView] {
+        for view in [field, controls] as [NSView] {
             try fixture.checkControlHit(in: view, split: split)
             #expect(window.firstResponder === first)
         }
@@ -101,14 +99,15 @@ extension TerminalWindowTests {
         let second = try await fixture.split(.right, in: controller)
         for pane in [first, second] {
             pane.feed(text: "\u{1b}[?1002h\u{1b}[?1006h")
-            try #require(pane.currentMouseMode == .buttonEventTracking)
+            try #require(pane.session.machine.wheelReport(lines: 1, column: 0, row: 0) != nil)
         }
         let firstSends = first.process.sendCount
         let secondSends = second.process.sendCount
-        try PaneClickFixture.click(first, padding: false)
+        let revision = first.session.inputRevision
+        try PaneClickFixture.click(first, padding: false, reports: true)
         #expect(window.firstResponder === first)
-        try await waitFor("SwiftTerm mouse reports") { first.process.sendCount >= firstSends + 2 }
-        #expect(first.process.sendCount == firstSends + 2)
+        #expect(first.session.inputRevision == revision + 2)
+        try await eventually(first.process.sendCount == firstSends + 2)
         #expect(second.process.sendCount == secondSends)
         try PaneClickFixture.click(second, padding: true)
         #expect(window.firstResponder === second)
@@ -128,8 +127,8 @@ struct PaneClickFixture: TestFixture {
         let activity = TerminalCopyActivity(
             defaults: AppFixture.isolatedDefaults(), pasteboard: board)
         app = AppFixture(input.shell) { [board] in
-            let session = SwiftTermSession(frame: $0, clipboardPasteboard: board)
-            session.terminal.copyActivity = activity
+            let session = PrismSession(frame: $0, clipboardPasteboard: board)
+            session.terminal.recordCopy(with: activity)
             return session
         }
     }
@@ -140,7 +139,7 @@ struct PaneClickFixture: TestFixture {
     }
 
     func split(_ direction: SplitDirection, in controller: TerminalWindowController)
-        async throws -> LocalProcessTerminalView
+        async throws -> PrismTerminalView
     {
         let window = try #require(controller.window)
         let first = controller.terminal
@@ -155,7 +154,7 @@ struct PaneClickFixture: TestFixture {
     }
 
     func checkInput(
-        _ first: LocalProcessTerminalView, _ second: LocalProcessTerminalView,
+        _ first: PrismTerminalView, _ second: PrismTerminalView,
         pendingInSecond: String = ""
     ) async throws {
         try await input.expectLines([], in: first, marker: "primary")
@@ -171,40 +170,48 @@ struct PaneClickFixture: TestFixture {
         split.focusPane(at: view.convert(point, to: nil))
     }
 
-    static func click(_ terminal: NSView, padding: Bool, modifiers: NSEvent.ModifierFlags = [])
-        throws
-    {
+    static func click(
+        _ terminal: NSView, padding: Bool, modifiers: NSEvent.ModifierFlags = [],
+        reports: Bool = false
+    ) throws {
         let chrome = try #require(terminal.superview as? TerminalPaneChrome)
         let content = try #require(terminal.window?.contentView)
         let x = padding ? terminal.frame.minX / 2 : terminal.frame.midX
         let point = NSPoint(x: x, y: terminal.frame.midY)
         let hit = try #require(content.hitTest(chrome.convert(point, to: content.superview)))
         try #require(padding ? hit === chrome : hit.isDescendant(of: terminal))
-        try send(.leftMouseDown, at: point, in: chrome, modifiers: modifiers)
-        try send(.leftMouseUp, at: point, in: chrome, modifiers: modifiers)
+        let up = try event(.leftMouseUp, at: point, in: chrome, modifiers: modifiers)
+        let down = try event(.leftMouseDown, at: point, in: chrome, modifiers: modifiers)
+        // Only a local NSTextView selection consumes the up inside mouseDown.
+        if !padding && !reports { NSApp.postEvent(up, atStart: true) }
+        chrome.window?.sendEvent(down)
+        if padding || reports { chrome.window?.sendEvent(up) }
     }
 
-    func dragWord(in terminal: LocalProcessTerminalView) throws {
-        let cell = try #require(terminal.cellDimension)
-        let y = terminal.bounds.maxY - cell.height / 2
-        let start = NSPoint(x: 0.5 * cell.width, y: y)
-        let end = NSPoint(x: 5.5 * cell.width, y: y)
-        try Self.send(.leftMouseDown, at: start, in: terminal)
-        try Self.send(.leftMouseDragged, at: end, in: terminal)
-        try Self.send(.leftMouseUp, at: end, in: terminal)
+    func dragWord(in terminal: PrismTerminalView) throws {
+        let layout = try #require(terminal.layoutManager)
+        let container = try #require(terminal.textContainer)
+        layout.ensureLayout(for: container)
+        let rect = layout.boundingRect(forGlyphRange: NSRange(0..<5), in: container)
+        let start = NSPoint(x: rect.minX + 1, y: rect.midY)
+        let end = NSPoint(x: rect.maxX - 1, y: rect.midY)
+        let down = try Self.event(.leftMouseDown, at: start, in: terminal)
+        NSApp.postEvent(try Self.event(.leftMouseUp, at: end, in: terminal), atStart: true)
+        NSApp.postEvent(try Self.event(.leftMouseDragged, at: end, in: terminal), atStart: true)
+        terminal.window?.sendEvent(down)
     }
 
-    private static func send(
+    private static func event(
         _ kind: NSEvent.EventType, at point: NSPoint, in view: NSView,
         modifiers: NSEvent.ModifierFlags = []
-    ) throws {
+    ) throws -> NSEvent {
         let window = try #require(view.window)
         let event = try #require(
             NSEvent.mouseEvent(
                 with: kind, location: view.convert(point, to: nil), modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        window.sendEvent(event)
+        return event
     }
 }
 

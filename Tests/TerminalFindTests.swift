@@ -1,7 +1,6 @@
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
@@ -9,7 +8,6 @@ extension TerminalWindowTests {
         let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         if split { try app.split(.right) }
         let terminal = controller.terminal
-        terminal.scrollerStyle = .overlay
         window.setContentSize(NSSize(width: window.minSize.width, height: window.frame.height))
         try app.openFind()
         window.contentView?.layoutSubtreeIfNeeded()
@@ -21,13 +19,12 @@ extension TerminalWindowTests {
         try #require(window.firstResponder === editor)
         try app.prepared.host.typePrintableASCII("q")
         #expect(terminal.bounds.width <= (split ? 120 : 260))
-        terminal.applyScrollerState(.init(isEnabled: true, doubleValue: 0.5, knobProportion: 0.2))
-        terminal.showOverlayScroller()
-        try expectOverlayTarget(in: terminal)
+        #expect(terminal.enclosingScrollView == nil)
+        window.contentView?.layoutSubtreeIfNeeded()
         try expectFindFits(bar: bar, field: field, in: terminal)
     }
 
-    func expectFindFits(bar: any TerminalFindBar, field: NSSearchField, in terminal: NSView)
+    func expectFindFits(bar: TerminalFindControls, field: NSSearchField, in terminal: NSView)
         throws
     {
         let cell = try #require(field.cell as? NSSearchFieldCell)
@@ -49,12 +46,12 @@ extension TerminalWindowTests {
         try app.openFind()
         let bar = try activeFindBar(in: controller.terminal)
         let field = try #require(findSearchField(in: bar))
-        #expect(bar.options == SearchOptions())
+        #expect(bar.settings == TerminalFindOptions())
 
         let options = [
-            ("Match Case", SearchOptions(caseSensitive: true)),
-            ("Regular Expression", SearchOptions(regex: true)),
-            ("Whole Words", SearchOptions(wholeWord: true)),
+            ("Match Case", TerminalFindOptions(caseSensitive: true)),
+            ("Regular Expression", TerminalFindOptions(regex: true)),
+            ("Whole Words", TerminalFindOptions(wholeWord: true)),
         ]
         for (title, expected) in options {
             try expectFindOption(title, in: field, bar: bar, expected: expected)
@@ -65,13 +62,14 @@ extension TerminalWindowTests {
     }
 
     private func expectFindOption(
-        _ title: String, in field: NSSearchField, bar: any TerminalFindBar, expected: SearchOptions
+        _ title: String, in field: NSSearchField, bar: TerminalFindControls,
+        expected: TerminalFindOptions
     ) throws {
         try chooseFindItem(title, in: field)
-        #expect(bar.options == expected)
+        #expect(bar.settings == expected)
         #expect(field.searchMenuTemplate?.item(withTitle: title)?.state == .on)
         try chooseFindItem(title, in: field)
-        #expect(bar.options == SearchOptions())
+        #expect(bar.settings == TerminalFindOptions())
         #expect(field.searchMenuTemplate?.item(withTitle: title)?.state == .off)
     }
 
@@ -91,18 +89,19 @@ extension TerminalWindowTests {
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(window.firstResponder as? NSTextView)
         try chooseFindItem("Regular Expression", in: field)
-        #expect(!bar.showsMatchCount)
-        try verifyFindFeedback(in: bar, editor: editor, app: app) { messages, step in
+        #expect(visibleFindFeedback(in: bar).isEmpty)
+        try await verifyFindFeedback(in: bar, editor: editor, app: app) { messages, step in
             recorder.expectMessages(keyWindow ? messages : [], in: window, step)
         }
-        #expect(terminal.getSelection() == "q")
+        #expect(terminal.selectedPlainText == "q")
         recorder.expectMessages(keyWindow ? [invalidPatternMessage, "No matches"] : [], in: window)
     }
 
     private func verifyFindFeedback(
-        in bar: any TerminalFindBar, editor: NSTextView, app: AppFixture,
+        in bar: TerminalFindControls, editor: NSTextView, app: AppFixture,
         checkAnnouncements: ([String], Comment) -> Void
-    ) throws {
+    ) async throws {
+        let terminal = try #require(bar.superview as? PrismTerminalView)
         let edits = [
             ("[", kVK_ANSI_LeftBracket, [invalidPatternMessage]),
             ("z", kVK_ANSI_Z, ["No matches"]),
@@ -113,20 +112,26 @@ extension TerminalWindowTests {
         for (key, code, expected) in edits {
             editor.selectAll(nil)
             try app.type(key, keyCode: UInt16(code), in: editor)
+            try await terminal.waitForFind()
             messages += expected
             checkAnnouncements(messages, "After typing \(key)")
             if !expected.isEmpty {
                 try app.type(.enter, in: editor)
+                try await terminal.waitForFind()
                 checkAnnouncements(messages, "After pressing Return for \(key)")
             }
             #expect(bar.window?.firstResponder === editor)
-            bar.window?.contentView?.layoutSubtreeIfNeeded()
-            let field = try #require(findSearchField(in: bar))
-            try expectFindFits(bar: bar, field: field, in: #require(bar.superview))
-            let labels = visibleFindFeedback(in: bar)
-            #expect(labels.compactMap { $0.cell?.accessibilityValue() as? String } == expected)
-            for label in labels { try expectFindFeedbackFits(label, in: bar) }
+            try expectFeedback(expected, in: bar)
         }
+    }
+
+    private func expectFeedback(_ expected: [String], in bar: TerminalFindControls) throws {
+        bar.window?.contentView?.layoutSubtreeIfNeeded()
+        let field = try #require(findSearchField(in: bar))
+        try expectFindFits(bar: bar, field: field, in: #require(bar.superview))
+        let labels = visibleFindFeedback(in: bar)
+        #expect(labels.compactMap { $0.cell?.accessibilityValue() as? String } == expected)
+        for label in labels { try expectFindFeedbackFits(label, in: bar) }
     }
 
     func expectFindFeedbackFits(_ label: NSTextField, in bar: NSView) throws {
@@ -141,7 +146,7 @@ extension TerminalWindowTests {
                 >= cell.cellSize(forBounds: NSRect(origin: .zero, size: size)).height)
     }
 
-    func findNavigationTerminal(in app: AppFixture) async throws -> LocalProcessTerminalView {
+    func findNavigationTerminal(in app: AppFixture) async throws -> PrismTerminalView {
         let terminal = try #require(app.delegate.controllers.first?.terminal)
         try await terminal.expectVisibleLine("find-ready")
         return terminal
@@ -167,29 +172,30 @@ extension TerminalWindowTests {
     }
 
     func verifyFindNavigation(
-        field: NSSearchField, editor: NSTextView, terminal: LocalProcessTerminalView,
+        field: NSSearchField, editor: NSTextView, terminal: PrismTerminalView,
         app: AppFixture
     ) async throws {
-        let initial = terminal.searchMatchSummary("q")
-        #expect(initial.total == 3 && (1...3).contains(initial.index))
-        let nextMatch = initial.index % 3 + 1
+        let matches = [0, 8, 17].map { NSRange(location: $0, length: 1) }
+        let initial = terminal.accessibilitySelectedTextRange()
+        let index = try #require(matches.firstIndex(of: initial))
+        let nextMatch = matches[(index + 1) % matches.count]
         try chooseFindItem("Find Next", in: field)
-        #expect(terminal.searchMatchSummary("q").index == nextMatch)
+        #expect(terminal.accessibilitySelectedTextRange() == nextMatch)
         try chooseFindItem("Find Previous", in: field)
-        #expect(terminal.searchMatchSummary("q").index == initial.index)
+        #expect(terminal.accessibilitySelectedTextRange() == initial)
         // Find reads Shift from NSApp.currentEvent. Send both keys through the application queue.
         let window = try #require(editor.window)
-        let keys: [(NSEvent.ModifierFlags, Int)] = [([], nextMatch), (.shift, initial.index)]
+        let keys: [(NSEvent.ModifierFlags, NSRange)] = [([], nextMatch), (.shift, initial)]
         for (modifiers, expected) in keys {
             try #require(window.firstResponder === editor)
             let event = try app.keyEvent(
                 "\r", keyCode: UInt16(kVK_Return), in: window, modifiers: modifiers)
             app.application.postEvent(event, atStart: true)
-            try await eventually(terminal.searchMatchSummary("q").index, equals: expected)
+            try await eventually(terminal.accessibilitySelectedTextRange(), equals: expected)
         }
         let cell = try #require(field.cell as? NSSearchFieldCell)
         _ = cell.accessibilityPerformConfirm()
-        #expect(terminal.searchMatchSummary("q").index == nextMatch)
+        #expect(terminal.accessibilitySelectedTextRange() == nextMatch)
     }
 }
 

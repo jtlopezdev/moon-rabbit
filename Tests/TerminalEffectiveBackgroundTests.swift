@@ -1,22 +1,21 @@
-import SwiftTerm
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
-    func focusingASplitUsesItsEffectiveColorEvenWhenItsBackingLayerIsClear() async throws {
-        let (app, controller, window) = try HostedCommandWindow(backgroundChangeFixture)
-            .openWindow()
+    func focusingASplitUsesItsEffectiveColorEvenWhenItsBackingLayerIsClear() throws {
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         let left = controller.terminal
         try app.split(.right)
         let right = controller.terminal
         let initial = window.backgroundColor
-        left.translucentCellBackgrounds = true
-        left.backgroundOpacity = 0.5
-        left.send(txt: "color\n")
-        let color = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 0.5)
-        try await eventually(left.nativeBackgroundColor.usingColorSpace(.sRGB), equals: color)
-        await drainTerminalCallbacks()
+        left.wantsLayer = true
+        left.layer?.backgroundColor = NSColor.clear.cgColor
+        left.session.applyTheme(.mercuryMist)
+        let color = left.backgroundColor.usingColorSpace(.sRGB)
+        try #require(color != initial?.usingColorSpace(.sRGB))
         #expect(window.firstResponder === right)
         #expect(window.backgroundColor == initial)
         #expect(left.layer?.backgroundColor?.alpha == 0)
@@ -28,50 +27,29 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func onlyChangedRenderedBackgroundsReachAnOpenSession() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+    func cellBackgroundsStayInTheGridAndLeaveTheWindowThemeAlone() async throws {
+        let session = PrismSession.child()
         session.installAppearance(theme: .moonRabbit)
-        await drainTerminalCallbacks()
-        var delivered: [CGColor] = []
+        session.launch(.waitingForInput)
+        var changes = 0
         session.onEvent = { event in
-            guard case .backgroundChanged = event else { return }
-            let current = session.backgroundColor.cgColor
-            #expect(current == terminal.layer?.backgroundColor)
-            delivered.append(current)
+            if case .backgroundChanged = event { changes += 1 }
         }
-        defer { session.onEvent = nil }
-
-        terminal.nativeBackgroundColor = .red
-        terminal.nativeBackgroundColor = .red
+        let terminal = session.terminal
+        let initial = session.backgroundColor
+        terminal.feed(text: "\u{1b}[48;2;36;104;172mA\u{1b}[0mB")
+        let color = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
+        #expect(try terminal.cellColor(.backgroundColor, at: 0) == color)
+        try terminal.expectDefaultColors(at: 1, theme: .moonRabbit)
+        #expect(changes == 0)
+        terminal.feed(text: "\u{1b}]11;#2468AC\u{7}\u{1b}[7mC\u{1b}[0mD")
         await drainTerminalCallbacks()
-        #expect(delivered.count == 1)
-        await queueRenderedBackgrounds(in: terminal)
-        #expect(delivered.count == 3)
-        // Reverse video still makes the foreground the displayed background.
-        terminal.nativeForegroundColor = .blue
-        #expect(session.backgroundColor.cgColor != delivered.last)
+        #expect(session.backgroundColor == initial)
+        #expect(changes == 0)
+        try terminal.expectDefaultColors(at: 3, theme: .moonRabbit)
         session.close()
         session.close()
         await drainTerminalCallbacks()
-        #expect(delivered.count == 3)
-    }
-
-    private func queueRenderedBackgrounds(in terminal: LocalProcessTerminalView) async {
-        terminal.feed(text: "\u{1B}]11;#2468AC\u{7}")
-        await withCheckedContinuation { continuation in
-            DispatchQueue.main.async {
-                terminal.feed(text: "\u{1B}]10;#FFFFFF\u{7}\u{1B}[?5h")
-                continuation.resume()
-            }
-        }
-        await drainTerminalCallbacks()
+        #expect(changes == 0)
     }
 }
-
-private let backgroundChangeFixture = shellFixture(
-    #"""
-    IFS= read -r line || exit
-    printf '\033]11;#2468AC\007'
-    IFS= read -r line
-    """#)

@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -71,7 +69,7 @@ extension TerminalWindowTests {
     private func expectUsableFirstSplitGrids(in tab: TerminalWindowController) async throws {
         try #require(tab.terminalPanes.count == 2)
         for pane in tab.terminalPanes {
-            let terminal = try #require(pane.view as? LocalProcessTerminalView)
+            let terminal = try #require(pane.view as? PrismTerminalView)
             let minimum = pane.session.minimumViewportSize
             #expect(terminal.bounds.width >= minimum.width)
             #expect(terminal.bounds.height >= minimum.height)
@@ -157,7 +155,7 @@ extension TerminalWindowTests {
         #expect(app.delegate.activeController?.terminalWindow === front)
         let processes = Set(
             app.delegate.controllers.flatMap(\.paneViews)
-                .compactMap { ($0 as? LocalProcessTerminalView)?.process.shellPid })
+                .compactMap { ($0 as? PrismTerminalView)?.process.shellPid })
         try #require(processes.count == 6 && processes.allSatisfy { $0 > 0 })
         try quitWorkspace(app)
         return (frames, processes)
@@ -188,7 +186,7 @@ extension TerminalWindowTests {
         var restored = Set<Int32>()
         for tab in tabs {
             let controller = try #require(tab.windowController as? TerminalWindowController)
-            let panes = controller.paneViews.compactMap { $0 as? LocalProcessTerminalView }
+            let panes = controller.paneViews.compactMap { $0 as? PrismTerminalView }
             let title = try #require(tab.customTabTitle)
             let expected = try #require(spec.first { $0.title == title })
             let paths = [expected.directory, expected.split].compactMap { $0 }
@@ -208,7 +206,7 @@ extension TerminalWindowTests {
         review.makeKeyAndOrderFront(nil)
         try await app.selectOtherNativeTab(window)
         #expect(window.frame == expectedFrame)
-        for pane in build.paneViews.compactMap({ $0 as? LocalProcessTerminalView }) {
+        for pane in build.paneViews.compactMap({ $0 as? PrismTerminalView }) {
             let grid = pane.terminalDimensions
             #expect(pane.transcript.contains("initial-grid:\(grid.rows) \(grid.cols)\n"))
         }

@@ -70,7 +70,7 @@ class PrismLinkageTests(ScriptCase):
     def test_app_with_both_engines_fails(self):
         self.inspect(["SwiftTermSession", "SystemAppearanceTerminalView"], ["Release"], "legacy SwiftTerm adapter")
 
-    def test_even_the_old_transport_must_stay_in_the_test_bundle(self):
+    def test_static_and_dynamic_links_to_the_old_transport_fail(self):
         self.inspect(["linked", "loaded"], ["Release"], "SwiftTerm linkage")
 
     def test_missing_host_symbols_cannot_pass_as_release(self):

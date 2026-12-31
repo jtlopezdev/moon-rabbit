@@ -56,7 +56,7 @@ class LocalCheckTests(ScriptCase):
         stub = 'check_sources() { echo sources; }\ncheck_host() { echo host; }\n'
         (scripts / "check").write_text(check.replace("\nphase=local", "\n" + stub + "phase=local"))
         (scripts / "check").chmod(0o755)
-        for name in ("check-prism-linkage", "prepare-swiftterm", "check_moon_prism.py"):
+        for name in ("check-prism-linkage", "check_moon_prism.py"):
             (scripts / name).touch()
         (scripts / "check_test_results.py").write_text(
             'import pathlib, sys\npathlib.Path("verified").write_bytes(pathlib.Path(sys.argv[-2]).read_bytes())\n'

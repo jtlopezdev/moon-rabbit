@@ -45,6 +45,7 @@ protocol TerminalSession: AnyObject {
     func zoomText(_ zoom: TerminalTextZoom)
     func performHistoryAction(_ action: TerminalHistoryAction)
     func launch(_ plan: ShellLaunchPlan)
+    func setKeyboardFocus(_ focused: Bool)
     // Each pane launches once. Natural exit leaves its contents available until close.
     @discardableResult func close() -> TerminalChildReaped?
     func directorySample() -> ShellDirectorySample

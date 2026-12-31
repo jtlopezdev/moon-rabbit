@@ -1,5 +1,4 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     enum PasteMode: CaseIterable {
@@ -10,7 +9,7 @@ extension TerminalWindowTests {
     func nativePasteRequiresOneApprovalWhenNeeded(mode: PasteMode) async throws {
         let board = privatePasteboard()
         try #require(board.setString("alpha\rbeta", forType: .string))
-        let plan = nativePasteFixture(bracketed: mode != .ordinary)
+        let plan = nativePasteFixture(bracketed: mode == .bracketed)
         let fixture =
             mode == .hostApproval ? AppFixture(plan, board: board) : .clipboard(plan, board: board)
         let (app, controller, window) = try fixture.openWindow()
@@ -18,7 +17,7 @@ extension TerminalWindowTests {
         if mode != .hostApproval { window.makeKeyAndOrderFront(nil) }
         try await terminal.expectVisibleLine("native-paste-ready")
         try #require(
-            terminal.terminalInputStateSnapshot()?.bracketedPasteMode == (mode != .ordinary))
+            terminal.session.bracketedPaste == (mode == .bracketed))
         var requests = 0
         if mode == .hostApproval { approveTwice(in: terminal) { requests += 1 } }
         try app.pasteThroughMenu(in: window)
@@ -30,16 +29,15 @@ extension TerminalWindowTests {
         try await terminal.expectVisibleLine("native-paste-once")
     }
 
-    private func approveTwice(in terminal: TerminalView, onRequest: @escaping () -> Void) {
-        terminal.textPasteApproval = (
-            requirements: { _ in (bracketed: true, unbracketed: false) },
-            confirm: { text, reply in
-                #expect(text == "alpha\rbeta")
+    private func approveTwice(in terminal: PrismTerminalView, onRequest: @escaping () -> Void) {
+        terminal.session.clipboard = PrismClipboard(
+            session: terminal.session,
+            present: { alert, _, _, reply in
+                #expect(alert.messageText == "Paste this text?")
                 onRequest()
-                reply(true)
-                reply(true)
-            }
-        )
+                reply(.alertFirstButtonReturn)
+                reply(.alertFirstButtonReturn)
+            }, isTargetWindow: { _ in true })
     }
 
     private func nativePasteFixture(bracketed: Bool) -> ShellLaunchPlan {
@@ -90,12 +88,12 @@ extension TerminalWindowTests {
             case .pasteTwice, .bracketedTwice: AppFixture(plan, board: board)
             }
         }
-        try #require(pane.terminalInputStateSnapshot()?.bracketedPasteMode == bracketed)
-        let before = pane.process.sendCount
+        try #require(pane.session.bracketedPaste == bracketed)
+        let before = pane.session.inputRevision
         try app.insertAndReturn(route, in: pane, board: board)
-        if route != .approve { #expect(pane.process.sendCount == before + sends) }
+        if route != .approve { #expect(pane.session.inputRevision == before + UInt64(sends)) }
         try await verifyPastedBytes(Data(expected.utf8), at: bytes)
-        #expect(pane.process.sendCount == before + sends)
+        #expect(pane.session.inputRevision == before + UInt64(sends))
     }
 }
 
@@ -112,7 +110,7 @@ extension AppFixture {
     }
 
     fileprivate func insertAndReturn(
-        _ route: TerminalWindowTests.InputRoute, in pane: SystemAppearanceTerminalView,
+        _ route: TerminalWindowTests.InputRoute, in pane: PrismTerminalView,
         board: NSPasteboard
     ) throws {
         let window = try #require(pane.window)
@@ -121,12 +119,12 @@ extension AppFixture {
             try #require(pane.performDragOperation(FileDropDraggingInfo(board)))
             try type(.enter, in: pane)
         case .approve:
-            let before = pane.process.sendCount
+            let before = pane.session.inputRevision
             try sendReturnOnApproval(in: pane)
             try pasteThroughMenu(in: window)
             let content = try #require(window.attachedSheet?.contentView)
             let button = try #require(alertButton("Paste", in: content))
-            #expect(pane.process.sendCount == before)
+            #expect(pane.session.inputRevision == before)
             button.performClick(nil)
         case .pasteTwice, .bracketedTwice:
             try pasteThroughMenu(in: window)
@@ -135,20 +133,19 @@ extension AppFixture {
         }
     }
 
-    fileprivate func sendReturnOnApproval(in terminal: TerminalView) throws {
+    fileprivate func sendReturnOnApproval(in terminal: PrismTerminalView) throws {
         let window = try #require(terminal.window)
         let event = try keyEvent("\r", keyCode: 36, in: window, modifiers: [])
-        let host = try #require(terminal.textPasteApproval)
-        terminal.textPasteApproval = (
-            requirements: host.requirements,
-            confirm: { [weak window] text, reply in
-                host.confirm(text) { approved in
-                    #expect(approved)
-                    reply(approved)
+        terminal.session.clipboard = PrismClipboard(
+            session: terminal.session,
+            present: { alert, owner, escape, reply in
+                presentTerminalAlert(alert, in: owner, escapeResponse: escape) {
+                    [weak owner] response in
+                    #expect(response == .alertFirstButtonReturn)
+                    reply(response)
                     // A later turn could let a queued paste overtake this key.
-                    window?.sendEvent(event)
+                    owner?.sendEvent(event)
                 }
-            }
-        )
+            }, isTargetWindow: { _ in true })
     }
 }

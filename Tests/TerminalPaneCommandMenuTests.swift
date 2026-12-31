@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -60,8 +58,8 @@ extension TerminalWindowTests {
         }
 
         try app.press("=", keyCode: 24, in: utility)
-        #expect(front.terminal.font.pointSize == 14)
-        #expect(first.terminal.font.pointSize == 13)
+        #expect(front.terminal.font?.pointSize == 14)
+        #expect(first.terminal.font?.pointSize == 13)
     }
 
     @Test(arguments: PaneModal.allCases)
@@ -107,7 +105,7 @@ extension TerminalWindowTests {
     }
 
     private func expectCommandsBlocked(
-        _ items: [NSMenuItem], in application: NSApplication, terminal: LocalProcessTerminalView
+        _ items: [NSMenuItem], in application: NSApplication, terminal: PrismTerminalView
     ) throws {
         for item in items {
             item.menu?.update()
@@ -116,13 +114,13 @@ extension TerminalWindowTests {
             // Dispatch directly to test the action guard even if AppKit validated it earlier.
             try #require(application.sendAction(action, to: item.target, from: item))
         }
-        #expect(terminal.font.pointSize == 13)
-        #expect(terminal.getSelection() == nil)
+        #expect(terminal.font?.pointSize == 13)
+        #expect(terminal.selectedPlainText == nil)
         #expect(!terminal.subviews.contains { $0 is TerminalFindControls && !$0.isHidden })
         #expect(terminal.window?.isVisible == true)
     }
 
-    private func expectCommandsAvailable(_ items: [NSMenuItem], terminal: LocalProcessTerminalView)
+    private func expectCommandsAvailable(_ items: [NSMenuItem], terminal: PrismTerminalView)
         throws
     {
         for item in items {
@@ -131,8 +129,8 @@ extension TerminalWindowTests {
             try #require(item.isEnabled)
             if item.title != "Close" { menu.performActionForItem(at: menu.index(of: item)) }
         }
-        #expect(terminal.font.pointSize == 14)
-        #expect(terminal.getSelection() == "command-output")
+        #expect(terminal.font?.pointSize == 14)
+        #expect(terminal.selectedPlainText == "command-output")
         #expect(terminal.subviews.contains { $0 is TerminalFindControls && !$0.isHidden })
     }
 }

@@ -25,7 +25,7 @@ class PrismTests(ScriptCase):
         for change in (
             {"toolsVersion": {"_version": "5.10.0"}},
             {"swiftLanguageVersions": ["5"]},
-            {"dependencies": [{"fileSystem": ["../SwiftTerm"]}]},
+            {"dependencies": [{"fileSystem": ["../OtherEngine"]}]},
             {"targets": manifest["targets"] + [{"name": "MoonRabbit", "type": "regular"}]},
             {"products": []},
         ):

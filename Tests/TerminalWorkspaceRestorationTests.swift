@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -40,7 +38,7 @@ extension TerminalWindowTests {
         let (tab, window) = try AppFixture(workspaceShell, defaults: defaults).scoped()
             .firstWindow()
         if split {
-            let panes = tab.paneViews.compactMap { $0 as? LocalProcessTerminalView }
+            let panes = tab.paneViews.compactMap { $0 as? PrismTerminalView }
             try await expectWorkspaceShells(panes, in: directories)
             #expect(window.firstResponder === panes[1])
         } else {
@@ -173,7 +171,7 @@ extension TerminalWindowTests {
         defaults.set(try JSONEncoder().encode(snapshot), forKey: workspaceKey)
     }
 
-    func changeWorkspaceDirectory(in terminal: LocalProcessTerminalView, to path: String)
+    func changeWorkspaceDirectory(in terminal: PrismTerminalView, to path: String)
         async throws
     {
         terminal.send(txt: path + "\n")
@@ -187,7 +185,7 @@ extension TerminalWindowTests {
         try await expectWorkspaceShells(tabs.map(\.terminal), in: directories)
     }
 
-    func expectWorkspaceShells(_ panes: [LocalProcessTerminalView], in directories: [String])
+    func expectWorkspaceShells(_ panes: [PrismTerminalView], in directories: [String])
         async throws
     {
         try #require(panes.count == directories.count)

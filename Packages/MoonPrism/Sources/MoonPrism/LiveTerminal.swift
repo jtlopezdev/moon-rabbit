@@ -8,11 +8,13 @@ struct LiveTerminal: Sendable {
     private var other: LivePage
     private let historyLimit: Int
     var alternate: Bool { page.alternate }
-    var mouseTracking = false
-    var sgrMouse = false
+    var mouse = LiveMouse()
+    var history = LiveCommandHistory()
+    var tabs = LiveTabStops()
     private var hyperlink: String?
     var applicationCursor = false
     var bracketedPaste = false
+    var focusReporting = false
     var showCursor = true
     var origin = false
     var insert = false
@@ -30,26 +32,52 @@ struct LiveTerminal: Sendable {
     }
 
     mutating func resize(_ size: LiveSize) {
+        mouse.cancel()
         page.resize(columns: size.columns, rows: size.rows)
         other.resize(columns: size.columns, rows: size.rows)
+    }
+
+    // OSC 8 is independent of SGR resets and saved cursor rendition.
+    private var printStyle: LiveStyle {
+        var printed = style
+        printed.hyperlink = hyperlink
+        return printed
+    }
+
+    /// Only in parser ground state. Consume one line control or a printable
+    /// prefix. Insertion and disabled wrap need per-glyph cursor decisions.
+    mutating func consumeText(_ bytes: inout ArraySlice<UInt8>) -> Bool {
+        if bytes.first == 10 || bytes.first == 13 {
+            _ = control(bytes.removeFirst())
+            return true
+        }
+        guard wrap, !insert else { return false }
+        let run = bytes.prefix { (32...126).contains($0) }
+        guard !run.isEmpty else { return false }
+        page.printASCII(run, style: printStyle)
+        bytes.removeFirst(run.count)
+        return true
     }
 
     mutating func apply(_ token: LiveToken) -> LiveEffect? {
         switch token {
         case .print(let scalar):
-            // OSC 8 is independent of SGR resets and saved cursor rendition.
-            var printed = style
-            printed.hyperlink = hyperlink
-            page.print(scalar, style: printed, wrap: wrap, insert: insert)
+            page.print(scalar, style: printStyle, wrap: wrap, insert: insert)
         case .control(let code): return control(code)
         case .escape(let code): return escape(code)
-        case .csi(let prefix, let parameters, let final):
-            return command(LiveCommand(prefix: prefix, parameters: parameters, final: final))
+        case .csi(let prefix, let parameters, let final, let intermediate):
+            return command(
+                LiveCommand(
+                    prefix: prefix, parameters: parameters, final: final, intermediate: intermediate
+                ))
         case .osc(let packet, let bell): return report(packet, bell: bell)
         }
         return nil
     }
 
+}
+
+extension LiveTerminal {
     private mutating func report(_ packet: LiveReport, bell: Bool) -> LiveEffect? {
         switch packet {
         case .text(0, let text), .text(2, let text): return .title(text)
@@ -78,6 +106,7 @@ struct LiveTerminal: Sendable {
             page.move(row: page.row, column: 0)
             page.lineFeed()
         }
+        history.record(marker, in: &page)
         guard page.prompt.opens(marker, at: page.historyCount + page.row) else { return nil }
         return .report(code: 133, text: text)
     }
@@ -86,7 +115,7 @@ struct LiveTerminal: Sendable {
         switch code {
         case 7: return .bell
         case 8, 13: page.move(row: page.row, column: code == 8 ? page.column - 1 : 0)
-        case 9: page.tab(by: 1)
+        case 9: tab(by: 1)
         case 10...12: page.lineFeed()
         default: break
         }
@@ -96,15 +125,19 @@ struct LiveTerminal: Sendable {
     private mutating func escape(_ code: UInt8) -> LiveEffect? {
         switch Unicode.Scalar(code) {
         case "7", "8": remember(saving: code == 55)
-        case "D", "E":
-            let column = code == 69 ? 0 : page.column
-            page.lineFeed()
-            page.move(row: page.row, column: column)
-        case "M": page.reverseIndex()
+        case "D", "E", "M": index(Unicode.Scalar(code))
+        case "H": tabs.set(at: page.column)
         case "c": return reset()
         default: break
         }
         return nil
+    }
+
+    private mutating func index(_ action: Unicode.Scalar) {
+        if action == "M" { return page.reverseIndex() }
+        let column = action == "E" ? 0 : page.column
+        page.lineFeed()
+        page.move(row: page.row, column: column)
     }
 
     private mutating func reset() -> LiveEffect? {
@@ -125,6 +158,7 @@ struct LiveTerminal: Sendable {
 
     mutating func selectAlternate(_ enabled: Bool, mode: Int) {
         guard alternate != enabled else { return }
+        mouse.cancel()
         let clear = enabled ? mode == 1049 : mode == 1047
         if enabled { normalStyle = style }
         page.prompt.submitted()

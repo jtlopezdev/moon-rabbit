@@ -21,16 +21,42 @@ extension PrismTerminalView {
             if selectionDrag == .cancelled { setSelectedRange(NSRange(location: 0, length: 0)) }
             selectionDrag = .idle
         }
-        super.mouseDown(with: event)
+        let shown = displayedRevision
+        trackEdges(with: event)
+        if let shown, displayedRevision == shown, selectionDrag == .tracking {
+            finishPromptClick(event)
+        }
+    }
+
+    // TextKit gets the entire gesture first. Neither a selection nor a
+    // modified press may send a cursor movement to a program.
+    private func finishPromptClick(_ event: NSEvent) {
+        guard event.clickCount == 1, event.type == .leftMouseDown,
+            event.modifierFlags.isDisjoint(with: [.command, .option, .shift, .control]),
+            selectedRange().length == 0, let window, window.firstResponder === self,
+            let session = fileSession, session.isActivePane?() == true
+        else { return }
+        let down = convert(event.locationInWindow, from: nil)
+        let up = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let cell = gridCellSize
+        guard bounds.contains(down), bounds.contains(up),
+            Int(down.x / cell.width) == Int(up.x / cell.width),
+            Int(down.y / cell.height) == Int(up.y / cell.height)
+        else { return }
+        let click = PrismInput.promptClick(
+            column: Int(down.x / cell.width), row: Int(down.y / cell.height))
+        if !session.machine.encode(click).isEmpty { session.send(input: click) }
     }
 
     func cancelSelectionDrag() {
+        edgeDrag = nil
         selectionDrag = selectionDrag.invalidated(if: true)
     }
 
     override func resignFirstResponder() -> Bool {
         liveFind?.cancel()
         cancelSelectionDrag()
+        cancelMouse()
         selectedReferenceWatch = nil
         linkPress = nil
         composition.cancel()
@@ -41,6 +67,7 @@ extension PrismTerminalView {
         if window !== newWindow {
             liveFind?.cancel()
             cancelSelectionDrag()
+            cancelMouse()
             selectedReferenceWatch = nil
         }
         super.viewWillMove(toWindow: newWindow)
@@ -60,7 +87,16 @@ extension PrismTerminalView {
     // Identify only this call. A setter nested inside a notification from
     // AppKit is independent, even if it installs precisely the same range.
     func setPresentedSelection(_ range: NSRange) {
-        install([NSValue(range: range)], affinity: .downstream, tracking: false, independent: false)
+        historySelections = []
+        projectSelection(range)
+    }
+
+    func projectSelection(_ range: NSRange) {
+        projectSelections([NSValue(range: range)])
+    }
+
+    func projectSelections(_ ranges: [NSValue]) {
+        install(ranges, affinity: .downstream, tracking: false, independent: false)
     }
 
     private func install(
@@ -69,7 +105,10 @@ extension PrismTerminalView {
         // TextKit can move the selection when replacing characters. A style
         // update can have its own writer before the revision is published.
         if !restoringSelection {
-            if independent { liveFind?.cancel() }
+            if independent {
+                historySelections = []
+                liveFind?.cancel()
+            }
             if let watch = selectedReferenceWatch,
                 ranges.count != 1 || ranges.first?.rangeValue != watch.range
             {
@@ -107,27 +146,40 @@ extension PrismTerminalView {
         return clipboard.setString(value, forType: .string)
     }
 
-    private var canExportSelection: Bool {
-        canCopy() && selectedRanges.contains { $0.rangeValue.length > 0 }
+    var hasSelection: Bool {
+        guard selectionDrag != .cancelled else { return false }
+        return !historySelections.isEmpty || selectedRanges.contains { $0.rangeValue.length > 0 }
     }
+
+    private var canExportSelection: Bool { canCopy() && hasSelection }
 
     override func validRequestor(
         forSendType sendType: NSPasteboard.PasteboardType?,
         returnType: NSPasteboard.PasteboardType?
     ) -> Any? {
         if sendType != nil, !canExportSelection { return nil }
+        if !historySelections.isEmpty, returnType == nil, sendType == .string || sendType == .rtf {
+            return self
+        }
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
 
-    private var serviceSelection: NSAttributedString? {
-        guard canExportSelection, let text = selectedPassage, text.length > 0 else { return nil }
+    private func serviceSelection(_ types: [NSPasteboard.PasteboardType]) -> NSAttributedString? {
+        guard canExportSelection else { return nil }
+        // Plain Services may read the whole history without constructing
+        // font and color attributes for thousands of lines.
+        if !historySelections.isEmpty, types == [.string] {
+            guard let text = selectedPlainText, !text.isEmpty else { return nil }
+            return NSAttributedString(string: text)
+        }
+        guard let text = selectedPassage, text.length > 0 else { return nil }
         return text
     }
 
     override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType])
         -> Bool
     {
-        guard let text = serviceSelection else { return false }
+        guard let text = serviceSelection(types) else { return false }
         let formats = types.compactMap { PrismServiceText(text, type: $0) }
         // Do not replace the board or advertise RTF until the exact
         // representations the caller requested are available.
@@ -138,7 +190,7 @@ extension PrismTerminalView {
 
     override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool
     {
-        guard let text = serviceSelection else { return false }
+        guard let text = serviceSelection([type]) else { return false }
         return PrismServiceText(text, type: type)?.write(board) == true
     }
 }
@@ -179,7 +231,13 @@ extension PrismTerminalView {
     }
 
     var selectedPassage: NSAttributedString? {
-        let parts = selectedRanges.compactMap { passage(in: $0.rangeValue) }
+        let parts =
+            historySelections.isEmpty
+            ? selectedRanges.compactMap { passage(in: $0.rangeValue) }
+            : historySelections.compactMap { historyPassage($0) }
+        guard historySelections.isEmpty || parts.count == historySelections.count else {
+            return nil
+        }
         guard let first = parts.first else { return nil }
         guard parts.count > 1 else { return first }
         let combined = NSMutableAttributedString(attributedString: first)

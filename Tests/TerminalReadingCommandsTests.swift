@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -37,7 +35,7 @@ extension TerminalWindowTests {
         #expect(fixture.board.changeCount == captured)
         terminal.terminal.send(txt: "next\n")
         try await waitFor("the first and only input to reach the shell") {
-            !terminal.isRunning && terminal.terminal.accessibilityValue() as? String == "done"
+            !terminal.isRunning && terminal.terminal.accessibleOutput == "done"
         }
         let final = try fixture.keep()
         #expect(final.reading.textView.string == "done")
@@ -125,10 +123,10 @@ struct ReadingFixture: TestFixture {
         let find = NSPasteboard.withUniqueName()
         let delegate = TerminalApplicationDelegate(
             launchPlan: plan, defaults: AppFixture.isolatedDefaults()
-        ) { [board, activity] frame in
-            let session = SwiftTermSession(frame: frame, clipboardPasteboard: board)
+        ) { [activity] frame in
+            let session = PrismSession(frame: frame)
             session.terminal.findPasteboard = find
-            session.terminal.copyActivity = activity
+            session.terminal.recordCopy(with: activity)
             return session
         }
         delegate.copyActivity = activity
@@ -143,15 +141,15 @@ struct ReadingFixture: TestFixture {
         }
     }
 
-    func start() async throws -> (ReadingFixture, SwiftTermSession) {
+    func start() async throws -> (ReadingFixture, PrismSession) {
         (self, try await scoped().ready())
     }
 
-    func ready() async throws -> SwiftTermSession {
+    func ready() async throws -> PrismSession {
         let (controller, window) = try app.firstWindow()
         focus(window)
-        let session = try #require(controller.focusedCommandSession as? SwiftTermSession)
-        try await eventually(session.terminal.accessibilityValue() as? String, equals: "visible 界")
+        let session = try #require(controller.focusedCommandSession as? PrismSession)
+        try await eventually(session.terminal.accessibleOutput, equals: "visible 界")
         return session
     }
 

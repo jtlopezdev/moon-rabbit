@@ -1,22 +1,35 @@
-import Darwin
-import SwiftTerm
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import MoonPrism
 
 @testable import MoonRabbit
 
+extension PrismSession {
+    convenience init(
+        frame: NSRect, clipboardPasteboard: NSPasteboard,
+        isClipboardTarget: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow }
+    ) {
+        self.init(frame: frame)
+        terminal.clipboard = clipboardPasteboard
+        clipboard = PrismClipboard(session: self, isTargetWindow: isClipboardTarget)
+    }
+}
+
 extension AppFixture {
     init(_ plan: ShellLaunchPlan, board: NSPasteboard) {
-        self.init(plan) { SwiftTermSession(frame: $0, clipboardPasteboard: board) }
+        self.init(plan) { PrismSession(frame: $0, clipboardPasteboard: board) }
     }
 
     init(_ plan: ShellLaunchPlan, home: URL) {
-        self.init(plan) { SwiftTermSession(frame: $0, parentEnvironment: ["HOME": home.path]) }
+        self.init(plan) { PrismSession(frame: $0, parentEnvironment: ["HOME": home.path]) }
     }
 
     static func clipboard(
-        _ plan: ShellLaunchPlan, board: NSPasteboard = .general, isTarget: Bool = true
+        _ plan: ShellLaunchPlan, board: NSPasteboard = privatePasteboard(), isTarget: Bool = true
     ) -> AppFixture {
         AppFixture(plan) {
-            SwiftTermSession(
+            PrismSession(
                 frame: $0, clipboardPasteboard: board, isClipboardTarget: { _ in isTarget })
         }
     }
@@ -24,7 +37,7 @@ extension AppFixture {
 
 @MainActor
 func openCopyTerminal(_ script: String, at location: SourceLocation = #_sourceLocation) throws
-    -> (AppFixture, LocalProcessTerminalView, NSPasteboard)
+    -> (AppFixture, PrismTerminalView, NSPasteboard)
 {
     let board = privatePasteboard()
     let (app, terminal) = try AppFixture(shellFixture(script), board: board)
@@ -35,7 +48,7 @@ func openCopyTerminal(_ script: String, at location: SourceLocation = #_sourceLo
 @MainActor
 func runShellProbe(_ plan: ShellLaunchPlan, parentEnvironment: [String: String]) async throws {
     let probe = ShellProbe(makeSession: {
-        SwiftTermSession(frame: $0, parentEnvironment: parentEnvironment)
+        PrismSession(frame: $0, parentEnvironment: parentEnvironment)
     })
     defer { probe.session.close() }
     probe.session.launch(plan)
@@ -46,9 +59,25 @@ func runShellProbe(_ plan: ShellLaunchPlan, parentEnvironment: [String: String])
 }
 
 @MainActor
-extension LocalProcessTerminalView {
-    var transcript: String { String(decoding: getBufferAsData(), as: UTF8.self) }
-    var visibleLines: [String] { visibleRowsText(0..<terminalDimensions.rows) }
+extension PrismTerminalView {
+    var session: PrismSession { smokeSession }
+    var process: TerminalProcess { session.process }
+    var transcript: String { session.machine.export() }
+    var terminalDimensions: (cols: Int, rows: Int) { (columns, rows) }
+    var visibleLines: [String] { string.components(separatedBy: "\n") }
+
+    func visibleRowsText(_ range: Range<Int>) -> [String] {
+        let lines = visibleLines
+        return Array(lines[range.clamped(to: lines.indices)])
+    }
+
+    func send(txt: String) { session.send(Array(txt.utf8)) }
+
+    /// Inject bytes at the production intake boundary, then publish the frame synchronously.
+    func feed(text: String) {
+        session.dataReceived(slice: Array(text.utf8)[...])
+        session.render()
+    }
 
     func expectVisibleLine(_ text: String, sourceLocation: SourceLocation = #_sourceLocation)
         async throws
@@ -63,36 +92,11 @@ extension LocalProcessTerminalView {
         _ line: String, until condition: @autoclosure () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        send(txt: line + "\n")
+        try #require(session.send(Array((line + "\n").utf8)), sourceLocation: sourceLocation)
         try await waitFor(
             "response to \(String(reflecting: line)) at \(sourceLocation)", until: condition)
     }
 
-    func dragSelection<Result>(
-        from start: NSPoint, to end: NSPoint, modifiers: NSEvent.ModifierFlags = [],
-        whileDragging: () throws -> Result = {}
-    ) throws -> Result {
-        let window = try #require(self.window)
-        func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
-            try #require(
-                NSEvent.mouseEvent(
-                    with: type, location: convert(point, to: nil), modifierFlags: modifiers,
-                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                    eventNumber: 0, clickCount: 1, pressure: 0))
-        }
-        let release = try event(.leftMouseUp, at: end)
-        mouseDown(with: try event(.leftMouseDown, at: start))
-        defer { mouseUp(with: release) }
-        mouseDragged(with: try event(.leftMouseDragged, at: end))
-        return try whileDragging()
-    }
-
-    var sessionStatuses: [ProgramStatus] {
-        guard let session = processDelegate as? SwiftTermSession else {
-            preconditionFailure("Integration fixture requires an attached Moon Rabbit session")
-        }
-        return session.programStatuses
-    }
 }
 
 @MainActor
@@ -103,23 +107,18 @@ extension TerminalWindowController {
         }
     ) {
         self.init(
-            session: SwiftTermSession(frame: TerminalWindow.defaultContentRect),
+            session: PrismSession(frame: TerminalWindow.defaultContentRect),
             isUnoccluded: isUnoccluded)
     }
 
-    var terminal: LocalProcessTerminalView {
-        guard let terminal = terminalView as? LocalProcessTerminalView else {
-            preconditionFailure("Integration fixture requires SwiftTerm")
-        }
-        return terminal
-    }
+    var terminal: PrismTerminalView { prism }
 
     func simulateLaunchFailure() {
-        terminal.processDelegate?.processFailedToStart(source: terminal, error: .forkFailed(EAGAIN))
+        activePane.session.onEvent?(.launchFailed)
     }
 
     func simulateTerminalTitle(_ title: String) {
-        terminal.processDelegate?.setTerminalTitle(source: terminal, title: title)
+        activePane.session.onEvent?(.titleChanged(title))
     }
 }
 

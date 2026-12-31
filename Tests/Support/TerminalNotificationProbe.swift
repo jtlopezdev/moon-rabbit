@@ -1,4 +1,3 @@
-import SwiftTerm
 import UserNotifications
 
 @testable import MoonRabbit
@@ -74,7 +73,7 @@ final class NotificationProbe {
     /// Invalidate the source while a single request is in flight. Closing a pane
     /// withdraws immediately. A late successful post also needs its own withdrawal.
     func interrupt(
-        _ command: String, in terminal: LocalProcessTerminalView, during phase: Phase,
+        _ command: String, in terminal: PrismTerminalView, during phase: Phase,
         immediate: Int, change: () throws -> Void
     ) async throws {
         let gate = hold(phase)

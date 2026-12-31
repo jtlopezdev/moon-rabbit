@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     enum PathSource: CaseIterable {
@@ -14,30 +13,30 @@ extension TerminalWindowTests {
         let (app, terminal, bytes) = try await inputReader()
         let promise = DeferredScreenshotPromiseFixture()
         try #require(terminal.receivePromisedFiles([promise]))
-        let sends = terminal.process.sendCount
+        let revision = terminal.session.inputRevision
 
         let reply = try await verifyCursorReply(in: terminal, at: bytes)
-        #expect(terminal.process.sendCount == sends + 1)
+        #expect(terminal.session.inputRevision == revision)
         try insertSamePath(source, in: terminal, app: app)
         #expect(terminal.sessionStatuses.first?.isAcknowledged == true)
         let prefix = reply + Data("'/bin/ls'".utf8)
         try await verifyPastedBytes(prefix, at: bytes)
         #expect(terminal.sessionStatuses.first?.isAcknowledged == true)
-        try #require(terminal.process.sendCount == sends + 2)
+        try #require(terminal.session.inputRevision == revision + 1)
         let expected = try await verifyPendingDrop(
             promise, after: source, in: terminal, prefix: prefix, at: bytes)
 
         // A silent reader could also leave the expected prefix untouched.
         try app.type(.x, in: terminal)
         try await verifyPastedBytes(expected + Data("x".utf8), at: bytes)
-        #expect(terminal.process.sendCount == sends + (source == .drop ? 4 : 3))
+        #expect(terminal.session.inputRevision == revision + (source == .drop ? 3 : 2))
     }
 
-    private func verifyCursorReply(in terminal: SystemAppearanceTerminalView, at bytes: URL)
+    private func verifyCursorReply(in terminal: PrismTerminalView, at bytes: URL)
         async throws -> Data
     {
         terminal.feed(text: "\u{1b}]7501;state=done\u{7}")
-        try #require(terminal.sessionStatuses.first?.hasReadyResult == true)
+        try await eventually(terminal.sessionStatuses.first?.hasReadyResult == true)
         terminal.feed(text: "\u{1b}[3;5H\u{1b}[6n")
         let reply = Data("\u{1b}[3;5R".utf8)
         try await verifyPastedBytes(reply, at: bytes)
@@ -46,7 +45,7 @@ extension TerminalWindowTests {
     }
 
     private func insertSamePath(
-        _ source: PathSource, in terminal: SystemAppearanceTerminalView, app: AppFixture
+        _ source: PathSource, in terminal: PrismTerminalView, app: AppFixture
     ) throws {
         let file = URL(filePath: "/bin/ls")
         switch source {
@@ -65,17 +64,17 @@ extension TerminalWindowTests {
 
     private func verifyPendingDrop(
         _ promise: DeferredScreenshotPromiseFixture, after source: PathSource,
-        in terminal: SystemAppearanceTerminalView, prefix: Data, at bytes: URL
+        in terminal: PrismTerminalView, prefix: Data, at bytes: URL
     ) async throws -> Data {
         let folder = try #require(promise.destination)
-        let sends = terminal.process.sendCount
+        let revision = terminal.session.inputRevision
         try promise.finishWriting()
         try await waitFor("the promised drop to be delivered or discarded") {
-            terminal.process.sendCount != sends
+            terminal.session.inputRevision != revision
                 || !FileManager.default.fileExists(atPath: folder.path)
         }
         let keep = source == .drop
-        try #require(terminal.process.sendCount == sends + (keep ? 1 : 0))
+        try #require(terminal.session.inputRevision == revision + (keep ? 1 : 0))
         #expect(FileManager.default.fileExists(atPath: folder.path) == keep)
         let file = folder.appending(path: "Screenshot.png")
         #expect(FileManager.default.fileExists(atPath: file.path) == keep)

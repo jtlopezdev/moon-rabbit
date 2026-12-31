@@ -5,7 +5,6 @@ import AppKitTesting
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -120,12 +119,13 @@ extension TerminalWindowTests {
         "Invalid regular expression. Turn it off."
     }
 
-    func observeFindFeedback(in pane: LocalProcessTerminalView, keyWindow: Bool)
+    func observeFindFeedback(in pane: PrismTerminalView, keyWindow: Bool)
         -> AnnouncementRecorder
     {
         let recorder = AnnouncementRecorder()
-        pane.findBarProvider = {
-            LegacyFindControls(windowIsKey: { _ in keyWindow }, announce: recorder.record)
+        pane.makeFindControls = { log in
+            TerminalFindControls(
+                log: log, windowIsKey: { _ in keyWindow }, announce: recorder.record)
         }
         return recorder
     }
@@ -141,7 +141,7 @@ extension TerminalWindowTests {
         #expect(window.contentView?.bounds.size == NSSize(width: 320, height: 256))
         try app.press(.find, in: window)
         let bar = try activeFindBar(in: pane)
-        try correctInvalidPattern(in: bar, app: app, recorder: recorder, window: window)
+        try await correctInvalidPattern(in: bar, app: app, recorder: recorder, window: window)
         #expect(pane.accessibilitySelectedText() == "[")
         #expect(controller.terminal === pane)
         let editor = try #require(window.firstResponder as? NSTextView)
@@ -152,17 +152,20 @@ extension TerminalWindowTests {
 
     private func correctInvalidPattern(
         in bar: NSView, app: AppFixture, recorder: AnnouncementRecorder, window: NSWindow
-    ) throws {
+    ) async throws {
+        let terminal = try #require(bar.superview as? PrismTerminalView)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(field.currentEditor() as? NSTextView)
         try chooseFindItem("Regular Expression", in: field)
         recorder.expectMessages([], in: window)
         try app.type("[", keyCode: UInt16(kVK_ANSI_LeftBracket), in: editor)
+        try await terminal.waitForFind()
         recorder.expectMessages([invalidPatternMessage], in: window)
         #expect(field.currentEditor() === editor)
         bar.window?.contentView?.layoutSubtreeIfNeeded()
         try expectFindFeedbackFits(#require(visibleFindFeedback(in: bar).first), in: bar)
         try app.type(.enter, in: editor)
+        try await terminal.waitForFind()
         recorder.expectMessages([invalidPatternMessage], in: window)
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == [invalidPatternMessage])
         try chooseFindItem("Regular Expression", in: field)
@@ -173,7 +176,8 @@ extension TerminalWindowTests {
     }
 
     @Test(arguments: [SplitDirection.right, .below], [true, false])
-    func findRemainsVisibleAsTheDividerMoves(direction: SplitDirection, primary: Bool) throws {
+    func findRemainsVisibleAsTheDividerMoves(direction: SplitDirection, primary: Bool) async throws
+    {
         let (app, controller, window) = try HostedCommandWindow(splitFixture).openWindow()
         try app.split(direction)
         if primary { try app.focusOtherPane() }
@@ -184,7 +188,7 @@ extension TerminalWindowTests {
         try #require(divider.accessibilityRole() == .splitter)
         let size = direction.extent(in: split.bounds.size) - split.dividerThickness
         let initial = direction.extent(in: pane.bounds.size)
-        try expectHostedFindAtLimit(in: pane, app: app) {
+        try await expectHostedFindAtLimit(in: pane, app: app) {
             divider.setAccessibilityValue(NSNumber(value: primary ? 36 : size - 36))
         }
         #expect(direction.extent(in: pane.bounds.size) < initial)

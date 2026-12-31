@@ -1,29 +1,37 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func agentWaitKeepsTheFirstMatchAcrossRedrawAndShellExit() async throws {
         let plan = shellFixture("printf 'ready'; IFS= read -r line && printf 'finished'")
-        let controller = try HostedCommandWindow(plan).scoped().controller
+        let app = try HostedCommandWindow(plan, makeSession: startupSession).scoped()
+        let controller = app.controller
+        let session = controller.prism.smokeSession
         let marker = "[Image #1]"
         try await expectOutput("ready", in: agentSmokeTranscript(controller))
         var reads = 0
         try await waitForAgentSmoke("the dropped screenshot", in: controller) {
             reads += 1
             let matched = agentSmokeTranscript(controller).contains(marker)
-            // Draw after the first miss, then erase after the first match.
-            controller.terminal.feed(text: matched ? "\u{1B}[2K" : marker)
+            // Publish the draw or erase before the predicate returns. A second
+            // read in the same poll would observe the opposite result.
+            session.receive(matched ? "\u{1B}[2K" : marker)
+            session.render()
             return matched
         }
         #expect(reads == 2)
-        #expect(controller.terminal.process.running)
+        #expect(session.isRunning)
         #expect(!agentSmokeTranscript(controller).contains(marker))
-        controller.terminal.send(txt: "\n")
+        try app.key(.return, in: session.terminal)
         try await checkFinalOutput(in: controller)
     }
 
     private func checkFinalOutput(in controller: TerminalWindowController) async throws {
-        try await waitFor("the child to exit") { !controller.terminal.process.running }
+        try await eventually(
+            controller.prism.smokeSession.machine.phase, equals: .ended(.exited(0)))
         try await waitForAgentSmoke("the last line", in: controller) {
             agentSmokeTranscript(controller).contains("finished")
         }

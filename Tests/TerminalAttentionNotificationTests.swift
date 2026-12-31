@@ -163,6 +163,7 @@ extension TerminalWindowTests {
         let other = try #require(app.open(.newTab, in: window).window)
         first.terminal.send(txt: "done-then-exit\n")
         try await eventually(!first.terminal.process.running && probe.posted.count == 1)
+        #expect(probe.removed.isEmpty)
         let request = try #require(probe.posted.first)
         #expect(request.content.title == "Result Ready")
         window.close()

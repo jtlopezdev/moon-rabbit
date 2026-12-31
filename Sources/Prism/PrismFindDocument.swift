@@ -162,3 +162,28 @@ struct PrismFindDocument {
         return Hit(scroll: first - top, selection: selection, occurrence: relative)
     }
 }
+
+extension PrismFindDocument {
+    init(viewportOf page: PrismMachine) {
+        self.init(
+            rows: page.document.viewportTextRows, first: 0, height: page.rows,
+            alternate: page.alternate)
+    }
+
+    // A resize can insert or remove TextKit separators before the selection.
+    // Search and display offsets can therefore move by different amounts.
+    func ranges(of selection: PrismHistorySelection, in viewport: Range<Int>)
+        -> (physical: NSRange, logical: NSRange)?
+    {
+        guard viewport.contains(selection.first.row), viewport.contains(selection.last.row)
+        else { return nil }
+        let start = offsets[selection.first.row - viewport.lowerBound]
+        let end = offsets[selection.last.row - viewport.lowerBound]
+        let lower = selection.first.offset
+        let upper = selection.last.offset
+        return (
+            NSRange((start.physical + lower)..<(end.physical + upper)),
+            NSRange((start.logical + lower)..<(end.logical + upper))
+        )
+    }
+}

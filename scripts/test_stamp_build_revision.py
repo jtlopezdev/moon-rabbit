@@ -12,7 +12,7 @@ class StampBuildRevisionTests(ScriptCase):
         self.directory = self.temporary()
         self.environment = git_fixture_environment()
         self.root = self.directory / "Source"
-        scripts = copy_scripts(self.root, "stamp-build-revision", "swiftterm-integrity")
+        scripts = copy_scripts(self.root, "stamp-build-revision", "git-environment")
         self.stamper = scripts / "stamp-build-revision"
         self.output = self.directory / "Moon Rabbit.app/Contents/Resources/MoonRabbitBuildRevision.txt"
 

@@ -60,7 +60,7 @@ extension LivePage {
         reader = Cursor(row: row, column: point.row < count ? 0 : point.column, pending: false)
     }
 
-    private func physicalRow(at index: Int) -> LiveRowGrid {
+    func physicalRow(at index: Int) -> LiveRowGrid {
         index < historyCount ? retained[index] : lines[index - historyCount]
     }
 
@@ -86,7 +86,7 @@ extension LivePage {
         return visibleRows.map { index in
             let line = physicalRow(at: index)
             let start = line.origin == .detached || (line.joined && previousHidden)
-            previousHidden = line.cells.count > columns
+            previousHidden = line.count > columns
             let end = previousHidden || (index + 1 == below && continues)
             return (start, end)
         }
@@ -120,14 +120,6 @@ extension LivePage {
         self.row = min(max(0, row), rows - 1)
         self.column = min(max(0, column), columns - 1)
         interrupt()
-    }
-
-    mutating func tab(by stops: Int) {
-        let spacing = 8
-        // Count from the ceiling when moving left and the floor when moving right.
-        // A stop at the cursor itself never counts.
-        let start = stops < 0 ? (column + spacing - 1) / spacing : column / spacing
-        move(row: row, column: (start + stops) * spacing)
     }
 
     mutating func margins(top: Int, bottom: Int) {

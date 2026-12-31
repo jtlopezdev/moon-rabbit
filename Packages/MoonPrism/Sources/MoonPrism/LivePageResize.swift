@@ -18,7 +18,7 @@ extension LivePage {
     private mutating func resizePhysical(columns: Int, rows: Int) {
         let change = HeightChange(from: self.rows, to: rows, unused: unused, history: historyCount)
         lastPrint = lastPrint.flatMap { location in
-            let width = lines[location.row].cells[location.column].width
+            let width = lines[location.row][location.column].width
             guard change.kept.contains(location.row), location.column + width <= columns else {
                 return nil
             }
@@ -87,8 +87,7 @@ extension LivePage {
         layout.finish()
         lines = layout.output.takeNewest(rows - unused, replacingWith: LiveRowGrid())
         lines += repeatElement(LiveRowGrid(), count: unused)
-        retained = LivePageHistory(limit: retained.limit)
-        for line in layout.output { retained.append(line) }
+        retained = layout.output.withLimit(retained.limit)
         prompt.dropFirst(layout.top - historyCount)
         placeReader(layout.reader, dropping: layout.top - historyCount)
     }
@@ -112,6 +111,17 @@ struct LivePageLayout {
         self.columns = columns
         self.rows = rows
         let limit = min(history.limit, Int.max - rows) + rows
+        // Keep the last row open. A continuation on the screen can still extend it.
+        if !history.isEmpty && history.allSatisfy({ !$0.joined && $0.count <= columns }) {
+            output = history.withLimit(limit)
+            total = history.count
+            line = output.takeNewest(1, replacingWith: LiveRowGrid())[0]
+            self.reader = reader.map {
+                Cursor(row: $0.row, column: min($0.column, columns - 1), pending: false)
+            }
+            promptRow = prompt.flatMap { history.indices.contains($0) ? $0 : nil }
+            return
+        }
         output = LivePageHistory(limit: limit)
         var projected: Cursor?
         for (index, line) in history.enumerated() {
@@ -134,35 +144,52 @@ struct LivePageLayout {
         promptRow = aligned
     }
 
-    // A row that starts a line and fits already has the required layout.
-    // A later continuation can still extend it by copy-on-write.
+    // Reuse a fitting row. A later continuation can still extend it.
     private mutating func append(_ source: LiveRowGrid, emit: (Piece) -> Void) {
-        guard !source.joined, source.cells.count <= columns else {
-            return append(source.cells, origin: source.origin, emit: emit)
+        guard !source.joined, source.count <= columns else {
+            return append(
+                source.count, origin: source.origin, anchors: source.anchors,
+                take: source.portion, emit: emit)
         }
         begin(source)
-        emit(piece(source.cells.indices, final: true))
+        emit(piece(source.indices, final: true))
     }
 
     mutating func append(
-        _ cells: some Sequence<LiveCell>, origin: LiveRowGrid.Origin, emit: (Piece) -> Void
+        _ count: Int, origin: LiveRowGrid.Origin, anchors: [LiveCommandAnchor] = [],
+        take: (Range<Int>) -> LiveRowGrid, emit: (Piece) -> Void
     ) {
-        // The first retained row may continue a line whose beginning was evicted.
-        // Starting a new layout must not turn that suffix into an independent line.
+        // The first retained row can continue an evicted prefix.
         if total == 0 || origin != .wrapped { begin(LiveRowGrid(origin: origin)) }
         var start = 0
-        var end = 0
-        for cell in cells {
-            // The head decides fit for the whole glyph. Its styled tail follows unchanged.
-            if cell.width > 0 && line.cells.count + cell.width > columns {
-                emit(piece(start..<end, final: false))
-                begin(LiveRowGrid(origin: .wrapped))
-                start = end
-            }
-            line.cells.append(cell)
-            end += 1
+        var next = 0
+        while next < count {
+            let cut = min(count, next + columns - line.count)
+            line.append(take(next..<cut))
+            next = cut
+            guard next < count else { break }
+            // A wide head in the last slot belongs with its tail on the next row.
+            let head = line.splitWideHead()
+            let end = next - (head == nil ? 0 : 1)
+            emitPart(start..<end, final: false, anchors: anchors, emit: emit)
+            begin(LiveRowGrid(origin: .wrapped))
+            if let head { line.append(head) }
+            start = end
         }
-        emit(piece(start..<end, final: true))
+        emitPart(start..<count, final: true, anchors: anchors, emit: emit)
+    }
+
+    private mutating func emitPart(
+        _ range: Range<Int>, final: Bool, anchors: [LiveCommandAnchor], emit: (Piece) -> Void
+    ) {
+        let part = piece(range, final: final)
+        for var anchor in anchors {
+            let source = Cursor(row: 0, column: anchor.column, pending: false)
+            guard let target = part.project(source, on: 0) else { continue }
+            anchor.column = target.column
+            line.mark(anchor)
+        }
+        emit(part)
     }
 
     private mutating func begin(_ next: LiveRowGrid) {
@@ -171,12 +198,15 @@ struct LivePageLayout {
         total += 1
     }
 
-    mutating func finish() { output.append(line) }
+    mutating func finish() {
+        line.compact()
+        output.append(line)
+    }
 
     // Only stored slots contribute to the span. A gap before a wide glyph has no source.
     private func piece(_ source: Range<Int>, final: Bool) -> Piece {
         Piece(
-            source: source, row: total - 1, column: line.cells.count - source.count,
+            source: source, row: total - 1, column: line.count - source.count,
             columns: columns, final: final)
     }
 

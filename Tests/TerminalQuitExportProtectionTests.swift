@@ -1,5 +1,4 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 enum ExportQuitDecision: CaseIterable {
     case unchanged, cancelReplacement, approveReplacement
@@ -117,7 +116,7 @@ extension TerminalWindowTests {
         if decision == .cancelReplacement { try await verifyCancelledJob(job, in: terminal) }
     }
 
-    private func replaceExportJob(in terminal: LocalProcessTerminalView) throws {
+    private func replaceExportJob(in terminal: PrismTerminalView) throws {
         // The export may be on disk, but its completion stays queued until both handoffs finish.
         let first = try #require(terminal.process.foregroundJob())
         try #require(!first.isShell)
@@ -137,7 +136,7 @@ extension TerminalWindowTests {
     }
 
     private func verifyCancelledJob(
-        _ job: TerminalForegroundJob, in terminal: LocalProcessTerminalView
+        _ job: TerminalForegroundJob, in terminal: PrismTerminalView
     ) async throws {
         try #require(terminal.process.foregroundJob() == job)
         terminal.send(txt: "finish\n")

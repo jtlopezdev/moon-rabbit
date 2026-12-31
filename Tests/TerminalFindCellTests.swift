@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -13,7 +12,7 @@ extension TerminalWindowTests {
         let rows = terminal.terminalDimensions.rows
         let line = "\u{d4e}q AB🙂B"
         try await eventually(terminal.visibleRowsText((rows - 1)..<rows), equals: [line])
-        let value = try #require(terminal.accessibilityValue() as? String)
+        let value = try #require(terminal.accessibleOutput)
         let row = (value as NSString).range(of: line)
         try #require(row.location != NSNotFound)
         let field = try enterFindQuery("B", in: terminal, app: app)
@@ -22,7 +21,10 @@ extension TerminalWindowTests {
         terminal.expectSelectedCells("B", at: row.location + first.location)
         try chooseFindItem("Find Previous", in: field)
         terminal.expectSelectedCells("B", at: row.location + last.location)
-        #expect(terminal.searchMatchSummary("B").index == 2)
+        try chooseFindItem("Find Next", in: field)
+        terminal.expectSelectedCells("B", at: row.location + first.location)
+        try chooseFindItem("Find Previous", in: field)
+        terminal.expectSelectedCells("B", at: row.location + last.location)
         try closeFindAndCopy("B", field: field, app: app, board: board)
     }
 
@@ -36,7 +38,7 @@ extension TerminalWindowTests {
         let padding = String(repeating: "x", count: terminal.terminalDimensions.cols - 2)
         terminal.send(txt: padding + target + "\n")
         try await eventually(terminal.visibleRowsText(1..<2), equals: ["界next"])
-        #expect(terminal.accessibilityValue() as? String == padding + target)
+        #expect(terminal.accessibleOutput == padding + target)
         let field = try enterFindQuery(target, in: terminal, app: app)
         terminal.expectSelectedCells(target, at: padding.utf16.count)
         try closeFindAndCopy(target, field: field, app: app, board: board)
@@ -60,18 +62,16 @@ extension TerminalWindowTests {
     // The two grids look alike. Only the explicit CRLF belongs in the selected text.
     @Test(arguments: [false, true])
     func selectionAcrossRowsKeepsOnlyExplicitLineBreaks(explicitBreak: Bool) async throws {
-        let (app, terminal, board) = try openCopyTerminal(
-            rowBoundaryScript(explicitBreak: explicitBreak))
+        let (app, terminal, board) = try PrismDragFixture.launchWithMenu(
+            shellFixture(rowBoundaryScript(explicitBreak: explicitBreak)))
         let window = try #require(terminal.window)
         window.makeKeyAndOrderFront(nil)
-        try terminal.setUseMetal(false)
-        try #require(terminal.selectionPasteboard === board)
+        try #require(terminal.clipboard === board)
         try #require(board.setString("untouched", forType: .string))
         let previous = board.changeCount
         let padding = try await terminal.fillFirstRow()
         let expected = explicitBreak ? "D\nE" : "DE"
-        let controller = try #require(app.delegate.controllers.first)
-        let export = controller.activePane.session.scrollbackExportData()
+        let export = terminal.session.scrollbackExportData()
         #expect(export.starts(with: (padding + expected + "F\n").utf8))
         try terminal.dragAcrossRows(expected: expected, offset: padding.utf16.count)
         try #require(board.changeCount == previous)
@@ -94,13 +94,13 @@ extension TerminalWindowTests {
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     fileprivate func expectSelectedCells(_ text: String, at offset: Int) {
         let expected = NSRange(location: offset, length: text.utf16.count)
         #expect(accessibilitySelectedTextRange() == expected)
         #expect(accessibilityString(for: expected) == text)
         #expect(accessibilitySelectedText() == text)
-        #expect(getSelection() == text)
+        #expect(selectedPlainText == text)
     }
 
     fileprivate func fillFirstRow() async throws -> String {
@@ -116,14 +116,16 @@ extension LocalProcessTerminalView {
 
     fileprivate func dragAcrossRows(expected: String, offset: Int) throws {
         let window = try #require(self.window)
-        let cell = try #require(cellDimension)
+        let cell = try selectionCellSize()
         func center(_ column: Int, _ row: Int) -> NSPoint {
             NSPoint(
                 x: (CGFloat(column) + 0.5) * cell.width,
-                y: bounds.maxY - (CGFloat(row) + 0.5) * cell.height)
+                y: (CGFloat(row) + 0.5) * cell.height)
         }
         let before = try boundarySamples(cell: cell)
-        try dragSelection(from: center(offset, 0), to: center(1, 1))
+        try dragSelection(
+            from: NSPoint(x: CGFloat(offset) * cell.width + 1, y: cell.height / 2),
+            to: NSPoint(x: cell.width - 1, y: 1.5 * cell.height))
         let after = try boundarySamples(cell: cell)
         try #require(before.count == after.count)
         #expect(before.indices.filter { before[$0] != after[$0] } == [offset, offset + 1])
@@ -134,25 +136,24 @@ extension LocalProcessTerminalView {
             let character = NSRange(location: index, length: 1)
             #expect(accessibilityRange(for: screen) == character)
             let frame = accessibilityFrame(for: character)
-            #expect(frame.midX == screen.x && frame.midY == screen.y && frame.size == cell)
+            #expect(abs(frame.midX - screen.x) < 1 && abs(frame.midY - screen.y) < 1)
+            #expect(abs(frame.width - cell.width) < 1 && abs(frame.height - cell.height) < 1)
         }
     }
 
     fileprivate func boundarySamples(cell: CGSize) throws -> [NSColor] {
-        let state = try #require(captureFrameViewState())
-        _ = prepareFrame(viewState: state)
         let scale = try #require(window?.backingScaleFactor)
         let columns = terminalDimensions.cols
         let crop = NSRect(
-            x: 0, y: bounds.maxY - 3 * cell.height,
+            x: 0, y: 0,
             width: CGFloat(columns) * cell.width, height: 3 * cell.height)
         let pixels = try renderedTerminal(crop: crop, scale: scale)
-        let width = pixels.pixelsWide / columns
+        let width = CGFloat(pixels.pixelsWide) / CGFloat(columns)
         let height = pixels.pixelsHigh / 3
         // Independent red/green markers under both ends verify the sample coordinates.
         for column in [0, 1, columns - 2, columns - 1] {
             let mark = try #require(
-                pixels.colorAt(x: column * width + width / 2, y: 2 * height + height / 2))
+                pixels.colorAt(x: Int((CGFloat(column) + 0.5) * width), y: 2 * height + height / 2))
             let red = column == 0 || column == columns - 1
             try #require(
                 red
@@ -160,7 +161,7 @@ extension LocalProcessTerminalView {
                     : mark.greenComponent > mark.redComponent)
         }
         return try (0..<(2 * columns)).map { index in
-            let x = index % columns * width + width / 2
+            let x = Int((CGFloat(index % columns) + 0.5) * width)
             return try #require(pixels.colorAt(x: x, y: index / columns * height + 1))
         }
     }

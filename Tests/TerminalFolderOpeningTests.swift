@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -57,7 +55,7 @@ extension TerminalWindowTests {
         let defaults = try savedWorkspace(.split(.below, "/private/etc", "/private/var"))
         let delegate = TerminalApplicationDelegate(
             launchPlan: folderOpeningShell, defaults: defaults,
-            makeSession: { SwiftTermSession(frame: $0) })
+            makeSession: { PrismSession(frame: $0) })
         let app = AppFixture(unlaunched: delegate)
         if request == .remote {
             sendFolderRequests([remote], to: app)

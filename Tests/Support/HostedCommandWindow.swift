@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -153,15 +152,13 @@ private struct CommandPasteboards {
 
     func factory(_ custom: TerminalSessionFactory?) -> TerminalSessionFactory {
         { frame in
-            let session =
-                custom?(frame) ?? SwiftTermSession(frame: frame, clipboardPasteboard: clipboard)
-            if let view = (session as? SwiftTermSession)?.terminal {
-                view.findPasteboard = find
-                view.bellStyle = .visual
-            }
-            if let view = (session as? PrismSession)?.terminal {
-                view.findPasteboard = find
-                view.clipboard = clipboard
+            let session = custom?(frame) ?? startupSession(frame)
+            if let pane = session as? PrismSession {
+                // A supplied session can still have the app's default boards.
+                // Isolate every pane before connecting it to a window or child.
+                pane.terminal.findPasteboard = find
+                pane.terminal.clipboard = clipboard
+                if custom == nil { pane.sound = {} }
             }
             return session
         }

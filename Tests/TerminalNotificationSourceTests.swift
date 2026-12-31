@@ -1,4 +1,3 @@
-import SwiftTerm
 import UserNotifications
 
 @testable import MoonRabbit
@@ -127,7 +126,7 @@ extension TerminalWindowTests {
     }
 
     private func sourceNotificationSplit(in app: AppFixture) throws -> (
-        window: NSWindow, original: LocalProcessTerminalView, split: LocalProcessTerminalView
+        window: NSWindow, original: PrismTerminalView, split: PrismTerminalView
     ) {
         let (controller, window) = try app.firstWindow()
         let original = controller.terminal

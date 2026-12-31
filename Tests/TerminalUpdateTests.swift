@@ -14,7 +14,7 @@ extension TerminalWindowTests {
         try await waitFor("the loopback appcast to listen") { feed.listener.port != nil }
         let updater = try #require(TerminalUpdater(feedURL: feed.url, delegate: feed))
         let delegate = TerminalApplicationDelegate(launchPlan: ShellLaunchPlan.waitingForInput) {
-            SwiftTermSession(frame: $0)
+            PrismSession(frame: $0)
         }
         delegate.updater = updater
         let app = AppFixture(unlaunched: delegate)
