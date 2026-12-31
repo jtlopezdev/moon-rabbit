@@ -106,18 +106,21 @@ struct AgentSharedSelection {
         app.delegate.selectWindow(window)
         defer { app.delegate.windowSelection = selection }
         let panel = try #require(reader.sidebar?.panel)
+        try await eventually(pane.smokeSession.writer.isIdle && pane.smokeSession.bracketedPaste)
         let review = try #require(alertButton("Review Draft", in: panel))
         try #require(panel.expanded && !review.isHiddenOrHasHiddenAncestor)
         try #require(writes.input.isEmpty)
         let revision = pane.smokeSession.inputRevision
         try #require(review.accessibilityPerformPress())
+        try #require(panel.approval != nil, "Review result: \(reader.status.stringValue)")
         // A separate user action must not race the focus report from review.
         try await eventually(pane.smokeSession.writer.isIdle)
         try #require(pane.smokeSession.inputRevision == revision)
         try #require(writes.input.isEmpty)
         try #require(window.firstResponder === pane && !pane.isHiddenOrHasHiddenAncestor)
         try #require(!pane.frame.intersects(panel.frame))
-        let insert = try #require(alertButton("Insert Draft", in: panel))
+        let insert = try #require(
+            alertButton("Insert Draft", in: panel), "After focus: \(reader.status.stringValue)")
         try #require(!insert.isHiddenOrHasHiddenAncestor)
         try #require(insert.accessibilityPerformPress())
         insert.performClick(nil)

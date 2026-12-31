@@ -53,9 +53,9 @@ final class PrismWriter: Sendable {
     var isIdle: Bool { state.withLock { !$0.closed && $0.isIdle } }
     var acceptsDraft: Bool { state.withLock { !$0.closed && $0.acceptsDraft } }
 
-    // Restoring focus during a synchronous review or confirmation may itself
-    // produce a focus report. Reserve its bytes at the front of this operation.
-    // Any other admission ends the reservation. Never hold a lock across AppKit.
+    // Uncovering and focusing a pane can provoke cursor queries and focus
+    // reports. Stage automatic replies in order during this synchronous action
+    // only. Any user input ends the reservation. No lock is held across AppKit.
     @MainActor
     func withDraftFocus<T>(_ action: () -> T) -> T {
         let reserved = state.withLock { value in
@@ -83,13 +83,13 @@ final class PrismWriter: Sendable {
     }
 
     /// Reserve in the same turn as the decoder transition. Call drain after unlocking.
-    func admit(_ bytes: [UInt8], idleOnly: Bool = false, focusGain: Bool = false) -> Bool {
+    func admit(_ bytes: [UInt8], idleOnly: Bool = false, automaticReply: Bool = false) -> Bool {
         state.withLock { value in
             // A share's foreground job could change while an earlier write stalls.
             guard !idleOnly || value.acceptsDraft else { return false }
             let available = limit - (value.active?.count ?? 0) - value.pending.count
             guard !value.closed, !bytes.isEmpty, bytes.count <= available else { return false }
-            value.focus = focusGain && value.focus == .expecting ? .staged : .none
+            value.focus = automaticReply && value.focus != .none ? .staged : .none
             value.pending.append(contentsOf: bytes)
             return true
         }
