@@ -23,9 +23,10 @@ extension TerminalWindowTests {
         #expect(fixture.session.targets.snapshot() !== target)
         try view.reportSecondaryButtons()
         let motion = "\u{1b}[<35;3;2M\u{1b}[<0;3;2M\u{1b}[<32;6;3M\u{1b}[<0;6;3m"
-        let buttons = "\u{1b}[<18;3;2M\u{1b}[<2;3;2m\u{1b}[<1;3;2M\u{1b}[<1;3;2m"
-        try await view.checkPackets(motion + buttons, at: file)
-        #expect(fixture.session.inputRevision == 7)
+        let right = "\u{1b}[<18;3;2M\u{1b}[<34;5;2M\u{1b}[<2;5;2m"
+        let middle = "\u{1b}[<1;3;2M\u{1b}[<33;3;4M\u{1b}[<1;3;4m"
+        try await view.checkPackets(motion + right + middle, at: file)
+        #expect(fixture.session.inputRevision == 9)
         fixture.expectBoard()
     }
 
@@ -174,7 +175,9 @@ extension PrismTerminalView {
                 with: type, location: convert(center, to: nil), modifierFlags: flags,
                 timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                 clickCount: 1, pressure: 1))
-        guard type == .otherMouseDown || type == .otherMouseUp else { return event }
+        guard [.otherMouseDown, .otherMouseDragged, .otherMouseUp].contains(type) else {
+            return event
+        }
         // The NSEvent factory has no argument for an auxiliary button number.
         let cg = try #require(event.cgEvent?.copy())
         cg.setIntegerValueField(.mouseEventButtonNumber, value: 2)
@@ -198,9 +201,11 @@ extension PrismTerminalView {
 
     fileprivate func reportSecondaryButtons() throws {
         rightMouseDown(with: try mouseEvent(.rightMouseDown, flags: .control))
-        rightMouseUp(with: try mouseEvent(.rightMouseUp))
+        rightMouseDragged(with: try mouseEvent(.rightMouseDragged, column: 4))
+        rightMouseUp(with: try mouseEvent(.rightMouseUp, column: 4))
         otherMouseDown(with: try mouseEvent(.otherMouseDown))
-        otherMouseUp(with: try mouseEvent(.otherMouseUp))
+        otherMouseDragged(with: try mouseEvent(.otherMouseDragged, row: 3))
+        otherMouseUp(with: try mouseEvent(.otherMouseUp, row: 3))
     }
 }
 
