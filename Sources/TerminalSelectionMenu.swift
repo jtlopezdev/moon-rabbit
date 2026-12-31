@@ -3,20 +3,10 @@
 
 import AppKit
 
-extension TerminalApplicationDelegate {
-    var selectionMenuItems: ((NSTextView) -> [NSMenuItem])? {
-        guard copyActivity != nil else { return nil }
-        return { [weak self] view in
-            guard let self else { return [] }
-            return TerminalSelectionMenu(self, for: view)?.items() ?? []
-        }
-    }
-}
-
 /// Menu items own their dispatch target. Keep only the original coordinates
 /// and watch so that a stale action cannot use another pane's selection.
 @MainActor
-private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
+final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     private weak var application: TerminalApplicationDelegate?
     private weak var view: NSTextView?
     private let reference: TerminalCitation?

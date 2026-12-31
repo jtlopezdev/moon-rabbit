@@ -3,6 +3,8 @@
 
 """Test command entry points with private workspaces and real subprocesses."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from itertools import takewhile
 from pathlib import Path
 import shutil
@@ -10,6 +12,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -49,6 +52,38 @@ class ScriptCase(unittest.TestCase):
         value = patcher.start()
         self.addCleanup(patcher.stop)
         return value
+
+    def reject_each(self, operation, *examples, error=ValueError, message=None):
+        """Check every invalid input separately, even when one is unexpectedly accepted."""
+        self.assertTrue(examples, "No rejection cases supplied")
+        for example in examples:
+            with self.subTest(example=example):
+                if message is None:
+                    self.assertRaises(error, operation, example)
+                else:
+                    self.assertRaisesRegex(error, message, operation, example)
+
+    def assert_text(self, text, *required, absent=()):
+        """Report the exact missing or unexpected fragments of a workflow or response."""
+        for fragment in required:
+            self.assertIn(fragment, text)
+        for fragment in absent:
+            self.assertNotIn(fragment, text)
+
+    def cli(self, main, *args, status=None, exits=False, stdin=""):
+        """Run a real entry point with process-local collaborators mocked by the caller."""
+        with (
+            patch("sys.argv", list(map(str, args))), patch("sys.stdin", StringIO(stdin)),
+            redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()) as error,
+        ):
+            if exits:
+                with self.assertRaises(SystemExit) as failure:
+                    main()
+                result = failure.exception.code
+            else:
+                result = main()
+        self.assertEqual(result, status, error.getvalue())
+        return output.getvalue(), error.getvalue()
 
     def command(self, *args, status=0, error=None, timeout=10, **options):
         result = subprocess.run(args, text=True, capture_output=True, timeout=timeout, **options)

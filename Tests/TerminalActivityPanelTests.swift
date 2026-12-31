@@ -29,7 +29,7 @@ struct TerminalActivityReportTests {
 extension TerminalWindowTests {
     @Test
     func engineActivityCopiesOnlyTheOpenedSnapshot() async throws {
-        let fixture = try EngineActivityFixture().scoped()
+        let fixture = try EngineActivityFixture()
         try #require(fixture.board.setString("prior", forType: .string))
         let before = fixture.board.changeCount
         fixture.log.measure(.copy) { ((), .writeAccepted) }
@@ -62,7 +62,7 @@ extension TerminalWindowTests {
 
     @Test
     func engineActivityPausesClearsAndResumesWithoutAffectingCopyTotals() async throws {
-        let fixture = try EngineActivityFixture().scoped()
+        let fixture = try EngineActivityFixture()
         let totals = TerminalCopyActivity(defaults: fixture.defaults)
         totals.record(.writeAccepted)
         fixture.log.measure(.readerFind) { ((), .found) }
@@ -83,7 +83,7 @@ extension TerminalWindowTests {
 
     @Test
     func engineActivityAcceptsEscapeAndReturnWithoutChangingStoredEvents() async throws {
-        let fixture = try EngineActivityFixture().scoped()
+        let fixture = try EngineActivityFixture()
         fixture.log.measure(.copy) { ((), .writeFailed) }
         let content = try await fixture.open()
         let sheet = try #require(content.window)
@@ -99,30 +99,21 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct EngineActivityFixture: TestFixture {
-    let suite = UUID().uuidString
+private struct EngineActivityFixture {
     let defaults: UserDefaults
     let log: TerminalRuntimeLog
-    let board = NSPasteboard.withUniqueName()
+    let board = privatePasteboard()
     let panel: TerminalActivityPanel
     let app: AppFixture
     let window: NSWindow
 
     init() throws {
-        defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        defaults = privateDefaults().defaults
         log = TerminalRuntimeLog(defaults: defaults)
         log.isPaused = false
         panel = TerminalActivityPanel(log: log, pasteboard: board)
-        let fixture = AppFixture(shellFixture("IFS= read -r input"))
-        do {
-            window = try #require(fixture.delegate.controllers.first?.window)
-            app = fixture
-        } catch {
-            fixture.close()
-            board.releaseGlobally()
-            defaults.removePersistentDomain(forName: suite)
-            throw error
-        }
+        app = AppFixture(shellFixture("IFS= read -r input")).scoped()
+        window = try app.sheetParent()
     }
 
     func open() async throws -> NSView {
@@ -146,12 +137,5 @@ private struct EngineActivityFixture: TestFixture {
         try await waitFor("the Engine Activity sheet to close") { window.attachedSheet == nil }
         await drainTerminalCallbacks()
         #expect(!panel.isPresenting)
-    }
-
-    func close() {
-        if let sheet = window.attachedSheet { window.endSheet(sheet) }
-        app.close()
-        board.releaseGlobally()
-        defaults.removePersistentDomain(forName: suite)
     }
 }

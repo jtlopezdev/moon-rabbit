@@ -4,16 +4,17 @@
 import Darwin
 import Foundation
 
-@MainActor
-@discardableResult
-func openTerminalFolders(
-    _ urls: [URL], from defaultPlan: ShellLaunchPlan,
-    open: (TerminalWindowController?, ShellLaunchPlan) -> TerminalWindowController
-) -> Bool {
-    let paths = urls.compactMap(TerminalFolderRequest.localPath).compactMap(directoryForOpenRequest)
-    let directories = TerminalFolderRequest.distinctDirectories(paths)
-    for directory in directories { _ = open(nil, defaultPlan.startingIn(directory)) }
-    return !directories.isEmpty
+extension TerminalApplicationDelegate {
+    @discardableResult
+    func openTerminalFolders(_ urls: [URL], from defaultPlan: ShellLaunchPlan) -> Bool {
+        let paths = urls.compactMap(TerminalFolderRequest.localPath).compactMap(
+            directoryForOpenRequest)
+        let directories = TerminalFolderRequest.distinctDirectories(paths)
+        for directory in directories {
+            openWindow(tabOf: nil, plan: defaultPlan.startingIn(directory))
+        }
+        return !directories.isEmpty
+    }
 }
 
 private func directoryForOpenRequest(_ path: String) -> String? {

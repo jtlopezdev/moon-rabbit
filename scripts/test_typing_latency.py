@@ -1,8 +1,6 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
 from unittest.mock import patch
 
 from latency import compare
@@ -29,13 +27,9 @@ def phase(prefix, builds=("base", "head", "head", "base")):
 class TypingLatencyTests(ScriptCase):
     def test_desktop_opt_in_is_required_before_creating_results(self):
         output = self.temporary() / "results"
-        with (
-            patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}),
-            redirect_stderr(StringIO()) as error,
-            self.assertRaises(SystemExit),
-        ):
-            compare.main(["base.app", "head.app", str(output)])
-        self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error.getvalue())
+        with patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}):
+            _, error = self.cli(compare.main, "compare", "base.app", "head.app", output, exits=True, status=2)
+        self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error)
         self.assertFalse(output.exists())
 
     def run_comparison(self, measurements, *, status=0, check_regression=True):
@@ -53,28 +47,25 @@ class TypingLatencyTests(ScriptCase):
             return next(runs)
 
         with (
-            redirect_stdout(StringIO()) as report,
-            redirect_stderr(StringIO()) as annotations,
             patch.dict("os.environ", {"GITHUB_ACTIONS": "true", "MOON_RABBIT_ALLOW_DESKTOP": "1"}),
             patch.object(compare.subprocess, "run") as compile_probe,
             patch.object(compare, "measure", side_effect=measure),
         ):
-            self.assertEqual(compare.main(args), status)
+            report, annotations = self.cli(compare.main, "compare", *args, status=status)
         self.assertEqual(compile_probe.call_count, 2)
         verdict = output / "verdict.txt"
         if check_regression:
-            self.assertIn(f"**Verdict: {verdict.read_text().strip()}.**", report.getvalue())
+            self.assertIn(f"**Verdict: {verdict.read_text().strip()}.**", report)
         else:
             self.assertFalse(verdict.exists())
         self.assertIsNone(next(runs, None), "The planned measurements were not all used")
-        return report.getvalue(), annotations.getvalue(), order
+        return report, annotations, order
 
     def test_threshold_equality_passes_without_a_repeat(self):
         p95s = [43, 45, 44, 45, 44, 54, 53, 43]
         report, annotations, order = self.run_comparison(map(measurement, p95s))
-        self.assertIn("Observed spread: 2.0 ms. Slowdown threshold: 10.0 ms.", report)
-        self.assertIn("Paired p95 changes (head minus base): +10.0 ms, +10.0 ms", report)
-        self.assertIn("No slowdown detected", report)
+        self.assert_text(report, "Observed spread: 2.0 ms. Slowdown threshold: 10.0 ms.",
+                         "Paired p95 changes (head minus base): +10.0 ms, +10.0 ms", "No slowdown detected")
         self.assertEqual(annotations, "")
         self.assertEqual(order, phase("calibration/", ("base",) * 4) + phase("initial/"))
 
@@ -88,9 +79,7 @@ class TypingLatencyTests(ScriptCase):
     def test_single_slow_pair_repeats_and_warns_if_inconclusive(self):
         p95s = [43, 45, 44, 45, 44.3, 43.7, 60.9, 44.9, 45, 46, 45, 44]
         report, annotations, order = self.run_comparison(map(measurement, p95s))
-        self.assertIn("-0.6 ms, +16.0 ms", report)
-        self.assertIn("## Confirmation comparison", report)
-        self.assertIn("Verdict: Inconclusive", report)
+        self.assert_text(report, "-0.6 ms, +16.0 ms", "## Confirmation comparison", "Verdict: Inconclusive")
         self.assertIn("::warning::Typing latency was inconclusive.", annotations)
         self.assertEqual(order[-4:], phase("confirmation/"))
 
@@ -115,9 +104,7 @@ class TypingLatencyTests(ScriptCase):
         runs = [measurement(40, renderer="Core Graphics"), measurement(54),
                 measurement(55), measurement(42, renderer="Core Graphics")]
         report, annotations, order = self.run_comparison(runs, check_regression=False)
-        self.assertIn("## Typing under sustained output", report)
-        self.assertIn("| base | Core Graphics | 120 |", report)
-        self.assertIn("| head | Metal | 120 |", report)
-        self.assertNotIn("Verdict", report)
+        self.assert_text(report, "## Typing under sustained output", "| base | Core Graphics | 120 |",
+                         "| head | Metal | 120 |", absent=["Verdict"])
         self.assertEqual(annotations, "")
         self.assertEqual(order, phase(""))

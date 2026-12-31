@@ -65,13 +65,13 @@ struct CopyMenu {
 }
 
 @MainActor
-struct CopyRoutingFixture: TestFixture {
-    let suite = UUID().uuidString
+struct CopyRoutingFixture {
+    let suite: String
     let defaults: UserDefaults
     let activity: TerminalCopyActivity
     let app: AppFixture
-    let left = NSPasteboard.withUniqueName()
-    let right = NSPasteboard.withUniqueName()
+    let left = privatePasteboard()
+    let right = privatePasteboard()
 
     private static var live: ShellLaunchPlan {
         shellFixture(
@@ -85,7 +85,7 @@ struct CopyRoutingFixture: TestFixture {
     }
 
     init(_ plan: ShellLaunchPlan = live) {
-        defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        (suite, defaults) = privateDefaults()
         activity = TerminalCopyActivity(defaults: defaults)
         activity.isPaused = false
         var next = left
@@ -94,14 +94,7 @@ struct CopyRoutingFixture: TestFixture {
             next = right
             session.terminal.copyActivity = activity
             return session
-        }
-    }
-
-    func close() {
-        app.close()
-        left.releaseGlobally()
-        right.releaseGlobally()
-        defaults.removePersistentDomain(forName: suite)
+        }.scoped()
     }
 
     func selectOutput(in terminal: LocalProcessTerminalView, board: NSPasteboard) async throws

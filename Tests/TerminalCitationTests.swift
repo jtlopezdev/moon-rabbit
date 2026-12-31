@@ -28,8 +28,7 @@ extension TerminalWindowTests {
 
     private func selectReference(_ id: String, in agent: PrismSession) async throws {
         try await expectOutput("Café", in: agent.terminal.string)
-        try #require(agent.send(Array("go\n\(id):2\n".utf8)))
-        try await expectOutput(id, in: agent.terminal.string)
+        try await agent.printCitation(id + ":2")
         agent.terminal.selectOccurrence(id + ":2")
     }
 
@@ -55,8 +54,7 @@ extension TerminalWindowTests {
     func citationOffersOneContextualActionAndPreservesNativeCopy() async throws {
         let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
         let button = try view.citationButton()
-        try #require(session.send(Array("go\n\(id) \(id):2 \(id):1-2 \(id):3\n".utf8)))
-        try await expectOutput("\(id):3", in: view.string)
+        try await session.printCitation("\(id) \(id):2 \(id):1-2 \(id):3", until: "\(id):3")
         view.selectOccurrence(id + ":3")
         #expect(button.title == "Ask")
         let range = (view.string as NSString).range(of: id + ":2")
@@ -107,8 +105,7 @@ extension TerminalWindowTests {
         let view = session.terminal
         let window = try #require(view.window as? TerminalWindow)
         let button = try #require(window.titlebar.ask)
-        try #require(session.send(Array("go\n\(id):2\n".utf8)))
-        try await expectOutput(id, in: view.string)
+        try await session.printCitation(id + ":2")
         view.selectOccurrence(id + ":2")
         try #require(button.title == "Show line 2")
         let offer = try #require(TerminalCitation(in: fixture.app.delegate, view: view))
@@ -123,10 +120,8 @@ extension TerminalWindowTests {
     @Test
     func citationIsBoundToTheOriginalTokenAndDisplay() async throws {
         let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
-        try #require(session.send(Array("go\n\(id):2\n".utf8)))
-        try await expectOutput(id, in: view.string)
-        let range = (view.string as NSString).range(of: id + ":2")
-        view.setSelectedRange(range)
+        try await session.printCitation(id + ":2")
+        let range = view.selectOccurrence(id + ":2")
         let offer = try #require(TerminalCitation(in: fixture.app.delegate, view: view))
         view.selectOccurrence(id)
         #expect(!offer.follow(in: fixture.app.delegate))
@@ -142,8 +137,7 @@ extension TerminalWindowTests {
     @Test
     func citationDuringAnIdenticalPendingRedrawNeverCreatesADraft() async throws {
         let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
-        try #require(session.send(Array("go\n\(id):2\n".utf8)))
-        try await expectOutput(id, in: view.string)
+        try await session.printCitation(id + ":2")
         let button = try view.citationButton()
         let range = (view.string as NSString).range(of: id + ":2")
         session.receiveFrames("\r\(id):2")

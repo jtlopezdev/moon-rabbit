@@ -85,9 +85,8 @@ extension TerminalWindowTests {
         _ session: CompositionSession, record: @escaping (TerminalTabTitle) -> Void
     ) -> TerminalPane {
         let plan = ShellLaunchPlan.login(shell: nil, homeDirectory: "/private/tmp")
-        let pane = TerminalPane(session: session) { pane, event in
-            if case .contextChanged = event { record(pane.tabTitle(homeDirectory: "/")) }
-        }
+        let pane = TerminalPane(session: session)
+        pane.onContextChange = { record($0.tabTitle(homeDirectory: "/")) }
         pane.prepare(plan)
         session.launch(plan)
         return pane
@@ -99,9 +98,8 @@ extension TerminalWindowTests {
         let plan = ShellLaunchPlan.login(shell: nil, homeDirectory: "/private/tmp")
             .inheriting("/private/var")
         var changes = 0
-        let pane = TerminalPane(session: session) { _, event in
-            if case .contextChanged = event { changes += 1 }
-        }
+        let pane = TerminalPane(session: session)
+        pane.onContextChange = { _ in changes += 1 }
         pane.prepare(plan)
         session.launch(plan)
         #expect(pane.sampleShellDirectory() == "/private/var")
@@ -150,9 +148,9 @@ extension TerminalWindowTests {
             .login(shell: nil, homeDirectory: "/private/var"), makeSession: sessions.make
         ).openController()
         let original = try #require(sessions.created.first)
-        let workspace = TerminalWorkspaceRestoration(defaults: AppFixture.isolatedDefaults())
         func saved() -> [String?]? {
-            workspace.snapshot(in: app.application, controllers: [controller])?.groups.first?
+            TerminalWorkspaceSnapshot.capture(in: app.application, controllers: [controller])?
+                .groups.first?
                 .directories
         }
         #expect(saved() == ["/private/var"])

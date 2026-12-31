@@ -9,7 +9,7 @@ import SwiftTerm
 extension TerminalWindowTests {
     @Test
     func accessibilityFollowsInPlaceRedrawsAndReturnsToThePrompt() async throws {
-        let fixture = try HostedSwiftTerm(redrawScript).scoped()
+        let fixture = try HostedSwiftTerm(redrawScript)
         let terminal = fixture.terminal
         try await expectTable(in: terminal, counts: (1, 2), inverseRow: nil)
         try fixture.host.pressKey(.return)
@@ -86,7 +86,7 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func accessibilityTracksEditsBesideAWideCharacterAfterWrapping() async throws {
-        let fixture = try HostedSwiftTerm(wrappedInputScript).scoped()
+        let fixture = try HostedSwiftTerm(wrappedInputScript)
         let terminal = fixture.terminal
         try await waitFor("the shell to accept input") { terminal.window?.title == "Editing" }
         let columns = terminal.terminalDimensions.cols

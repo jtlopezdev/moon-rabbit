@@ -8,12 +8,7 @@ import Carbon.HIToolbox
 extension TerminalWindowTests {
     @Test
     func aQueuedKeyCannotReachTheFixtureBeforeChoiceOrReturn() async throws {
-        let home = try temporaryHome()
-        let fixture = SelectionFixture(
-            plan: try SharingSplit.shell(in: home), expectedQueuedKeys: 2
-        ).scoped()
-        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
+        let split = try makeSharingSplit(expectedQueuedKeys: 2)
         let pane = split.destination
         try await expectOutput("input-ready", in: pane.string)
         let event = try split.app.keyEvent(
@@ -22,17 +17,17 @@ extension TerminalWindowTests {
         NSApp.postEvent(event, atStart: true)
         try await waitFor("the first queued key") { split.fixture.keyboard.rejected == 1 }
         try split.checkUndisclosed()
-        try await split.pair()
+        try await split.begin(paired: true)
         let draft = try split.ask()
         let insert = try split.review()
         try #require(insert.accessibilityPerformPress())
-        let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
+        let expected = bracketed(draft.prompt)
         try #require(split.window.firstResponder === pane)
         NSApp.postEvent(event, atStart: true)
         try await waitFor("the queued key after Insert") { split.fixture.keyboard.rejected == 2 }
-        try await split.verifyReviewedPaste(expected, writes: 1)
+        try await split.expectInput(expected, writes: 1)
         try split.app.type(.q, in: pane)
-        try await verifyPastedBytes(expected + Data([113]), at: split.bytes)
+        try await split.expectInput("q")
     }
 
     @Test(arguments: [false, true])
@@ -46,13 +41,13 @@ extension TerminalWindowTests {
             replacementRange: NSRange(location: NSNotFound, length: 0))
         try #require(client.hasMarkedText() && split.recipient.prepareSharedInsertion() == nil)
         if cancel { client.unmarkText() }
-        try split.perform(.click(confirm), .expect(.undisclosed))
+        try split.reject(confirm)
         #expect(client.hasMarkedText() == !cancel)
         #expect(draft.lastQueued == nil)
         client.unmarkText()
-        try split.perform(.click(confirm), .expect(.undisclosed))
+        try split.reject(confirm)
         try #require(split.recipient.send([120]))
-        try await verifyPastedBytes(Data([120]), at: split.bytes)
+        try await split.expectInput("x")
     }
 
     @Test
@@ -64,8 +59,8 @@ extension TerminalWindowTests {
         let marked = editor.markedRange()
         try selectTheme(.jupiterClover, in: themeMenu(in: split.app))
         try #require(editor.markedRange() == marked && editor.string == "ni")
-        try split.perform(
-            .control("Copy for Agent"), .control("Review Draft"), .expect(.undisclosed))
+        try split.click("Copy for Agent", "Review Draft")
+        try split.checkUndisclosed()
         #expect(editor.hasMarkedText() && split.window.firstResponder === editor)
         #expect(reader.sidebar?.panel?.approval == nil)
         editor.unmarkText()
@@ -113,18 +108,17 @@ extension TerminalWindowTests {
         let draft = try split.ask()
         let old = try split.review()
         try split.app.type(.x, .x, in: split.destination)
-        try await verifyPastedBytes(Data("xx".utf8), at: split.bytes)
+        try await split.expectInput("xx")
         old.performClick(nil)
         #expect(draft.lastQueued == nil && split.recipientWrites == 2)
-        try await verifyPastedBytes(Data("xx".utf8), at: split.bytes)
-        let paste = "\u{1b}[200~\(draft.prompt)\u{1b}[201~"
-        for count in 1...2 {
-            try split.perform(.control("Show Draft"))
+        try await split.expectInput()
+        let paste = bracketed(draft.prompt)
+        for _ in 1...2 {
+            try split.click("Show Draft")
             let fresh = try split.review()
             fresh.performClick(nil)
             fresh.performClick(nil)
-            let expected = "xx" + String(repeating: paste, count: count)
-            try await verifyPastedBytes(Data(expected.utf8), at: split.bytes)
+            try await split.expectInput(paste)
         }
         #expect(split.clipboardUnchanged)
     }
@@ -136,14 +130,14 @@ extension TerminalWindowTests {
         let other = try #require(tab.window)
         try await expectOutput("live> ", in: tab.prism.string)
         try await split.app.selectOtherNativeTab(split.window)
-        try await split.pair()
+        try await split.begin(paired: true)
         let draft = try split.ask()
         let stale = try split.review()
         try await split.app.selectOtherNativeTab(other)
         try #require(draft.reader?.sidebar?.panel?.approval == nil)
         try await split.app.selectOtherNativeTab(split.window)
         try #require(split.window.makeFirstResponder(split.destination))
-        try split.perform(.click(stale), .expect(.undisclosed))
+        try split.reject(stale)
         await drainTerminalCallbacks()
         try split.checkUndisclosed()
     }

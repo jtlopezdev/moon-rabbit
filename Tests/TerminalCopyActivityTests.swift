@@ -155,7 +155,7 @@ final class TerminalCopyActivityTests {
 extension TerminalWindowTests {
     @Test
     func copyFollowsPaneFocusAfterMenuValidation() async throws {
-        let fixture = CopyRoutingFixture().scoped()
+        let fixture = CopyRoutingFixture()
         let controller = try #require(fixture.app.delegate.controllers.first)
         let left = controller.terminal
         let right = try fixture.app.splitRight(in: controller)
@@ -183,7 +183,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyRemainsAvailableAfterShellExit() async throws {
-        let fixture = CopyRoutingFixture(shellFixture("printf 'finished'; exit 0")).scoped()
+        let fixture = CopyRoutingFixture(shellFixture("printf 'finished'; exit 0"))
         let controller = try #require(fixture.app.delegate.controllers.first)
         let terminal = controller.terminal
         let command = try await CopyMenu(fixture.app, in: controller)
@@ -201,7 +201,7 @@ extension TerminalWindowTests {
 
     @Test
     func findEditorOwnsCopyWhileSearching() async throws {
-        let fixture = CopyRoutingFixture().scoped()
+        let fixture = CopyRoutingFixture()
         let controller = try #require(fixture.app.delegate.controllers.first)
         let terminal = controller.terminal
         _ = try await fixture.selectOutput(in: terminal, board: fixture.left)

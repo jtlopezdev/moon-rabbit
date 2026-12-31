@@ -8,7 +8,7 @@ import AppKitTesting
 extension TerminalWindowTests {
     @Test
     func retainedWindowKeepsExactTextAndCopiesOnlyItsSelection() throws {
-        let reader = KeptTextFixture("a e\u{301} 界").scoped()
+        let reader = KeptTextFixture("a e\u{301} 界")
         let host = try AppKitHost(window: reader.window).scoped()
         let text = reader.window.reading.textView
         #expect(!reader.window.isRestorable && !text.isEditable && text.isSelectable)
@@ -33,7 +33,7 @@ extension TerminalWindowTests {
 
     @Test
     func retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused() throws {
-        let reader = KeptTextFixture("first middle last").scoped()
+        let reader = KeptTextFixture("first middle last")
         let host = try AppKitHost(window: reader.window).scoped()
         reader.log.isPaused = true
         // A reader can own menu commands without being a restorable terminal.
@@ -61,8 +61,8 @@ extension TerminalWindowTests {
         // With only two matches, swapping Next and Previous gives the same selection.
         let prefix = "🐇 cat Cat cat\n" + String(repeating: "one two three\n", count: 400)
         let last = prefix.utf16.count
-        let reader = KeptTextFixture(prefix + "cat").scoped()
-        let sibling = KeptTextFixture("separate").scoped()
+        let reader = KeptTextFixture(prefix + "cat")
+        let sibling = KeptTextFixture("separate")
         let host = try AppKitHost(window: reader.window).scoped()
         reader.window.contentView?.layoutSubtreeIfNeeded()
         reader.window.reading.searchField.stringValue = "cat"
@@ -84,7 +84,7 @@ extension TerminalWindowTests {
 
     @Test
     func retainedFindRespectsLiteralSelectionAndUnsuccessfulSearches() throws {
-        let reader = KeptTextFixture(".* one .*").scoped()
+        let reader = KeptTextFixture(".* one .*")
         let host = try AppKitHost(window: reader.window).scoped()
         reader.find(.next)
         try #require(reader.window.reading.searchField.currentEditor() != nil)
@@ -104,7 +104,7 @@ extension TerminalWindowTests {
 
     @Test
     func retainedSearchFeedbackFitsAndAnnouncesAtMinimumWidth() throws {
-        let reader = KeptTextFixture("kept").scoped()
+        let reader = KeptTextFixture("kept")
         let host = try AppKitHost(window: reader.window).scoped()
         let window = reader.window
         #expect(window.reading.status.isHidden)
@@ -138,11 +138,9 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-struct KeptTextFixture: TestFixture {
-    let suite = UUID().uuidString
-    let defaults: UserDefaults
+struct KeptTextFixture {
     let log: TerminalRuntimeLog
-    let board = NSPasteboard.withUniqueName()
+    let board = privatePasteboard()
     let window: TerminalReadingWindow
     let recorder = AnnouncementRecorder()
 
@@ -165,12 +163,11 @@ struct KeptTextFixture: TestFixture {
     }
 
     private init(content: (NSPasteboard) -> TerminalReading.Content) {
-        defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        log = TerminalRuntimeLog(defaults: defaults)
+        log = TerminalRuntimeLog(defaults: privateDefaults().defaults)
         log.isPaused = false
         let reading = TerminalReading(
             content(board), log: log, pasteboard: board, announce: recorder.record)
-        window = TerminalReadingWindow(reading)
+        window = TerminalReadingWindow(reading).scoped()
     }
 
     var selection: NSRange { window.reading.textView.selectedRange() }
@@ -179,11 +176,5 @@ struct KeptTextFixture: TestFixture {
         let item = NSMenuItem()
         item.tag = Int(action.rawValue)
         window.reading.find(item)
-    }
-
-    func close() {
-        window.close()
-        board.releaseGlobally()
-        defaults.removePersistentDomain(forName: suite)
     }
 }

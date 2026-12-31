@@ -58,9 +58,8 @@ class MutationResultVerificationTests(ScriptCase):
                 self.assertIn("no longer undetected", issues[0])
 
     def test_refuses_an_empty_result_or_an_unscored_result(self):
-        for results in (report(), report(exempt="CompileError")):
-            with self.subTest(results=results), self.assertRaisesRegex(ValueError, "no scored mutants"):
-                verify(results, baseline(), VERSION)
+        self.reject_each(lambda results: verify(results, baseline(), VERSION),
+                         report(), report(exempt="CompileError"), message="no scored mutants")
 
     def test_refuses_wrong_tool_version_and_missing_report(self):
         with self.assertRaisesRegex(ValueError, "tool version"):

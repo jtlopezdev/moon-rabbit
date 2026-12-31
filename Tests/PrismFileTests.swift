@@ -6,11 +6,9 @@
 extension TerminalWindowTests {
     @Test
     func prismDropsDiscardRevokedPromisesAndPasteTheNextBatchInOrder() async throws {
-        let app = try HostedCommandWindow(
-            shellFixture(
-                "printf ready; while IFS= read -r line; do printf 'got<%s>\\n' \"$line\"; done"),
-            makeSession: startupSession
-        ).scoped()
+        let script = "printf ready; while IFS= read -r line; do printf 'got<%s>\\n' \"$line\"; done"
+        let app = try HostedCommandWindow(shellFixture(script), makeSession: startupSession)
+            .scoped()
         let view = app.controller.prism
         try await waitFor("the drop reader") { view.string.hasPrefix("ready") }
         try await view.checkRevokedDrop()

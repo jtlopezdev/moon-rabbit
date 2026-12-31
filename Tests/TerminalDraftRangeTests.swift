@@ -36,27 +36,27 @@ extension TerminalWindowTests {
         let (run, height) = review.setup
         let split = try makeSharingSplit(shell: run.shell)
         let draft = try await askAboutLog(run, in: split, height: height)
-        let bytes = try await submitKeyboardReview(draft, in: split, layout: review)
+        try await submitKeyboardReview(draft, in: split, layout: review)
         let visits = try await showReply(review, to: draft, in: split)
         for (index, suffix) in visits.enumerated() {
             try await visitCitation(suffix, index: index, review: review, draft: draft, in: split)
-            try await verifyPastedBytes(bytes, at: split.bytes)
+            try await split.expectInput()
         }
         if case .ranges(let reverse) = review {
             let id = draft.excerpt.id
             try await split.checkLargeRange(reverse ? id : id + ":13-27", draft)
-            try await verifyPastedBytes(bytes, at: split.bytes)
+            try await split.expectInput()
             split.source.sendText("xx\r")
             try await expectOutput("\npending-xx", in: split.source.string)
         } else {
             try split.app.type(.z, in: split.source)
             try await expectOutput("echo pending-z", in: split.source.string)
-            try await verifyPastedBytes(bytes, at: split.bytes)
+            try await split.expectInput()
         }
         #expect(split.clipboardUnchanged)
         if case .compact(let log) = review {
             try await visitCitation(log.short, index: nil, review: review, draft: draft, in: split)
-            try await verifyPastedBytes(bytes, at: split.bytes)
+            try await split.expectInput()
         }
     }
 
@@ -106,7 +106,7 @@ extension TerminalWindowTests {
                 review, visit: (index, suffix, text), address: address, draft: draft, in: split)
         }
         _ = try visibleText(literal, in: pane)
-        try split.perform(.type(.escape, in: text), .expect(.focused(split.source)))
+        try split.escape(text, to: split.source)
     }
 
     private func verifyClaim(
@@ -156,7 +156,7 @@ extension SharingSplit {
         let end = try text.fullGlyph(at: NSMaxRange(address.range) - 1)
         #expect(scroll.documentVisibleRect.contains(end))
         #expect(text.selectedRange() == address.range)
-        try perform(.type(.escape, in: text), .expect(.focused(pane)))
+        try escape(text, to: pane)
         try #require(window.makeFirstResponder(source))
     }
 }

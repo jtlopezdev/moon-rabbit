@@ -83,11 +83,8 @@ extension TerminalWindowTests {
     func titleBurstsCoalesceUntilTheSessionCloses() async throws {
         let session = CompositionSession(frame: .zero)
         var titles: [String] = []
-        func record(_ pane: TerminalPane, event: TerminalPaneNotification) {
-            guard case .contextChanged = event else { return }
-            titles.append(pane.tabTitle(homeDirectory: "/").label)
-        }
-        let owner = TerminalWindowController(session: session, notify: record)
+        let owner = TerminalWindowController(session: session)
+        owner.activePane.onContextChange = { titles.append($0.tabTitle(homeDirectory: "/").label) }
         let window = try #require(owner.terminalWindow)
         defer { owner.close() }
         session.launch(directoryTitleFixture)

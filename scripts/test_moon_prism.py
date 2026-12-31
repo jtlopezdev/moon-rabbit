@@ -22,15 +22,14 @@ class PrismTests(ScriptCase):
             ],
         }
         check_manifest(manifest)
-        for change in (
+        self.reject_each(
+            lambda change: check_manifest(manifest | change),
             {"toolsVersion": {"_version": "5.10.0"}},
             {"swiftLanguageVersions": ["5"]},
             {"dependencies": [{"fileSystem": ["../SwiftTerm"]}]},
             {"targets": manifest["targets"] + [{"name": "MoonRabbit", "type": "regular"}]},
             {"products": []},
-        ):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                check_manifest(manifest | change)
+        )
         for setting in (
             {"tool": "linker", "kind": {"linkedFramework": {}}},
             {"tool": "swift", "kind": {"unsafeFlags": {"_0": ["-framework", "AppKit"]}}},
@@ -75,9 +74,8 @@ class PrismTests(ScriptCase):
         verify_runs(debug, run("follow", "advance"))
         skipped = run("advance", "follow")
         ElementTree.SubElement(skipped[1], "skipped")
-        for optimized in (run(), run("advance"), run("follow", "follow"), skipped):
-            with self.subTest(optimized=optimized), self.assertRaises(ValueError):
-                verify_runs(debug, optimized)
+        self.reject_each(lambda release: verify_runs(debug, release), run(), run("advance"),
+                         run("follow", "follow"), skipped)
         with self.assertRaises(ValueError):
             verify_runs(run(), run())
 

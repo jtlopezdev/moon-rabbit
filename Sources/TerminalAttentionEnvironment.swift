@@ -46,17 +46,13 @@ extension TerminalPane {
 }
 
 extension TerminalApplicationDelegate {
-    func receivePaneNotification(_ event: TerminalPaneNotification, from pane: TerminalPane) {
-        switch event {
-        case .attentionChanged(let update, let presentation):
-            refreshAttentionDockBadge(using: update)
-            refreshPanePicker(using: update)
-            notifications?.attentionChanged(in: pane, presentation: presentation)
-        case .contextChanged:
-            refreshPanePicker()
-        case .requested(let message):
-            notifications?.request(message, from: pane)
-        }
+    func attentionChanged(
+        in pane: TerminalPane, update: TerminalPaneAttention,
+        presentation: TerminalAttentionPresentation
+    ) {
+        refreshAttentionDockBadge(using: update)
+        refreshPanePicker(using: update)
+        notifications?.attentionChanged(in: pane, presentation: presentation)
     }
 
     private func refreshAttentionDockBadge(using update: TerminalPaneAttention) {

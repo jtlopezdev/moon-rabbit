@@ -46,6 +46,21 @@ struct SelectionFixture {
         return session
     }
 
+    func windowMenu() throws -> NSMenu {
+        try #require(app.application.windowsMenu).updatedDraftMenu()
+    }
+
+    func insertionMenu() throws -> NSMenu {
+        try #require(edit.item(withTitle: "Insert Shared Selection")?.submenu).updatedDraftMenu()
+    }
+
+    func chooseRecipient() throws {
+        let menu = try windowMenu()
+        let choice = try #require(menu.item(withTitle: "Use This Pane for Drafts"))
+        try #require(choice.isEnabled && choice.state == .off)
+        menu.performActionForItem(at: menu.index(of: choice))
+    }
+
     func perform(_ title: String) throws {
         let item = try #require(edit.item(withTitle: title))
         edit.update()
@@ -120,10 +135,12 @@ extension SelectionFixture {
         return (self, session)
     }
 
-    func shareSelection(sourceLocation: SourceLocation = #_sourceLocation) async throws
+    func shareSelection(
+        _ text: String = Self.sample, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws
         -> (SelectionFixture, PrismSession, PrismTerminalView, TerminalReading, String)
     {
-        let (_, session) = try await select(sourceLocation: sourceLocation)
+        let (_, session) = try await select(text, sourceLocation: sourceLocation)
         let reader = try shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id, sourceLocation: sourceLocation)
         return (self, session, session.terminal, reader, id)
@@ -168,7 +185,33 @@ extension TerminalReading {
 }
 
 extension NSTextView {
-    func selectOccurrence(_ text: String) {
-        setSelectedRange((string as NSString).range(of: text))
+    @discardableResult
+    func selectOccurrence(_ text: String) -> NSRange {
+        let range = (string as NSString).range(of: text)
+        setSelectedRange(range)
+        return range
+    }
+}
+
+@MainActor
+extension NSMenu {
+    func updatedDraftMenu() throws -> NSMenu {
+        try #require(delegate?.menuNeedsUpdate?(self) != nil)
+        update()
+        return self
+    }
+
+    func chooseEnabled(_ title: String, at location: SourceLocation = #_sourceLocation) throws {
+        let item = try #require(self.item(withTitle: title), sourceLocation: location)
+        try #require(item.isEnabled, sourceLocation: location)
+        performActionForItem(at: index(of: item))
+    }
+}
+
+extension PrismSession {
+    /// Advance the controlled shell and wait until it has printed the citation.
+    func printCitation(_ text: String, until marker: String? = nil) async throws {
+        try #require(send(Array("go\n\(text)\n".utf8)))
+        try await expectOutput(marker ?? text, in: terminal.string)
     }
 }

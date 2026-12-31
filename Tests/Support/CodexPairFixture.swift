@@ -117,7 +117,7 @@ final class CodexPairFixture: EvidenceScenario {
         let prompt = draft.prompt
         try await verifyInput()
         try #require(review.accessibilityPerformPress())
-        try await verifyPaste(prompt)
+        try await verifyWrite(bracketed(prompt))
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(prompt.utf8) == true)
         try #require(window.firstResponder === client?.terminal)
         try #require(panel?.checkedPaste?.button?.isEnabled == false)

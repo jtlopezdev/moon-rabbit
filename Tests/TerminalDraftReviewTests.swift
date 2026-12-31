@@ -6,11 +6,10 @@
 extension TerminalWindowTests {
     @Test(arguments: [SplitDirection.right, .below])
     func pairedReviewKeepsTheLiveGridAndInsertsOnlyOnce(direction: SplitDirection) async throws {
-        let split = try makeSharingSplit(
-            direction: direction, reader: { SharingSplit.reader(in: $0) })
+        let split = try makeSharingSplit(direction: direction, reader: .gated)
         if direction == .right { split.window.setContentSize(NSSize(width: 1140, height: 780)) }
         split.window.contentView?.layoutSubtreeIfNeeded()
-        try await split.pair()
+        try await split.begin(paired: true)
         let frame = split.window.frame
         let humanGrid = split.human.machine.size
         let divider = split.window.splitDividerFraction
@@ -29,7 +28,7 @@ extension TerminalWindowTests {
 
     @Test
     func aWrappedQuestionLeavesBothNumberedLinesVisibleInLastPaste() async throws {
-        let split = try makeSharingSplit(shell: uploadShell)
+        let split = try makeSharingSplit(shell: Self.uploadShell)
         let draft = try await split.beginUploads()
         let editor = try draft.editQuestion()
         editor.selectAll(nil)
@@ -38,12 +37,9 @@ extension TerminalWindowTests {
             replacementRange: editor.selectedRange())
         let prompt = draft.prompt
         try #require(prompt.utf8.count == 250 && !prompt.contains("private"))
-        let bytes = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
-        let insert = try split.review()
-        try split.perform(.expect(.undisclosed), .click(insert))
-        try await verifyPastedBytes(bytes, at: split.bytes)
+        try await split.insertReviewed(prompt)
         try split.inspectWrappedPrompt(draft)
-        try await verifyPastedBytes(bytes, at: split.bytes)
+        try await split.expectInput()
     }
 
     @Test
@@ -54,7 +50,7 @@ extension TerminalWindowTests {
             arguments: ["-c", #"printf '\033[?2004hsource'; IFS= read -r line"#],
             argumentZero: "sh", directory: home.path)
         let fixture = SelectionFixture(plan: sharedForegroundReader(first)).scoped()
-        let job = sharedForegroundReader(SharingSplit.reader(in: home))
+        let job = sharedForegroundReader(DraftReader.gated.launch(in: home))
         let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
         let pane = split.source
         try await eventually(
@@ -68,12 +64,12 @@ extension TerminalWindowTests {
 
     @Test
     func closingThePairedTabRetiresApprovalAndDetachesOnce() async throws {
-        let split = try await pairedSplit(reader: { SharingSplit.reader(in: $0) })
+        let split = try await pairedSplit(reader: .gated)
         let draft = try split.ask()
         let reader = try #require(draft.reader)
         let confirm = try split.review()
         split.window.close()
-        try split.perform(.click(confirm), .expect(.undisclosed))
+        try split.reject(confirm)
         let host = try #require(reader.hostWindow as? TerminalReadingWindow)
         #expect(split.window.sharingSidebar == nil && split.controller.draftPairing == nil)
         #expect(split.app.delegate.readers.windows == [host])
@@ -113,9 +109,12 @@ extension SharingSplit {
         let menu = try fixture.insertionMenu()
         try #require(menu.items.first?.title == "Review in the chosen pane")
         try #require(menu.items.first?.isEnabled == false)
-        try perform(.click(insert), .expect(.writes(1)), .click(insert), .expect(.writes(1)))
+        for _ in 0..<2 {
+            insert.performClick(nil)
+            try #require(recipientWrites == 1)
+        }
         try #require(human.process.sendCount == humanSends)
-        try await verifyPastedBytes(Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8), at: bytes)
+        try await expectInput(bracketed(prompt))
         #expect(human.process.sendCount == humanSends)
         #expect(clipboardUnchanged)
         #expect(try Data(contentsOf: input) == Data((SharingSplit.command + "xx\r").utf8))
@@ -135,14 +134,14 @@ extension SharingSplit {
         try #require(panel.expanded && window.firstResponder === draft.reader?.textView)
         #expect(draft.reader?.textView.string == SharingSplit.selected)
         #expect(draft.question.stringValue == "Why?")
-        try perform(.control("Show Terminal"))
+        try click("Show Terminal")
         #expect(!panel.expanded && window.firstResponder === destination)
         #expect(recipientWrites == 1 && !controller.needsInput)
     }
 
     fileprivate func inspectCompactReceipt(draft: TerminalSelectionSharing) throws {
         let panel = try #require(self.panel)
-        try perform(.control("Last paste"))
+        try click("Last paste")
         let text = try draft.promptView()
         try #require(panel.mode == .checking && !text.isHiddenOrHasHiddenAncestor)
         try #require(text.string.utf8.elementsEqual(draft.prompt.utf8))
@@ -150,13 +149,13 @@ extension SharingSplit {
         try #require(draft.reader?.status.accessibilityLabel() == "Last pasted prompt")
         try #require(text.accessibilityLabel() == "Last pasted prompt")
         try #require(draft.question.isHiddenOrHasHiddenAncestor)
-        try perform(.control("Done"))
+        try click("Done")
         try #require(!panel.expanded && window.firstResponder === destination)
         #expect(recipientWrites == 1)
     }
 
     fileprivate func inspectWrappedPrompt(_ draft: TerminalSelectionSharing) throws {
-        try perform(.control("Last paste"))
+        try click("Last paste")
         window.contentView?.layoutSubtreeIfNeeded()
         let text = try draft.promptView()
         try #require(text.accessibilityLabel() == "Last pasted prompt")
@@ -174,7 +173,7 @@ extension SharingSplit {
             let visible = draft.disclosure.scroll.documentVisibleRect
             #expect(visible.contains(rect), "\(line) at \(rect) in \(visible)")
         }
-        try perform(.control("Done"))
+        try click("Done")
         #expect(window.firstResponder === destination)
         #expect(recipientWrites == 1)
     }
@@ -207,7 +206,7 @@ extension SharingSplit {
 
     fileprivate func changeToLeft() throws {
         let panel = try #require(self.panel)
-        if !panel.expanded { try perform(.control("Show Draft")) }
+        if !panel.expanded { try click("Show Draft") }
         let menu = try destinationMenu()
         try #require(menu.items.dropFirst().first { $0.title == "Right pane" }?.state == .on)
         let left = try #require(menu.item(withTitle: "Left pane"))

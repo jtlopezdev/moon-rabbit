@@ -15,9 +15,9 @@ extension TerminalWindowTests {
         try split.clickCitation()
         try #require(split.window.firstResponder === reader.textView)
         try #require(reader.textView.accessibilitySelectedText() == SharingSplit.selected)
-        try split.perform(
-            .expect(.undisclosed), .type(.escape, in: reader.textView), .expect(.focused(origin)),
-            .expect(.undisclosed))
+        try split.checkUndisclosed()
+        try split.escape(reader.textView, to: origin)
+        try split.checkUndisclosed()
         try await split.verifyTyping(origin: origin)
     }
 
@@ -114,16 +114,9 @@ extension SharingSplit {
         let host = window
         host.contentView?.layoutSubtreeIfNeeded()
         let point = pane.convert(position, to: nil)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try #require(
-                NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: .command,
-                    timestamp: 0, windowNumber: host.windowNumber, context: nil, eventNumber: 0,
-                    clickCount: 1, pressure: 0))
-        }
-        let release = try event(.leftMouseUp)
+        let release = try host.citationEvent(.leftMouseUp, at: point)
         app.application.postEvent(release, atStart: true)
-        host.sendEvent(try event(.leftMouseDown))
+        host.sendEvent(try host.citationEvent(.leftMouseDown, at: point))
     }
 
     fileprivate func verifyTyping(origin: PrismTerminalView) async throws {
@@ -147,5 +140,15 @@ extension SharingSplit {
         try #require(window.firstResponder === reader.textView)
         #expect(reader.textView.accessibilitySelectedText() == SharingSplit.selected)
         #expect(clipboardUnchanged)
+    }
+}
+
+extension NSWindow {
+    func citationEvent(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: .command,
+                timestamp: 0, windowNumber: windowNumber, context: nil, eventNumber: 0,
+                clickCount: 1, pressure: 0))
     }
 }

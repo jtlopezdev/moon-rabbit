@@ -20,6 +20,8 @@ PROMPT = (
     "Cite MR7A31BFC0:1 or MR7A31BFC0:1-2. If blocked, ask for one fact.\n\n"
     "1 | cache miss\n2 | retry later\nAsk the fixture question.\nCafé 🐇."
 )
+RELEASED = "prompt\npaused\nreleased\n"
+ANSWERED = RELEASED + "stop\n"
 TITLE = "Generate a concise, single-line task title of at most 36 characters and under five words"
 
 
@@ -65,29 +67,30 @@ class ProjectModelTests(ScriptCase):
         with patch("time.sleep", side_effect=release) as wait:
             question = self.post(inputs)
         wait.assert_called_once()
-        self.assertIn("request_user_input", question)
-        self.assertIn("response.completed", question)
-        self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\n")
+        self.assert_text(question, "request_user_input", "response.completed")
+        self.assertEqual(self.events.read_text(), RELEASED)
 
         result = self.post(inputs + [MODEL["question_item"](MODEL["QUESTION"]), answer()])
-        self.assertIn("Fixture accepted Stop.", result)
-        self.assertIn("Cache miss (MR7A31BFC0:1).", result)
-        self.assertIn("Retry later (MR7A31BFC0:2).", result)
-        self.assertIn("The cause is unclear.", result)
-        self.assertIn("Can you share the timeout line?", result)
-        self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\nstop\n")
+        self.assert_text(result, "Fixture accepted Stop.", "Cache miss (MR7A31BFC0:1).",
+                         "Retry later (MR7A31BFC0:2).", "The cause is unclear.", "Can you share the timeout line?")
+        self.assertEqual(self.events.read_text(), ANSWERED)
 
         earlier = MODEL["accept_answer"](answer(), "Stop", MODEL["cache_reply"]("MR7A31BFC0"))[1]
         turns = inputs + [answer(), earlier, user("timeout 12s")]
         result = self.post(turns)
-        self.assertIn("You supplied a 12s timeout.", result)
-        self.assertIn("Earlier retry (MR7A31BFC0:2).", result)
-        self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\nstop\nfact\n")
+        self.assert_text(result, "You supplied a 12s timeout.", "Earlier retry (MR7A31BFC0:2).")
+        self.assertEqual(self.events.read_text(), ANSWERED + "fact\n")
         self.assertIn("400", self.post(turns))
+
+    def reject(self, prior, inputs, *, status=400, **options):
+        with self.subTest(prior=prior, inputs=inputs, options=options):
+            self.events.write_text(prior)
+            response = self.post(inputs, **options)
+            self.assertTrue(response.startswith(f"HTTP/1.0 {status} "), response)
+            self.assertEqual(self.events.read_text(), prior + "invalid\n")
 
     def test_only_a_requested_fact_can_follow_the_answer(self):
         earlier = MODEL["accept_answer"](answer(), "Stop", MODEL["cache_reply"]("MR7A31BFC0"))[1]
-        ready = "prompt\npaused\nreleased\nstop\n"
         fact = user("timeout 12s")
         turn = [user(PROMPT), answer(), earlier]
         for history in (
@@ -96,20 +99,16 @@ class ProjectModelTests(ScriptCase):
             [user(PROMPT), answer(), fact], [user(PROMPT), earlier, fact],
             [user(PROMPT), answer("Continue"), earlier, fact],
         ):
-            with self.subTest(history=history):
-                self.events.write_text(ready)
-                self.assertIn("400", self.post(history))
-                self.assertEqual(self.events.read_text(), ready + "invalid\n")
-        self.events.write_text("prompt\npaused\nreleased\n")
-        self.assertIn("400", self.post([*turn, fact]))
+            self.reject(ANSWERED, history)
+        self.reject(RELEASED, [*turn, fact])
 
     def test_title_generation_is_separate_from_either_user_turn(self):
-        self.events.write_text("prompt\npaused\nreleased\n")
+        self.events.write_text(RELEASED)
         for path in ("/v1/responses", "/project/v1/responses"):
             with self.subTest(path=path):
                 auxiliary = self.post([user("<environment_context>"), user(TITLE)], tools=[], path=path)
                 self.assertIn("response-title", auxiliary)
-                self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\n")
+                self.assertEqual(self.events.read_text(), RELEASED)
 
     def test_missing_release_ends_the_stream_without_sending_the_question(self):
         with patch("time.monotonic", side_effect=[0, 60]), patch("time.sleep") as wait:
@@ -136,30 +135,19 @@ class ProjectModelTests(ScriptCase):
             ([duplicate, prompt], {}), ([duplicate, user(TITLE)], {"tools": []}),
             ([prompt], {"tools": []}), ([user(TITLE)], {}),
             ([prompt, user(TITLE)], {"tools": []}), ([user(TITLE), answer()], {"tools": []}),
-            ([prompt], {"token": "invalid"}), ([prompt], {"path": "/project/wrong"}),
+            ([prompt], {"token": "invalid", "status": 401}), ([prompt], {"path": "/project/wrong", "status": 404}),
             ("not a list", {}), ([None], {}),
         ):
-            with self.subTest(inputs=inputs, options=options):
-                self.events.write_text("")
-                result = self.post(inputs, **options)
-                self.assertTrue(result.startswith("HTTP/1.0 4"))
-                self.assertEqual(self.events.read_text(), "invalid\n")
+            self.reject("", inputs, **options)
 
     def test_rejects_unexpected_answers_even_if_the_prompt_is_replayed(self):
         for outputs in ([answer("Continue")], [answer(call_id="other")], [answer(), answer()]):
-            with self.subTest(outputs=outputs):
-                self.events.write_text("prompt\npaused\nreleased\n")
-                self.assertIn("400", self.post([user(PROMPT), *outputs]))
-                self.assertEqual(self.events.read_text(), "prompt\npaused\nreleased\ninvalid\n")
+            self.reject(RELEASED, [user(PROMPT), *outputs])
 
     def test_out_of_order_or_repeated_submissions_cannot_restart_the_turn(self):
         self.release.touch()
-        released = "prompt\npaused\nreleased\n"
-        for prior, outputs in (("", [answer()]), (released, []), (released + "stop\n", [answer()])):
-            with self.subTest(prior=prior):
-                self.events.write_text(prior)
-                self.assertIn("400", self.post([user(PROMPT), *outputs]))
-                self.assertEqual(self.events.read_text(), prior + "invalid\n")
+        for prior, outputs in (("", [answer()]), (RELEASED, []), (ANSWERED, [answer()])):
+            self.reject(prior, [user(PROMPT), *outputs])
 
     def test_original_smoke_still_uses_continue_without_pausing(self):
         path = "/v1/responses"

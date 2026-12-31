@@ -61,20 +61,9 @@ extension TerminalWindowTests {
             try selectTheme(theme, in: menu)
             let expected = theme.backgroundColor.usingColorSpace(.sRGB)
             #expect(window.backgroundColor.usingColorSpace(.sRGB) == expected)
-            try checkQuestionText(draft.question, in: window)
-        }
-    }
-
-    private func checkQuestionText(_ field: NSTextField, in window: NSWindow) throws {
-        let root = try #require(window.contentView)
-        let copy = try #require(alertButton("Copy for Agent", in: root))
-        for name in [NSAppearance.Name.aqua, .darkAqua] {
-            window.appearance = NSAppearance(named: name)
-            root.layoutSubtreeIfNeeded()
-            root.displayIfNeeded()
-            for control in [field, copy] {
-                try checkSharedInk(control.convert(control.bounds, to: root), in: root)
-            }
+            let root = try #require(window.contentView)
+            let copy = try #require(alertButton("Copy for Agent", in: root))
+            try window.drawDraft(in: root) { _ in try root.checkDraftInk(draft.question, copy) }
         }
     }
 
@@ -89,10 +78,11 @@ extension TerminalWindowTests {
         let menu = try themeMenu(in: split.app)
         try split.checkEmptyQuestion(draft, menu: menu)
         try split.checkEditingQuestion(draft, menu: menu)
-        let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
+        let expected = bracketed(draft.prompt)
         let insert = try split.checkInsertColors(menu: menu)
-        try split.perform(.expect(.undisclosed), .press(insert))
-        try await split.verifyReviewedPaste(expected, writes: 1)
+        try split.checkUndisclosed()
+        try #require(insert.accessibilityPerformPress())
+        try await split.expectInput(expected, writes: 1)
     }
 }
 
@@ -105,16 +95,13 @@ extension SharingSplit {
         try #require(window.makeFirstResponder(draft.reader?.textView))
         for theme in TerminalTheme.allCases {
             try selectTheme(theme, in: menu)
-            for name in [NSAppearance.Name.aqua, .darkAqua] {
-                window.appearance = NSAppearance(named: name)
-                root.layoutSubtreeIfNeeded()
-                root.displayIfNeeded()
+            try window.drawDraft(in: root) { name in
                 window.effectiveAppearance.performAsCurrentDrawingAppearance {
                     let expected = SharedSelectionStyle(theme).panel
                     #expect(
                         surface.fillColor.usingColorSpace(.sRGB) == expected.usingColorSpace(.sRGB))
                 }
-                try checkSharedInk(field.convert(field.bounds, to: root), in: root)
+                try root.checkDraftInk(field)
                 try captureReview(window, name: "\(theme.rawValue)-\(name.rawValue)")
             }
         }
@@ -144,13 +131,8 @@ extension SharingSplit {
         for theme in TerminalTheme.allCases {
             try selectTheme(theme, in: menu)
             try #require(try self.control("Insert Draft") === insert)
-            for name in [NSAppearance.Name.aqua, .darkAqua] {
-                window.appearance = NSAppearance(named: name)
-                root.layoutSubtreeIfNeeded()
-                root.displayIfNeeded()
-                for control in [insert, try self.control("Cancel Review")] {
-                    try checkSharedInk(control.convert(control.bounds, to: root), in: root)
-                }
+            try window.drawDraft(in: root) { _ in
+                try root.checkDraftInk(insert, control("Cancel Review"))
             }
         }
         return insert

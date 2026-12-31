@@ -8,7 +8,7 @@ import SwiftTerm
 extension TerminalWindowTests {
     @Test
     func copyActivityControlsWorkInTheNativeApplicationMenu() async throws {
-        let fixture = try ActivityFixture().scoped()
+        let fixture = try ActivityFixture()
         let activity = fixture.activity
         for (index, outcome) in TerminalCopyActivity.Outcome.allCases.enumerated() {
             for _ in 0...index { activity.record(outcome) }
@@ -33,7 +33,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyActivityCanBeDismissedWithoutChangingItsSettings() async throws {
-        let fixture = try ActivityFixture().scoped()
+        let fixture = try ActivityFixture()
         fixture.activity.record(.writeAccepted)
         let saved = fixture.defaults.persistentDomain(forName: fixture.suite) as? NSDictionary
         let sheet = try await inspectActivity(fixture, paused: false, counts: [1, 0, 0, 0])
@@ -97,8 +97,8 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct ActivityFixture: TestFixture {
-    let suite = UUID().uuidString
+private struct ActivityFixture {
+    let suite: String
     let defaults: UserDefaults
     let activity: TerminalCopyActivity
     let app: AppFixture
@@ -107,7 +107,7 @@ private struct ActivityFixture: TestFixture {
     let window: NSWindow
 
     init() throws {
-        defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        (suite, defaults) = privateDefaults()
         activity = TerminalCopyActivity(defaults: defaults)
         activity.isPaused = false
         let delegate = TerminalApplicationDelegate(
@@ -115,31 +115,19 @@ private struct ActivityFixture: TestFixture {
             makeSession: startupSession)
         #expect(delegate.makeApplicationMenu().item(withTitle: "Copy Activity…") == nil)
         delegate.copyActivity = activity
-        let fixture = AppFixture(unlaunched: delegate)
-        fixture.finishLaunching()
-        do {
-            menu = try #require(fixture.application.mainMenu?.items.first?.submenu)
-            item = try #require(menu.item(withTitle: "Copy Activity…"))
-            window = try #require(delegate.controllers.first?.window)
-            app = fixture
-        } catch {
-            fixture.close()
-            throw error
-        }
+        app = AppFixture(unlaunched: delegate).scoped()
+        app.finishLaunching()
+        menu = try #require(app.application.mainMenu?.items.first?.submenu)
+        item = try #require(menu.item(withTitle: "Copy Activity…"))
+        window = try app.sheetParent()
         #expect(menu.item(withTitle: "Quit Moon Rabbit") != nil)
-    }
-
-    func close() {
-        if let sheet = window.attachedSheet { window.endSheet(sheet) }
-        app.close()
-        defaults.removePersistentDomain(forName: suite)
     }
 }
 
 extension TerminalWindowTests {
     @Test
     func copyTotalsRespectPauseAcrossNestedPasteboardCalls() async throws {
-        let fixture = CopyRoutingFixture().scoped()
+        let fixture = CopyRoutingFixture()
         let controller = try #require(fixture.app.delegate.controllers.first)
         let view = try #require(controller.terminalView as? SystemAppearanceTerminalView)
         _ = try await fixture.selectOutput(in: view, board: fixture.left)
@@ -164,7 +152,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyReportsSelectionLossBetweenValidationAndDispatch() async throws {
-        let fixture = CopyRoutingFixture().scoped()
+        let fixture = CopyRoutingFixture()
         let controller = try #require(fixture.app.delegate.controllers.first)
         let terminal = controller.terminal
         _ = try await fixture.selectOutput(in: terminal, board: fixture.left)
@@ -189,7 +177,7 @@ extension TerminalWindowTests {
 
     @Test
     func rejectedCopyReportsFailureWithoutRetryOrRollback() async throws {
-        let fixture = CopyRoutingFixture().scoped()
+        let fixture = CopyRoutingFixture()
         let controller = try #require(fixture.app.delegate.controllers.first)
         let terminal = try #require(controller.terminalView as? SystemAppearanceTerminalView)
         let board = fixture.left

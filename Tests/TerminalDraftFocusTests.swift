@@ -14,7 +14,7 @@ extension TerminalWindowTests {
         try #require(draft.disclosure.scroll.isHidden)
         let stale = try split.review()
         try #require(reader.status.stringValue == "Ready to insert. No text sent.")
-        try split.perform(.control("Exact prompt"))
+        try split.click("Exact prompt")
         try split.checkInspection(draft: draft, reader: reader)
         stale.performClick(nil)
         await drainTerminalCallbacks()
@@ -26,10 +26,8 @@ extension TerminalWindowTests {
 
     @Test
     func pairedResizeNeverLeavesTypingInAHiddenTerminal() async throws {
-        let split = try makeSharingSplit()
+        let split = try await pairedSplit(size: NSSize(width: 980, height: 772))
         let window = split.window
-        window.setContentSize(NSSize(width: 980, height: 772))
-        try await split.pair()
         let draft = try split.ask()
         let panel = try #require(window.sharingSidebar?.panel)
         let agent = split.destination
@@ -40,8 +38,9 @@ extension TerminalWindowTests {
         try #require(!agent.isHidden && window.firstResponder === agent)
         try #require(!panel.expanded)
         try split.checkCompactFocus(draft: draft, panel: panel)
-        try split.perform(.expect(.undisclosed), .type(.x, in: agent))
-        try await verifyPastedBytes(Data([120]), at: split.bytes)
+        try split.checkUndisclosed()
+        try split.app.type(.x, in: agent)
+        try await split.expectInput("x")
     }
 
     @Test
@@ -52,12 +51,24 @@ extension TerminalWindowTests {
         let sheet = NSWindow()
         split.window.beginSheet(sheet, completionHandler: nil)
         try #require(split.window.attachedSheet === sheet)
-        try split.perform(.click(old), .expect(.undisclosed))
+        try split.reject(old)
         split.window.endSheet(sheet)
         try await waitFor("the sheet to detach") { split.window.attachedSheet == nil }
         try #require(split.window.makeFirstResponder(split.recipient.view))
-        try split.perform(.click(old), .expect(.undisclosed), .control("Show Draft"))
-        try split.checkRetiredAction(draft: draft)
+        try split.reject(old)
+        try split.click("Show Draft")
+        let stale = try split.review()
+        try split.click("Show Draft")
+        draft.question.selectText(nil)
+        try draft.editQuestion("New question")
+        let fresh = try split.review()
+        try #require(stale !== fresh)
+        try split.reject(stale)
+        try #require(split.panel?.approval != nil)
+        split.controller.focusOtherPane()
+        split.controller.focusOtherPane()
+        try split.reject(fresh)
+        #expect(split.recipientWrites == 0)
     }
 }
 
@@ -91,20 +102,5 @@ extension SharingSplit {
         #expect(!panel.expanded && !agent.isHidden)
         #expect(window.firstResponder === agent)
         #expect(human.process.sendCount == 1)
-    }
-
-    fileprivate func checkRetiredAction(draft: TerminalSelectionSharing) throws {
-        let stale = try review()
-        try perform(.control("Show Draft"))
-        draft.question.selectText(nil)
-        try draft.editQuestion("New question")
-        let fresh = try review()
-        try #require(stale !== fresh)
-        try perform(.click(stale), .expect(.undisclosed))
-        try #require(panel?.approval != nil)
-        controller.focusOtherPane()
-        controller.focusOtherPane()
-        try perform(.click(fresh), .expect(.undisclosed))
-        #expect(recipientWrites == 0)
     }
 }

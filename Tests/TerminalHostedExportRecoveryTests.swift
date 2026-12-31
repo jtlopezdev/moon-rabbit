@@ -8,11 +8,10 @@ import AppKitTesting
 extension TerminalHostedAccessibilityTests {
     @Test(arguments: [false, true])
     func hostedExportFailureKeepsItsWindowAndRevision(failureFirst: Bool) async throws {
-        let first = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let first = try HostedTerminal(setup: HostedExports.setup)
         let probe = try HostedExports(first).scoped()
         let alpha = try await probe.captureThenAdvance(first, "alpha")
         let second = try HostedTerminal(setup: HostedExports.setup, sharing: first.application)
-            .scoped()
         let bravo = try await probe.captureThenAdvance(second, "bravo")
         try probe.watch(second, pane: second.left, also: first)
         let missing = probe.directory.appending(path: "missing/alpha.txt")
@@ -30,11 +29,10 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedExportTwoFailuresKeepSeparateRetrySnapshots() async throws {
-        let first = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let first = try HostedTerminal(setup: HostedExports.setup)
         let probe = try HostedExports(first).scoped()
         let alpha = try await probe.captureThenAdvance(first, "alpha")
         let second = try HostedTerminal(setup: HostedExports.setup, sharing: first.application)
-            .scoped()
         let bravo = try await probe.captureThenAdvance(second, "bravo")
         try probe.watch(second, pane: second.left, also: first)
         let alphaPath = probe.directory.appending(path: "missing/alpha.txt")

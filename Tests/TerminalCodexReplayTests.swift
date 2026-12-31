@@ -50,11 +50,8 @@ extension TerminalWindowTests {
         try #require(trial.initial.count + 5 == visits)
         trial.verifyPackets()
         let home = try temporaryHome()
-        let plan = try SharingSplit.shell(in: home)
-        let file = home.appending(path: ".zshrc")
-        let start = try String(contentsOf: file, encoding: .utf8)
         let output = "\nprint 'Retry-After: 25'\nprint 'The upload retried after 7 seconds.'\n"
-        try (start + output).write(to: file, atomically: true, encoding: .utf8)
+        let plan = try SharingSplit.shell(in: home, script: SharingSplit.sampleShell + output)
         let pair = try CodexPairFixture(home, plan: plan)
         try await pair.replay(trial)
     }

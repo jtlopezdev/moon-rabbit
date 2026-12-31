@@ -7,35 +7,30 @@ extension TerminalWindowTests {
     @Test
     func prismKeepsReportsAcrossPageChangesAndResultsAcrossPrompts() async {
         let session = PrismSession.child()
-        session.runShell("IFS= read -r line")
+        session.launch(.waitingForInput)
         let reports = "\u{1b}]7501;state=done\u{7}\u{1b}]7501;state=blocked:id=build/test\u{7}"
-        session.receive(reports)
-        await drainTerminalCallbacks()
+        await session.deliver(reports)
         let records = session.attention.statuses
         let episodes = session.attentionEpisodes
         #expect(records.map(\.state) == [.done, .blocked])
         for change in ["\u{1b}[3J", "\u{1b}[?1049h", "\u{1b}[?1049l"] {
-            session.receive(change)
-            await drainTerminalCallbacks()
+            await session.deliver(change)
             #expect(session.attention.statuses == records)
             #expect(session.attentionEpisodes == episodes)
         }
-        session.receive("\u{1b}]133;A\u{7}")
-        await drainTerminalCallbacks()
+        await session.deliver("\u{1b}]133;A\u{7}")
         #expect(session.attention.statuses.map(\.state) == [.done])
         #expect(session.attentionEpisodes[.resultReady] == episodes[.resultReady])
         #expect(session.attentionEpisodes[.needsInput] == nil)
-        session.receive("\u{1b}]7501;state=clear\u{7}")
-        await drainTerminalCallbacks()
+        await session.deliver("\u{1b}]7501;state=clear\u{7}")
         #expect(session.attention.statuses.isEmpty)
     }
 
     @Test
     func prismResetClearsBothReportsAndTheBadgeBeforeMoreOutput() async throws {
-        let app = try HostedCommandWindow(resetProbe, makeSession: { PrismSession(frame: $0) })
-            .scoped()
-        let controller = app.controller
-        let window = app.window
+        let (_, controller, window) = try HostedCommandWindow(
+            resetProbe, makeSession: PrismSession.init
+        ).openWindow()
         let session = try #require(controller.activePane.session as? PrismSession)
         try await eventually(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
         #expect(session.attention.statuses.map(\.id) == ["", "build/test"])
@@ -73,7 +68,7 @@ extension TerminalWindowTests {
     @Test(arguments: [true, false])
     func prismResizePreservesPromptReports(repaint: Bool) async throws {
         let plan = promptProbe(repaint: repaint)
-        let app = try HostedCommandWindow(plan, makeSession: { PrismSession(frame: $0) }).scoped()
+        let app = try HostedCommandWindow(plan, makeSession: PrismSession.init).scoped()
         let session = try #require(app.controller.activePane.session as? PrismSession)
         let window = app.window
         try await waitFor("both reports at the bottom prompt") {
@@ -119,10 +114,9 @@ extension TerminalWindowTests {
 
     @Test
     func prismAnswersTheAgentAndClearsAttentionAtThePrompt() async throws {
-        let app = try HostedCommandWindow(programProbe, makeSession: { PrismSession(frame: $0) })
-            .scoped()
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(
+            programProbe, makeSession: PrismSession.init
+        ).openWindow()
         let view = try #require(controller.terminalView as? PrismTerminalView)
         try await eventually(controller.needsInput && window.tab.accessoryView != nil)
         try app.key(.return, in: view)

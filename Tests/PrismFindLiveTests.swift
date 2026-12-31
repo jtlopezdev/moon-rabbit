@@ -22,11 +22,9 @@ extension TerminalWindowTests {
 
     @Test
     func prismFindFitsTheShortestSplit() async throws {
-        let app = try HostedCommandWindow(
+        let (app, controller, window) = try HostedCommandWindow(
             .waitingForInput, makeSession: startupSession
-        ).scoped()
-        let controller = app.controller
-        let window = app.window
+        ).openWindow()
         try app.split(.below)
         window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
         try #require(window.frame.size == window.minSize)
@@ -48,16 +46,16 @@ extension TerminalWindowTests {
 
     @Test
     func prismFindReachesHistoryAndReturnsInputToTheSameChild() async throws {
-        let plan = shellFixture(
-            #"""
+        let script = #"""
             /bin/stty -echo || exit 1
             printf 'archive marker\n'
             /usr/bin/jot 140
             printf 'latest line\n'
             IFS= read -r line && printf 'reply<%s>\n' "$line"
             IFS= read -r finish
-            """#)
-        let app = try HostedCommandWindow(plan, makeSession: startupSession).scoped()
+            """#
+        let app = try HostedCommandWindow(shellFixture(script), makeSession: startupSession)
+            .scoped()
         let session = try #require(app.controller.activePane.session as? PrismSession)
         let view = session.terminal
         try await view.waitForText("latest line", for: "scrollback to fill")

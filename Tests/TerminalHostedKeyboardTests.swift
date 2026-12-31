@@ -10,7 +10,7 @@ import AppKitTesting
 struct TerminalHostedAccessibilityTests {
     @Test
     func hostedSwitchAndClosePanes() async throws {
-        let fixture = try HostedTerminal().scoped()
+        let fixture = try HostedTerminal()
         let host = fixture.host
         try await fixture.waitForOutput("latest line")
         try await fixture.submit("left pane", to: fixture.left, expecting: ["left pane"])
@@ -30,7 +30,7 @@ struct TerminalHostedAccessibilityTests {
 
     @Test
     func hostedFindDismissalRestoresTheOriginalSplitPane() async throws {
-        let fixture = try HostedTerminal().scoped()
+        let fixture = try HostedTerminal()
         let right = try await fixture.split()
         let host = fixture.host
         let field = try fixture.openFind()
@@ -63,7 +63,7 @@ struct TerminalHostedAccessibilityTests {
             width=${size##* }
             printf '%0*d\#(suffix)\n' "$((width - 2))" 0
             """#
-        let fixture = try HostedTerminal(setup: setup).scoped()
+        let fixture = try HostedTerminal(setup: setup)
         let board = privatePasteboard()
         let activity = TerminalCopyActivity(defaults: privateDefaults().defaults, pasteboard: board)
         activity.isPaused = false
@@ -82,7 +82,7 @@ struct TerminalHostedAccessibilityTests {
     func hostedReturnToLiveAfterDismissingFind() async throws {
         let fixture = try HostedTerminal(
             setup: "printf 'archive marker\\n'; /usr/bin/jot 140; echo live-tail"
-        ).scoped()
+        )
         try await fixture.waitForOutput("live-tail")
         try fixture.openFind().typePrintableASCII("archive")
         try fixture.dismissFind()
@@ -94,14 +94,14 @@ struct TerminalHostedAccessibilityTests {
 }
 
 @MainActor
-struct HostedTerminal: TestFixture {
+struct HostedTerminal {
     let application: TerminalApplicationDelegate
     let prepared: PreparedWindow
     var host: AppKitHost { prepared.host }
     let controller: TerminalWindowController
     let window: TerminalWindow
     let left: HostedPane
-    let find: NSPasteboard
+    let find = privatePasteboard()
     let plan: ShellLaunchPlan
 
     init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
@@ -118,37 +118,19 @@ struct HostedTerminal: TestFixture {
                 launchPlan: plan, defaults: AppFixture.isolatedDefaults(),
                 makeSession: { PrismSession(frame: $0) })
         controller = application.makeTerminalTab(nil)
+        window = try controller.scopedWindow()
         let session = try #require(controller.activePane.session as? PrismSession)
-        window = try #require(controller.terminalWindow)
-        prepared = try PreparedWindow(window)
+        prepared = try PreparedWindow(window).scoped()
         application.windowSelection = { [window] in
             TerminalWindowSelection(key: window, main: window, ordered: [])
         }
-        left = try Self.mount(session, in: window, host: prepared.host)
-        find = .withUniqueName()
+        let element = try #require(
+            try prepared.host.byRole(.textArea, name: "Terminal").all().first)
+        // The terminal takes keys but is a read-only NSTextView, so Element.focus() refuses it.
+        try #require(window.makeFirstResponder(session.terminal))
+        left = HostedPane(element: element, terminal: session.terminal)
         session.terminal.findPasteboard = find
         session.launch(plan)
-    }
-
-    private static func mount(_ session: PrismSession, in window: NSWindow, host: AppKitHost) throws
-        -> HostedPane
-    {
-        do {
-            let element = try #require(try host.byRole(.textArea, name: "Terminal").all().first)
-            // The terminal takes keys but is a read-only NSTextView, so Element.focus() refuses it.
-            try #require(window.makeFirstResponder(session.terminal))
-            return HostedPane(element: element, terminal: session.terminal)
-        } catch {
-            host.close()
-            window.close()
-            throw error
-        }
-    }
-
-    func close() {
-        host.close()
-        window.close()
-        find.releaseGlobally()
     }
 
     func split() async throws -> HostedPane {

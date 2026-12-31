@@ -6,7 +6,7 @@
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func aBlockedPastePreservesBothPanesInput(typeWhileBlocked: Bool) async throws {
-        let split = try await pairedSplit(reader: { SharingSplit.reader(in: $0, bulk: true) })
+        let split = try await pairedSplit(reader: .bulk)
         let reserve = typeWhileBlocked ? 2 : 0
         let draft = try split.presentLimitSample(reserve: reserve)
         try draft.editQuestion("x")
@@ -24,7 +24,7 @@ extension TerminalWindowTests {
 
     @Test
     func questionCanCrossTheFramedLimitWithoutLosingTheDraft() async throws {
-        let split = try await pairedSplit(reader: { SharingSplit.reader(in: $0) })
+        let split = try await pairedSplit(reader: .gated)
         let draft = try split.presentLimitSample()
         let editor = try draft.editQuestion("x")
         let review = try split.control("Review Draft")
@@ -44,9 +44,10 @@ extension TerminalWindowTests {
 extension SharingSplit {
     fileprivate func startBlockedPaste(_ draft: TerminalSelectionSharing) async throws -> Data {
         let prompt = draft.prompt
-        let framed = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
+        let framed = Data(bracketed(prompt).utf8)
         let button = try review()
-        try perform(.expect(.undisclosed), .press(button))
+        try checkUndisclosed()
+        try #require(button.accessibilityPerformPress())
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(prompt.utf8) == true)
         await drainTerminalCallbacks()
         try #require(window.firstResponder === recipient.terminal)

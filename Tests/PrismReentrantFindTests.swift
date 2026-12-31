@@ -63,8 +63,7 @@ struct PrismReentrantFindTests {
         defer { if let token { NotificationCenter.default.removeObserver(token) } }
         search.onCommit = {
             if repaint {
-                let cells = view.string.map { prismCell(String($0), underline: true) }
-                view.show([cells], cursor: nil, revision: 2)
+                view.showRows(view.string, underline: true, revision: 2)
             } else {
                 view.setSelectedRange(newer, affinity: .upstream, stillSelecting: true)
             }

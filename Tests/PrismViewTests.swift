@@ -31,8 +31,7 @@ extension TerminalWindowTests {
         let board = privatePasteboard()
         view.clipboard = board
         let blank = prismCell("")
-        let pair = [prismCell("界", width: 2), prismCell("", width: 0)]
-        let line = [blank] + pair + [prismCell(" "), blank]
+        let line = [blank] + prismWide("界") + [prismCell(" "), blank]
         view.show([line, [prismCell("X")]], cursor: nil)
         #expect(view.string == " 界 \nX")
         view.selectAll(nil)
@@ -100,10 +99,7 @@ extension TerminalWindowTests {
             samples.append($0)
             return nil
         }
-        let wheel = try #require(
-            CGEvent(
-                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0,
-                wheel3: 0))
+        let wheel = try prismWheel(.line, 3)
         wheel.flags = []
         view.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
         try view.press("\u{f72c}", code: kVK_PageUp, flags: .shift)

@@ -31,14 +31,9 @@ final class CodexPairCommand: NSObject, NSMenuItemValidation {
 
     private var canStart: Bool {
         guard let pairing, pairing.generation == generation,
-            let application = pairing.application, application.isRunning,
-            application.copyActivity != nil, application.pendingClosePrompt == nil,
-            let controller = pairing.controller, controller.canSplit,
-            let host = controller.terminalWindow, host.canPresentSheet
+            pairing.application?.copyActivity != nil, pairing.controller?.canSplit == true
         else { return false }
-        let selection = application.windowSelection()
-        return selection.key === host && application.activeController(in: selection) === controller
-            && (host.tabGroup?.selectedWindow ?? host) === host
+        return pairing.isActiveTab
     }
 
     @objc private func offer(_ sender: NSMenuItem) {
@@ -82,7 +77,7 @@ final class CodexPairCommand: NSObject, NSMenuItemValidation {
             else { return }
             do {
                 let server = try CodexServer(installation, directory: directory)
-                self.pairing?.controller?.onChildTermination?(server.reaped)
+                self.pairing?.application?.children.track(server.reaped)
                 try await server.waitUntilReady()
                 try await connect(server, installation)
             } catch {

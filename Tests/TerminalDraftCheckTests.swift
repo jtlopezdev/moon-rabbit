@@ -6,35 +6,35 @@
 extension TerminalWindowTests {
     @Test
     func uploadReplyChecksTheRateLimitWhileTheSuccessfulRerunIsStillLocal() async throws {
-        let split = try makeSharingSplit(shell: uploadShell, reader: delayedAnswer)
+        let split = try makeSharingSplit(shell: Self.uploadShell, reader: .delayed)
         let first = try await split.beginUploads()
-        let bytes = try await split.sendFirstUpload(first)
+        try split.click("Exact prompt")
+        let preview = try first.promptView()
+        try #require(preview.string == first.prompt && !preview.string.contains("private"))
+        try await split.insertReviewed(preview.string)
+        try split.sendReturn()
+        try await expectOutput("submitted", in: split.destination.string)
         let other = try await split.successfulUpload()
         try await answerFirstUpload(first, beside: other, in: split)
-        try await verifyPastedBytes(bytes, at: split.bytes)
+        try await split.expectInput()
         #expect(split.clipboardUnchanged)
     }
 
-    func uploadShell(in home: URL) throws -> ShellLaunchPlan {
-        let launch = try SharingSplit.shell(in: home)
-        let script = #"""
-            bindkey -e
-            print 'private A'
-            print 'upload stopped after 2 attempts'
-            print 'HTTP 429  Retry-After: 30'
-            print 'private A'
-            upload() {
-                printf '\033[2J\033[H'
-                print 'private B'
-                print 'upload completed on first attempt'
-                print 'HTTP 201  Created'
-                print 'private B'
-            }
-            PROMPT='%F{5}❯%f '
-            """#
-        try script.write(to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
-        return launch
-    }
+    static let uploadShell = #"""
+        bindkey -e
+        print 'private A'
+        print 'upload stopped after 2 attempts'
+        print 'HTTP 429  Retry-After: 30'
+        print 'private A'
+        upload() {
+            printf '\033[2J\033[H'
+            print 'private B'
+            print 'upload completed on first attempt'
+            print 'HTTP 201  Created'
+            print 'private B'
+        }
+        PROMPT='%F{5}❯%f '
+        """#
 
     private func answerFirstUpload(
         _ first: TerminalSelectionSharing, beside other: TerminalSelectionSharing,
@@ -73,7 +73,7 @@ extension TerminalWindowTests {
         let prompt = try split.control("Prompt")
         try #require(prompt.image == nil && prompt.accessibilityLabel() == "Exact prompt")
         try #require(prompt.visibleRect.width >= prompt.intrinsicContentSize.width)
-        try split.perform(.control("Edit Draft"))
+        try split.click("Edit Draft")
         try #require(reader.sidebar?.current === reader)
         try #require(first.question.currentEditor() === split.window.firstResponder)
         try #require(first.question.stringValue == "Why did it stop? Did it wait long enough?")
@@ -113,19 +113,6 @@ extension SharingSplit {
         return draft
     }
 
-    fileprivate func sendFirstUpload(_ draft: TerminalSelectionSharing) async throws -> Data {
-        try perform(.control("Exact prompt"))
-        let preview = try draft.promptView()
-        try #require(preview.string == draft.prompt && !preview.string.contains("private"))
-        let bytes = Data("\u{1b}[200~\(preview.string)\u{1b}[201~".utf8)
-        let insert = try review()
-        try perform(.expect(.undisclosed), .click(insert))
-        try await verifyPastedBytes(bytes, at: self.bytes)
-        try app.type(.enter, in: destination)
-        try await expectOutput("submitted", in: destination.string)
-        return bytes + Data([13])
-    }
-
     func successfulUpload() async throws -> TerminalSelectionSharing {
         let source = self.source
         try #require(window.makeFirstResponder(source))
@@ -148,9 +135,9 @@ extension SharingSplit {
         let panel = try #require(other.reader?.sidebar?.panel)
         try #require(textValues(in: panel).contains("Draft · Did it recover?"))
         try captureReview(window, name: "pending-second-upload")
-        try perform(.control("Show Draft"))
+        try click("Show Draft")
         try #require(panel.sidebar.current?.sharing === other && other.lastQueued == nil)
-        try perform(.control("Show Terminal"))
+        try click("Show Terminal")
     }
 
     fileprivate func verifyClientWrapping(

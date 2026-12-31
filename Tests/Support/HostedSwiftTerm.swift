@@ -8,10 +8,9 @@ import SwiftTerm
 
 /// Keep the legacy terminal, PTY and title callbacks, without launching the application delegate.
 @MainActor
-struct HostedSwiftTerm: TestFixture {
+struct HostedSwiftTerm {
     private let controller: TerminalWindowController
     private let mount: AppKitHost
-    private let board: NSPasteboard
     private let recipient: Element
     var terminal: LocalProcessTerminalView { controller.terminal }
 
@@ -28,32 +27,14 @@ struct HostedSwiftTerm: TestFixture {
     init(_ script: String) throws { try self.init(plan: shellFixture(script)) }
 
     init(plan: ShellLaunchPlan) throws {
-        let clipboard = NSPasteboard.withUniqueName()
         let session = SwiftTermSession(
-            frame: TerminalWindow.defaultContentRect, clipboardPasteboard: clipboard)
-        let owner = TerminalWindowController(session: session)
-        do {
-            let window = try #require(owner.window)
-            let host = try AppKitHost(window: window)
-            try #require(window.makeFirstResponder(session.terminal))
-            recipient = try host.byRole(.textArea).exactlyOne()
-            try #require(try recipient.isFocused)
-            mount = host
-            controller = owner
-            board = clipboard
-            session.launch(plan)
-        } catch {
-            owner.closeSession()
-            owner.window?.close()
-            clipboard.releaseGlobally()
-            throw error
-        }
-    }
-
-    func close() {
-        #expect(throws: Never.self) { try mount.checkIsolation() }
-        mount.close()
-        controller.window?.close()
-        board.releaseGlobally()
+            frame: TerminalWindow.defaultContentRect, clipboardPasteboard: privatePasteboard())
+        controller = TerminalWindowController(session: session)
+        let window = try controller.scopedWindow()
+        mount = try AppKitHost(window: window).checkingIsolation()
+        try #require(window.makeFirstResponder(session.terminal))
+        recipient = try mount.byRole(.textArea).exactlyOne()
+        try #require(try recipient.isFocused)
+        session.launch(plan)
     }
 }

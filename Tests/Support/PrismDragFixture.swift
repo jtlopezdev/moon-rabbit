@@ -126,7 +126,7 @@ struct PrismDragFixture: TestFixture {
     }
 
     func show(_ text: String) {
-        view.show(text.components(separatedBy: "\n").map(prismLine), cursor: nil)
+        view.show(text.components(separatedBy: "\n").map { prismLine($0) }, cursor: nil)
     }
 
     func expectBoard(_ value: String = "sentinel", writes: Int = 0) {

@@ -6,22 +6,21 @@
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func claimAndQualifierStayVisibleBesideTheCitedUpload(long: Bool) async throws {
-        let split = try makeSharingSplit(shell: uploadShell)
+        let split = try makeSharingSplit(shell: Self.uploadShell)
         let first = try await split.beginUploads()
-        let paste = Data("\u{1b}[200~\(first.prompt)\u{1b}[201~".utf8)
-        try split.review().performClick(nil)
-        try await verifyPastedBytes(paste, at: split.bytes)
-        try split.app.type(.enter, in: split.destination)
+        try await split.insertReviewed(first.prompt)
+        try split.sendReturn()
         let pending = try await split.successfulUpload()
         let model = ClaimScreen(id: first.excerpt.id, long: long)
         try await showClaim(model, whileEditing: pending, in: split)
         try compareClaim(model, against: first, in: split)
         try #require(first.reader?.sidebar?.current?.sharing === pending)
         try #require(pending.lastQueued == nil && pending.question.stringValue == "Did it recover?")
-        try await verifyPastedBytes(paste + Data([13]), at: split.bytes)
-        try split.perform(.type(.x, in: split.destination), .expect(.writes(3)))
+        try await split.expectInput()
+        try split.app.type(.x, in: split.destination)
+        try #require(split.recipientWrites == 3)
         try await split.finishUploadCommand()
-        try await verifyPastedBytes(paste + Data([13, 120]), at: split.bytes)
+        try await split.expectInput("x")
     }
 
     private struct ClaimScreen {
@@ -48,7 +47,8 @@ extension TerminalWindowTests {
         let pane = split.destination
         let editor = try #require(draft.question.currentEditor())
         try await split.recipient.presentUpdate("Waiting")
-        try split.perform(.expect(.focused(editor)), .control("Show Terminal"))
+        try #require(split.window.firstResponder === editor)
+        try split.click("Show Terminal")
         try #require(pane.rows == 24 && pane.columns == 40)
         try await split.recipient.presentUpdate(claim.display)
         pane.selectOccurrence(claim.token)
@@ -105,15 +105,16 @@ extension TerminalWindowTests {
         let reader = try split.fixture.shareAndResume()
         let draft = try #require(reader.sharing)
         let claim = ClaimScreen(id: draft.excerpt.id, long: true)
-        try split.perform(.control("Show Terminal"))
+        try split.click("Show Terminal")
         try await split.recipient.presentUpdate(claim.display + "\r\nlater")
         split.recipient.scroll(by: 1)
         let pane = split.destination
         try #require(split.recipient.machine.scrolledBack == 1)
         try #require(split.window.makeFirstResponder(pane))
         try compareFromHistory(claim, in: split)
-        try split.perform(.expect(.undisclosed), .type(.x, in: pane))
-        try await verifyPastedBytes(Data([120]), at: split.bytes)
+        try split.checkUndisclosed()
+        try split.app.type(.x, in: pane)
+        try await split.expectInput("x")
     }
 
     private func compareFromHistory(_ claim: ClaimScreen, in split: SharingSplit) throws {
@@ -126,7 +127,7 @@ extension TerminalWindowTests {
         try #require(panel.keepsAnswerTop)
         try visibleClaim(claim, in: pane)
         for _ in 0..<2 {
-            try split.perform(.control("Prompt"))
+            try split.click("Prompt")
             try #require(!pane.frame.intersects(panel.frame))
             try #require(pane.rows == 24 && split.recipient.machine.scrolledBack == 1)
         }

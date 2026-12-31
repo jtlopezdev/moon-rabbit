@@ -94,7 +94,6 @@ struct SharingRerun {
         try #require(first.sharing?.question.stringValue == "Edited after submission")
         try #require(first.textView.string == SharingSplit.selected)
     }
-
 }
 
 extension SharingRerun {
@@ -170,8 +169,7 @@ extension SharingRerun {
         }
         try verifyReadings()
         try #require(window.makeFirstResponder(pane))
-        let range = (pane.string as NSString).range(of: "\(id):2")
-        pane.setSelectedRange(range)
+        pane.selectOccurrence("\(id):2")
         try app.pressSelectionButton("Show line 2", in: window)
         try #require(first.textView.accessibilitySelectedText() == "retry later")
         try verifyReadings()

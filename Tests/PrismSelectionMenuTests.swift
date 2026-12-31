@@ -57,7 +57,7 @@ extension TerminalWindowTests {
     }
 
     private func checkRegularSelectionMenu() async throws {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession()
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         session.terminal.clipboard = board
