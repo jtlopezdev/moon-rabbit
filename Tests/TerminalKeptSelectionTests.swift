@@ -6,8 +6,8 @@
 extension TerminalWindowTests {
     @Test
     func keepSelectionCanReadThePreviousMatchAfterReturningToLive() async throws {
-        let fixture = ReadingFixture().scoped()
-        let pane = try await fixture.ready().terminal
+        let (fixture, session) = try await ReadingFixture().start()
+        let pane = session.terminal
         pane.feed(text: String(repeating: "\r\nnewer", count: 120))
         pane.session.scroll(by: .max)
         pane.select(0..<7)
@@ -26,8 +26,8 @@ extension TerminalWindowTests {
 
     @Test(arguments: UnavailableSelection.allCases)
     func unavailableSelectionsPreserveTheClipboard(_ selection: UnavailableSelection) async throws {
-        let fixture = ReadingFixture().scoped()
-        let pane = try await fixture.ready().terminal
+        let (fixture, session) = try await ReadingFixture().start()
+        let pane = session.terminal
         if selection == .emptyGap {
             try selectEmptyGap(in: pane, fixture: fixture)
         } else {
@@ -152,8 +152,7 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func cursorPaddingCannotCreateAReading() async throws {
-        let fixture = ReadingFixture().scoped()
-        let session = try await fixture.ready()
+        let (fixture, session) = try await ReadingFixture().start()
         let pane = session.terminal
         pane.feed(text: "\u{1B}[2J\u{1B}[2;4H")
         #expect(pane.accessibleOutput == "")
@@ -173,8 +172,7 @@ extension TerminalWindowTests {
 
     @Test
     func keptViewportPreservesPrintedGapsAndMasksConcealedCells() async throws {
-        let fixture = ReadingFixture().scoped()
-        let session = try await fixture.ready()
+        let (fixture, session) = try await ReadingFixture().start()
         let pane = session.terminal
         pane.feed(text: "\u{1B}[2J\u{1B}[He\u{301}界  \u{1B}[3;3H\u{1B}[8m界x\u{1B}[28mZ ")
         pane.feed(text: "\u{1B}[4;7H")
@@ -191,8 +189,7 @@ extension TerminalWindowTests {
 
     @Test
     func keptViewportJoinsWrappedRowsInScrolledHistory() async throws {
-        let fixture = ReadingFixture().scoped()
-        let session = try await fixture.ready()
+        let (fixture, session) = try await ReadingFixture().start()
         let pane = session.terminal
         pane.session.resize(columns: 8, rows: 3)
         pane.feed(text: "\u{1B}[2J\u{1B}[H\u{1B}[3J12345678AB\r\nnext\r\nlive")

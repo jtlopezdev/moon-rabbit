@@ -11,10 +11,7 @@ enum SharingChange: CaseIterable {
         let agent = split.recipient
         switch self {
         case .replacement:
-            let original = try #require(agent.process.foregroundJob())
-            try Data().write(to: split.home.appending(path: "advance"))
-            try await expectOutput("input-ready", in: agent.terminal.string)
-            try #require(agent.process.foregroundJob() == original)
+            try await split.replaceReader()
         case .focus: split.controller.focusOtherPane()
         case .closedDraft: reader.close()
         case .history, .unbracketed: try changeDisplay(agent)
@@ -53,13 +50,9 @@ extension TerminalWindowTests {
 
     @Test(arguments: DraftRoute.allCases, SharingChange.allCases)
     func insertionRechecksTheLiveJob(_ route: DraftRoute, _ change: SharingChange) async throws {
-        let split = try makeSharingSplit(replacing: change == .replacement)
+        let split = try makeSharingSplit(reader: change == .replacement ? .replacement : .raw)
         let ready = change == .replacement ? "first-ready" : "input-ready"
-        if route == .review {
-            try await split.pair(ready: ready)
-        } else {
-            try await split.begin(ready: ready)
-        }
+        try await split.begin(paired: route == .review, ready: ready)
         let reader = try split.fixture.open(route.rawValue)
         let menu = route == .menu ? try split.activeInsertionMenu() : nil
         let sends = split.human.process.sendCount
@@ -156,8 +149,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [SplitDirection.right, .below])
     func sharingBetweenLiveJobsRequiresOneExplicitPaste(direction: SplitDirection) async throws {
-        let split = try makeSharingSplit(
-            direction: direction, reader: { SharingSplit.reader(in: $0) })
+        let split = try makeSharingSplit(direction: direction, reader: .gated)
         try await split.begin()
         let sends = split.human.process.sendCount
         let draft = try split.ask()
@@ -233,8 +225,7 @@ extension SharingSplit {
         menu.performActionForItem(at: 0)
         try #require(recipientWrites == 1)
         try #require(human.process.sendCount == humanSends)
-        let expected = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
-        try await verifyPastedBytes(expected, at: bytes)
+        try await expectInput(bracketed(prompt))
         #expect(recipientWrites == 1)
         #expect(human.process.sendCount == humanSends)
         #expect(try Data(contentsOf: input) == Data((SharingSplit.command + "xx\r").utf8))

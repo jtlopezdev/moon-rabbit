@@ -9,14 +9,13 @@ import runpy
 import signal
 from socketserver import TCPServer
 import subprocess
-from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from script_fixture import ScriptCase, copy_scripts, fixture
+from script_fixture import SCRIPTS, ScriptCase, copy_scripts, fixture, stub_tool
 from xcode_fixture import debug_host
 
 
-SMOKE = Path(__file__).resolve().with_name("test-agent")
+SMOKE = SCRIPTS / "test-agent"
 DEBUG_ID = "local.moonrabbit.debug"
 CLAUDE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-claude-responses.py")))
 OPENCODE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-opencode-responses.py")))
@@ -28,12 +27,14 @@ class AgentSmokeBuildTests(ScriptCase):
         self.scripts = copy_scripts(self.root, SMOKE.name, "fixtures/codex-project.zsh")
         self.bin = self.root / "bin"
         self.arguments = self.root / "xcode-arguments.json"
-        self.verified = self.root / "verified.json"
         self.outputs = self.root / "outputs"
-        self.stub("mock-codex-responses.py", MOCK_MODEL, scripts=True)
-        self.stub("check_test_results.py", TEST_VERIFIER, scripts=True)
-        self.stub("xcodebuild", "#!/usr/bin/env python3\n" + XCODEBUILD)
-        self.stub("codex", "#!/bin/bash\nexit 1\n")
+        fixture(self.scripts / "mock-codex-responses.py", MOCK_MODEL)
+        fixture(self.scripts / "check_test_results.py", """\
+import json, os, pathlib, sys
+pathlib.Path(os.environ["TMPDIR"], "verified.json").write_text(json.dumps(sys.argv[1:]))
+""")
+        fixture(self.bin / "xcodebuild", "#!/usr/bin/env python3\n" + XCODEBUILD, mode=0o700)
+        stub_tool(self.bin / "codex", "exit 1")
         self.environment = {
             **os.environ,
             "MOON_RABBIT_ALLOW_DESKTOP": "1",
@@ -42,12 +43,7 @@ class AgentSmokeBuildTests(ScriptCase):
             "MOON_RABBIT_CODEX_BIN": str(self.bin / "codex"),
             "MOON_RABBIT_CODEX_TEST_DERIVED_DATA": str(self.root / "standalone DerivedData"),
             "GITHUB_OUTPUT": str(self.outputs),
-            "FIXTURE_XCODE_ARGUMENTS": str(self.arguments),
-            "FIXTURE_VERIFIED": str(self.verified),
         }
-
-    def stub(self, name, body, *, scripts=False):
-        fixture((self.scripts if scripts else self.bin) / name, body, mode=0o700)
 
     def run_smoke(self, *arguments, agent="codex"):
         with subprocess.Popen(
@@ -80,7 +76,7 @@ class AgentSmokeBuildTests(ScriptCase):
 
     def assert_recorded_success(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        selection, bundle = map(Path, json.loads(self.verified.read_text()))
+        selection, bundle = map(Path, json.loads((self.root / "verified.json").read_text()))
         self.assertEqual(bundle.name, "Tests.xcresult")
         cases = [
             "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()",
@@ -120,8 +116,7 @@ class AgentSmokeBuildTests(ScriptCase):
     def assert_reuse_rejected(self, directory, *messages, agent="codex", status=1):
         result = self.run_smoke("--reuse-debug-build", directory, agent=agent)
         self.assertEqual(result.returncode, status, result.stderr)
-        for message in messages:
-            self.assertIn(message, result.stderr)
+        self.assert_text(result.stderr, *messages)
         self.assertFalse(self.arguments.exists())
         self.assertFalse(self.outputs.exists())
 
@@ -155,7 +150,7 @@ class AgentSmokeBuildTests(ScriptCase):
 
     def test_reuse_still_requires_a_passing_recorded_test(self):
         directory, _, _, _ = self.retained_build()
-        self.stub("check_test_results.py", "raise SystemExit(1)\n", scripts=True)
+        fixture(self.scripts / "check_test_results.py", "raise SystemExit(1)\n")
         result = self.run_smoke("--reuse-debug-build", directory)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertTrue(self.arguments.is_file())
@@ -173,13 +168,13 @@ class AgentSmokeBuildTests(ScriptCase):
 
     def test_opencode_requires_the_pinned_native_version(self):
         directory, _, _, _ = self.retained_build()
-        self.stub("mock-opencode-responses.py", MOCK_MODEL, scripts=True)
+        fixture(self.scripts / "mock-opencode-responses.py", MOCK_MODEL)
         self.environment["MOON_RABBIT_OPENCODE_BIN"] = "/usr/bin/true"
         self.assert_reuse_rejected(directory, "Expected native OpenCode 2.4.6", agent="opencode")
 
     def test_model_startup_failure_preserves_its_diagnostic(self):
         directory, _, _, _ = self.retained_build()
-        self.stub("mock-codex-responses.py", 'raise RuntimeError("fixture could not bind")\n', scripts=True)
+        fixture(self.scripts / "mock-codex-responses.py", 'raise RuntimeError("fixture could not bind")\n')
         self.assert_reuse_rejected(directory, "fixture could not bind", "The mock model exited with status 1.")
 
 
@@ -191,8 +186,8 @@ class ModelStartupTests(ScriptCase):
 
         for agent in ("codex", "claude", "opencode"):
             script = SMOKE.with_name(f"mock-{agent}-responses.py")
-            with self.subTest(agent=agent), TemporaryDirectory() as directory:
-                port = Path(directory) / "port"
+            with self.subTest(agent=agent):
+                port = self.temporary() / "port"
                 with (
                     patch("sys.argv", [str(script), str(port)]),
                     patch("socket.getfqdn", side_effect=AssertionError("unexpected hostname lookup")),
@@ -214,27 +209,26 @@ class ClaudeModelFixtureTests(ScriptCase):
         '\n</pasted_content id="bb54">\n'
     )
 
+    def respond(self, *contents):
+        messages = [{"content": content} for content in contents]
+        return CLAUDE_MODEL["choose_response"](messages, [{"name": "AskUserQuestion"}])
+
     def test_claude_question_requires_exact_shared_lines_and_matching_citations(self):
-        tools = [{"name": "AskUserQuestion"}]
-        response_for = CLAUDE_MODEL["choose_response"]
         text = {"type": "text", "text": self.prompt}
         metadata = {"type": "text", "text": "<system-reminder>Fixture metadata</system-reminder>"}
-        question = response_for([{"content": [metadata, text]}], tools)
+        question = self.respond([metadata, text])
         self.assertEqual(question, CLAUDE_MODEL["question_content"]())
-        for content in (
+        self.reject_each(
+            self.respond,
             self.prompt + "\n", self.prompt.replace("MR7A31BFC0", "MRFFFFFFFF", 1),
             self.prompt.replace("1 | cache miss", "cache miss"), "Please ask the fixture color question.",
             self.prompt.replace("bb54", "50d1", 1), self.prompt.replace("pasted_content", "other"),
             [text, text], [text, {"type": "text", "text": "private-sentinel"}],
             [text, {"type": "text", "text": "retry succeeded"}],
             [text, {"type": "text", "text": "Did it recover?"}],
-        ):
-            with self.subTest(content=content), self.assertRaises(ValueError):
-                response_for([{"content": content}], tools)
+        )
 
     def test_claude_fixture_rejects_failed_or_wrong_answers(self):
-        tools = [{"name": "AskUserQuestion"}]
-        response_for = CLAUDE_MODEL["choose_response"]
         answer_line = (
             'Your questions have been answered: "Choose a fixture color."="Blue". '
             "You can now continue with these answers in mind."
@@ -243,23 +237,26 @@ class ClaudeModelFixtureTests(ScriptCase):
             "type": "tool_result", "tool_use_id": CLAUDE_MODEL["TOOL_USE_ID"],
             "content": answer_line + "\n\n<system-reminder>Fixture metadata</system-reminder>",
         }
-        history = [{"content": self.prompt}, {"content": [CLAUDE_MODEL["question_content"]()]}]
+
+        def answer(result):
+            return self.respond(self.prompt, [CLAUDE_MODEL["question_content"]()], [result])
+
         self.assertEqual(
-            response_for(history + [{"content": [reply]}], tools),
+            answer(reply),
             {"type": "text", "text": (
                 "Claude fixture accepted Blue.\n\nCache miss (MR7A31BFC0:1).\n"
                 "Retry later (MR7A31BFC0:2).\nThe cause is unclear.\nCan you share the timeout line?"
             )},
         )
         with self.assertRaisesRegex(ValueError, "shared selection"):
-            response_for([{"content": [reply]}], tools)
-        for rejected in (
+            self.respond([reply])
+        self.reject_each(
+            answer,
             {**reply, "is_error": True},
             {**reply, "content": reply["content"].replace('"Blue"', '"Green"')},
             {**reply, "content": answer_line + " Unrelated trailing text."},
-        ):
-            with self.subTest(rejected=rejected), self.assertRaisesRegex(ValueError, "submit Blue"):
-                response_for(history + [{"content": [rejected]}], tools)
+            message="submit Blue",
+        )
 
     def test_question_gate_waits_for_release_and_times_out_without_it(self):
         wait = CLAUDE_MODEL["wait_for_question_release"]
@@ -295,49 +292,46 @@ class ClaudeModelFixtureTests(ScriptCase):
         result = respond("MR7A31BFC0", [reply, fact])
         self.assertIn("You supplied a 12s timeout.", result["text"])
         self.assertIn("Earlier retry (MR7A31BFC0:2).", result["text"])
-        for blocks in (
+        self.reject_each(
+            lambda blocks: respond("MR7A31BFC0", blocks),
             [fact], [reply, fact, fact], [reply, {**fact, "text": "timeout 12s "}],
             [reply, fact, {**fact, "text": "retry succeeded"}],
-        ):
-            with self.subTest(blocks=blocks), self.assertRaises(ValueError):
-                respond("MR7A31BFC0", blocks)
+        )
         with self.assertRaises(ValueError):
             respond("MR00000000", [reply, fact])
 
 
 class OpenCodeModelFixtureTests(ScriptCase):
+    def respond(self, message):
+        tools = [{"type": "function", "function": {"name": "question"}}]
+        return OPENCODE_MODEL["choose_response"]([message], tools)
+
     def test_fixture_only_accepts_the_expected_completed_question(self):
         answer = (
             'User has answered your questions: "Which fixture color should we use?"="Indigo". '
             "You can now continue with the user's answers in mind."
         )
-        choose_response = OPENCODE_MODEL["choose_response"]
-        tools = [{"type": "function", "function": {"name": "question"}}]
         reply = {"role": "tool", "tool_call_id": "call_fixture_color", "content": answer}
-        self.assertEqual(
-            choose_response([reply], tools), ({"content": "Moon Rabbit fixture accepted Indigo."}, "stop"),
-        )
-        for rejected in (
+        self.assertEqual(self.respond(reply), ({"content": "Moon Rabbit fixture accepted Indigo."}, "stop"))
+        self.reject_each(
+            self.respond,
             {**reply, "tool_call_id": "other_question"},
             {**reply, "is_error": True},
             {**reply, "content": answer.replace('"Indigo"', '"Green"')},
             {**reply, "content": answer + " The question was canceled."},
-        ):
-            with self.subTest(rejected=rejected), self.assertRaisesRegex(ValueError, "submit Indigo"):
-                choose_response([rejected], tools)
+            message="submit Indigo",
+        )
 
     def test_fixture_sends_the_native_question_only_for_the_smoke_prompt(self):
-        choose_response = OPENCODE_MODEL["choose_response"]
-        tools = [{"type": "function", "function": {"name": "question"}}]
         prompt = {"role": "user", "content": "Ask the fixture color question."}
-        response, reason = choose_response([prompt], tools)
+        response, reason = self.respond(prompt)
         self.assertEqual(reason, "tool_calls")
         call, = response["tool_calls"]
         self.assertEqual(call["function"]["name"], "question")
         question, = json.loads(call["function"]["arguments"])["questions"]
         self.assertEqual([option["label"] for option in question["options"]], ["Indigo", "Green"])
         with self.assertRaisesRegex(ValueError, "terminal smoke prompt"):
-            choose_response([{**prompt, "content": "Unrelated prompt"}], tools)
+            self.respond({**prompt, "content": "Unrelated prompt"})
 
 
 MOCK_MODEL = """\
@@ -347,15 +341,6 @@ import sys
 
 Path(sys.argv[1]).write_text("12345\\n", encoding="ascii")
 pause()
-"""
-
-TEST_VERIFIER = """\
-import json
-import os
-from pathlib import Path
-import sys
-
-Path(os.environ["FIXTURE_VERIFIED"]).write_text(json.dumps(sys.argv[1:]))
 """
 
 XCODEBUILD = """\
@@ -378,5 +363,5 @@ stock = Path(os.environ["TEST_RUNNER_MOON_RABBIT_CODEX_SMOKE_LAUNCHER"]).read_te
 assert "--no-alt-screen" in stock and "--no-alt-screen" not in login
 assert "/project/v1" in login and "/project/v1" not in stock
 assert f'projects={{"{project}"={{trust_level="trusted"}}}}' in shlex.split(login)
-Path(os.environ["FIXTURE_XCODE_ARGUMENTS"]).write_text(json.dumps(sys.argv[1:]))
+Path(os.environ["TMPDIR"], "xcode-arguments.json").write_text(json.dumps(sys.argv[1:]))
 """

@@ -7,22 +7,18 @@ import AppKit
 final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     var draftPairing: TerminalDraftPairing?
     var titleUpdateScheduled = false
-    private var panes: [TerminalPane]
+    private(set) var terminalPanes: [TerminalPane]
     private(set) var activePane: TerminalPane
     private let closeConfirmation: TerminalCloseConfirmation
-    private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
-    var onClose: ((TerminalWindowController) -> Void)?
-    var onChildTermination: ((@escaping TerminalChildReaped) -> Void)?
-    var onKeyboardFocusChanged: ((TerminalWindow?) -> Void)?
-    var onRevealCitation: ((NSTextView, SharedReferenceClick, NSRange) -> Bool)?
-    var selectionMenuItems: ((NSTextView) -> [NSMenuItem])?
-    var terminalAttention = TerminalAttentionEnvironment()
+    private(set) weak var appDelegate: TerminalApplicationDelegate?
+    var terminalAttention: TerminalAttentionEnvironment {
+        appDelegate?.terminalAttention ?? .init()
+    }
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     let isUnoccluded: @MainActor (NSWindow) -> Bool
     var terminalView: NSView { activePane.view }
-    var paneViews: [NSView] { panes.map(\.view) }
-    var terminalPanes: [TerminalPane] { panes }
-    var needsInput: Bool { panes.contains(where: \.needsInput) }
+    var paneViews: [NSView] { terminalPanes.map(\.view) }
+    var needsInput: Bool { terminalPanes.contains(where: \.needsInput) }
     var terminalWindow: TerminalWindow? { window as? TerminalWindow }
     private var paneActionWindow: NSWindow? {
         closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
@@ -35,38 +31,30 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         window?.firstResponder === terminalView ? paneCommandSession : nil
     }
     var canCloseFocusedPane: Bool { paneActionWindow != nil }
-    var canSplit: Bool { panes.count == 1 && paneCommandSession != nil }
+    var canSplit: Bool { terminalPanes.count == 1 && paneCommandSession != nil }
     var canFocusOtherPane: Bool { paneActionWindow != nil && openSibling(of: activePane) != nil }
 
-    init(
-        session: any TerminalSession,
-        theme: TerminalTheme = .moonRabbit,
-        closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
-        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
-            $0.occlusionState.contains(.visible)
-        },
-        notify: ((TerminalPane, TerminalPaneNotification) -> Void)? = nil
-    ) {
-        self.isUnoccluded = isUnoccluded
-        self.notify = notify
-        let pane = TerminalPane(session: session, notify: notify)
-        panes = [pane]
+    init(session: any TerminalSession, appDelegate: TerminalApplicationDelegate? = nil) {
+        isUnoccluded =
+            appDelegate?.directoryTitlePolling.isUnoccluded ?? TerminalDirectoryTitlePolling.visible
+        let pane = TerminalPane(session: session, appDelegate: appDelegate)
+        terminalPanes = [pane]
         activePane = pane
-        self.closeConfirmation = closeConfirmation
+        closeConfirmation = appDelegate?.closeConfirmation ?? TerminalCloseConfirmation()
         let window = TerminalWindow(
             contentRect: TerminalWindow.defaultContentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         super.init(window: window)
         window.install(terminalView)
-        window.applyTheme(theme)
+        window.applyTheme(appDelegate?.themePreference.selected ?? .moonRabbit)
         observeFocus(in: window)
         installAppearance(for: pane, theme: window.theme)
         applyActivePanePresentation()
         window.minSize = TerminalWindow.minimumFrameSize
         window.delegate = self
-        window.onReveal = { [weak self] in self?.refreshVisibleTabGroupDirectoryTitles() }
         window.center()
+        self.appDelegate = appDelegate
     }
 
     private func observeFocus(in window: TerminalWindow) {
@@ -75,11 +63,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             terminalWindow?.sharingSidebar?.current?.trackCitationFocus(responder)
             if let view = responder as? NSView { responderFocused(view) }
             updateTerminalFocus()
-            onKeyboardFocusChanged?(nil)
+            appDelegate?.keyboardFocusChanged()
         }
         window.onTabSelected = { [weak self] in
             self?.updateTerminalFocus()
-            self?.onKeyboardFocusChanged?(nil)
+            self?.appDelegate?.keyboardFocusChanged()
             self?.acknowledgeViewedPane()
         }
     }
@@ -110,21 +98,21 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        onKeyboardFocusChanged?(terminalWindow)
+        appDelegate?.keyboardFocusChanged(excluding: terminalWindow)
         closeSession()
-        onClose?(self)
+        appDelegate?.removeController(self)
     }
 
     func closeSession() {
         draftPairing?.retire()
         draftPairing = nil
         terminalWindow?.stopWatchingTabSelection()
-        for pane in panes { close(pane) }
+        for pane in terminalPanes { close(pane) }
         terminalWindow?.setTabBadge(nil)
     }
 
     private func close(_ pane: TerminalPane) {
-        if let child = pane.close() { onChildTermination?(child) }
+        if let child = pane.close() { appDelegate?.children.track(child) }
     }
 }
 
@@ -145,9 +133,9 @@ extension TerminalWindowController {
         _ direction: SplitDirection, plan: ShellLaunchPlan, in window: TerminalWindow,
         make: TerminalSessionFactory
     ) -> TerminalPane {
-        let pane = TerminalPane(session: make(activePane.view.frame), notify: notify)
+        let pane = TerminalPane(session: make(activePane.view.frame), appDelegate: appDelegate)
         pane.prepare(plan)
-        panes.append(pane)
+        terminalPanes.append(pane)
         window.attachSplitPane(pane.view, direction: direction)
         updateTabBadge()
         installAppearance(for: pane, theme: window.theme)
@@ -155,7 +143,7 @@ extension TerminalWindowController {
     }
 
     private func openSibling(of pane: TerminalPane) -> TerminalPane? {
-        panes.first { $0 !== pane && !$0.session.isClosed }
+        terminalPanes.first { $0 !== pane && !$0.session.isClosed }
     }
 
     func focusOtherPane() {
@@ -164,7 +152,10 @@ extension TerminalWindowController {
     }
 
     private func responderFocused(_ view: NSView) {
-        guard let pane = panes.first(where: { view === $0.view || view.isDescendant(of: $0.view) }),
+        guard
+            let pane = terminalPanes.first(where: {
+                view === $0.view || view.isDescendant(of: $0.view)
+            }),
             pane !== activePane
         else { return }
         activePane = pane
@@ -173,7 +164,8 @@ extension TerminalWindowController {
 
     private func layout(focusing pane: TerminalPane, dividerFraction: Double? = nil) {
         window?.makeFirstResponder(pane.view)
-        let minimumSizes = dividerFraction == nil ? [] : panes.map(\.session.minimumViewportSize)
+        let minimumSizes =
+            dividerFraction == nil ? [] : terminalPanes.map(\.session.minimumViewportSize)
         terminalWindow?.layoutTerminalPanes(
             dividerFraction: dividerFraction, minimumViewportSizes: minimumSizes)
         applyActivePanePresentation()
@@ -192,7 +184,7 @@ extension TerminalWindowController {
 }
 
 extension TerminalWindowController {
-    var requiresCloseConfirmation: Bool { panes.contains { $0.protectedWork != nil } }
+    var requiresCloseConfirmation: Bool { terminalPanes.contains { $0.protectedWork != nil } }
 
     func closeFocusedPane() {
         guard let window = paneActionWindow else { return }
@@ -207,14 +199,14 @@ extension TerminalWindowController {
     }
 
     private func removePane(_ target: TerminalPane) {
-        guard let window = terminalWindow, panes.contains(where: { $0 === target }),
+        guard let window = terminalWindow, terminalPanes.contains(where: { $0 === target }),
             let survivor = openSibling(of: target)
         else { return }
         draftPairing?.disconnect()
         if let sidebar = window.sharingSidebar, sidebar.panel != nil {
             sidebar.remount(message: "Drafts disconnected.")
         }
-        panes = [survivor]
+        terminalPanes = [survivor]
         activePane = survivor
         close(target)
         window.removeSplitPane(target.view)
@@ -226,9 +218,9 @@ extension TerminalWindowController {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard closeConfirmation.pendingPrompt == nil else { return false }
-        let prompt: TerminalClosePrompt = panes.count == 1 ? .close : .closeTab
+        let prompt: TerminalClosePrompt = terminalPanes.count == 1 ? .close : .closeTab
         return closeConfirmation.permitsClose(
-            of: panes, in: sender.tabGroup?.selectedWindow ?? sender, prompt: prompt
+            of: terminalPanes, in: sender.tabGroup?.selectedWindow ?? sender, prompt: prompt
         ) { [weak self, weak sender] in
             guard let self, let sender, !self.activePane.session.isClosed else { return }
             sender.close()

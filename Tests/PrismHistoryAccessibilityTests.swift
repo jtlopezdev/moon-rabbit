@@ -8,7 +8,7 @@ extension TerminalWindowTests {
     // three columns. A source separator and a literal replacement glyph then
     // look identical in TextKit but must remain distinct in the passage.
     private func historyReadingPane() throws -> PrismTerminalView {
-        let host = try HostedPrism(plan: .waitingForInput).scoped()
+        let host = try HostedPrism(plan: .waitingForInput)
         let view = host.terminal
         try #require(view.clipboard.name != .general && view.findPasteboard.name != .find)
         view.session.resize(columns: 8, rows: 3)

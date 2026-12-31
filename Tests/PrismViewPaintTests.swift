@@ -133,10 +133,7 @@ extension TerminalWindowTests {
     func livePrismRendersTextUnderTheSameGridAsTheCursor() throws {
         let view = PrismTerminalView(420, 220)
         let line = prismLine("MMA")
-        let full = [
-            prismCell("界", width: 2), prismCell("", width: 0),
-            prismCell("A"),
-        ]
+        let full = prismWide("界") + [prismCell("A")]
         view.show([line, full], cursor: nil)
         let layout = try #require(view.layoutManager)
         let container = try #require(view.textContainer)

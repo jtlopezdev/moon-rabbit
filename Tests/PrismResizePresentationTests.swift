@@ -5,7 +5,7 @@
 
 extension TerminalWindowTests {
     private func preparedResize(_ text: String) throws -> PrismTerminalView {
-        let host = try HostedPrism(plan: .waitingForInput).scoped()
+        let host = try HostedPrism(plan: .waitingForInput)
         let view = host.terminal
         view.session.resize(columns: 8, rows: 2)
         view.feed(text: "\u{1b}[H\u{1b}[2J\u{1b}[3J" + text)

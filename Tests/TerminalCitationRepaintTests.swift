@@ -76,8 +76,7 @@ extension TerminalWindowTests {
         let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
         let app = fixture.app.delegate
         try await session.presentUpdate("\r\n\(id):2")
-        let range = (view.string as NSString).range(of: "\(id):2")
-        view.setSelectedRange(range)
+        let range = view.selectOccurrence("\(id):2")
         let offer = try #require(TerminalCitation(in: app, view: view))
         try await session.presentUpdate("\r\(id):1")
         try #require(!offer.follow(in: app))

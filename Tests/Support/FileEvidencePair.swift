@@ -47,7 +47,7 @@ final class FileEvidencePair: EvidenceScenario {
         try #require(client.preparations.last == approved)
         try await verifyInput()
         try press("Insert Draft")
-        try await verifyPaste(prompt)
+        try await verifyWrite(bracketed(prompt))
         try #require(split.window.firstResponder === split.destination)
         try #require(panel?.checkedPaste?.button?.isEnabled == false)
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(approved) == true)
@@ -66,15 +66,6 @@ final class FileEvidencePair: EvidenceScenario {
         #expect(client.reads == reads)
     }
 
-    func ordinary() async throws {
-        let message = "unrelated"
-        split.destination.sendText(message)
-        try await verifyWrite(message)
-        client.entries.append(
-            .init(approved: Data(message.utf8), answer: message, files: ["private"]))
-        try await sendReturn()
-    }
-
     func sendReturn() async throws {
         try split.app.type(.enter, in: split.destination)
         try await verifyWrite("\r")
@@ -86,22 +77,10 @@ final class FileEvidencePair: EvidenceScenario {
         try #require(split.clipboardUnchanged)
     }
 
-    func verifyNoQuotedResult() async throws {
-        try press("Check")
-        try await waitFor("the reply without a literal quote") {
-            self.panel?.visit?.reader?.textView.string
-                == "No exact quote. Choose a source to read."
-        }
-        let visit = try #require(panel?.visit)
-        try #require(visit.displayed == nil && visit.selectedView == nil)
-        try #require(client.reads == [0])
-        try await verifyInput()
-        try press("Done")
-    }
-
     func verifyReturnToShell() async throws {
         try press("Done")
-        try split.perform(.expect(.focused(split.source)), .type(.z, in: split.source))
+        try #require(split.window.firstResponder === split.source)
+        try split.app.type(.z, in: split.source)
         try await waitFor("the next key in the original command") {
             (try? Data(contentsOf: self.split.input)) == Data((SharingSplit.command + "z").utf8)
         }

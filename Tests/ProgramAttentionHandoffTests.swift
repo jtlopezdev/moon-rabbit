@@ -8,7 +8,7 @@ import AppKitTesting
 extension TerminalWindowTests {
     @Test
     func pollingAnExitedJobPreservesTheNextJobsActionTitle() async throws {
-        let fixture = try HostedPrism(plan: questionHandoff).scoped()
+        let fixture = try HostedPrism(plan: questionHandoff)
         let host = try fixture.host
         let terminal = fixture.terminal
         let session = terminal.session

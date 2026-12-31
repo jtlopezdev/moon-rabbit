@@ -8,7 +8,7 @@ import AppKitTesting
 extension TerminalHostedAccessibilityTests {
     @Test(arguments: [false, true])
     func hostedExportWritesHistoryWithUnmodifiedCompletions(sameFile: Bool) async throws {
-        let fixture = try HostedTerminal(setup: HostedExports.historySetup).scoped()
+        let fixture = try HostedTerminal(setup: HostedExports.historySetup)
         let probe = try HostedExports(fixture, holdWrites: false).scoped()
         try await fixture.waitForOutput("ready")
         try #require(fixture.controller.activePane.session.hasScrollableHistory)
@@ -33,11 +33,10 @@ extension TerminalHostedAccessibilityTests {
 
     @Test(arguments: [false, true])
     func hostedExportKeepsEachWindowsSnapshot(reverseWrites: Bool) async throws {
-        let first = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let first = try HostedTerminal(setup: HostedExports.setup)
         let probe = try HostedExports(first).scoped()
         let alpha = try await probe.captureThenAdvance(first, "alpha")
         let second = try HostedTerminal(setup: HostedExports.setup, sharing: first.application)
-            .scoped()
         let bravo = try await probe.captureThenAdvance(second, "bravo")
         try probe.watch(second, pane: second.left, also: first)
         let older = probe.directory.appending(path: "alpha.txt")
@@ -55,7 +54,18 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedExportToSameFileKeepsLastAcceptanceAfterPaneClose() async throws {
-        let fixture = try HostedTerminal(setup: HostedExports.setup).scoped()
+        // Only the fixture scope should need to keep the app alive during these replies.
+        let (probe, alpha, bravo) = try await pendingExportsAfterPaneClose()
+        try probe.verifyFocus()
+        let file = probe.directory.appending(path: "shared.txt")
+        try await probe.choose(1, file)
+        try probe.expectFiles([file: bravo])
+        try await probe.choose(0, file)
+        try probe.finishPair(in: (1, 0), files: [file: alpha])
+    }
+
+    private func pendingExportsAfterPaneClose() async throws -> (HostedExports, Data, Data) {
+        let fixture = try HostedTerminal(setup: HostedExports.setup)
         let probe = try HostedExports(fixture).scoped()
         let alpha = try await probe.captureThenAdvance(fixture, "alpha")
         let right = try await fixture.split()
@@ -65,16 +75,12 @@ extension TerminalHostedAccessibilityTests {
         try fixture.closeLeftPane(keeping: right)
         try await fixture.submit("later", to: right, expecting: ["bravo", "later"])
         try probe.watch(fixture, pane: right)
-        let file = probe.directory.appending(path: "shared.txt")
-        try await probe.choose(1, file)
-        try probe.expectFiles([file: bravo])
-        try await probe.choose(0, file)
-        try probe.finishPair(in: (1, 0), files: [file: alpha])
+        return (probe, alpha, bravo)
     }
 
     @Test(arguments: [0, 1])
     func hostedExportCancellationLeavesTheOtherRevisionAlone(cancel: Int) async throws {
-        let fixture = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let fixture = try HostedTerminal(setup: HostedExports.setup)
         let probe = try HostedExports(fixture).scoped()
         let early = try await probe.captureThenAdvance(fixture, "alpha")
         let late = try probe.request(in: fixture, pane: fixture.left, commands: ["alpha", "later"])

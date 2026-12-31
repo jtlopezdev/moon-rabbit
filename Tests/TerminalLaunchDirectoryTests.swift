@@ -87,8 +87,7 @@ extension TerminalWindowTests {
     }
 
     private func launchSnapshot(_ app: AppFixture) throws -> TerminalWorkspaceSnapshot.Group {
-        let workspace = TerminalWorkspaceRestoration(defaults: AppFixture.isolatedDefaults())
-        let snapshot = workspace.snapshot(
+        let snapshot = TerminalWorkspaceSnapshot.capture(
             in: app.application, controllers: app.delegate.controllers)
         return try #require(snapshot?.groups.first)
     }

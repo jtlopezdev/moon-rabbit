@@ -7,7 +7,7 @@ extension PrismLinks {
     func follow(at index: Int) -> Bool {
         guard let session, let window = session.terminal.window else { return false }
         guard let controller = window.windowController as? TerminalWindowController,
-            let reveal = controller.onRevealCitation
+            let application = controller.draftPairing?.application
         else { return false }
         let view = session.terminal
         guard
@@ -17,7 +17,8 @@ extension PrismLinks {
         guard let click = referenceClick(word, in: session)
         else { return false }
         let shown = current(word, click: click, at: index, in: session)
-        return reveal(view, shown ? click : .incomplete(id: click.id), word.range)
+        return application.follow(
+            shown ? click : .incomplete(id: click.id), from: view, at: word.range)
     }
 
     // A ⌘-click has no selection to watch. Recheck the full word under

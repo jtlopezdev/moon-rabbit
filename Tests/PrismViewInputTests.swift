@@ -31,13 +31,11 @@ extension TerminalWindowTests {
     @Test
     func livePrismMenuCopiesWholeAndDisjointSelectionsWithoutTypingOrCutting() throws {
         let view = PrismTerminalView(420, 140)
-        let clipboard = privatePasteboard()
-        view.clipboard = clipboard
+        view.clipboard = privatePasteboard()
         try focusedPrismWindow(for: view)
         var input = [LiveInput]()
         view.onInput = { input.append($0) }
-        let wide = [prismCell("🐇", width: 2), prismCell("", width: 0)]
-        view.show([wide + prismLine("XY")], cursor: nil)
+        view.show([prismWide("🐇") + prismLine("XY")], cursor: nil)
         #expect(view.selectedPlainText == nil)
         view.selectAll(nil)
         try checkPrismMenuCopy(view, expected: "🐇XY")

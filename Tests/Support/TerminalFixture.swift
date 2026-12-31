@@ -101,14 +101,8 @@ extension PrismTerminalView {
 
 @MainActor
 extension TerminalWindowController {
-    convenience init(
-        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
-            $0.occlusionState.contains(.visible)
-        }
-    ) {
-        self.init(
-            session: PrismSession(frame: TerminalWindow.defaultContentRect),
-            isUnoccluded: isUnoccluded)
+    convenience init() {
+        self.init(session: PrismSession(frame: TerminalWindow.defaultContentRect))
     }
 
     var terminal: PrismTerminalView { prism }

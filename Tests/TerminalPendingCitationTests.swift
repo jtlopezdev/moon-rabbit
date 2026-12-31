@@ -89,15 +89,6 @@ extension TerminalWindowTests {
         session.receiveFrames(update)
         view.setSelectedRange(range)
         try #require(view.accessibilitySelectedText() == (soft ? printed : token))
-        try checkPendingRange(in: view, reader: reader, rewritten: rewritten)
-        await drainTerminalCallbacks()
-        try #require(
-            session.process.sendCount == 0 && fixture.app.delegate.readers.drafts == [reader])
-    }
-
-    private func checkPendingRange(
-        in view: PrismTerminalView, reader: TerminalReading, rewritten: Bool
-    ) throws {
         let button = try view.citationButton()
         try #require(button.title == "Show lines 1–2")
         try #require(button.accessibilityPerformPress() == !rewritten)
@@ -107,5 +98,8 @@ extension TerminalWindowTests {
             #expect(view.window?.firstResponder === reader.textView)
             #expect(reader.textView.accessibilitySelectedText() == "Café 🐇\nretry later")
         }
+        await drainTerminalCallbacks()
+        try #require(
+            session.process.sendCount == 0 && fixture.app.delegate.readers.drafts == [reader])
     }
 }

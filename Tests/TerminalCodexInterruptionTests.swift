@@ -17,7 +17,12 @@ extension TerminalWindowTests {
         try await waitFor("earlier execution still in flight") { pair.requests.count == 2 }
         try pair.press("Next")
         try #require(visit.reader?.textView.string.hasPrefix("No matching line") == true)
-        try await pair.drainSkippedRequest(paused)
+        let review = try #require(pair.target?.codexClient)
+        try FileManager.default.removeItem(at: paused)
+        // The single peer must drain the interrupted read before answering this header request.
+        let last = try await review.history.previous(allowing: review.loaded)
+        try #require(last == "turn-02")
+        #expect(pair.requests == ["turn-02", "turn-01"])
         #expect(earlier.frozen == nil && visit.displayed == nil)
         #expect(visit.reader?.textView.string.hasPrefix("No matching line") == true)
         #expect(visit.reader?.textView === pair.window.firstResponder)
@@ -52,14 +57,6 @@ extension TerminalWindowTests {
 }
 
 extension CodexPairFixture {
-    func drainSkippedRequest(_ marker: URL) async throws {
-        let review = try #require(target?.codexClient)
-        try FileManager.default.removeItem(at: marker)
-        // One serial peer. The header request waits until the interrupted read drains.
-        let last = try await review.history.previous(allowing: review.loaded)
-        try #require(last == "turn-02")
-        #expect(requests == ["turn-02", "turn-01"])
-    }
 
     func pauseCheck() async throws -> EvidenceVisit {
         let count = requests.count

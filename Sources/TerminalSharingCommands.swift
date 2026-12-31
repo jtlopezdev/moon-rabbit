@@ -101,15 +101,6 @@ extension TerminalApplicationDelegate {
         return evidence.isCurrent
     }
 
-    func connectEvidence(to controller: TerminalWindowController) {
-        controller.draftPairing = TerminalDraftPairing(controller, application: self)
-        controller.selectionMenuItems = selectionMenuItems
-        controller.terminalWindow?.titlebar.enableSharing(in: self)
-        controller.onRevealCitation = { [weak self] view, click, range in
-            self?.follow(click, from: view, at: range) == true
-        }
-    }
-
     @objc func revealEvidence(_ sender: NSMenuItem) {
         guard let source = readingSource else { return }
         if let view = source.session.view as? NSTextView,

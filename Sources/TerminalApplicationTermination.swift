@@ -20,45 +20,16 @@ extension TerminalApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         requestTermination { approved in sender.reply(toApplicationShouldTerminate: approved) }
     }
-}
 
-@MainActor
-final class TerminalApplicationTermination {
-    private struct Request {
-        let protectedSessions: @MainActor () -> Set<TerminalProtectedWork>
-        let sheetWindow: @MainActor () -> NSWindow?
-        let prepare: @MainActor () -> Void
-        let reply: TerminalCloseConfirmation.Reply
-    }
-
-    private let confirmation: TerminalCloseConfirmation
-    private let children = TerminalChildShutdowns()
-    let exports = TerminalScrollbackExports()
-
-    init(confirmation: TerminalCloseConfirmation) {
-        self.confirmation = confirmation
-    }
-
-    func track(_ reaped: @escaping TerminalChildReaped) { children.track(reaped) }
-
-    func request(
-        protectedSessions: @escaping @MainActor () -> Set<TerminalProtectedWork>,
-        in sheetWindow: @escaping @MainActor () -> NSWindow?,
-        prepare: @escaping @MainActor () -> Void, reply: @escaping TerminalCloseConfirmation.Reply
+    // Re-evaluate the live panes on every resume. A job can change while
+    // confirmation is open or while an accepted export finishes writing.
+    func advanceQuit(
+        approved: TerminalCloseApproval, reply: @escaping TerminalCloseConfirmation.Reply
     ) -> NSApplication.TerminateReply {
-        let request = Request(
-            protectedSessions: protectedSessions, sheetWindow: sheetWindow, prepare: prepare,
-            reply: reply)
-        return advance(request, approved: .init())
-    }
-
-    private func advance(
-        _ request: Request, approved: TerminalCloseApproval
-    ) -> NSApplication.TerminateReply {
-        let isWaiting = exports.isDeferringQuit || children.isWaiting
-        let protected = request.protectedSessions()
+        let isWaiting = scrollbackExports.isDeferringQuit || children.isWaiting
+        let protected = Set(controllers.lazy.flatMap(\.terminalPanes).compactMap(\.protectedWork))
         switch TerminalClosePolicy.quit(
-            pending: confirmation.pendingPrompt, isWaiting: isWaiting,
+            pending: pendingClosePrompt, isWaiting: isWaiting,
             protectedSessions: protected, approvedSessions: approved.current)
         {
         case .wait:
@@ -66,52 +37,49 @@ final class TerminalApplicationTermination {
         case .cancel:
             return .terminateCancel
         case .proceed:
-            return prepareOrWait(request, approved: approved)
+            return prepareOrWait(approved: approved, reply: reply)
         case .confirm(let count):
-            confirm(count, for: request, approving: protected)
+            confirmQuit(count, protecting: protected, reply: reply)
             return .terminateLater
         }
     }
 
-    private func confirm(
-        _ count: Int, for request: Request, approving protected: Set<TerminalProtectedWork>
+    private func confirmQuit(
+        _ count: Int, protecting work: Set<TerminalProtectedWork>,
+        reply: @escaping TerminalCloseConfirmation.Reply
     ) {
-        let approval = TerminalCloseApproval(protected)
-        let failures = exports.failedWriteCount
-        confirmation.ask(.quit(count), in: request.sheetWindow()) { [weak self] approved in
-            guard let self, approved, exports.failedWriteCount == failures else {
-                return request.reply(false)
+        let approval = TerminalCloseApproval(work)
+        let failures = scrollbackExports.failedWriteCount
+        closeConfirmation.ask(.quit(count), in: availableSheetWindow) { [weak self] approved in
+            guard let self, approved, scrollbackExports.failedWriteCount == failures else {
+                return reply(false)
             }
-            resume(request, approved: approval)
+            resumeQuit(approved: approval, reply: reply)
         }
     }
 
     private func prepareOrWait(
-        _ request: Request, approved: TerminalCloseApproval
+        approved: TerminalCloseApproval, reply: @escaping TerminalCloseConfirmation.Reply
     ) -> NSApplication.TerminateReply {
-        if exports.deferQuitIfWriting({ [weak self] saved in
-            guard let self, saved else { return request.reply(false) }
-            resume(request, approved: approved)
-        }) {
-            return .terminateLater
+        let deferred = scrollbackExports.deferQuitIfWriting { [weak self] saved in
+            guard let self, saved else { return reply(false) }
+            resumeQuit(approved: approved, reply: reply)
         }
-        request.prepare()
-        return children.waitIfNeeded(request.reply) ? .terminateLater : .terminateNow
+        if deferred { return .terminateLater }
+        beginClosingChildren()
+        return children.waitIfNeeded(reply) ? .terminateLater : .terminateNow
     }
 
-    private func resume(_ request: Request, approved: TerminalCloseApproval) {
-        let decision = advance(request, approved: approved)
-        if decision != .terminateLater { request.reply(decision == .terminateNow) }
+    private func resumeQuit(
+        approved: TerminalCloseApproval, reply: @escaping TerminalCloseConfirmation.Reply
+    ) {
+        let decision = advanceQuit(approved: approved, reply: reply)
+        if decision != .terminateLater { reply(decision == .terminateNow) }
     }
 }
 
 @MainActor
-func protectedQuitWork(in controllers: [TerminalWindowController]) -> Set<TerminalProtectedWork> {
-    Set(controllers.lazy.flatMap(\.terminalPanes).compactMap(\.protectedWork))
-}
-
-@MainActor
-private final class TerminalChildShutdowns {
+final class TerminalChildShutdowns {
     private var pending: [TerminalChildReaped] = []
     private var timer: Timer?
     var isWaiting: Bool { timer != nil }

@@ -82,9 +82,11 @@ extension SharingSplit {
             }
         try app.type(.x, in: editor)
         try #require(draft.question.stringValue == expected)
-        try perform(.expect(.undisclosed), .type(.enter, in: editor))
+        try checkUndisclosed()
+        try app.type(.enter, in: editor)
         let insert = try control("Insert Draft")
-        try perform(.expect(.focused(insert)), .expect(.undisclosed))
+        try #require(window.firstResponder === insert)
+        try checkUndisclosed()
     }
 
     func chooseFromDraft(draft: TerminalSelectionSharing, direction: SplitDirection) throws {

@@ -66,7 +66,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismTrackpadReportsOnTheLastPointOfEachRow() async throws {
-        let (session, view, home) = try await rawReader()
+        let (session, view, bytes) = try await rawReader()
         session.receive("\u{1b}[?1000;1006h")
         var expected = Data()
         for (index, size) in (10...16).enumerated() {
@@ -81,14 +81,13 @@ extension TerminalWindowTests {
             try view.trackpad(0, .ended)
             // Several admissions can share one PTY write while an earlier write is active.
             expected.append(contentsOf: "\u{1b}[<64;1;1M".utf8)
-            try await session.verifyRecordedInput(
-                expected, writes: index + 1, at: home.appendingPathComponent("bytes"))
+            try await session.verifyRecordedInput(expected, writes: index + 1, at: bytes)
         }
     }
 
     @Test
     func prismTrackpadReplaysMomentumBeforeTheNextFrame() async throws {
-        let (session, view, home) = try await rawReader()
+        let (session, view, bytes) = try await rawReader()
         let height = Int32(view.minimumViewportSize.height)
         try view.trackpad(height - 2, .began)
         try view.trackpad(0, .ended)
@@ -103,8 +102,7 @@ extension TerminalWindowTests {
         #expect(run.effects == [[], [], [.input(up)], [.input(down)], []])
         #expect(run.state.scrolledBack == 1 && session.machine.scrolledBack == 1)
         #expect(run.state.viewport() == session.machine.viewport() && !view.string.contains("Z"))
-        try await session.verifyRecordedInput(
-            Data(up + down), writes: 2, at: home.appendingPathComponent("bytes"))
+        try await session.verifyRecordedInput(Data(up + down), writes: 2, at: bytes)
     }
 
     private func deliverMomentum(_ session: PrismSession, height: Int32, enable: [UInt8]) throws
@@ -158,10 +156,7 @@ extension PrismTerminalView {
     }
 
     private func scrollFraction(_ units: Int) throws {
-        let wheel = try #require(
-            CGEvent(
-                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
-                wheel1: 0, wheel2: 0, wheel3: 0))
+        let wheel = try prismWheel(.line, 0)
         wheel.flags = []
         let delta = Double(units) / 65_536
         wheel.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: delta)
@@ -174,10 +169,7 @@ extension PrismTerminalView {
         _ points: Int32, _ phase: CGScrollPhase? = nil,
         momentum: CGMomentumScrollPhase? = nil, shift: Bool = false
     ) throws {
-        let wheel = try #require(
-            CGEvent(
-                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                wheel1: points, wheel2: 0, wheel3: 0))
+        let wheel = try prismWheel(.pixel, points)
         wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase?.rawValue ?? 0))
         wheel.setIntegerValueField(
             .scrollWheelEventMomentumPhase, value: Int64(momentum?.rawValue ?? 0))

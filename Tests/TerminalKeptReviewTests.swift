@@ -8,37 +8,31 @@ extension TerminalWindowTests {
     func challengeOneKeptAssertionWithoutSharingThePassingRerun(copy: Bool) async throws {
         let split = try makeSharingSplit()
         split.window.setFrame(NSRect(x: 90, y: 90, width: 720, height: 482), display: true)
-        try await split.pair()
+        try await split.begin(paired: true)
         let original = try split.openQuestion("Check R17")
-        var bytes = Data()
-        try await split.submitUpload(original, bytes: &bytes)
+        try await split.submitReviewed(original)
         let failure = "R17 FAIL cache.expiry expected=60 actual=30"
         let kept = try await split.keepAssertion(failure)
         defer { kept.close() }
         let pending = try split.prepareRerun()
         if copy {
-            try await split.quote(kept, line: failure, bytes: &bytes)
+            try await split.quote(kept, line: failure)
         } else {
             let narrowed = try split.askFromKeep(kept, shortcut: true)
-            try await split.checkNewQuestion(narrowed, line: failure, bytes: bytes)
-            try await split.submitUpload(narrowed, bytes: &bytes)
+            try await split.checkNewQuestion(narrowed, line: failure)
+            try await split.submitReviewed(narrowed)
             try split.checkReceipts(original, narrowed: narrowed)
         }
-        try await split.verifyChallenge(kept, line: failure, pending: pending, bytes: bytes)
+        try await split.expectInput()
+        #expect(kept.reading.searchField.stringValue == failure)
+        #expect(try Data(contentsOf: split.input) == Data((SharingSplit.command + "z").utf8))
+        #expect(pending.lastQueued == nil && pending.question.stringValue == "Did it recover?")
     }
 }
 
 extension SharingSplit {
-    fileprivate func verifyChallenge(
-        _ kept: TerminalReadingWindow, line: String, pending: TerminalSelectionSharing, bytes: Data
-    ) async throws {
-        try await verifyPastedBytes(bytes, at: self.bytes)
-        #expect(kept.reading.searchField.stringValue == line)
-        #expect(try Data(contentsOf: input) == Data((SharingSplit.command + "z").utf8))
-        #expect(pending.lastQueued == nil && pending.question.stringValue == "Did it recover?")
-    }
 
-    fileprivate func quote(_ kept: TerminalReadingWindow, line: String, bytes: inout Data)
+    fileprivate func quote(_ kept: TerminalReadingWindow, line: String)
         async throws
     {
         let text = kept.reading.textView
@@ -51,8 +45,7 @@ extension SharingSplit {
         keyForCommands(window)
         try #require(window.makeFirstResponder(receiver))
         receiver.paste(nil)
-        bytes.append(contentsOf: "\u{1b}[200~\(line)\u{1b}[201~".utf8)
-        try await verifyReviewedPaste(bytes, writes: 3)
+        try await expectInput(bracketed(line), writes: 3)
         let readers = app.delegate.readers
         try #require(readers.drafts.count == 2 && readers.windows == [kept])
         let human = source
@@ -99,7 +92,7 @@ extension SharingSplit {
         return pending
     }
 
-    fileprivate func checkNewQuestion(_ draft: TerminalSelectionSharing, line: String, bytes: Data)
+    fileprivate func checkNewQuestion(_ draft: TerminalSelectionSharing, line: String)
         async throws
     {
         let editor = try draft.editQuestion()
@@ -111,26 +104,25 @@ extension SharingSplit {
         try captureReview(window, name: "kept-question")
         #expect(draft.excerpt.resolve(draft.excerpt.id + ":1") != nil)
         try #require(recipientWrites == 2)
-        try #require(try Data(contentsOf: self.bytes) == bytes)
-        try perform(
-            .type(.escape, in: editor), .expect(.focused(source)), .type(.z, in: source)
-        )
+        try #require(try Data(contentsOf: bytes) == expectedInput)
+        try escape(editor, to: source)
+        try app.type(.z, in: source)
         try await verifyPastedBytes(Data((SharingSplit.command + "z").utf8), at: input)
-        try #require(try Data(contentsOf: self.bytes) == bytes)
+        try #require(try Data(contentsOf: bytes) == expectedInput)
         #expect(window.frame.size == CGSize(width: 720, height: 482))
     }
 
     fileprivate func checkReceipts(
         _ first: TerminalSelectionSharing, narrowed: TerminalSelectionSharing
     ) throws {
-        try perform(.control("Last paste"))
+        try click("Last paste")
         try narrowed.verifyVisiblePrompt()
-        try perform(.control("Done"), .control("Show Draft"))
+        try click("Done", "Show Draft")
         let choices = narrowed.choices
         choices.selectItem(at: 0)
         try #require(choices.sendAction(choices.action, to: choices.target))
         try #require(first.reader?.sidebar?.current?.sharing === first)
-        try perform(.control("Show Terminal"), .control("Last paste"))
+        try click("Show Terminal", "Last paste")
         try first.verifyVisiblePrompt()
         #expect(first.excerpt.id != narrowed.excerpt.id)
         #expect(first.lastQueued?.prompt == first.prompt)

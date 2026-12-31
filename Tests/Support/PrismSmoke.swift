@@ -17,8 +17,12 @@ func prismCell(_ text: String, width: Int = 1, bold: Bool = false, underline: Bo
     return LiveCell(text: text, width: width, style: style)
 }
 
-func prismLine(_ text: String) -> [PrismCell] {
-    text.map { prismCell(String($0)) }
+func prismWide(_ text: String) -> [PrismCell] {
+    [prismCell(text, width: 2), prismCell("", width: 0)]
+}
+
+func prismLine(_ text: String, underline: Bool = false) -> [PrismCell] {
+    text.map { prismCell(String($0), underline: underline) }
 }
 
 extension TerminalWindowController {
@@ -42,8 +46,11 @@ extension PrismTerminalView {
         keyDown(with: try prismKey(key, base: base, code: code, flags: flags, window: window))
     }
 
-    func showRows(_ rows: String..., joins: [Bool] = [], revision: UInt64? = nil) {
-        show(rows.map(prismLine), cursor: nil, joins: joins, revision: revision)
+    func showRows(
+        _ rows: String..., underline: Bool = false, joins: [Bool] = [], revision: UInt64? = nil
+    ) {
+        let cells = rows.map { prismLine($0, underline: underline) }
+        show(cells, cursor: nil, joins: joins, revision: revision)
     }
 
     func select(_ offsets: Range<Int>) { setSelectedRange(NSRange(offsets)) }
@@ -95,8 +102,15 @@ extension ShellProbe {
 }
 
 extension PrismSession {
-    static func child() -> PrismSession {
-        PrismSession(frame: TerminalWindow.defaultContentRect).scoped()
+    convenience init(_ frame: NSRect = TerminalWindow.defaultContentRect) {
+        self.init(frame: frame)
+    }
+
+    static func child() -> PrismSession { PrismSession().scoped() }
+
+    func deliver(_ text: String) async {
+        receive(text)
+        await drainTerminalCallbacks()
     }
 
     @discardableResult
@@ -130,7 +144,7 @@ extension TerminalWindowTests {
         session.launch(rawInputReader(in: home))
         let view = session.terminal
         try await waitFor(description) { session.machine.cursor?.row == 1 }
-        return (session, view, home)
+        return (session, view, home.appendingPathComponent("bytes"))
     }
 
     func hostedPrism(
@@ -157,11 +171,6 @@ func prismKey(
             charactersIgnoringModifiers: base ?? key, isARepeat: false, keyCode: UInt16(code)))
 }
 
-private struct FocusedWindow: TestFixture {
-    let window: NSWindow
-    func close() { window.close() }
-}
-
 extension TerminalWindowTests {
     func focusedPrismWindow(_ width: CGFloat, _ height: CGFloat) throws
         -> (PrismTerminalView, NSWindow)
@@ -176,7 +185,7 @@ extension TerminalWindowTests {
             contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
-        _ = FocusedWindow(window: window).scoped()
+        _ = window.scoped()
         try #require(window.makeFirstResponder(view))
         try #require(window.firstResponder === view)
         return window

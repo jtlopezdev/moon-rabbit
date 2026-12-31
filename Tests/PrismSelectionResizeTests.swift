@@ -7,7 +7,7 @@ extension TerminalWindowTests {
     private func resizeSelectionPane(_ text: String, columns: Int, rows: Int) throws
         -> PrismTerminalView
     {
-        let host = try HostedPrism(plan: .waitingForInput).scoped()
+        let host = try HostedPrism(plan: .waitingForInput)
         let view = host.terminal
         try #require(view.clipboard.name != .general && view.findPasteboard.name != .find)
         try #require(view.clipboard.setString("unchanged", forType: .string))

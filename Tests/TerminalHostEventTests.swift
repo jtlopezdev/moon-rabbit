@@ -87,7 +87,7 @@ extension TerminalWindowTests {
     @Test
     func repeatedInputImmediatelyInvalidatesEachRecipientWithoutStatus() async throws {
         let home = try temporaryHome()
-        let app = try HostedPrism(plan: rawInputReader(in: home)).scoped()
+        let app = try HostedPrism(plan: rawInputReader(in: home))
         let terminal = try await readyInputReader(in: app.terminal)
         try #require(terminal.sessionStatuses.isEmpty)
         let targets = terminal.session.targets

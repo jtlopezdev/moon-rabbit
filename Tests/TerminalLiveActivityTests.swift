@@ -6,7 +6,7 @@
 extension TerminalWindowTests {
     @Test
     func liveActivityClassifiesCopyDispatch() async throws {
-        let fixture = CopyRoutingFixture.liveActivity().scoped()
+        let fixture = CopyRoutingFixture.liveActivity()
         let view = try await fixture.selectMarker()
         let window = try #require(view.window)
         let copy = NSMenuItem(
@@ -35,7 +35,7 @@ extension TerminalWindowTests {
 
     @Test
     func liveActivityRecordsFindDispatchOnly() async throws {
-        let fixture = CopyRoutingFixture.liveActivity().scoped()
+        let fixture = CopyRoutingFixture.liveActivity()
         let main = try #require(fixture.app.application.mainMenu)
         let find = try #require(
             main.item(withTitle: "Edit")?.submenu?.item(withTitle: "Find")?.submenu)
@@ -62,7 +62,7 @@ extension TerminalWindowTests {
 
     @Test
     func liveActivityRecordsExplicitFindBarNavigationOnly() async throws {
-        let fixture = CopyRoutingFixture(findNavigationPlan).scoped()
+        let fixture = CopyRoutingFixture(findNavigationPlan)
         let app = fixture.app
         app.delegate.copyActivity = fixture.activity
         let terminal = try await findNavigationTerminal(in: app)
@@ -88,7 +88,7 @@ extension TerminalWindowTests {
 
     @Test
     func liveActivityRecordsExportBeforeChoosingDestination() async throws {
-        let fixture = CopyRoutingFixture.liveActivity().scoped()
+        let fixture = CopyRoutingFixture.liveActivity()
         _ = try await fixture.selectMarker()
         let main = try #require(fixture.app.application.mainMenu)
         let file = try #require(main.item(withTitle: "File")?.submenu)

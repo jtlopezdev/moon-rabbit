@@ -11,7 +11,7 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func identicalCursorBytesOnlyAcknowledgeWhenCommittedAsText(committed: Bool) async throws {
         let home = try temporaryHome()
-        let fixture = try HostedPrism(plan: rawInputReader(in: home)).scoped()
+        let fixture = try HostedPrism(plan: rawInputReader(in: home))
         let host = try fixture.host
         let terminal = try await readyInputReader(in: fixture.terminal)
         let session = terminal.session

@@ -56,16 +56,14 @@ extension TerminalWindowTests {
 
     @Test
     func prismTTYDeliveryThroughTheFirstResponder() async throws {
-        let app = try HostedCommandWindow(
-            shellFixture(
-                #"""
-                /bin/stty -echo
-                printf 'ready'
-                IFS= read -r line
-                printf '\r\nresult<%s>' "$line"
-                """#),
-            makeSession: startupSession
-        ).scoped()
+        let script = #"""
+            /bin/stty -echo
+            printf 'ready'
+            IFS= read -r line
+            printf '\r\nresult<%s>' "$line"
+            """#
+        let app = try HostedCommandWindow(shellFixture(script), makeSession: startupSession)
+            .scoped()
         let view = try #require(app.controller.terminalView as? PrismTerminalView)
         try await view.waitForText("ready", for: "prism prompt")
         for key in ["x", "x"] { try app.type(key, in: view) }
@@ -75,10 +73,8 @@ extension TerminalWindowTests {
 
     @Test
     func prismEditsInVimAndReturnsToTheOriginalPage() async throws {
-        let (probe, session) = try ShellProbe.prism { PrismSession(frame: $0) }
-        let view = session.terminal
-        session.launch(editor)
-        try await view.waitForText("MOONEDIT", for: "clean Vim buffer")
+        let (probe, session) = try ShellProbe.prism(makeSession: PrismSession.init)
+        let view = try await session.launch(editor, until: "MOONEDIT", for: "clean Vim buffer")
         #expect(!view.string.contains("before-editor"))
         session.sendText("Aok\u{1b}")
         try await view.waitForText("MOONEDITok", for: "inserted text")
@@ -90,7 +86,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismRefusedInputAndAReplyPreserveThePendingRecipient() async throws {
-        let (probe, session) = try ShellProbe.prism { PrismSession(frame: $0) }
+        let (probe, session) = try ShellProbe.prism(makeSession: PrismSession.init)
         session.runShell(
             #"""
             /bin/stty -echo
@@ -111,8 +107,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismSplitRechecksTheRecipientBeforeDeliveringInput() async throws {
-        let app = try HostedCommandWindow(splitFixture, makeSession: { PrismSession(frame: $0) })
-            .scoped()
+        let app = try HostedCommandWindow(splitFixture, makeSession: PrismSession.init).scoped()
         let controller = app.controller
         let left = try #require(controller.focusedCommandSession as? PrismSession)
         try await left.terminal.waitForText("pid:", for: "first shell")
@@ -136,9 +131,9 @@ extension TerminalWindowTests {
 
     @Test
     func prismReadsSoftWrapsFromTheActivePage() async throws {
-        let (probe, session) = try ShellProbe.prism { PrismSession(frame: $0) }
+        let (probe, session) = try ShellProbe.prism(makeSession: PrismSession.init)
         let text = String(repeating: "x", count: session.terminal.columns + 1)
-        session.launch(shellFixture("printf '\(text)'"))
+        session.runShell("printf '\(text)'")
         try await probe.waitForEnd()
         #expect(
             session.captureReading(.viewport, byteLimit: text.utf8.count) == .retained(text))

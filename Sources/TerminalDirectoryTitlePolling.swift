@@ -5,6 +5,7 @@ import AppKit
 
 @MainActor
 final class TerminalDirectoryTitlePolling {
+    static let visible: @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }
     private let wait: @MainActor () async throws -> Void
     let isUnoccluded: @MainActor (NSWindow) -> Bool
     private var task: Task<Void, Never>?
@@ -13,9 +14,8 @@ final class TerminalDirectoryTitlePolling {
         wait: @escaping @MainActor () async throws -> Void = {
             try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(250))
         },
-        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = {
-            $0.occlusionState.contains(.visible)
-        }
+        isUnoccluded: @escaping @MainActor (NSWindow) -> Bool = TerminalDirectoryTitlePolling
+            .visible
     ) {
         self.wait = wait
         self.isUnoccluded = isUnoccluded

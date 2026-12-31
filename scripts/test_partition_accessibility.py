@@ -41,10 +41,9 @@ class AccessibilityGroups(ScriptCase):
         test = identifiers(1)[0]
         disabled = enumeration([test])
         disabled["values"][0]["disabledTests"] = [{"identifier": "skipped"}]
-        for report in (enumeration([]), enumeration([test, test]), disabled, enumeration(["Other/Suite/test()"]),
-                       enumeration([test + "\n"]), enumeration([test]) | {"errors": ["discovery failed"]}):
-            with self.subTest(report=report), self.assertRaises(ValueError):
-                plan(report)
+        self.reject_each(plan, enumeration([]), enumeration([test, test]), disabled,
+                         enumeration(["Other/Suite/test()"]), enumeration([test + "\n"]),
+                         enumeration([test]) | {"errors": ["discovery failed"]})
 
     def test_matrix_selects_every_discovered_test_once_and_matches_local_run(self):
         tests = identifiers(32)

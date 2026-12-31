@@ -61,6 +61,31 @@ extension TestFixture {
 extension AppKitHost: TestFixture {}
 extension NSWindow: TestFixture {}
 
+extension PreparedWindow: TestFixture {
+    func close() { host.close() }
+}
+
+extension TerminalWindowController {
+    /// A focus watch can outlive the fixture value. Keep the controller and its
+    /// weakly referenced application alive until the host returns the window.
+    func scopedWindow(at location: SourceLocation = #_sourceLocation) throws -> TerminalWindow {
+        Fixtures.register { [appDelegate] in
+            withExtendedLifetime(appDelegate) { self.window?.close() }
+        }
+        return try #require(terminalWindow, sourceLocation: location)
+    }
+}
+
+extension AppKitHost {
+    func checkingIsolation() -> Self {
+        Fixtures.register {
+            #expect(throws: Never.self) { try self.checkIsolation() }
+            self.close()
+        }
+        return self
+    }
+}
+
 extension TerminalSession {
     func scoped() -> Self {
         Fixtures.register { self.close() }
@@ -75,6 +100,12 @@ extension HostedCommandWindow {
 }
 
 extension AppFixture {
+    func sheetParent(at location: SourceLocation = #_sourceLocation) throws -> NSWindow {
+        let window = try #require(delegate.controllers.first?.window, sourceLocation: location)
+        Fixtures.register { if let sheet = window.attachedSheet { window.endSheet(sheet) } }
+        return window
+    }
+
     func openSplit(at location: SourceLocation = #_sourceLocation) throws
         -> (
             AppFixture, TerminalWindowController, NSWindow, PrismTerminalView,

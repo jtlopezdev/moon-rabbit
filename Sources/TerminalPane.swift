@@ -13,12 +13,6 @@ struct TerminalProtectedWork: Hashable {
     let activity: TerminalCloseActivity
 }
 
-enum TerminalPaneNotification {
-    case attentionChanged(TerminalPaneAttention, TerminalAttentionPresentation)
-    case contextChanged
-    case requested(TerminalNotificationMessage)
-}
-
 @MainActor
 final class TerminalPane {
     private enum Title: Equatable {
@@ -29,7 +23,8 @@ final class TerminalPane {
 
     let session: any TerminalSession
     let notificationID = UUID()
-    private let notify: ((TerminalPane, TerminalPaneNotification) -> Void)?
+    private weak var appDelegate: TerminalApplicationDelegate?
+    var onContextChange: ((TerminalPane) -> Void)?
     private var title = Title.fixed("Moon Rabbit")
     private var shellName = "Shell"
     var codexServer: CodexServer? {
@@ -62,14 +57,11 @@ final class TerminalPane {
         return AttentionEpisodes.visible(session.attentionEpisodes, running: session.isRunning)
     }
 
-    init(
-        session: any TerminalSession,
-        notify: ((TerminalPane, TerminalPaneNotification) -> Void)? = nil
-    ) {
+    init(session: any TerminalSession, appDelegate: TerminalApplicationDelegate? = nil) {
         self.session = session
-        self.notify = notify
+        self.appDelegate = appDelegate
         session.onNotification = { [weak self] message in
-            if let self { self.notify?(self, .requested(message)) }
+            if let self { self.appDelegate?.notifications?.request(message, from: self) }
         }
     }
 
@@ -93,7 +85,7 @@ final class TerminalPane {
         case .launchFailed:
             codexServer = nil
             title = .shellEnded(.launchFailed)
-            notify?(self, .contextChanged)
+            publishContextChange()
         case .titleChanged(let title):
             changeTitle(to: title)
         case .programStatusesChanged:
@@ -111,7 +103,7 @@ final class TerminalPane {
         if !observedLiveDirectory { _ = recordShellDirectory() }
         let update = TerminalPaneAttention(paneID: notificationID, indicator: tabIndicator)
         let presentation = present(update)
-        notify?(self, .attentionChanged(update, presentation))
+        appDelegate?.attentionChanged(in: self, update: update, presentation: presentation)
     }
 
     func recordUnreadBell() { hasUnreadBell = true }
@@ -141,14 +133,19 @@ final class TerminalPane {
             _ = recordShellDirectory()
             title = .directory
         }
-        if previous != (title, lastKnownDirectory) { notify?(self, .contextChanged) }
+        if previous != (title, lastKnownDirectory) { publishContextChange() }
+    }
+
+    private func publishContextChange() {
+        appDelegate?.refreshPanePicker()
+        onContextChange?(self)
     }
 
     @discardableResult
     func sampleShellDirectory() -> String? {
         let previous = lastKnownDirectory
         let current = recordShellDirectory()
-        if lastKnownDirectory != previous { notify?(self, .contextChanged) }
+        if lastKnownDirectory != previous { publishContextChange() }
         return current
     }
 
@@ -196,7 +193,7 @@ extension TerminalPane {
         session.onNotification = nil
         let child = session.close()
         let update = TerminalPaneAttention(paneID: notificationID, indicator: nil)
-        notify?(self, .attentionChanged(update, .detached))
+        appDelegate?.attentionChanged(in: self, update: update, presentation: .detached)
         return child
     }
 }

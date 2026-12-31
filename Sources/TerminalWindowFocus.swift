@@ -9,7 +9,7 @@ extension TerminalWindow {
         // a citation followed during this press should return to the old pane.
         if event.type == .leftMouseDown, event.modifierFlags.contains(.command),
             let controller = windowController as? TerminalWindowController,
-            controller.onRevealCitation != nil, controller.focusedCommandSession != nil
+            controller.draftPairing != nil, controller.focusedCommandSession != nil
         {
             let previous = citationOrigin
             citationOrigin = controller.activePane
@@ -28,7 +28,9 @@ extension TerminalWindow {
     override func makeKeyAndOrderFront(_ sender: Any?) {
         let wasVisible = isVisible
         super.makeKeyAndOrderFront(sender)
-        if !wasVisible && isVisible && !isKeyWindow { onReveal?() }
+        if !wasVisible && isVisible && !isKeyWindow {
+            (windowController as? TerminalWindowController)?.refreshVisibleTabGroupDirectoryTitles()
+        }
     }
 
     @discardableResult

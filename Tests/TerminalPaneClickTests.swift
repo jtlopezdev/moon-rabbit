@@ -218,7 +218,7 @@ struct PaneClickFixture: TestFixture {
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedMarginRoutesTypingToTheHitPane() async throws {
-        let fixture = try HostedTerminal().scoped()
+        let fixture = try HostedTerminal()
         let right = try await fixture.split()
         try #require(try right.element.isFocused)
         // Exercise the window override only on passive chrome. Native clicks and

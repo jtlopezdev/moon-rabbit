@@ -18,7 +18,7 @@ extension TerminalWindowTests {
         try #require(pair.panel?.insertButton === insert && pair.panel?.checkedPaste == nil)
         let prompt = draft.prompt
         try pair.pressSpace(insert)
-        try await pair.verifyPaste(prompt)
+        try await pair.verifyWrite(bracketed(prompt))
         try #require(pair.panel?.checkedPaste?.button?.isEnabled == false)
         try #require(pair.window.firstResponder === pair.client?.terminal)
         try await pair.submit()
@@ -121,10 +121,7 @@ extension CodexPairFixture {
     }
 
     func chosen(_ item: String) throws {
-        let menu = try sourceMenu()
-        let choice = try #require(menu.item(withTitle: item))
-        try #require(choice.isEnabled)
-        menu.performActionForItem(at: menu.index(of: choice))
+        try sourceMenu().chooseEnabled(item)
     }
 
     func verifyNamedChoices(_ visit: EvidenceVisit, first: String, second: String) throws {

@@ -56,7 +56,6 @@ final class NotificationProbe {
             keyWindow: { [self] in keyTab?.tabGroup?.selectedWindow ?? keyTab },
             requestDockAttention: {})
         delegate.terminalAttention = environment
-        for controller in delegate.controllers { controller.terminalAttention = environment }
         delegate.installNotifications(using: center)
         return center
     }

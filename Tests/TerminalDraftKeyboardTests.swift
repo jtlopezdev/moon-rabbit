@@ -12,18 +12,19 @@ extension TerminalWindowTests {
     {
         let split = try makeSharingSplit(direction: direction)
         try await activateTestWindow(split.window)
-        try await split.pair()
+        try await split.begin(paired: true)
         let (_, draft) = try split.fixture.openQuestion()
         let editor = try draft.editQuestion("Why?")
         try split.checkKeyboardCancellation(draft: draft, editor: editor)
         let insert = try focusReviewThenConfirm(in: split, draft: draft)
         await drainTerminalCallbacks()
-        try split.perform(
-            .expect(.undisclosed), .press(insert), .expect(.focused(split.destination)))
-        let paste = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
-        try await verifyPastedBytes(paste, at: split.bytes)
-        try split.perform(.expect(.writes(1)), .type(.enter, in: split.destination))
-        try await verifyPastedBytes(paste + Data([13]), at: split.bytes)
+        try split.checkUndisclosed()
+        try #require(insert.accessibilityPerformPress())
+        try #require(split.window.firstResponder === split.destination)
+        try await split.expectInput(bracketed(draft.prompt))
+        try #require(split.recipientWrites == 1)
+        try split.sendReturn()
+        try await split.expectInput()
         #expect(
             split.clipboardUnchanged && split.human.process.sendCount == 1)
     }
@@ -34,7 +35,8 @@ extension TerminalWindowTests {
         let editor = try draft.editQuestion()
         try split.app.type(.tab, in: editor)
         let review = try split.control("Review Draft")
-        try split.perform(.expect(.focused(review)), .press(review))
+        try #require(split.window.firstResponder === review)
+        try #require(review.accessibilityPerformPress())
         let insert = try split.control("Insert Draft")
         try #require(split.window.firstResponder === insert)
         try holdSpaceAcrossReview(on: insert, app: split.app)
@@ -65,10 +67,16 @@ extension TerminalWindowTests {
         let draft = try split.ask()
         let first = draft.prompt
         try split.review().performClick(nil)
-        try split.perform(.control("Show Draft"))
+        try split.click("Show Draft")
         draft.question.selectText(nil)
         let editor = try draft.editQuestion("Current")
-        try split.tabThroughControls(startingAt: editor)
+        var current: NSView = editor
+        for label in ["Review Draft", "Copy for Agent", "Exact prompt", "Last paste"] {
+            try split.app.type(.tab, in: current)
+            let button = try split.control(label)
+            try #require(split.window.firstResponder === button, "Expected \(label)")
+            current = button
+        }
         let history = try split.control("Last paste")
         try #require(history.accessibilityPerformPress())
         let text = try draft.promptView()
@@ -84,13 +92,14 @@ extension TerminalWindowTests {
         try await split.begin()
         let (_, draft) = try split.fixture.openQuestion()
         let editor = try draft.editQuestion("Why?")
-        try split.perform(.type(.enter, in: editor), .expect(.undisclosed))
+        try split.app.type(.enter, in: editor)
+        try split.checkUndisclosed()
         try split.tabToCopyAndBack(draft)
         let pane = split.destination
         try #require(split.window.makeFirstResponder(pane))
         try split.app.type(.tab, in: pane)
         try split.app.type(" ", keyCode: UInt16(kVK_Space), in: pane)
-        try await verifyPastedBytes(Data([9, 32]), at: split.bytes)
+        try await split.expectInput("\t ")
         #expect(split.window.firstResponder === pane && draft.lastQueued == nil)
         #expect(
             split.clipboardUnchanged && split.human.process.sendCount == 1)
@@ -103,8 +112,7 @@ extension TerminalWindowTests {
         let split = try await pairedSplit()
         let draft = try split.ask()
         try split.review().performClick(nil)
-        let paste = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
-        try await verifyPastedBytes(paste, at: split.bytes)
+        try await split.expectInput(bracketed(draft.prompt))
         let panel = try #require(split.panel)
         for exit in exits {
             try #require(try split.control("Last paste").accessibilityPerformPress())
@@ -116,7 +124,7 @@ extension TerminalWindowTests {
             try #require(
                 split.panel?.mode == .collapsed && split.window.firstResponder === split.destination
             )
-            try await verifyPastedBytes(paste, at: split.bytes)
+            try await split.expectInput()
             try #require(split.recipientWrites == 1)
         }
         #expect(split.clipboardUnchanged)
@@ -139,17 +147,7 @@ extension SharingSplit {
         try #require(draft.question.stringValue == "Why?")
         try #require(panel?.approval == nil)
         try #require(!insert.accessibilityPerformPress())
-        try perform(.click(insert), .expect(.undisclosed))
-    }
-
-    fileprivate func tabThroughControls(startingAt editor: NSTextView) throws {
-        var current: NSView = editor
-        for label in ["Review Draft", "Copy for Agent", "Exact prompt", "Last paste"] {
-            try app.type(.tab, in: current)
-            let button = try control(label)
-            try #require(window.firstResponder === button, "Expected \(label)")
-            current = button
-        }
+        try reject(insert)
     }
 
     fileprivate func tabToCopyAndBack(_ draft: TerminalSelectionSharing) throws {
@@ -163,21 +161,18 @@ extension SharingSplit {
         try checkUndisclosed()
     }
 
-    fileprivate func inspectQueuedText(_ draft: TerminalSelectionSharing) throws {
-        let text = try draft.promptView()
-        try #require(text.string == draft.prompt && !text.isHiddenOrHasHiddenAncestor)
-        try #require(window.makeFirstResponder(text))
-        text.selectAll(nil)
-        try #require(text.accessibilitySelectedText() == draft.prompt)
-        try app.type(.escape, in: text)
-    }
-
     fileprivate func finishCheck(
         _ route: TerminalWindowTests.CheckExit, _ draft: TerminalSelectionSharing,
         panel: TerminalDraftPanel
     ) throws {
         switch route {
-        case .preview: try inspectQueuedText(draft)
+        case .preview:
+            let text = try draft.promptView()
+            try #require(text.string == draft.prompt && !text.isHiddenOrHasHiddenAncestor)
+            try #require(window.makeFirstResponder(text))
+            text.selectAll(nil)
+            try #require(text.accessibilitySelectedText() == draft.prompt)
+            try app.type(.escape, in: text)
         case .done:
             try #require(try control("Done").accessibilityPerformPress())
         case .disclosure:

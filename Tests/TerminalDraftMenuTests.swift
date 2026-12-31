@@ -5,22 +5,6 @@ import Carbon.HIToolbox
 
 @testable import MoonRabbit
 
-extension SelectionFixture {
-    func windowMenu() throws -> NSMenu {
-        let menu = try #require(app.application.windowsMenu)
-        try #require(menu.delegate?.menuNeedsUpdate?(menu) != nil)
-        menu.update()
-        return menu
-    }
-
-    func chooseRecipient() throws {
-        let menu = try windowMenu()
-        let choice = try #require(menu.item(withTitle: "Use This Pane for Drafts"))
-        try #require(choice.isEnabled && choice.state == .off)
-        menu.performActionForItem(at: menu.index(of: choice))
-    }
-}
-
 extension TerminalWindowTests {
     @Test
     func draftMenuRequiresAnExplicitChoiceInTheFocusedSplit() async throws {
@@ -28,7 +12,7 @@ extension TerminalWindowTests {
         let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home)).scoped()
         let title = "Use This Pane for Drafts"
         #expect(try fixture.windowMenu().item(withTitle: title)?.isEnabled == false)
-        let job = sharedForegroundReader(SharingSplit.reader(in: home))
+        let job = sharedForegroundReader(DraftReader.gated.launch(in: home))
         let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
         let pairing = try #require(split.controller.draftPairing)
         try await expectOutput("input-ready", in: split.destination.string)
@@ -47,15 +31,12 @@ extension TerminalWindowTests {
 
     @Test
     func draftMenuRequiresTheSameForegroundImageAtDispatch() async throws {
-        let split = try makeSharingSplit(direction: .below, replacing: true)
+        let split = try makeSharingSplit(direction: .below, reader: .replacement)
         try await expectOutput("first-ready", in: split.destination.string)
         let menu = try split.fixture.windowMenu()
         let item = try #require(menu.item(withTitle: "Use This Pane for Drafts"))
         try #require(item.isEnabled)
-        let original = try #require(split.recipient.process.foregroundJob())
-        try Data().write(to: split.home.appending(path: "advance"))
-        try await expectOutput("input-ready", in: split.destination.string)
-        try #require(split.recipient.process.foregroundJob() == original)
+        try await split.replaceReader()
         menu.performActionForItem(at: menu.index(of: item))
         #expect(split.controller.draftPairing?.recipient == nil)
         try split.fixture.chooseRecipient()
@@ -67,9 +48,7 @@ extension TerminalWindowTests {
 
     @Test
     func pairedSelectionMenuUsesTheFrozenReadingAndKeepsShortcutsLocal() async throws {
-        let split = try makeSharingSplit(reader: { SharingSplit.reader(in: $0) })
-        split.window.setContentSize(NSSize(width: 1060, height: 772))
-        try await split.pair()
+        let split = try await pairedSplit(size: NSSize(width: 1060, height: 772), reader: .gated)
         let draft = try split.ask()
         let reader = try #require(draft.reader)
         try #require(draft.standaloneTools?.isHidden == true)
@@ -83,6 +62,13 @@ extension TerminalWindowTests {
 }
 
 extension SharingSplit {
+    func replaceReader() async throws {
+        let original = try #require(recipient.process.foregroundJob())
+        try Data().write(to: home.appending(path: "advance"))
+        try await expectOutput("input-ready", in: destination.string)
+        try #require(recipient.process.foregroundJob() == original)
+    }
+
     fileprivate func checkDisconnect(stale: NSMenu, item: NSMenuItem) throws {
         let menu = try fixture.windowMenu()
         let title = "Use This Pane for Drafts"
@@ -137,9 +123,6 @@ extension SharingSplit {
     }
 
     fileprivate func pressSelectionItem(_ title: String) throws {
-        let menu = try self.menu(for: "2 lines")
-        let item = try #require(menu.item(withTitle: title))
-        try #require(item.isEnabled)
-        menu.performActionForItem(at: menu.index(of: item))
+        try menu(for: "2 lines").chooseEnabled(title)
     }
 }

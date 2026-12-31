@@ -49,22 +49,18 @@ extension TerminalWindowTests {
                 lines: output(25, 7), later: later, latest: "Retry-After: 5")
         }
 
-        @MainActor
-        func shell(in home: URL) throws -> ShellLaunchPlan {
-            let plan = try SharingSplit.shell(in: home)
-            let script = """
-                bindkey -e
-                print 'private-before'
-                print -r -- '\(output)'
-                print 'private-after'
-                rerun() {
-                    printf '\\033[2J\\033[H'
-                    print -r -- '\(later)'
-                }
-                PROMPT='build> '
-                """
-            try script.write(to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
-            return plan
+        var shell: String {
+            """
+            bindkey -e
+            print 'private-before'
+            print -r -- '\(output)'
+            print 'private-after'
+            rerun() {
+                printf '\\033[2J\\033[H'
+                print -r -- '\(later)'
+            }
+            PROMPT='build> '
+            """
         }
     }
 
@@ -96,7 +92,7 @@ extension TerminalWindowTests {
     func submitKeyboardReview(
         _ draft: TerminalSelectionSharing, in split: SharingSplit, layout: LogReview
     )
-        async throws -> Data
+        async throws
     {
         if case .compact(let log) = layout {
             split.window.setContentSize(NSSize(width: 720, height: 482))
@@ -113,12 +109,10 @@ extension TerminalWindowTests {
         }
         try split.checkUndisclosed()
         let prompt = draft.prompt
-        let bytes = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
         try #require(button.accessibilityPerformPress())
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(prompt.utf8) == true)
-        try await split.verifyReviewedPaste(bytes, writes: 1)
-        try split.app.type(.enter, in: split.destination)
-        return bytes + Data([13])
+        try await split.expectInput(bracketed(prompt), writes: 1)
+        try split.sendReturn()
     }
 
     func rerunLog(_ suite: LongDraft, reply: String, in split: SharingSplit)

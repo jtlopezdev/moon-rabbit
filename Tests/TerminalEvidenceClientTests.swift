@@ -49,7 +49,16 @@ extension TerminalWindowTests {
         let token = "[\(pair.draft.excerpt.id):1]"
         let answer = "The cache missed. \(token)"
         try await pair.submit([], answer: answer)
-        try await pair.verifyNoQuotedResult()
+        try pair.press("Check")
+        try await waitFor("the reply without a literal quote") {
+            pair.panel?.visit?.reader?.textView.string
+                == "No exact quote. Choose a source to read."
+        }
+        let visit = try #require(pair.panel?.visit)
+        try #require(visit.displayed == nil && visit.selectedView == nil)
+        try #require(pair.client.reads == [0])
+        try await pair.verifyInput()
+        try pair.press("Done")
         let split = pair.split
         try await split.recipient.presentUpdate("\r\n\(answer)\r\n")
         let view = split.destination
@@ -66,7 +75,12 @@ extension TerminalWindowTests {
     func reviewedFilesOpenSecondFirstSecondAndRestoreTheUnfinishedCommand() async throws {
         let pair = try await FileEvidencePair(split: makeSharingSplit())
         try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
-        try await pair.ordinary()
+        let message = "unrelated"
+        pair.split.destination.sendText(message)
+        try await pair.verifyWrite(message)
+        pair.client.entries.append(
+            .init(approved: Data(message.utf8), answer: message, files: ["private"]))
+        try await pair.sendReturn()
         try await pair.submit(["b.txt"], answer: "Run 2 `limit = 25`")
         let recap = "Run 2 `limit = 25`\nRun 1 `limit = 25`"
         try await pair.submit([], answer: recap)
@@ -102,7 +116,7 @@ extension FileEvidencePair {
         try #require(panel?.visit?.hasNext == false)
         try moveThroughSource(to: "Done")
         let picker = try #require(panel?.visit?.sourcePicker)
-        try split.perform(.type(.escape, in: picker), .expect(.focused(split.source)))
+        try split.escape(picker, to: split.source)
         try press("Last paste")
         let preview = try draft.promptView()
         try #require(preview.string.utf8.elementsEqual(client.preparations.last ?? Data()))

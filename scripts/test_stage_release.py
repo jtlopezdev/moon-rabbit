@@ -3,7 +3,6 @@
 
 from dataclasses import replace
 import hashlib
-from io import StringIO
 import json
 from unittest.mock import patch
 
@@ -33,9 +32,8 @@ class StageReleaseTests(ScriptCase):
                 "--build", "120", "--minimum-macos", "15.0", "--quality-url", "quality", "--run-url", "run"]
         for kind, asset in zip(("app", "source", "symbols", "appcast"), self.candidate.assets):
             args.extend([f"--{kind}", str(asset.path), f"--{kind}-sha256", asset.sha256])
-        with patch("sys.argv", args), patch("sys.stdin", StringIO("Changes")), patch("sys.stdout", StringIO()), \
-                patch("stage_release.stage_release") as stage:
-            main()
+        with patch("stage_release.stage_release") as stage:
+            self.cli(main, *args, stdin="Changes")
         notes = stage.call_args.args[1].notes
         notes_hash = hashlib.sha256(b"Changes").hexdigest()
         self.assertIn(f"<!-- moon-rabbit-notes: {notes_hash} -->", notes)

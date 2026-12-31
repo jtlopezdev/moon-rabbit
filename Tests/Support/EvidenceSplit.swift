@@ -163,10 +163,6 @@ extension EvidenceScenario {
         try await verifyInput()
     }
 
-    func verifyPaste(_ prompt: String) async throws {
-        try await verifyWrite("\u{1b}[200~\(prompt)\u{1b}[201~")
-    }
-
     func follow(_ stops: [ExpectedRow], at location: SourceLocation = #_sourceLocation) async throws
     {
         for (i, stop) in stops.enumerated() {

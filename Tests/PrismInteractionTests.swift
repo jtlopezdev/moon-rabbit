@@ -58,7 +58,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismReplaysWheelRoutingBeforeTheNextFrame() async throws {
-        let (session, view, home) = try await rawReader("the wheel reader's final line feed")
+        let (session, view, bytes) = try await rawReader("the wheel reader's final line feed")
         let prefix = Array((String(repeating: "\n", count: view.rows) + "Z\u{1b}[?1000;1006").utf8)
         let press = Array("\u{1b}[<64;1;1M".utf8)
         expectWheelReplay(session.machine, prefix: prefix, press: press)
@@ -74,8 +74,7 @@ extension TerminalWindowTests {
         #expect(session.inputRevision == 1)
         try view.turnWheel(1)
         #expect(session.inputRevision == 2)
-        try await session.verifyRecordedInput(
-            Data(press + press), writes: 2, at: home.appendingPathComponent("bytes"))
+        try await session.verifyRecordedInput(Data(press + press), writes: 2, at: bytes)
     }
 
     private func expectWheelReplay(_ start: LiveSession, prefix: [UInt8], press: [UInt8]) {

@@ -1,15 +1,11 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from check_test_results import main, verify_batch
+from script_fixture import ScriptCase
 from xcode_fixture import passed_arguments, report
 
 
@@ -23,7 +19,7 @@ SMOKE_TESTS = (
 )
 
 
-class TestResultChecks(unittest.TestCase):
+class TestResultChecks(ScriptCase):
     def test_a_passing_scenario_requires_each_argument_result(self):
         test = "MoonRabbitTests/TerminalWindowTests/finishedSessionRejectsRelaunch(_:ending:)"
         result = report((test, "Passed"))
@@ -93,27 +89,23 @@ class TestResultChecks(unittest.TestCase):
             (NATIVE_TEST, "Passed"), (POLICY_TEST, "Passed"), durations={NATIVE_TEST: 1.2},
         ))
         for selection_text, info_text, error, flags in cases:
-            with self.subTest(selection=selection_text, info=info_text, flags=flags), TemporaryDirectory() as temporary:
-                selection = Path(temporary) / "test-selection"
-                bundle = Path(temporary) / "Tests.xcresult"
+            with self.subTest(selection=selection_text, info=info_text, flags=flags):
+                root = self.temporary()
+                selection = root / "test-selection"
+                bundle = root / "Tests.xcresult"
                 bundle.mkdir()
                 if selection_text is not None:
                     selection.write_text(selection_text, encoding="utf-8")
                 if info_text is not None:
                     (bundle / "Info.plist").write_text(info_text, encoding="utf-8")
-                arguments = ["check_test_results.py", str(selection), str(bundle), *flags]
-                with (
-                    patch("sys.argv", arguments),
-                    patch("check_test_results.subprocess.check_output", return_value=response) as xcresult,
-                    redirect_stdout(StringIO()) as timings,
-                    redirect_stderr(StringIO()) as diagnostics,
-                ):
-                    self.assertEqual(main(), int(error is not None))
+                with patch("check_test_results.subprocess.check_output", return_value=response) as xcresult:
+                    timings, diagnostics = self.cli(main, "check_test_results.py", selection, bundle, *flags,
+                                                    status=int(error is not None))
                 if error is None:
                     xcresult.assert_called_once()
-                    self.assertEqual(diagnostics.getvalue(), "")
-                    self.assertEqual(timings.getvalue().split(), ["1.2s", NATIVE_TEST] if flags else [])
+                    self.assertEqual(diagnostics, "")
+                    self.assertEqual(timings.split(), ["1.2s", NATIVE_TEST] if flags else [])
                 else:
                     xcresult.assert_not_called()
-                    self.assertEqual(timings.getvalue(), "")
-                    self.assertIn(error, diagnostics.getvalue())
+                    self.assertEqual(timings, "")
+                    self.assertIn(error, diagnostics)

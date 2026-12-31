@@ -58,7 +58,7 @@ extension TerminalWindowTests {
     @Test
     func foregroundJobChangeInvalidatesPreparedFileInsertion() async throws {
         let home = try temporaryHome()
-        let fixture = try HostedPrism(plan: handoffShell(in: home)).scoped()
+        let fixture = try HostedPrism(plan: handoffShell(in: home))
         let host = try fixture.host
         let terminal = fixture.terminal
         let session = terminal.session

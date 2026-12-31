@@ -4,44 +4,25 @@
 import AppKit
 import Foundation
 
-@MainActor
-struct TerminalWorkspaceRestoration {
-    private struct WindowGroup {
-        let selected: NSWindow
-        let tabs: [TerminalWindowController]
-    }
-
-    private typealias MakeTab = (TerminalWindowController?) -> TerminalWindowController
-    private typealias OpenTab = (TerminalWindowController, TerminalWorkspacePlan.Tab) -> Void
-    private let store: TerminalWorkspaceStore
-
-    init(defaults: UserDefaults) {
-        store = TerminalWorkspaceStore(defaults: defaults)
-    }
-
-    func reopen(
-        from defaultPlan: ShellLaunchPlan,
-        make: (TerminalWindowController?) -> TerminalWindowController,
-        open: (TerminalWindowController, TerminalWorkspacePlan.Tab) -> Void
-    ) {
+extension TerminalApplicationDelegate {
+    func reopen(from defaultPlan: ShellLaunchPlan) {
         guard let plan = restorePlan(from: defaultPlan) else {
-            open(make(nil), .init(launchPlan: defaultPlan, customTitle: nil, split: nil))
+            openWindow(tabOf: nil, plan: defaultPlan)
             return
         }
         let visibleFrames = NSScreen.screens.map(\.visibleFrame)
         let selectedWindows = plan.groups.map {
-            reopen($0, on: visibleFrames, make: make, open: open)
+            reopen($0, on: visibleFrames)
         }
         selectedWindows[plan.frontGroup]?.revealTerminalTab()
     }
 
     private func reopen(
-        _ group: TerminalWorkspacePlan.Group, on visibleFrames: [CGRect],
-        make: MakeTab, open: OpenTab
+        _ group: TerminalWorkspacePlan.Group, on visibleFrames: [CGRect]
     ) -> NSWindow? {
         var controllers: [TerminalWindowController] = []
         for tab in group.tabs {
-            let controller = make(controllers.last)
+            let controller = makeTerminalTab(controllers.last)
             controller.terminalWindow?.setCustomTabTitle(tab.customTitle)
             controllers.append(controller)
         }
@@ -49,7 +30,9 @@ struct TerminalWorkspaceRestoration {
         if let root = controllers.first?.window {
             place(root.tabGroup?.selectedWindow ?? root, at: group.frame, on: visibleFrames)
         }
-        for (controller, tab) in zip(controllers, group.tabs) { open(controller, tab) }
+        for (controller, tab) in zip(controllers, group.tabs) {
+            openTerminalTab(controller, startup: tab)
+        }
         let selected = controllers[group.selectedTab].window
         selected?.tabGroup?.selectedWindow = selected
         return selected
@@ -65,15 +48,24 @@ struct TerminalWorkspaceRestoration {
     }
 
     private func restorePlan(from defaultPlan: ShellLaunchPlan) -> TerminalWorkspacePlan? {
-        guard let snapshot = store.load() else { return nil }
+        guard let snapshot = workspace.load() else { return nil }
 
         let directories = snapshot.directoryCandidates.filter(isUsableLocalDirectory)
         return TerminalWorkspacePlan(
             snapshot: snapshot, defaultPlan: defaultPlan, availableDirectories: directories)
     }
 
-    func snapshot(in application: NSApplication, controllers: [TerminalWindowController])
-        -> TerminalWorkspaceSnapshot?
+}
+
+@MainActor
+extension TerminalWorkspaceSnapshot {
+    private struct WindowGroup {
+        let selected: NSWindow
+        let tabs: [TerminalWindowController]
+    }
+
+    static func capture(in application: NSApplication, controllers: [TerminalWindowController])
+        -> Self?
     {
         let groups = windowGroups(in: controllers)
         guard !groups.isEmpty else { return nil }
@@ -83,11 +75,7 @@ struct TerminalWorkspaceRestoration {
         return TerminalWorkspaceSnapshot(groups: groups.map(snapshot), frontGroup: index)
     }
 
-    func save(_ snapshot: TerminalWorkspaceSnapshot?) {
-        store.save(snapshot)
-    }
-
-    private func windowGroups(in controllers: [TerminalWindowController]) -> [WindowGroup] {
+    private static func windowGroups(in controllers: [TerminalWindowController]) -> [WindowGroup] {
         let windows = controllers.compactMap(\.window)
         let owners = Set(windows.map(ObjectIdentifier.init))
         var seen = Set<ObjectIdentifier>()
@@ -104,7 +92,7 @@ struct TerminalWorkspaceRestoration {
         }
     }
 
-    private func snapshot(_ group: WindowGroup) -> TerminalWorkspaceSnapshot.Group {
+    private static func snapshot(_ group: WindowGroup) -> TerminalWorkspaceSnapshot.Group {
         let tabs = group.tabs
         let selectedTab = tabs.firstIndex { $0.window === group.selected } ?? 0
         let customTabTitles = Dictionary(
@@ -122,7 +110,8 @@ struct TerminalWorkspaceRestoration {
             frame: (group.selected as? TerminalWindow)?.workspaceFrame ?? group.selected.frame)
     }
 
-    private func savedSplit(in controller: TerminalWindowController) -> TerminalWorkspaceSnapshot
+    private static func savedSplit(in controller: TerminalWindowController)
+        -> TerminalWorkspaceSnapshot
         .Split?
     {
         guard let window = controller.terminalWindow, let direction = window.splitDirection,

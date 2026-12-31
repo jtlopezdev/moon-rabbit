@@ -63,15 +63,13 @@ esac
         self.retry([], JOBS=json.dumps(dict(jobs=[self.mac], total_count=101)))
 
     def test_only_automatic_main_runs_can_request_retries(self):
-        workflow = RETRY.read_text()
-        self.assertIn("workflows: [Quality, Moon Rabbit release]", workflow)
-        self.assertIn("branches: [main]", workflow)
-        self.assertIn("github.event.workflow_run.conclusion == 'failure'", workflow)
-        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", workflow)
-        self.assertIn("github.event.workflow_run.head_sha == github.sha", workflow)
-        self.assertIn("github.event.workflow_run.event == 'push'", workflow)
-        self.assertNotIn("actions/checkout", workflow)
-        self.assertNotIn("contents: write", workflow)
+        self.assert_text(
+            RETRY.read_text(), "workflows: [Quality, Moon Rabbit release]", "branches: [main]",
+            "github.event.workflow_run.conclusion == 'failure'",
+            "github.event.workflow_run.head_repository.full_name == github.repository",
+            "github.event.workflow_run.head_sha == github.sha", "github.event.workflow_run.event == 'push'",
+            absent=["actions/checkout", "contents: write"],
+        )
 
 
 class ReleaseWorkflowTests(ScriptCase):
@@ -177,32 +175,28 @@ exit "$SIGN_STATUS"
                 self.assertEqual(calls.read_text().splitlines(), expected)
 
     def test_automatic_runs_cannot_publish(self):
-        workflow = RELEASE.read_text()
-        self.assertIn("github.event.workflow_run.head_sha == github.sha", workflow)
-        self.assertIn("github.event.workflow_run.event == 'push'", workflow)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
-        self.assertIn("vars.AUTO_DRAFT_RELEASE == 'true'", workflow)
-        self.assertIn("if: needs.quality.outputs.ready == 'true'", workflow)
-        self.assertIn("needs: [quality, sign, installed, appcast]", workflow)
-        self.assertNotIn("publish_release.py", workflow)
-        production = PRODUCTION.read_text()
-        self.assertIn("workflows: [Moon Rabbit release]", production)
-        self.assertIn("needs: [review, approval]", production)
-        self.assertIn("name: production", production)
-        self.assertIn("DIGEST: ${{ needs.review.outputs.digest }}", production)
-        for file in (workflow, production):
-            self.assertIn("concurrency: moon-rabbit-release-writes", file)
+        lock = "concurrency: moon-rabbit-release-writes"
+        self.assert_text(
+            RELEASE.read_text(), lock, "github.event.workflow_run.head_sha == github.sha",
+            "github.event.workflow_run.event == 'push'", "github.event.workflow_run.conclusion == 'success'",
+            "vars.AUTO_DRAFT_RELEASE == 'true'", "if: needs.quality.outputs.ready == 'true'",
+            "needs: [quality, sign, installed, appcast]", absent=["publish_release.py"],
+        )
+        self.assert_text(PRODUCTION.read_text(), lock, "workflows: [Moon Rabbit release]",
+                         "needs: [review, approval]", "name: production",
+                         "DIGEST: ${{ needs.review.outputs.digest }}")
 
     def test_only_a_fresh_verified_approval_can_cancel_a_waiting_approval(self):
         before, rest = PRODUCTION.read_text().split("\n  approval:\n")
         approval, decision = rest.split("\n  decision:\n")
-        self.assertIn("needs: review", approval)
-        self.assertIn("if: github.run_attempt == '1' && needs.review.outputs.digest != ''", approval)
-        self.assertIn("concurrency:\n      group: moon-rabbit-production-approval\n      cancel-in-progress: true", approval)
-        self.assertIn("environment:\n      name: production", approval)
+        self.assert_text(
+            approval, "needs: review", "if: github.run_attempt == '1' && needs.review.outputs.digest != ''",
+            "concurrency:\n      group: moon-rabbit-production-approval\n      cancel-in-progress: true",
+            "environment:\n      name: production",
+        )
         self.assertNotIn("cancel-in-progress", before + decision)
-        self.assertIn("concurrency: moon-rabbit-release-writes", decision)
-        self.assertIn("needs.approval.result == 'success' || needs.approval.result == 'failure'", decision)
+        self.assert_text(decision, "concurrency: moon-rabbit-release-writes",
+                         "needs.approval.result == 'success' || needs.approval.result == 'failure'")
 
     def test_production_requires_a_matching_review_even_if_environment_rules_are_missing(self):
         with TemporaryDirectory() as temporary:

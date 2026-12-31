@@ -34,7 +34,7 @@ extension TerminalWindowTests {
         #expect(sharing.lastQueued?.prompt == sharing.prompt)
         #expect(first.status.stringValue == "Paste queued. Check the receiving pane.")
         try fixture.app.type(.x, in: session.terminal)
-        let expected = Data("\u{1b}[200~\(sharing.prompt)\u{1b}[201~x".utf8)
+        let expected = Data((bracketed(sharing.prompt) + "x").utf8)
         try await verifyPastedBytes(expected, at: bytes)
         #expect(fixture.board.changeCount == before)
         #expect(fixture.activity.runtime.events.isEmpty)
@@ -85,18 +85,9 @@ extension TerminalWindowTests {
         -> (SelectionFixture, PrismSession, URL)
     {
         let home = try temporaryHome()
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let plan = sharedForegroundReader(DraftReader.raw.launch(in: home))
         let fixture = SelectionFixture(plan: plan).scoped(sourceLocation: sourceLocation)
         return (fixture, try await fixture.ready("input-ready"), home.appending(path: "bytes"))
-    }
-}
-
-extension SelectionFixture {
-    func insertionMenu() throws -> NSMenu {
-        let menu = try #require(edit.item(withTitle: "Insert Shared Selection")?.submenu)
-        try #require(menu.delegate?.menuNeedsUpdate?(menu) != nil)
-        menu.update()
-        return menu
     }
 }
 
@@ -116,7 +107,7 @@ extension TerminalWindowTests {
         try fixture.insertAfterChangingFocus(
             controller: controller, agent: agent, human: human)
         try fixture.app.type(.x, in: agent.terminal)
-        let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~x".utf8)
+        let expected = Data((bracketed(draft.prompt) + "x").utf8)
         try await verifyPastedBytes(expected, at: bytes)
         try reader.click("Show in Terminal")
         try #require(controller.focusedCommandSession === human)

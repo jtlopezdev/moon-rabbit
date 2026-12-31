@@ -8,7 +8,7 @@ import AppKitTesting
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedFocusWatchSeesRestorationInsideTheResponderCallback() throws {
-        let fixture = try HostedTerminal().scoped()
+        let fixture = try HostedTerminal()
         let window = fixture.window
         let terminal = fixture.left.terminal
         let notify = window.onFirstResponderChanged
@@ -35,7 +35,7 @@ extension TerminalHostedAccessibilityTests {
     // This offer must have its own fixture. A refusal can still have side effects.
     @Test
     func hostedSplitWindowLeavesCommandFForTheMenu() async throws {
-        let fixture = try HostedTerminal().scoped()
+        let fixture = try HostedTerminal()
         try await fixture.waitForOutput("latest line")
         let right = try await fixture.split()
         let field = fixture.host.byRole(.textField, name: "Find in Terminal")
@@ -60,7 +60,7 @@ extension TerminalHostedAccessibilityTests {
     @Test(arguments: Navigation.allCases)
     func hostedFindAdvancesBetweenIdenticalMatches(_ navigation: Navigation) async throws {
         // With two hits, Previous and Next land on the same occurrence.
-        let fixture = try HostedTerminal(setup: "printf '🐇lthird\\n'").scoped()
+        let fixture = try HostedTerminal(setup: "printf '🐇lthird\\n'")
         try await fixture.waitForOutput("🐇lthird")
         let field = try fixture.openFind()
         try field.typePrintableASCII("l")
