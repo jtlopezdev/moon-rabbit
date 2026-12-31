@@ -21,6 +21,7 @@ extension TerminalWindowTests {
         try view.pressDragRelease()
         #expect(view.sessionStatuses.first?.isAcknowledged == true)
         #expect(fixture.session.targets.snapshot() !== target)
+        fixture.window.setFrameOrigin(NSPoint(x: 47, y: 135))
         try view.reportSecondaryButtons()
         let motion = "\u{1b}[<35;3;2M\u{1b}[<0;3;2M\u{1b}[<32;6;3M\u{1b}[<0;6;3m"
         let right = "\u{1b}[<18;3;2M\u{1b}[<34;5;2M\u{1b}[<2;5;2m"
@@ -178,12 +179,26 @@ extension PrismTerminalView {
         guard [.otherMouseDown, .otherMouseDragged, .otherMouseUp].contains(type) else {
             return event
         }
-        // The NSEvent factory has no argument for an auxiliary button number.
-        let cg = try #require(event.cgEvent?.copy())
-        cg.setIntegerValueField(.mouseEventButtonNumber, value: 2)
-        let middle = try #require(NSEvent(cgEvent: cg))
+        return try middleButton(event)
+    }
+
+    private func middleButton(_ event: NSEvent) throws -> NSEvent {
+        // A window-backed CGEvent round trip can shift a hidden window's Y.
+        // Deliver a local event directly to the handler. With no window on
+        // the event, its unflipped point is exactly the point the view reads.
+        let type = try #require(CGEventType(rawValue: UInt32(event.type.rawValue)))
+        let mouse = try #require(
+            CGEvent(
+                mouseEventSource: nil, mouseType: type,
+                mouseCursorPosition: .zero, mouseButton: .center))
+        let point = event.locationInWindow
+        mouse.location = CGPoint(x: point.x, y: mouse.unflippedLocation.y - point.y)
+        mouse.flags = CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue))
+        let middle = try #require(NSEvent(cgEvent: mouse))
+        try #require(middle.window == nil)
+        try #require(middle.type == event.type)
         try #require(middle.buttonNumber == 2)
-        try #require(middle.locationInWindow == event.locationInWindow)
+        try #require(middle.locationInWindow == point)
         return middle
     }
 
