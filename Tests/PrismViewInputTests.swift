@@ -1,35 +1,26 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
 import MoonPrism
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func livePrismSeparatesLeftMetaAndRightOptionText() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 140))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
+        let (view, _) = try focusedPrismWindow(320, 140)
         let left = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELALTKEYMASK)).union(.option)
         let right = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERALTKEYMASK)).union(.option)
         var input = [LiveInput]()
         view.onInput = { input.append($0) }
-        view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: left))
-        view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: right))
-        view.keyDown(
-            with: try prismOption(
-                "\u{f703}", base: "\u{f703}", code: kVK_RightArrow, flags: right))
+        try view.press("∫", base: "b", code: kVK_ANSI_B, flags: left)
+        try view.press("∫", base: "b", code: kVK_ANSI_B, flags: right)
+        try view.press("\u{f703}", code: kVK_RightArrow, flags: right)
         view.optionAsMetaKey = false
-        view.keyDown(with: try prismOption("∫", base: "b", code: kVK_ANSI_B, flags: left))
-        view.keyDown(
-            with: try prismOption(
-                "\u{f702}", base: "\u{f702}", code: kVK_LeftArrow, flags: left))
-        view.keyDown(
-            with: try prismOption("\u{7f}", base: "\u{7f}", code: kVK_Delete, flags: right))
+        try view.press("∫", base: "b", code: kVK_ANSI_B, flags: left)
+        try view.press("\u{f702}", code: kVK_LeftArrow, flags: left)
+        try view.press("\u{7f}", code: kVK_Delete, flags: right)
         #expect(
             input == [
                 .bytes([27, 98]), .bytes(Array("∫".utf8)), .bytes([27, 102]),
@@ -39,28 +30,22 @@ extension TerminalWindowTests {
 
     @Test
     func livePrismMenuCopiesWholeAndDisjointSelectionsWithoutTypingOrCutting() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 420, height: 140))
-        let clipboard = NSPasteboard.withUniqueName()
-        defer { clipboard.releaseGlobally() }
+        let view = PrismTerminalView(420, 140)
+        let clipboard = privatePasteboard()
         view.clipboard = clipboard
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
+        try focusedPrismWindow(for: view)
         var input = [LiveInput]()
         view.onInput = { input.append($0) }
-        let wide = [PrismViewCell(text: "🐇", width: 2), PrismViewCell(text: "", width: 0)]
-        view.show([wide + [PrismViewCell(text: "X"), PrismViewCell(text: "Y")]], cursor: nil)
+        let wide = [prismCell("🐇", width: 2), prismCell("", width: 0)]
+        view.show([wide + prismLine("XY")], cursor: nil)
         #expect(view.selectedPlainText == nil)
         view.selectAll(nil)
         try checkPrismMenuCopy(view, expected: "🐇XY")
-        view.selectedRanges = [
-            NSValue(range: NSRange(location: 0, length: 2)),
-            NSValue(range: NSRange(location: 3, length: 1)),
-        ]
+        view.selectedRanges = prismRanges(0..<2, 3..<4)
         try checkPrismMenuCopy(view, expected: "🐇\nY")
-        view.setSelectedRange(NSRange(location: 2, length: 0))
+        view.select(2..<2)
         #expect(view.selectedPlainText == nil)
-        view.keyDown(
-            with: try prismOption("o", base: "o", code: kVK_ANSI_O, flags: [.command, .option]))
+        try view.press("o", code: kVK_ANSI_O, flags: [.command, .option])
         #expect(input.isEmpty)
         #expect(view.string == "🐇XY")
     }
@@ -74,17 +59,15 @@ extension TerminalWindowTests {
         let item = menu.addItem(
             withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         item.target = view
-        let copy = try prismOption("c", base: "c", code: kVK_ANSI_C, flags: .command)
+        let copy = try prismKey("c", code: kVK_ANSI_C, flags: .command)
         #expect(menu.performKeyEquivalent(with: copy))
         #expect(view.clipboard.string(forType: .string) == expected)
     }
 
     @Test
     func livePrismDelayedSelectionCanResolveTheCurrentWindow() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
-        view.show([[PrismViewCell(text: "A")]], cursor: nil)
+        let (view, window) = try focusedPrismWindow(380, 160)
+        view.showRows("A")
         let context = try #require(view.inputContext)
         let client = try #require(context.client as? PrismViewComposition)
         let document = window.convertToScreen(view.convert(view.visibleRect, to: nil))
@@ -107,21 +90,19 @@ extension TerminalWindowTests {
 
     @Test
     func livePrismCompositionLeavesDisplayAndSelectionAloneUntilCommit() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
+        let (view, window) = try focusedPrismWindow(380, 160)
         var input = [LiveInput]()
         view.onInput = { input.append($0) }
-        view.show([[PrismViewCell(text: "$"), PrismViewCell(text: "")]], cursor: (0, 1))
+        view.show([[prismCell("$"), prismCell("")]], cursor: (0, 1))
         let client = try #require(view.inputContext?.client)
         let unset = NSRange(location: NSNotFound, length: 0)
         client.setMarkedText(
-            "ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: unset)
+            "ni", selectedRange: NSRange(2..<2), replacementRange: unset)
         #expect(client.hasMarkedText())
-        #expect(client.markedRange() == NSRange(location: 0, length: 2))
+        #expect(client.markedRange() == NSRange(0..<2))
         #expect(client.selectedRange().location == 2)
         #expect(view.string == "$" && input.isEmpty)
-        let proposed = NSRange(location: 0, length: 4)
+        let proposed = NSRange(0..<4)
         #expect(
             client.attributedSubstring(forProposedRange: proposed, actualRange: nil)?.string
                 == "ni")
@@ -136,9 +117,7 @@ extension TerminalWindowTests {
 
     @Test
     func livePrismCancelsCompositionOnEscapeAndFocusLoss() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 370, height: 180))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
+        let (view, window) = try focusedPrismWindow(370, 180)
         var input = [LiveInput]()
         var paste = [String]()
         view.onInput = { input.append($0) }
@@ -148,7 +127,7 @@ extension TerminalWindowTests {
         client.insertText("a\nb", replacementRange: unset)
         #expect(paste == ["a\nb"])
         client.setMarkedText("pre", selectedRange: unset, replacementRange: unset)
-        let escape = try prismOption("\u{1b}", base: "\u{1b}", code: kVK_Escape, flags: [])
+        let escape = try prismKey("\u{1b}", code: kVK_Escape)
         view.keyDown(with: escape)
         #expect(!client.hasMarkedText() && input.isEmpty)
         view.keyDown(with: escape)
@@ -165,9 +144,7 @@ extension TerminalWindowTests {
 
     @Test
     func livePrismDiscardsPendingInputWhenTheChildExits() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 380, height: 160))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
+        let (view, _) = try focusedPrismWindow(380, 160)
         var input = [LiveInput]()
         view.onInput = { input.append($0) }
         let client = try #require(view.inputContext?.client)
@@ -176,37 +153,12 @@ extension TerminalWindowTests {
         #expect(client.characterIndex(for: .zero) == NSNotFound)
         #expect(client.attributedSubstring(forProposedRange: unset, actualRange: nil) == nil)
         client.setMarkedText("pre", selectedRange: unset, replacementRange: unset)
-        view.show([[PrismViewCell(text: "$")]], cursor: (0, 0))
+        view.show([[prismCell("$")]], cursor: (0, 0))
         #expect(client.hasMarkedText())
         client.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         view.onInput = nil
         #expect(!client.hasMarkedText())
         client.insertText("old", replacementRange: unset)
         #expect(input.isEmpty)
-    }
-
-    private func prismOption(
-        _ key: String, base: String, code: Int, flags: NSEvent.ModifierFlags
-    ) throws -> NSEvent {
-        try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                windowNumber: 0, context: nil, characters: key,
-                charactersIgnoringModifiers: base, isARepeat: false, keyCode: UInt16(code)))
-    }
-
-    func focusedPrismWindow(for view: PrismTerminalView) throws -> NSWindow {
-        let window = NSWindow(
-            contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        do {
-            try #require(window.makeFirstResponder(view))
-            try #require(window.firstResponder === view)
-            return window
-        } catch {
-            window.close()
-            throw error
-        }
     }
 }

@@ -2,31 +2,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
-from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from git_fixture import commit_file, git, git_fixture_environment
+from script_fixture import ScriptCase, SCRIPTS, fixture
 
 
-SELECTOR = Path(__file__).resolve().with_name("select-agent-smoke")
-
-
-class AgentSmokeSelectionTests(unittest.TestCase):
+class AgentSmokeSelectionTests(ScriptCase):
     def repository(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        root = self.temporary()
         git(root, "init", "-q", "--template=")
         git(root, "commit", "--allow-empty", "-qm", "Base")
         return root
 
     def selection(self, root, event="pull_request"):
-        return subprocess.check_output(
-            ["bash", SELECTOR, event], cwd=root, env=git_fixture_environment(), text=True, timeout=10,
-        )
+        return self.command("bash", SCRIPTS / "select-agent-smoke", event,
+                            cwd=root, env=git_fixture_environment()).stdout
 
     def test_agent_smokes_cover_production_paths_and_fixtures(self):
         root = self.repository()
@@ -49,12 +40,15 @@ class AgentSmokeSelectionTests(unittest.TestCase):
             "Tests/AgentAttentionFindTests.swift",
             "Tests/Policy/TerminalTabIndicatorTests.swift",
             "scripts/check",
+            "scripts/optimized_tests.py",
+            "scripts/partition_tests.py",
             "scripts/prepare-swiftterm",
             "scripts/swiftterm-integrity",
             "scripts/stamp-build-revision",
             "scripts/check_test_results.py",
             "scripts/test-agent",
             "scripts/select-agent-smoke",
+            "scripts/agent_fixture.py",
             ".github/workflows/quality.yml",
             "Tests/RealCodexAttentionTests.swift",
             "Tests/RealCodexProjectTests.swift",
@@ -83,24 +77,20 @@ class AgentSmokeSelectionTests(unittest.TestCase):
         self.assertEqual(self.selection(root, "workflow_dispatch"), "smoke=true\n")
 
     def test_fixture_repositories_ignore_git_signing_and_template_hooks(self):
-        with TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            signing = directory / "gitconfig"
-            signing.write_text(
-                "[commit]\n    gpgsign = true\n"
-                f"[gpg]\n    program = \"{directory / 'missing-signer'}\"\n",
-                encoding="utf-8",
-            )
-            hooks = directory / "template/hooks"
-            hooks.mkdir(parents=True)
-            hook = hooks / "pre-commit"
-            hook.write_text("#!/bin/sh\nexit 99\n", encoding="ascii")
-            hook.chmod(0o700)
-            for environment in (
-                {"GIT_CONFIG_GLOBAL": str(signing), "GIT_TEMPLATE_DIR": ""},
-                {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_TEMPLATE_DIR": str(hooks.parent)},
-            ):
-                with self.subTest(environment=environment), patch.dict(os.environ, environment):
-                    root = self.repository()
-                    commit_file(root, "Sources/TerminalMenus.swift")
-                    self.assertEqual(self.selection(root), "smoke=true\n")
+        directory = self.temporary()
+        signing = directory / "gitconfig"
+        signing.write_text(
+            "[commit]\n    gpgsign = true\n"
+            f"[gpg]\n    program = \"{directory / 'missing-signer'}\"\n",
+            encoding="utf-8",
+        )
+        hooks = directory / "template/hooks"
+        fixture(hooks / "pre-commit", "#!/bin/sh\nexit 99\n", mode=0o700)
+        for environment in (
+            {"GIT_CONFIG_GLOBAL": str(signing), "GIT_TEMPLATE_DIR": ""},
+            {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_TEMPLATE_DIR": str(hooks.parent)},
+        ):
+            with self.subTest(environment=environment), patch.dict(os.environ, environment):
+                root = self.repository()
+                commit_file(root, "Sources/TerminalMenus.swift")
+                self.assertEqual(self.selection(root), "smoke=true\n")

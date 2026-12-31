@@ -1,4 +1,3 @@
-import AppKit
 import Synchronization
 
 @testable import MoonRabbit

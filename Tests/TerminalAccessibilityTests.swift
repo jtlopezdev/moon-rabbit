@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -9,16 +7,12 @@ extension TerminalWindowTests {
     func accessibilityReadsTerminalOutputAndSelection() async throws {
         let firstLine = "🌙 cafe\u{301}"
         let prompt = "Ready> "
-        let app = AppFixture(
-            shellFixture("printf '%s\\n%s' '\(firstLine)' '\(prompt)'; IFS= read -r line"))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (app, controller) = try AppFixture(.prompt("'%s\\n%s' '\(firstLine)' '\(prompt)'"))
+            .openController()
         let terminal = controller.terminal
-        try await waitFor("the accessibility fixture to print its prompt") {
-            accessibilityOutput(terminal).contains("Ready>")
-        }
+        try await expectOutput("Ready>", in: terminal.transcript)
 
-        expectAccessibleText(in: terminal, firstLine: firstLine, prompt: prompt)
+        terminal.expectAccessibleText(firstLine: firstLine, prompt: prompt)
         terminal.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 2, row: 0))
         #expect(terminal.accessibilitySelectedText() == "🌙")
         #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 0, length: 2))
@@ -35,50 +29,23 @@ extension TerminalWindowTests {
     private func selectAllThroughMenu(in controller: TerminalWindowController, app: AppFixture)
         throws
     {
-        let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
-        let item = try #require(edit.item(withTitle: "Select All"))
+        let item = try app.item("Select All", in: "Edit")
         let action = try #require(item.action)
         let responder = try #require(controller.window?.firstResponder)
         // The test host can be in the background when AppKit dispatches this action.
         try #require(app.application.sendAction(action, to: responder, from: item))
     }
 
-    private func expectAccessibleText(
-        in terminal: LocalProcessTerminalView, firstLine: String, prompt: String
-    ) {
-        let document = firstLine + "\n" + prompt
-        let firstLineRange = NSRange(location: 0, length: firstLine.utf16.count + 1)
-        #expect(terminal.isAccessibilityElement())
-        #expect(terminal.accessibilityRole() == .textArea)
-        #expect(terminal.accessibilityValue() as? String == document)
-        #expect(terminal.accessibilityNumberOfCharacters() == document.utf16.count)
-        #expect(terminal.accessibilityRange(forLine: 0) == firstLineRange)
-        #expect(terminal.accessibilityString(for: firstLineRange) == firstLine + "\n")
-        #expect(terminal.accessibilityLine(for: firstLineRange.length) == 1)
-        #expect(terminal.accessibilityRange(for: 1) == NSRange(location: 0, length: 2))
-        let accent = NSRange(location: firstLine.utf16.count - 2, length: 2)
-        #expect(terminal.accessibilityRange(for: accent.location + 1) == accent)
-        #expect(terminal.accessibilityInsertionPointLineNumber() == 1)
-        #expect(terminal.accessibilityVisibleCharacterRange().length == document.utf16.count)
-        #expect(terminal.accessibilityString(for: NSRange(location: 1, length: .max)) == nil)
-        #expect(terminal.accessibilityRange(forLine: 2).location == NSNotFound)
-    }
-
     @Test
     func accessibilityFollowsTheNativePaneFocusShortcut() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let left = controller.terminal
-        let right = try app.splitRight(in: controller)
+        let (app, _, window, left, right) = try AppFixture(.waitingForInput).openSplit()
         window.makeKeyAndOrderFront(nil)
 
         #expect(window.accessibilityFocusedUIElement as? NSView === right)
         #expect(right.isAccessibilityFocused())
         #expect(!left.isAccessibilityFocused())
 
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         #expect(window.accessibilityFocusedUIElement as? NSView === left)
         #expect(left.isAccessibilityFocused())
         #expect(!right.isAccessibilityFocused())
@@ -86,33 +53,25 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityMapsWrappedTextToScreenCells() async throws {
-        let fixture = try HostedSwiftTerm(
+        let terminal = try HostedSwiftTerm(
             #"/bin/stty -echo || exit 1; printf 'ready> '; IFS= read -r text; printf '\r\033[2K%s\nend> ' "$text"; IFS= read -r line"#
-        )
-        defer { fixture.close() }
-        let terminal = fixture.terminal
-        try await waitFor("the fixture to accept its wrapped line") {
-            accessibilityOutput(terminal).contains("ready>")
-        }
+        ).scoped().terminal
+        try await expectOutput("ready>", in: terminal.transcript)
         let viewport = try #require(terminal.terminalContentSnapshot(region: .viewport))
         let line = "🌙" + String(repeating: "a", count: viewport.dimensions.cols + 1)
         terminal.send(txt: line + "\n")
-        try await waitFor("the fixture to print its wrapped line") {
-            accessibilityOutput(terminal).contains("end>")
-        }
+        try await expectOutput("end>", in: terminal.transcript)
 
         let lineRange = NSRange(location: 0, length: line.utf16.count + 1)
         #expect(terminal.accessibilityRange(forLine: 0) == lineRange)
         #expect(terminal.accessibilityString(for: lineRange) == line + "\n")
-        expectAccessibleCellFrames(in: terminal, columns: viewport.dimensions.cols)
+        terminal.expectAccessibleCellFrames(columns: viewport.dimensions.cols)
     }
 
     @Test
     func accessibilityReflectsScrollbackAndAlternateScreenChanges() async throws {
-        let fixture = try HostedSwiftTerm(accessibilityScreenFixture)
-        defer { fixture.close() }
-        let terminal = fixture.terminal
-        try await waitFor("the live prompt") { accessibilityOutput(terminal).contains("live>") }
+        let terminal = try HostedSwiftTerm(accessibilityScreenFixture).scoped().terminal
+        try await expectOutput("live>", in: terminal.transcript)
         #expect((terminal.accessibilityValue() as? String)?.hasSuffix("live> ") == true)
 
         terminal.scrollTo(row: 0)
@@ -130,9 +89,7 @@ extension TerminalWindowTests {
         #expect(terminal.accessibilityInsertionPointLineNumber() == NSNotFound)
 
         terminal.send(txt: "resume\n")
-        try await waitFor("the restored prompt") {
-            accessibilityOutput(terminal).contains("restored>")
-        }
+        try await expectOutput("restored>", in: terminal.transcript)
         let restored = try #require(terminal.accessibilityValue() as? String)
         #expect(restored.contains("live>") && restored.hasSuffix("restored> "))
         #expect(!restored.contains("alternate only"))
@@ -141,12 +98,9 @@ extension TerminalWindowTests {
     @Test
     func accessibilityLocatesBidirectionalTextInVisualOrder() async throws {
         let text = "start אבג end"
-        let fixture = try HostedSwiftTerm("printf '%s' '\(text)'; IFS= read -r line")
-        defer { fixture.close() }
-        let terminal = fixture.terminal
-        try await waitFor("the mixed-direction line") {
-            accessibilityOutput(terminal).contains(text)
-        }
+        let terminal = try HostedSwiftTerm("printf '%s' '\(text)'; IFS= read -r line").scoped()
+            .terminal
+        try await expectOutput(text, in: terminal.transcript)
 
         let aleph = NSRange(location: 6, length: 1)
         let gimel = NSRange(location: 8, length: 1)
@@ -159,13 +113,10 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityMasksConcealedTerminalText() async throws {
-        let fixture = try HostedSwiftTerm(
-            #"printf 'before \033[8m🌙x\033[28m after'; IFS= read -r line"#)
-        defer { fixture.close() }
-        let terminal = fixture.terminal
-        try await waitFor("the line containing concealed cells") {
-            accessibilityOutput(terminal).contains("after")
-        }
+        let terminal = try HostedSwiftTerm(
+            #"printf 'before \033[8m🌙x\033[28m after'; IFS= read -r line"#
+        ).scoped().terminal
+        try await expectOutput("after", in: terminal.transcript)
         #expect(terminal.accessibilityValue() as? String == "before     after")
         terminal.selectAll(nil)
         #expect(terminal.accessibilitySelectedText() == "before     after")
@@ -173,34 +124,16 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityReportsNativeBlockSelectionAsSeparateRanges() async throws {
-        let fixture = try HostedSwiftTerm(#"printf 'abcde\nABCDE'; IFS= read -r line"#)
-        defer { fixture.close() }
-        let terminal = fixture.terminal
-        try await waitFor("the two rows for block selection") {
-            accessibilityOutput(terminal).contains("ABCDE")
-        }
+        let terminal = try HostedSwiftTerm(#"printf 'abcde\nABCDE'; IFS= read -r line"#).scoped()
+            .terminal
+        try await expectOutput("ABCDE", in: terminal.transcript)
 
         let first = NSRange(location: 1, length: 2)
         let second = NSRange(location: 7, length: 2)
-        try selectAccessibilityBlock(in: terminal, start: first.location, end: NSMaxRange(second))
+        try terminal.selectAccessibilityBlock(start: first.location, end: NSMaxRange(second))
         #expect(terminal.accessibilitySelectedTextRange() == first)
         #expect(terminal.accessibilitySelectedTextRanges()?.map(\.rangeValue) == [first, second])
         #expect(terminal.accessibilitySelectedText() == "bc\nBC")
-    }
-
-    private func selectAccessibilityBlock(
-        in terminal: LocalProcessTerminalView, start: Int, end: Int
-    )
-        throws
-    {
-        let window = try #require(terminal.window)
-        func center(at index: Int) throws -> NSPoint {
-            let frame = terminal.accessibilityFrame(for: NSRange(location: index, length: 1))
-            try #require(!frame.isEmpty)
-            let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-            return terminal.convert(point, from: nil)
-        }
-        try terminal.dragSelection(from: center(at: start), to: center(at: end), modifiers: .option)
     }
 
     private var accessibilityScreenFixture: String {
@@ -216,22 +149,50 @@ extension TerminalWindowTests {
         IFS= read -r line
         """#
     }
+}
 
-    private func expectAccessibleCellFrames(in terminal: LocalProcessTerminalView, columns: Int) {
-        let wide = terminal.accessibilityFrame(for: NSRange(location: 0, length: 2))
-        let narrow = terminal.accessibilityFrame(for: NSRange(location: 2, length: 1))
-        let wrapped = terminal.accessibilityFrame(for: NSRange(location: columns, length: 1))
-        let area = terminal.accessibilityFrame()
+extension LocalProcessTerminalView {
+    fileprivate func expectAccessibleText(firstLine: String, prompt: String) {
+        let document = firstLine + "\n" + prompt
+        let firstLineRange = NSRange(location: 0, length: firstLine.utf16.count + 1)
+        #expect(isAccessibilityElement())
+        #expect(accessibilityRole() == .textArea)
+        #expect(accessibilityValue() as? String == document)
+        #expect(accessibilityNumberOfCharacters() == document.utf16.count)
+        #expect(accessibilityRange(forLine: 0) == firstLineRange)
+        #expect(accessibilityString(for: firstLineRange) == firstLine + "\n")
+        #expect(accessibilityLine(for: firstLineRange.length) == 1)
+        #expect(accessibilityRange(for: 1) == NSRange(location: 0, length: 2))
+        let accent = NSRange(location: firstLine.utf16.count - 2, length: 2)
+        #expect(accessibilityRange(for: accent.location + 1) == accent)
+        #expect(accessibilityInsertionPointLineNumber() == 1)
+        #expect(accessibilityVisibleCharacterRange().length == document.utf16.count)
+        #expect(accessibilityString(for: NSRange(location: 1, length: .max)) == nil)
+        #expect(accessibilityRange(forLine: 2).location == NSNotFound)
+    }
+
+    fileprivate func selectAccessibilityBlock(start: Int, end: Int) throws {
+        let window = try #require(self.window)
+        func center(at index: Int) throws -> NSPoint {
+            let frame = accessibilityFrame(for: NSRange(location: index, length: 1))
+            try #require(!frame.isEmpty)
+            let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            return convert(point, from: nil)
+        }
+        try dragSelection(from: center(at: start), to: center(at: end), modifiers: .option)
+    }
+
+    fileprivate func expectAccessibleCellFrames(columns: Int) {
+        let wide = accessibilityFrame(for: NSRange(location: 0, length: 2))
+        let narrow = accessibilityFrame(for: NSRange(location: 2, length: 1))
+        let wrapped = accessibilityFrame(for: NSRange(location: columns, length: 1))
+        let area = accessibilityFrame()
         #expect(!wide.isEmpty && area.contains(wide))
         #expect(abs(wide.width - 2 * narrow.width) < 0.01)
         #expect(abs(wide.maxX - narrow.minX) < 0.01)
         #expect(abs(wide.minX - wrapped.minX) < 0.01)
         #expect(abs(wide.minY - wrapped.maxY) < 0.01)
         let midpoint = NSPoint(x: wide.midX, y: wide.midY)
-        #expect(terminal.accessibilityRange(for: midpoint) == NSRange(location: 0, length: 2))
-    }
-
-    private func accessibilityOutput(_ terminal: LocalProcessTerminalView) -> String {
-        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+        #expect(accessibilityRange(for: midpoint) == NSRange(location: 0, length: 2))
     }
 }

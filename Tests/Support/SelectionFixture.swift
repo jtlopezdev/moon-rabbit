@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 @MainActor
@@ -35,17 +32,17 @@ struct SelectionFixture {
         app = AppFixture(unlaunched: delegate)
         app.finishLaunching()
         let window = delegate.controllers.first?.window
-        delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window].compactMap { $0 })
-        }
+        delegate.selectWindow(window)
         keyboard = SelectionKeyboard(in: window, expected: expectedQueuedKeys)
     }
 
-    func ready(_ value: String = "Café 🐇\nretry later") async throws -> PrismSession {
+    static let sample = "Café 🐇\nretry later"
+
+    func ready(_ value: String = Self.sample) async throws -> PrismSession {
         let controller = try #require(app.delegate.controllers.first)
         let session = try #require(controller.focusedCommandSession as? PrismSession)
         try await waitFor("selectable output") { session.terminal.string.contains(value) }
-        session.terminal.setSelectedRange((session.terminal.string as NSString).range(of: value))
+        session.terminal.selectOccurrence(value)
         return session
     }
 
@@ -66,7 +63,7 @@ struct SelectionFixture {
     func shareAndResume() throws -> TerminalReading {
         let reader = try open("Share Selection…")
         try #require(reader.hostWindow?.firstResponder === reader.textView)
-        try app.type("\u{1b}", keyCode: 53, in: reader.textView)
+        try app.type(.escape, in: reader.textView)
         try #require(app.delegate.readingSource != nil)
         return reader
     }
@@ -112,5 +109,66 @@ final class SelectionKeyboard {
         #expect(
             rejected == expected, "Unexpected application key count. Check desktop isolation.",
             sourceLocation: sourceLocation)
+    }
+}
+
+extension SelectionFixture {
+    func select(
+        _ text: String = Self.sample, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> (SelectionFixture, PrismSession) {
+        let session = try await scoped(sourceLocation: sourceLocation).ready(text)
+        return (self, session)
+    }
+
+    func shareSelection(sourceLocation: SourceLocation = #_sourceLocation) async throws
+        -> (SelectionFixture, PrismSession, PrismTerminalView, TerminalReading, String)
+    {
+        let (_, session) = try await select(sourceLocation: sourceLocation)
+        let reader = try shareAndResume()
+        let id = try #require(reader.sharing?.excerpt.id, sourceLocation: sourceLocation)
+        return (self, session, session.terminal, reader, id)
+    }
+
+    func openQuestion(sourceLocation: SourceLocation = #_sourceLocation) throws
+        -> (TerminalReading, TerminalSelectionSharing)
+    {
+        let reader = try open("Ask About Selection…")
+        return (reader, try #require(reader.sharing, sourceLocation: sourceLocation))
+    }
+}
+
+extension TerminalSelectionSharing {
+    func promptView(at location: SourceLocation = #_sourceLocation) throws -> NSTextView {
+        try #require(disclosure.scroll.documentView as? NSTextView, sourceLocation: location)
+    }
+
+    @discardableResult
+    func editQuestion(_ text: String? = nil, sourceLocation: SourceLocation = #_sourceLocation)
+        throws -> NSTextView
+    {
+        let editor = try #require(
+            question.currentEditor() as? NSTextView, sourceLocation: sourceLocation)
+        if let text { editor.insertText(text, replacementRange: editor.selectedRange()) }
+        return editor
+    }
+}
+
+extension TerminalReading {
+    func click(
+        _ title: String, checkingHost: Bool = false,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let button = try #require(alertButton(title, in: view), sourceLocation: sourceLocation)
+        if checkingHost {
+            try #require(
+                button.window === hostWindow && button.isEnabled, sourceLocation: sourceLocation)
+        }
+        button.performClick(nil)
+    }
+}
+
+extension NSTextView {
+    func selectOccurrence(_ text: String) {
+        setSelectedRange((string as NSString).range(of: text))
     }
 }

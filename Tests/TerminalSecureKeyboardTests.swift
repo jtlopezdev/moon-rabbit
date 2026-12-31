@@ -1,7 +1,3 @@
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -14,18 +10,35 @@ extension TerminalWindowTests {
         #expect(fixture.calls.isEmpty)
     }
 
-    @Test
-    func secureKeyboardEntryReleasesForFindAndResumesWhenEscapeFocusesTheTerminal() throws {
+    @Test(arguments: [false, true])
+    func secureKeyboardSuspendsAndRechecksFocus(background: Bool) throws {
         let fixture = try HostedSecureKeyboard()
         defer { fixture.app.close() }
         try fixture.toggle()
         #expect(fixture.calls == [.enable] && fixture.item.state == .on)
-
-        try fixture.app.openFind()
-        let editor = try #require(fixture.window.firstResponder as? NSTextView)
+        if background {
+            fixture.setActive(false)
+            fixture.setActive(false)
+            #expect(fixture.calls == [.enable, .disable])
+        } else {
+            try fixture.app.openFind()
+        }
+        var editor: NSTextView?
+        if !background { editor = try #require(fixture.window.firstResponder as? NSTextView) }
         try fixture.updateMenu()
         #expect(fixture.calls == [.enable, .disable] && fixture.item.state == .mixed)
+        if let editor {
+            try resumeFromFind(editor, in: fixture)
+        } else {
+            #expect(fixture.item.isEnabled)
+            try fixture.toggle()
+            #expect(fixture.item.state == .off)
+            fixture.setActive(true)
+            #expect(fixture.calls == [.enable, .disable])
+        }
+    }
 
+    private func resumeFromFind(_ editor: NSTextView, in fixture: HostedSecureKeyboard) throws {
         try fixture.app.key(.escape, in: editor)
         #expect(fixture.window.firstResponder === fixture.terminal)
         try fixture.updateMenu()
@@ -50,27 +63,9 @@ extension TerminalWindowTests {
         fixture.updateMenu()
         #expect(fixture.calls == [.enable, .disable] && fixture.item.state == .mixed)
         fixture.window.endSheet(sheet)
-        try await waitFor("the closed sheet to return secure input to the terminal") {
-            fixture.calls == [.enable, .disable, .enable]
-        }
+        try await eventually(fixture.calls, equals: [.enable, .disable, .enable])
         fixture.updateMenu()
         #expect(fixture.item.state == .on)
-    }
-
-    @Test
-    func secureKeyboardEntryCanBeRevokedWhileTheAppIsInTheBackground() throws {
-        let fixture = try HostedSecureKeyboard()
-        defer { fixture.app.close() }
-        try fixture.toggle()
-        fixture.setActive(false)
-        fixture.setActive(false)
-        #expect(fixture.calls == [.enable, .disable])
-        try fixture.updateMenu()
-        #expect(fixture.item.isEnabled && fixture.item.state == .mixed)
-        try fixture.toggle()
-        #expect(fixture.item.state == .off)
-        fixture.setActive(true)
-        #expect(fixture.calls == [.enable, .disable])
     }
 
     @Test(arguments: [ReleaseRetry.succeeds, .fails, .focusReturns])
@@ -131,8 +126,7 @@ extension TerminalWindowTests {
     func selectingANativeTabReevaluatesSecureKeyboardEntryAgainstTheActualKeyWindow() async throws {
         let fixture = try SecureKeyboardFixture()
         defer { fixture.app.close() }
-        try fixture.app.press("t", keyCode: UInt16(kVK_ANSI_T), in: fixture.window)
-        let other = try #require(fixture.app.delegate.controllers.last?.window)
+        let other = try #require(fixture.app.open(.newTab, in: fixture.window).window)
         try await fixture.app.selectOtherNativeTab(fixture.window)
         fixture.toggle()
         #expect(fixture.calls == [.enable])
@@ -149,19 +143,15 @@ extension TerminalWindowTests {
         let fixture = try SecureKeyboardFixture()
         defer { fixture.app.close() }
         let controller = try #require(fixture.app.delegate.controllers.first)
-        controller.terminal.send(txt: "blocked\n")
-        try await waitFor("the shell to request input") { controller.needsInput }
+        try await controller.terminal.sendLine("blocked", until: controller.needsInput)
         fixture.toggle()
         var reply: Bool?
         try #require(fixture.app.delegate.requestTermination { reply = $0 } == .terminateLater)
         #expect(fixture.calls == [.enable, .disable])
         let sheet = try #require(fixture.window.attachedSheet)
         let content = try #require(sheet.contentView)
-        let cancel = try #require(alertButton("Cancel", in: content))
-        cancel.performClick(nil)
-        try await waitFor("the canceled quit to restore terminal protection") {
-            reply == false && fixture.calls == [.enable, .disable, .enable]
-        }
+        try #require(alertButton("Cancel", in: content)).performClick(nil)
+        try await eventually(reply == false && fixture.calls == [.enable, .disable, .enable])
         controller.terminal.send(txt: "done-and-prompt\n")
         try await waitFor("the shell to allow quit") { !controller.requiresCloseConfirmation }
         try quitWorkspace(fixture.app)

@@ -1,18 +1,13 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 struct LiveTrackpadTests {
     private let press = LiveEffect.input(Array("\u{1b}[<64;3;2M".utf8))
     private let down = LiveEffect.input(Array("\u{1b}[<65;3;2M".utf8))
 
     private func running(tracking: Bool = true) throws -> LiveSession {
-        var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
-        try #require(session.start() == true)
-        _ = session.read("A\r\nB\r\nC\r\nD")
-        if tracking { _ = session.read("\u{1b}[?1000;1006h") }
+        var session = try terminal(6, 2, showing: "A\r\nB\r\nC\r\nD")
+        if tracking { session.read("\u{1b}[?1000;1006h") }
         return session
     }
 
@@ -106,8 +101,7 @@ struct LiveTrackpadTests {
     func directionReversalsCancelOnlyUnspentDistance() throws {
         let start = try running()
         let run = start.replay([move(7, .began), move(-16), move(-1), move(-14), move(13), move(1)])
-        #expect(run.effects == [[], [], [down], [down], [], [press]])
-        #expect(run.state.scrolledBack == 0)
+        run.check(effects: [[], [], [down], [down], [], [press]], scrolledBack: 0)
         #expect(run.state.viewport() == start.viewport())
     }
 
@@ -159,13 +153,12 @@ extension LiveTrackpadTests {
     func theCrossingSelectsTheCellOrLocalOverride() throws {
         let start = try running()
         let prefix = start.replay([move(9, .began, target: .cell(column: 0, row: 0))])
-        let shrink = LiveObservation.resize(try #require(LiveSize(columns: 4, rows: 2)))
+        let shrink = LiveObservation.resize(try liveSize(4, 2))
         let far = move(1, target: .cell(column: 5, row: 2))
         let reported = prefix.state.replay([shrink, far])
         #expect(reported.effects == [[], [.input(Array("\u{1b}[<64;4;2M".utf8))]])
         let held = prefix.state.replay([move(1, target: .local, admitted: false)])
-        #expect(held.effects == [[]])
-        #expect(held.state.scrolledBack == 1)
+        held.check(effects: [[]], scrolledBack: 1)
         let back = held.state.replay([move(-9, .ended), move(-2, .momentumBegan)])
         #expect(back.effects == [[], []] && back.state.scrolledBack == 0)
         #expect(back.state.replay([move(-9, .momentumEnded)]).effects == [[down]])
@@ -185,20 +178,20 @@ extension LiveTrackpadTests {
             let early = prefix.state.replay([finish, suffix])
             let late = prefix.state.replay([suffix, finish])
             #expect(prefix.effects == [[], [], [], []])
-            #expect(early.effects == [cut == command.count ? [press] : [], []])
-            #expect(early.state.scrolledBack == (cut == command.count ? 0 : 1))
-            #expect(late.effects == [[], [press]])
-            #expect(late.state.scrolledBack == 0)
+            early.check(
+                effects: [cut == command.count ? [press] : [], []],
+                scrolledBack: (cut == command.count ? 0 : 1))
+            late.check(effects: [[], [press]], scrolledBack: 0)
             #expect(early.state.replay([.scroll(by: -1), move(10)]).effects == [[], [press]])
         }
     }
 
     @Test
     func fractionsRespectTheSessionLifetime() throws {
-        var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
+        var session = LiveSession(size: try liveSize(6, 2))
         session = session.replay([move(9, .began)]).state
         try #require(session.start() == true)
-        _ = session.read("A\r\nB\r\nC\u{1b}[?1000;1006h")
+        session.read("A\r\nB\r\nC\u{1b}[?1000;1006h")
         let first = session.replay([move(1)])
         #expect(first.effects == [[]])
         session = first.state

@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -55,9 +53,7 @@ extension PrismTerminalView {
     private func advanceTranscript(_ delta: Int32) async throws {
         let before = firstParagraph
         try turnWheel(delta)
-        try await waitFor("the client's transcript to move") {
-            self.firstParagraph != before
-        }
+        try await eventually(self.firstParagraph != before)
     }
 
     private var firstParagraph: String {
@@ -110,9 +106,7 @@ extension PrismTerminalView {
     private func keepAndReturn(in app: AppFixture, wanted: String, answer: String) async throws {
         let host = try #require(window)
         let previous = app.delegate.windowSelection
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: host, main: host, ordered: [host])
-        }
+        app.delegate.selectWindow(host)
         defer { app.delegate.windowSelection = previous }
         try app.press("K", keyCode: UInt16(kVK_ANSI_K), in: host, modifiers: [.command, .shift])
         let kept = try #require(app.delegate.readers.windows.last)

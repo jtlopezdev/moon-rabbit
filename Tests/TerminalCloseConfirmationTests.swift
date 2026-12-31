@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -8,10 +6,9 @@ extension TerminalWindowTests {
     @Test
     func closingAForegroundJobRequiresApprovalAndLeavesTheOtherTabRunning() async throws {
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        let firstWindow = try #require(first.window)
+        let (app, first, firstWindow) = try AppFixture(
+            closeShell, closeConfirmation: presenter.confirmation
+        ).openWindow()
         app.delegate.newWindowForTab(nil)
         let job = try #require(app.delegate.controllers.last)
         let jobWindow = try #require(job.window)
@@ -32,59 +29,27 @@ extension TerminalWindowTests {
         #expect(firstWindow.isVisible && first.terminal.process.running)
     }
 
-    @Test
-    func quitAsksOnceForAllRunningJobsAndRepliesOncePerDecision() async throws {
-        let presenter = ClosePresenterFixture()
-        let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        try await startForegroundJob(in: first)
-        app.delegate.newWindow(nil)
-        let second = try #require(app.delegate.controllers.last)
-        try await startForegroundJob(in: second)
-        try await requireQuitDecisions(in: app, presenter: presenter)
-    }
-
-    @Test
-    func blockedProgramInShellShowsARealSheetAndCanBeCancelled() async throws {
-        let app = AppFixture(closeShell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        controller.terminal.send(txt: "block\n")
-        try await waitFor("blocked program report") { controller.needsInput }
-        window.performClose(nil)
-        let sheet = try #require(window.attachedSheet)
-        try await cancelDestructiveAction("Close", in: sheet)
-        try await waitFor("dismissed confirmation") { window.attachedSheet == nil }
-        #expect(window.isVisible)
-        #expect(controller.terminal.process.running)
-    }
-
-    @Test
-    func quitShowsARealSheetAndCanBeCancelled() async throws {
-        let app = AppFixture(closeShell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await startForegroundJob(in: controller)
+    @Test(arguments: [false, true])
+    func cancelDestructiveSheet(quit: Bool) async throws {
+        let (app, controller, window) = try AppFixture(closeShell).openWindow()
         var reply: Bool?
-
-        #expect(app.delegate.requestTermination { reply = $0 } == .terminateLater)
+        if quit {
+            try await startForegroundJob(in: controller)
+            #expect(app.delegate.requestTermination { reply = $0 } == .terminateLater)
+        } else {
+            try await controller.terminal.sendLine("block", until: controller.needsInput)
+            window.performClose(nil)
+        }
         let sheet = try #require(window.attachedSheet)
-        try await cancelDestructiveAction("Quit", in: sheet)
-        try await waitFor("dismissed quit confirmation") { reply != nil }
-        #expect(reply == false)
-        #expect(controller.terminal.process.running)
-    }
-
-    private func cancelDestructiveAction(_ title: String, in sheet: NSWindow) async throws {
-        try await waitFor("the confirmation to be visible") { sheet.isVisible }
+        try await eventually(sheet.isVisible, equals: true)
         let content = try #require(sheet.contentView)
-        let action = try accessibleAlertButton(title, in: content)
+        let action = try accessibleAlertButton(quit ? "Quit" : "Close", in: content)
         let cancel = try accessibleAlertButton("Cancel", in: content)
         #expect(action.hasDestructiveAction && !cancel.hasDestructiveAction)
         cancel.performClick(nil)
+        try await eventually(quit ? reply != nil : window.attachedSheet == nil)
+        #expect(reply == (quit ? false : nil))
+        #expect(window.isVisible && controller.terminal.process.running)
     }
 
     @Test
@@ -95,93 +60,88 @@ extension TerminalWindowTests {
         #expect(!controller.requiresCloseConfirmation)
     }
 
-    @Test
-    func closeShortcutConfirmsAndClosesOnlyTheProtectedPane() async throws {
+    @Test(arguments: [true, false])
+    func closeShortcutProtectsRunningJobs(focused: Bool) async throws {
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let fixture = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
+        let (app, controller, window) = try fixture.openWindow()
         let original = controller.terminal
+        if !focused { try await eventually(controller.requiresCloseConfirmation, equals: false) }
         let split = try app.splitRight(in: controller)
         try await startForegroundJob(in: controller)
-        try app.press("w", keyCode: 13, in: window)
-        try app.press("w", keyCode: 13, in: window)
-        #expect(presenter.prompts == [.closePane])
-        let staleReply = try presenter.takeReply()
-        staleReply(false)
-        #expect(original.process.running && split.process.running)
-        try app.press("w", keyCode: 13, in: window)
-        staleReply(true)
-        #expect(split.process.running)
-        try presenter.takeReply()(true)
-        try await waitFor("only the approved pane to close") { !split.process.running }
-        #expect(window.isVisible && original.process.running)
-        #expect(controller.terminal === original)
+        if !focused { try #require(window.makeFirstResponder(original)) }
+        try app.press(.close, in: window)
+        if focused {
+            try app.press(.close, in: window)
+            #expect(presenter.prompts == [.closePane])
+            let stale = try presenter.takeReply()
+            stale(false)
+            #expect(original.process.running && split.process.running)
+            try app.press(.close, in: window)
+            stale(true)
+            #expect(split.process.running)
+            try presenter.takeReply()(true)
+        }
+        if !focused { #expect(presenter.prompts.isEmpty) }
+        let (closed, kept) = focused ? (split, original) : (original, split)
+        try await eventually(closed.process.running, equals: false)
+        #expect(window.isVisible && kept.process.running)
+        #expect(controller.terminal === kept)
     }
 
-    @Test
-    func closeShortcutLeavesAProtectedBackgroundPaneRunning() async throws {
+    @Test(arguments: [false, true])
+    func quitProtectsBothJobs(split: Bool) async throws {
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let original = controller.terminal
-        try await waitFor("idle original shell") { !controller.requiresCloseConfirmation }
-        let split = try app.splitRight(in: controller)
-        try await startForegroundJob(in: controller)
-        try #require(window.makeFirstResponder(original))
-
-        try app.press("w", keyCode: 13, in: window)
-        #expect(presenter.prompts.isEmpty)
-        try await waitFor("idle pane closed") { !original.process.running }
-        #expect(window.isVisible && split.process.running)
-        #expect(controller.terminal === split)
-    }
-
-    @Test
-    func quitAndWindowCloseProtectBothForegroundPanes() async throws {
-        let presenter = ClosePresenterFixture()
-        let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let original = controller.terminal
-        try await startForegroundJob(in: controller)
-        let split = try app.splitRight(in: controller)
-        try await startForegroundJob(in: controller)
-
-        #expect(app.delegate.requestTermination { _ in } == .terminateLater)
+        let fixture = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
+        let (app, first, window) = try fixture.openWindow()
+        let original = first.terminal
+        try await startForegroundJob(in: first)
+        let other = try await addProtectedJob(in: app, original: first, split: split)
+        var replies: [Bool] = []
+        for _ in 0..<(split ? 1 : 2) {
+            #expect(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
+        }
         #expect(presenter.prompts == [.quit(2)])
-        try presenter.takeReply()(false)
+        let stale = try presenter.takeReply()
+        stale(false)
+        #expect(replies == [false])
+        if split {
+            try await closeBothPanes(
+                window, in: app, presenter: presenter, panes: [original, other])
+        } else {
+            #expect(app.delegate.controllers.allSatisfy { $0.terminal.process.running })
+            #expect(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
+            stale(true)
+            #expect(replies == [false])
+            try presenter.takeReply()(true)
+            try await eventually(replies, equals: [false, true])
+        }
+    }
+
+    private func addProtectedJob(
+        in app: AppFixture, original: TerminalWindowController, split: Bool
+    ) async throws -> LocalProcessTerminalView {
+        if split {
+            let pane = try app.splitRight(in: original)
+            try await startForegroundJob(in: original)
+            return pane
+        }
+        app.delegate.newWindow(nil)
+        let second = try #require(app.delegate.controllers.last)
+        try await startForegroundJob(in: second)
+        return second.terminal
+    }
+
+    private func closeBothPanes(
+        _ window: NSWindow, in app: AppFixture, presenter: ClosePresenterFixture,
+        panes: [LocalProcessTerminalView]
+    ) async throws {
         window.performClose(nil)
         #expect(presenter.prompts == [.quit(2), .closeTab])
-        #expect(window.isVisible && original.process.running && split.process.running)
+        #expect(window.isVisible && panes.allSatisfy { $0.process.running })
         try presenter.takeReply()(true)
-        try await waitFor("both panes to close") {
-            !original.process.running && !split.process.running
-        }
+        try await eventually(panes.allSatisfy { !$0.process.running }, equals: true)
         #expect(app.delegate.controllers.isEmpty)
-    }
-
-    private func requireQuitDecisions(in app: AppFixture, presenter: ClosePresenterFixture)
-        async throws
-    {
-        var replies: [Bool] = []
-        #expect(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
-        #expect(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
-        #expect(presenter.prompts == [.quit(2)])
-        let staleReply = try presenter.takeReply()
-        staleReply(false)
-        #expect(replies == [false])
-        #expect(app.delegate.controllers.allSatisfy { $0.terminal.process.running })
-
-        #expect(app.delegate.requestTermination { replies.append($0) } == .terminateLater)
-        staleReply(true)
-        #expect(replies == [false])
-        try presenter.takeReply()(true)
-        try await waitFor("the approved quit after reaping") { replies == [false, true] }
     }
 
     var closeShell: ShellLaunchPlan {
@@ -203,10 +163,7 @@ extension TerminalWindowTests {
 
     private func startForegroundJob(in controller: TerminalWindowController) async throws {
         controller.terminal.send(txt: "work\n")
-        try await waitFor("foreground child barrier") {
-            String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
-                .contains("close-ready")
-        }
+        try await expectOutput("close-ready", in: controller.terminal.transcript)
         #expect(controller.requiresCloseConfirmation)
     }
 }

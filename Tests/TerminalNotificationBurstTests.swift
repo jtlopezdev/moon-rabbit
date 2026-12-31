@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
@@ -11,9 +9,8 @@ import UserNotifications
 extension TerminalWindowTests {
     @Test
     func aBusyMainQueueBoundsCompleteReportsAndPreservesKittyFragments() async throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = app.controller
+        let controller = try HostedCommandWindow(.waitingForInput).scoped()
+            .controller
         var reports: [TerminalNotificationMessage] = []
         controller.activePane.session.onNotification = { reports.append($0) }
         let burst = (0..<10).map { "\u{1B}]9;Report \($0)\u{7}" }.joined()
@@ -47,8 +44,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func suspendedReportsKeepTheFirstEightUntilPostingCompletes(reverse: Bool) async throws {
-        let burst = try NotificationBurst()
-        defer { burst.close() }
+        let burst = try NotificationBurst().scoped()
         let source = try #require(burst.sessions.created.first)
         try burst.send(0..<64, from: source)
         try await burst.expectFull()
@@ -73,8 +69,7 @@ extension TerminalWindowTests {
 
     @Test
     func saturatedPaneLeavesAnotherPaneAndNeedsInputIndependent() async throws {
-        let burst = try NotificationBurst()
-        defer { burst.close() }
+        let burst = try NotificationBurst().scoped()
         let first = try #require(burst.sessions.created.first)
         try burst.app.split(.right)
         let second = try #require(burst.sessions.created.last)
@@ -87,9 +82,7 @@ extension TerminalWindowTests {
             ProgramStatus(id: "work", state: .blocked, isAcknowledged: false)
         ]
         first.onEvent?(.programStatusesChanged)
-        try await waitFor("two sibling messages and an independent alert") {
-            burst.probe.posted.count >= 3
-        }
+        try await eventually(burst.probe.posted.count >= 3)
         try burst.send(12..<13, from: first)
         await drainTerminalCallbacks()
         #expect(burst.probe.authorizationChecks == 11 && burst.probe.posted.count == 3)
@@ -101,8 +94,7 @@ extension TerminalWindowTests {
 
     @Test
     func closingBeforeAuthorizationCancelsOnlyTheAcceptedReports() async throws {
-        let burst = try NotificationBurst()
-        defer { burst.close() }
+        let burst = try NotificationBurst().scoped()
         let controller = burst.app.controller
         let source = try #require(burst.sessions.created.first)
         try burst.send(0..<64, from: source)
@@ -118,8 +110,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func staleReportsStayBoundedAcrossViewAndClose(closing: Bool) async throws {
-        let burst = try NotificationBurst()
-        defer { burst.close() }
+        let burst = try NotificationBurst().scoped()
         let controller = burst.app.controller
         let source = try #require(burst.sessions.created.first)
         try burst.send(0..<64, from: source)
@@ -145,8 +136,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func deniedAndFailedReportsReleaseTheirSlots(denied: Bool) async throws {
-        let burst = try NotificationBurst()
-        defer { burst.close() }
+        let burst = try NotificationBurst().scoped()
         let source = try #require(burst.sessions.created.first)
         burst.probe.authorization = denied ? .denied : .authorized
         burst.probe.postError = CocoaError(.fileWriteUnknown)
@@ -164,14 +154,14 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct NotificationBurst {
+private struct NotificationBurst: TestFixture {
     let app: HostedCommandWindow
     let sessions = CompositionSessions()
     let probe = NotificationProbe()
     var bodies: [String] { probe.posted.map(\.content.body) }
 
     init() throws {
-        app = try HostedCommandWindow(shellFixture(""), makeSession: sessions.make)
+        app = try HostedCommandWindow(.emptyScript, makeSession: sessions.make)
         probe.authorizations.isHolding = true
         probe.install(in: app.delegate)
     }

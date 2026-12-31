@@ -1,21 +1,17 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedPromptPreviewTracksOnlyTheDraft() throws {
-        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇")
-        defer { fixture.close() }
+        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇").scoped()
         let reader = fixture.window
         let draft = try #require(fixture.window.reading.sharing)
-        let host = try AppKitHost(window: reader)
-        defer { host.close() }
+        let host = try AppKitHost(window: reader).scoped()
         let before = HostedPasteboardState(fixture.board)
         let initial = reader.frame.size
         let disclosure = try host.button("Exact prompt")
@@ -48,11 +44,9 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedCopyReferenceFollowsTheSelectedLines() throws {
-        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇\nlast")
-        defer { fixture.close() }
+        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇\nlast").scoped()
         let draft = try #require(fixture.window.reading.sharing)
-        let host = try AppKitHost(window: fixture.window)
-        defer { host.close() }
+        let host = try AppKitHost(window: fixture.window).scoped()
         try host.resize(to: fixture.window.contentMinSize)
         let original = draft.prompt
         try host.button("Copy Reference").press(requiringCenterHit: true)
@@ -70,16 +64,14 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedLongQuestionStaysIntactInThePreviewAndClipboard() throws {
-        let fixture = KeptTextFixture(sharing: "🐇")
-        defer { fixture.close() }
+        let fixture = KeptTextFixture(sharing: "🐇").scoped()
         let draft = try #require(fixture.window.reading.sharing)
-        let host = try AppKitHost(window: fixture.window)
-        defer { host.close() }
+        let host = try AppKitHost(window: fixture.window).scoped()
         try host.resize(to: fixture.window.contentMinSize)
         try host.button("Exact prompt").press(requiringCenterHit: true)
         let field = try host.byRole(.textField, name: "Question for agent").exactlyOne()
         try field.focus(requiringCenterHit: true)
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        let editor = try draft.editQuestion()
         let question = String(repeating: "How does this affect Café 🐇? ", count: 20)
         editor.insertText(question, replacementRange: editor.selectedRange())
         #expect(try host.textArea("Exact prompt for agent").atLookup.value == draft.prompt)
@@ -93,12 +85,10 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedSharedFindUsesTheSourceWithoutChangingThePrompt() throws {
-        let fixture = KeptTextFixture(sharing: "first\nsecond\nfirst")
-        defer { fixture.close() }
+        let fixture = KeptTextFixture(sharing: "first\nsecond\nfirst").scoped()
         let reader = fixture.window
         let draft = try #require(fixture.window.reading.sharing)
-        let host = try AppKitHost(window: reader)
-        defer { host.close() }
+        let host = try AppKitHost(window: reader).scoped()
         try host.resize(to: reader.contentMinSize)
         try host.button("Find text or a reference").press(requiringCenterHit: true)
         let field = try host.searchField("Find text or a reference")

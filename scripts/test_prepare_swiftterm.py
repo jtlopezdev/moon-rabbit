@@ -6,25 +6,19 @@ from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-import unittest
 
 from git_fixture import git, git_fixture_environment
+from script_fixture import ScriptCase, NONZERO, SCRIPTS, copy_scripts, fixture, stub_tool
 
 
-SCRIPTS = Path(__file__).resolve().parent
-
-
-class PrepareSwiftTermTests(unittest.TestCase):
+class PrepareSwiftTermTests(ScriptCase):
     @classmethod
     def setUpClass(cls):
         # Prepare one synthetic two-commit repository. Each test mutates its own copy.
-        directory = TemporaryDirectory()
-        cls.addClassCleanup(directory.cleanup)
-        cls.template = Path(directory.name) / "Moon Rabbit"
-        scripts = cls.template / "scripts"
-        scripts.mkdir(parents=True)
-        for name in ("prepare-swiftterm", "swiftterm-integrity"):
-            shutil.copyfile(SCRIPTS / name, scripts / name)
+        template = TemporaryDirectory()
+        cls.addClassCleanup(template.cleanup)
+        cls.template = Path(template.name) / "Moon Rabbit"
+        copy_scripts(cls.template, "prepare-swiftterm", "swiftterm-integrity")
 
         origin = cls.template / ".build/SourcePackages/checkouts/SwiftTerm"
         (origin / "Sources").mkdir(parents=True)
@@ -40,18 +34,15 @@ class PrepareSwiftTermTests(unittest.TestCase):
 
         cls.initial = commit("Initial")
         cls.next = commit("Next")
-        pin = cls.template / "Config/SwiftTermRevision"
-        pin.parent.mkdir()
-        pin.write_text(cls.initial)
+        fixture(cls.template / "Config/SwiftTermRevision", cls.initial)
         subprocess.run(
             ["bash", "scripts/prepare-swiftterm"], cwd=cls.template, env=git_fixture_environment(),
             check=True, timeout=10,
         )
 
     def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = shutil.copytree(self.template, Path(directory.name) / "Moon Rabbit", symlinks=True)
+        directory = self.temporary()
+        self.root = shutil.copytree(self.template, directory / "Moon Rabbit", symlinks=True)
         self.environment = git_fixture_environment()
         self.pin = self.root / "Config/SwiftTermRevision"
         self.origin = self.root / ".build/SourcePackages/checkouts/SwiftTerm"
@@ -64,15 +55,12 @@ class PrepareSwiftTermTests(unittest.TestCase):
         self.assertEqual(self.marker.read_text(), self.initial)
         self.assertEqual(git(self.cache, "rev-parse", "HEAD"), self.initial)
 
-    def prepare(self):
-        return subprocess.run(
-            ["bash", "scripts/prepare-swiftterm"], cwd=self.root, env=self.environment,
-            capture_output=True, text=True, timeout=10,
-        )
+    def prepare(self, status=0, error=None):
+        return self.command("bash", "scripts/prepare-swiftterm", cwd=self.root, env=self.environment,
+                            status=status, error=error)
 
     def assert_prepared(self):
-        result = self.prepare()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.prepare()
         self.assertEqual(git(self.cache, "rev-parse", "HEAD"), self.pin.read_text())
         self.assertEqual(self.marker.read_text(), self.pin.read_text())
 
@@ -85,10 +73,8 @@ class PrepareSwiftTermTests(unittest.TestCase):
 
     def assert_preserved(self):
         before = self.snapshot()
-        result = self.prepare()
+        result = self.prepare(NONZERO, "SwiftTerm")
         self.assertEqual(self.snapshot(), before)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SwiftTerm", result.stderr)
         self.assertIn("move", result.stderr.lower())
 
     def edit_checkout(self):
@@ -110,13 +96,12 @@ class PrepareSwiftTermTests(unittest.TestCase):
             "https://github.com/jtlopezdev/SwiftTerm.git",
         )
         environment = self.environment | {"CI_PRIMARY_REPOSITORY_PATH": str(self.root), "GIT_CONFIG_GLOBAL": str(config)}
-        subprocess.run([hook], cwd=self.root.parent, env=environment, check=True, capture_output=True, timeout=10)
+        self.command(hook, cwd=self.root.parent, env=environment)
         self.assertEqual(git(self.cache, "rev-parse", "HEAD"), self.initial)
         self.assertEqual(self.source.read_text(), "// Initial\n")
         self.edit_checkout()
         before = self.snapshot()
-        result = subprocess.run([hook], cwd=self.root.parent, env=environment, capture_output=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
+        self.command(hook, cwd=self.root.parent, env=environment, status=NONZERO)
         self.assertEqual(self.snapshot(), before)
 
     def test_local_edits_survive_matching_missing_and_changing_pins(self):
@@ -158,24 +143,19 @@ class PrepareSwiftTermTests(unittest.TestCase):
         git(self.root, "init", "-q")
         (self.root / ".gitignore").write_text("/.build/\n")
         (self.cache / ".git").rename(self.root / "detached-git")
-        result = self.prepare()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("move", result.stderr.lower())
+        self.assertIn("move", self.prepare(NONZERO).stderr.lower())
         self.assertEqual(self.source.read_text(), "// Initial\n")
 
     def intercept(self, command, script):
         binary = self.root / command
         original = shutil.which(command)
-        binary.write_text(f'#!/bin/bash\n{script}\nexec "{original}" "$@"\n')
-        binary.chmod(0o755)
+        stub_tool(binary, f'{script}\nexec "{original}" "$@"')
         self.environment["PATH"] = os.pathsep.join((str(self.root), self.environment["PATH"]))
 
     def test_an_edit_during_clone_is_preserved(self):
         self.pin.write_text(self.next)
         self.intercept("git", 'if [[ "$1" == clone ]]; then echo edit > .build/Dependencies/SwiftTerm/Package.swift; fi')
-        result = self.prepare()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("move", result.stderr.lower())
+        self.assertIn("move", self.prepare(NONZERO).stderr.lower())
         self.assertEqual(self.package.read_text(), "edit\n")
         self.assertEqual(self.marker.read_text(), self.initial)
 
@@ -186,17 +166,13 @@ class PrepareSwiftTermTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 injection = f'echo "intercepted checkout install" >&2; {failure}'
                 self.intercept("mv", f'if [[ "$1" == */swiftterm.*/SwiftTerm ]]; then {injection}; fi')
-                result = self.prepare()
-                self.assertIn("intercepted checkout install", result.stderr)
-                self.assertNotEqual(result.returncode, 0)
+                self.prepare(NONZERO, "intercepted checkout install")
                 self.assertEqual(self.snapshot(), before)
 
     def test_invalid_pin_is_rejected_before_fetch(self):
         self.pin.write_text("not-a-commit")
         before = self.snapshot()
-        result = self.prepare()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Config/SwiftTermRevision", result.stderr)
+        self.prepare(NONZERO, "Config/SwiftTermRevision")
         self.assertEqual(self.snapshot(), before)
 
     def test_git_flags_that_hide_worktree_edits_are_rejected(self):
@@ -212,7 +188,6 @@ class PrepareSwiftTermTests(unittest.TestCase):
         git(self.cache, "stash", "push", "-q")
         self.pin.write_text(self.next)
         result = self.prepare()
-        self.assertEqual(result.returncode, 0, result.stderr)
         previous, = self.cache.parent.glob("swiftterm.*/previous")
         self.assertIn(str(previous), result.stderr)
         self.assertEqual(git(previous, "show", "stash:Package.swift"), "// stashed\n")
@@ -222,9 +197,7 @@ class PrepareSwiftTermTests(unittest.TestCase):
         self.pin.write_text(self.next)
         self.intercept("git", f'if [[ "$1" == clone ]]; then echo {self.initial.strip()} > Config/SwiftTermRevision; fi')
         self.intercept("mv", 'touch attempted-install')
-        result = self.prepare()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SwiftTermRevision", result.stderr)
+        self.prepare(NONZERO, "SwiftTermRevision")
         self.assertFalse((self.root / "attempted-install").exists())
         self.assertEqual(self.snapshot(), before)
 
@@ -234,9 +207,7 @@ class PrepareSwiftTermTests(unittest.TestCase):
         (linked / "Package.swift").write_text("// local work\n")
         self.assert_prepared()
         self.pin.write_text(self.next)
-        result = self.prepare()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("worktree", result.stderr)
+        self.prepare(NONZERO, "worktree")
         self.assertEqual(git(linked, "status", "--porcelain"), " M Package.swift\n")
         self.assertEqual(self.marker.read_text(), self.initial)
 
@@ -244,9 +215,8 @@ class PrepareSwiftTermTests(unittest.TestCase):
         self.pin.write_text(self.next)
         original_head = (self.origin / ".git/HEAD").read_bytes()
         self.environment["GIT_DIR"] = str(self.origin / ".git")
-        result = self.prepare()
+        self.prepare()
         self.assertEqual((self.origin / ".git/HEAD").read_bytes(), original_head)
-        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.marker.read_text(), self.next)
 
     def test_replacement_objects_cannot_substitute_unpinned_source(self):

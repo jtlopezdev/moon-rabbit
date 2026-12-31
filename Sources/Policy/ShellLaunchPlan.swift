@@ -6,21 +6,10 @@ struct ShellLaunchPlan: Equatable {
     let arguments: [String]
     let argumentZero: String
     let directory: String
-    private(set) var environment: [String: String]
+    private(set) var environment: [String: String] = [:]
     private(set) var fallbackDirectory: String?
 
     var shellName: String { executable.split(separator: "/").last.map(String.init) ?? "Shell" }
-
-    init(
-        executable: String, arguments: [String], argumentZero: String, directory: String,
-        environment: [String: String] = [:]
-    ) {
-        self.executable = executable
-        self.arguments = arguments
-        self.argumentZero = argumentZero
-        self.directory = directory
-        self.environment = environment
-    }
 
     static func login(shell: String?, homeDirectory: String) -> Self {
         let executable: String

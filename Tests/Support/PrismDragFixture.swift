@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 // NSTextView tracks inside mouseDown and can also sample the pointer between
@@ -96,7 +93,7 @@ final class PrismTrackingWindow: NSWindow {
 }
 
 @MainActor
-struct PrismDragFixture {
+struct PrismDragFixture: TestFixture {
     let session = PrismSession(frame: NSRect(x: 0, y: 0, width: 740, height: 400))
     var view: PrismTerminalView { session.terminal }
     let window: PrismTrackingWindow
@@ -122,11 +119,14 @@ struct PrismDragFixture {
         board.releaseGlobally()
     }
 
+    static func showing(_ text: String) throws -> Self {
+        let fixture = try Self().scoped()
+        fixture.show(text)
+        return fixture
+    }
+
     func show(_ text: String) {
-        view.show(
-            text.components(separatedBy: "\n").map { line in
-                line.map { PrismViewCell(text: String($0)) }
-            }, cursor: nil)
+        view.show(text.components(separatedBy: "\n").map(prismLine), cursor: nil)
     }
 
     func expectBoard(_ value: String = "sentinel", writes: Int = 0) {
@@ -134,7 +134,7 @@ struct PrismDragFixture {
         #expect(board.string(forType: .string) == value)
     }
 
-    func expectSelection(_ text: String?) {
+    func expectSelection(_ text: String?, boardUnchanged: Bool = false) {
         let range = view.accessibilitySelectedTextRange()
         #expect(view.selectedPlainText == text)
         #expect(view.accessibilitySelectedText() == text)
@@ -145,5 +145,6 @@ struct PrismDragFixture {
             #expect(range.location == 8)
             #expect(view.accessibilityString(for: range) == text)
         }
+        if boardUnchanged { expectBoard() }
     }
 }

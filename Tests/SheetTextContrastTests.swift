@@ -3,9 +3,9 @@
 
 import CoreGraphics
 import Foundation
-import Testing
 
 struct SheetTextContrastTests {
+    typealias Stroke = (gray: Int?, x: Int, y: Int, width: Int, height: Int)
     @Test
     func limitsPixelVerificationToReproducedVersionsAndLabels() {
         let report = "Copy totals"
@@ -28,105 +28,78 @@ struct SheetTextContrastTests {
         }
     }
 
-    @Test
-    func usesUnroundedSRGBContrastInBothAppearances() throws {
-        let dark = try sample(background: 0, ink: 255)
-        #expect(abs(dark.minimumRatio - 21) <= 0.001)
-        #expect(dark.passes)
-        #expect(try sample(background: 255, ink: 118).passes)
-        #expect(try !sample(background: 255, ink: 119).passes)
-        #expect(try !sample(background: 128, ink: 235).passes)
+    // Gray levels and pixel rectangles are independent of the production line detector.
+    struct Sample: CustomTestStringConvertible, Sendable {
+        let text: String
+        let strokes: [Stroke]
+        let passes: Bool?
+        var ratio: Double?
+        var background = 255
+        var height = 10
+        var testDescription: String {
+            "\(text.debugDescription) \(height)px ink \(strokes.compactMap(\.gray))"
+        }
+
+        static var cases: [Self] {
+            let heading: Stroke = (0, 2, 3, 20, 5)
+            let word: Stroke = (0, 2, 2, 22, 5)
+            return [
+                Self(
+                    text: "Sample", strokes: [(255, 2, 2, 30, 6)], passes: true, ratio: 21,
+                    background: 0),
+                Self(text: "Sample", strokes: [(118, 2, 2, 30, 6)], passes: true),
+                Self(text: "Sample", strokes: [(119, 2, 2, 30, 6)], passes: false),
+                Self(text: "Sample", strokes: [(235, 2, 2, 30, 6)], passes: false, background: 128),
+                Self(
+                    text: "Interior", strokes: [(246, 0, 1, 40, 8), (118, 2, 2, 30, 6)],
+                    passes: false, ratio: 4.203),
+                Self(
+                    text: "Wrapped explanation", strokes: [(0, 2, 10, 30, 6), (248, 2, 2, 30, 6)],
+                    passes: nil, height: 18),
+                Self(text: "Rename Tab", strokes: [word, (248, 27, 2, 10, 5)], passes: nil),
+                Self(
+                    text: "Two runs", strokes: [word, (180, 27, 2, 10, 5)], passes: false, height: 9
+                ),
+                Self(
+                    text: "Two runs", strokes: [word, (180, 2, 10, 10, 5)], passes: false,
+                    height: 17),
+                Self(text: "Faint", strokes: [(180, 2, 2, 20, 6), (0, 4, 2, 1, 6)], passes: false),
+                Self(text: "Heading\nMissing", strokes: [heading], passes: nil),
+                Self(text: "Blank", strokes: [], passes: nil),
+                Self(text: "Missing", strokes: [(0, 4, 4, 1, 1)], passes: nil),
+                Self(text: "Uneven", strokes: [heading, (150, 0, 0, 40, 1)], passes: nil),
+                Self(text: "Transparent", strokes: [heading, (nil, 0, 0, 1, 1)], passes: nil),
+            ]
+        }
     }
 
-    @Test
-    func usesTheLessFavorableInteriorBackground() throws {
-        let image = try bitmap { context in
-            fill(CGRect(x: 0, y: 1, width: 40, height: 8), gray: 246, in: context)
-            fill(CGRect(x: 2, y: 2, width: 30, height: 6), gray: 118, in: context)
+    @Test(arguments: Sample.cases)
+    func contrastRequiresLegibleInkOnEveryRun(_ sample: Sample) throws {
+        let image = try bitmap(background: sample.background, height: sample.height) { context in
+            for (gray, x, y, width, height) in sample.strokes {
+                let rect = CGRect(x: x, y: y, width: width, height: height)
+                if let gray { fill(rect, gray: gray, in: context) } else { context.clear(rect) }
+            }
         }
-        let result = try #require(SheetTextContrast(image, text: "Interior"))
-        #expect(abs(result.minimumRatio - 4.203) <= 0.001)
-        #expect(!result.passes)
+        let result = SheetTextContrast(image, text: sample.text)
+        #expect(result?.passes == sample.passes)
+        if let ratio = sample.ratio {
+            let measured = try #require(result?.minimumRatio)
+            #expect(abs(measured - ratio) <= 0.001)
+        }
     }
 
-    @Test
-    func rejectsMissingWrappedLinesAndTotals() throws {
-        let wrapped = try bitmap(height: 18) { context in
-            fill(CGRect(x: 2, y: 10, width: 30, height: 6), gray: 0, in: context)
-            fill(CGRect(x: 2, y: 2, width: 30, height: 6), gray: 248, in: context)
-        }
-        #expect(SheetTextContrast(wrapped, text: "Wrapped explanation") == nil)
-        // Two introductory lines, a blank line, then four individual totals.
+    // Two introductory lines, a blank line, then four individual totals.
+    @Test(arguments: [nil, 2, 10, 18, 26, 42, 50])
+    func copyTotalsRequireEveryLine(missing: Int?) throws {
         let text = "Wrapped introduction\n\nFirst\nSecond\nThird\nLast"
-        for missing in [nil, 2, 18, 42, 50] {
-            let image = try bitmap(height: 58) { context in
-                for y in [2, 10, 18, 26, 42, 50] {
-                    let line = CGRect(x: 2, y: y, width: 30, height: 6)
-                    fill(line, gray: y == missing ? 248 : 0, in: context)
-                }
+        let image = try bitmap(height: 58) { context in
+            for y in [2, 10, 18, 26, 42, 50] {
+                let line = CGRect(x: 2, y: y, width: 30, height: 6)
+                fill(line, gray: y == missing ? 248 : 0, in: context)
             }
-            let passes = SheetTextContrast(image, text: text)?.passes == true
-            #expect(passes == (missing == nil), "Missing y = \(String(describing: missing))")
         }
-    }
-
-    @Test
-    func everyLineAndSeparatedRunNeedsLegibleStrokes() throws {
-        let good = CGRect(x: 2, y: 2, width: 22, height: 5)
-        let missing = try bitmap { context in
-            fill(good, gray: 0, in: context)
-            fill(CGRect(x: 27, y: 2, width: 10, height: 5), gray: 248, in: context)
-        }
-        #expect(SheetTextContrast(missing, text: "Rename Tab") == nil)
-        for faint in [
-            CGRect(x: 27, y: 2, width: 10, height: 5),
-            CGRect(x: 2, y: 10, width: 10, height: 5),
-        ] {
-            let image = try bitmap(height: Int(faint.maxY) + 2) { context in
-                fill(good, gray: 0, in: context)
-                fill(faint, gray: 180, in: context)
-            }
-            let result = try #require(SheetTextContrast(image, text: "Two runs"))
-            #expect(!result.passes)
-        }
-    }
-
-    @Test
-    func outliersCannotRescueFaintText() throws {
-        let image = try bitmap { context in
-            fill(CGRect(x: 2, y: 2, width: 20, height: 6), gray: 180, in: context)
-            fill(CGRect(x: 4, y: 2, width: 1, height: 6), gray: 0, in: context)
-        }
-        let result = try #require(SheetTextContrast(image, text: "Faint"))
-        #expect(!result.passes)
-    }
-
-    @Test
-    func rejectsMissingInkLinesAndAmbiguousBackgrounds() throws {
-        let stroke = CGRect(x: 2, y: 3, width: 20, height: 5)
-        let label = try bitmap { fill(stroke, gray: 0, in: $0) }
-        #expect(SheetTextContrast(label, text: "Heading\nMissing") == nil)
-        let blank = try bitmap()
-        #expect(SheetTextContrast(blank, text: "Blank") == nil)
-        let speck = try bitmap { fill(CGRect(x: 4, y: 4, width: 1, height: 1), gray: 0, in: $0) }
-        #expect(SheetTextContrast(speck, text: "Missing") == nil)
-        let uneven = try bitmap { context in
-            fill(stroke, gray: 0, in: context)
-            fill(CGRect(x: 0, y: 0, width: 40, height: 1), gray: 150, in: context)
-        }
-        #expect(SheetTextContrast(uneven, text: "Uneven") == nil)
-        let transparent = try bitmap { context in
-            fill(stroke, gray: 0, in: context)
-            context.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        #expect(SheetTextContrast(transparent, text: "Transparent") == nil)
-    }
-
-    private func sample(background: Int, ink: Int) throws -> SheetTextContrast {
-        let image = try bitmap(background: background) { context in
-            fill(CGRect(x: 2, y: 2, width: 30, height: 6), gray: ink, in: context)
-        }
-        return try #require(SheetTextContrast(image, text: "Sample"))
+        #expect((SheetTextContrast(image, text: text)?.passes == true) == (missing == nil))
     }
 
     private func bitmap(

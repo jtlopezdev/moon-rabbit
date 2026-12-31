@@ -1,7 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
 
 @testable import MoonRabbit
@@ -20,6 +19,7 @@ final class SwiftTermSession: TerminalSession {
     private var lifetime = Lifetime.unlaunched
     private var loginShell: TerminalLoginShell?
     private var notificationObservation: TerminalOscObservation?
+    var afterDraft: (@MainActor (Bool) -> Void)?
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
 

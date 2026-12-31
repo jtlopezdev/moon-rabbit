@@ -91,10 +91,10 @@ struct SharedDraftTests {
                 focused: count > 4, composing: count <= 5)
             #expect(destination.issue == issue)
         }
-        let messages = (issues.compactMap { $0 } + [.tooLarge, .unsafe]).map(\.message)
-        #expect(Set(messages).count == 8 && !messages.contains(""))
-        let labels = (issues.compactMap { $0 } + [.tooLarge, .unsafe]).map(\.shortMessage)
-        #expect(Set(labels).count == 8 && !labels.contains(""))
+        let failures = issues.compactMap { $0 } + [.tooLarge, .overCheckLimit, .unsafe]
+        for labels in [failures.map(\.message), failures.map(\.shortMessage)] {
+            #expect(Set(labels).count == 9 && !labels.contains(""))
+        }
     }
 
     @Test
@@ -102,18 +102,17 @@ struct SharedDraftTests {
         let expected = Array("\u{1b}[200~🐇\r\n\u{1b}[201~".utf8)
         let text = "🐇\r\n"
         let limit = expected.count
-        #expect(DraftDestination.paste(text, controls: [], limit: limit + 1) == .success(expected))
-        #expect(DraftDestination.paste(text, controls: [], limit: limit) == .success(expected))
-        #expect(DraftDestination.paste(text, controls: [], limit: limit - 1) == .failure(.tooLarge))
-        #expect(DraftDestination.paste(text, controls: [], limit: 5) == .failure(.tooLarge))
-        // The raw payload fits. Reject the control byte before adding framing.
-        #expect(
-            DraftDestination.paste(text, controls: [13], limit: text.utf8.count)
-                == .failure(.unsafe))
-        #expect(DraftDestination.paste(text, controls: [13], limit: limit) == .failure(.unsafe))
-        #expect(DraftDestination.paste(text, controls: nil, limit: limit) == .failure(.unsafe))
-        #expect(
-            DraftDestination.paste("\u{1b}[201~", controls: [], limit: limit) == .failure(.unsafe))
-        #expect(DraftDestination.paste("", controls: [], limit: limit) == .failure(.unsafe))
+        let cases: [(String, Set<UInt8>?, Int, Result<[UInt8], DraftInsertionIssue>)] = [
+            (text, [], limit + 1, .success(expected)), (text, [], limit, .success(expected)),
+            (text, [], limit - 1, .failure(.tooLarge)), (text, [], 5, .failure(.tooLarge)),
+            // Reject the control byte before framing, even when only the raw payload fits.
+            (text, [13], text.utf8.count, .failure(.unsafe)),
+            (text, [13], limit, .failure(.unsafe)),
+            (text, nil, limit, .failure(.unsafe)), ("\u{1b}[201~", [], limit, .failure(.unsafe)),
+            ("", [], limit, .failure(.unsafe)),
+        ]
+        for (input, controls, bytes, expected) in cases {
+            #expect(DraftDestination.paste(input, controls: controls, limit: bytes) == expected)
+        }
     }
 }

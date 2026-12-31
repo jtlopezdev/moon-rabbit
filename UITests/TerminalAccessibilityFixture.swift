@@ -19,7 +19,17 @@ enum TerminalFixtureMode {
 }
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
+    func privatePasteboard(
+        containing text: String? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) -> NSPasteboard {
+        let board = NSPasteboard.withUniqueName()
+        addTeardownBlock { @MainActor in board.releaseGlobally() }
+        if let text {
+            XCTAssertTrue(board.setString(text, forType: .string), file: file, line: line)
+        }
+        return board
+    }
+
     func temporaryFolder(named name: String = UUID().uuidString) throws -> URL {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent(name, isDirectory: true)
@@ -28,28 +38,6 @@ extension TerminalAccessibilityAuditTests {
         return folder
     }
 
-    @MainActor
-    func openAboutPanel(in app: XCUIApplication) -> XCUIElement {
-        let applicationMenu = app.menuBars.menuBarItems.element(boundBy: 1)
-        applicationMenu.click()
-        applicationMenu.menuItems["About Moon Rabbit"].click()
-        let about = app.dialogs.firstMatch
-        XCTAssertTrue(about.waitForExistence(timeout: 5))
-        about.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).click()
-        return about
-    }
-
-    @MainActor
-    func expectCenteredTitle(_ value: String, in app: XCUIApplication) {
-        let window = app.windows.firstMatch
-        let titles = window.staticTexts.matching(NSPredicate(format: "value == %@", value))
-        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(window.title, value)
-        XCTAssertEqual(titles.count, 1)
-        XCTAssertEqual(titles.element.frame.midX, window.frame.midX, accuracy: 1)
-    }
-
-    @MainActor
     func auditSheet(
         _ sheet: XCUIElement, in app: XCUIApplication,
         verifying labels: SheetLabels = SheetLabels(),
@@ -83,7 +71,6 @@ extension TerminalAccessibilityAuditTests {
         }
     }
 
-    @MainActor
     func narrowWindow(_ window: XCUIElement) {
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.998, dy: 0.5))
         let target = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
@@ -91,22 +78,7 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertLessThanOrEqual(window.frame.width, 270)
     }
 
-    @MainActor
-    func splitWindow(_ app: XCUIApplication) {
-        app.typeKey("d", modifierFlags: .command)
-        XCTAssertTrue(app.textViews.element(boundBy: 1).waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textViews.count, 2)
-    }
-
-    @MainActor
-    func expectTerminalOutput(_ text: String, in app: XCUIApplication) {
-        let output = NSPredicate(format: "value CONTAINS %@", text)
-        let match = app.textViews.matching(output).firstMatch
-        XCTAssertTrue(match.exists || match.waitForExistence(timeout: 5))
-    }
-
-    @MainActor
-    private func fixtureApplication(clipboardName: String?) throws -> XCUIApplication {
+    private func fixtureApplication(clipboard: NSPasteboard?) throws -> XCUIApplication {
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let fixtureURL = products.appendingPathComponent("Moon Rabbit Accessibility.app")
         let fixture = try XCTUnwrap(
@@ -116,29 +88,21 @@ extension TerminalAccessibilityAuditTests {
         let suite = UUID().uuidString
         app.launchEnvironment["MOON_RABBIT_AUDIT_COPY_ACTIVITY"] = suite
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        if let clipboardName {
-            app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = clipboardName
-        } else {
-            let board = NSPasteboard.withUniqueName()
-            app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] = board.name.rawValue
-            addTeardownBlock { @MainActor in board.releaseGlobally() }
-        }
-        let findBoard = NSPasteboard.withUniqueName()
-        app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"] = findBoard.name.rawValue
-        addTeardownBlock { @MainActor in findBoard.releaseGlobally() }
+        app.launchEnvironment["MOON_RABBIT_AUDIT_CLIPBOARD"] =
+            clipboard?.name.rawValue ?? privatePasteboard().name.rawValue
+        app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"] = privatePasteboard().name.rawValue
         addTeardownBlock { @MainActor in app.terminate() }
         return app
     }
 
-    @MainActor
     func launchFixture(
         _ mode: TerminalFixtureMode = .terminal, script: String? = nil,
-        clipboardName: String? = nil, existingExport: URL? = nil, codexFolder: URL? = nil
+        clipboard: NSPasteboard? = nil, existingExport: URL? = nil, codexFolder: URL? = nil
     ) throws
         -> XCUIApplication
     {
         continueAfterFailure = false
-        let app = try fixtureApplication(clipboardName: clipboardName)
+        let app = try fixtureApplication(clipboard: clipboard)
         app.launchArguments = [
             "-terminalWorkspace", "", "-terminalWorkspace.recovery.v2", "",
             "-terminalTheme", "moonRabbit", "-ApplePersistenceIgnoreState", "YES",
@@ -160,31 +124,10 @@ extension TerminalAccessibilityAuditTests {
 }
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     func launchBlockedTerminal() throws -> XCUIApplication {
-        let app = try launchFixture()
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
-        return app
+        try launchFixture().type("blocked\n").output("input requested")
     }
 
-    @MainActor
-    func openFind(in app: XCUIApplication) -> XCUIElement {
-        app.typeKey("f", modifierFlags: .command)
-        let search = app.searchFields["Find in Terminal"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        return search
-    }
-
-    @MainActor
-    func openPanePicker(in app: XCUIApplication) -> XCUIElement {
-        app.typeKey("p", modifierFlags: [.command, .shift])
-        let search = app.searchFields["Search panes"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        return search
-    }
-
-    @MainActor
     func verifyCheckedLineContrast(in app: XCUIApplication) throws {
         let label = app.staticTexts["Showing line 2"]
         XCTAssertEqual(label.value as? String, "Line 2")
@@ -193,15 +136,20 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertEqual(app.state, .runningForeground)
         let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
         let sample = try XCTUnwrap(SheetTextContrast(image, text: "Line 2"))
-        let evidence = XCTAttachment(screenshot: screenshot)
-        evidence.name = String(format: "Checked line contrast %.2f to 1.png", sample.minimumRatio)
-        evidence.lifetime = .keepAlways
-        add(evidence)
+        recordContrast(sample, in: screenshot, label: "Checked line")
         print("Checked line measured \(sample.minimumRatio):1")
         XCTAssertTrue(sample.passes)
     }
 
-    @MainActor
+    private func recordContrast(
+        _ sample: SheetTextContrast, in screenshot: XCUIScreenshot, label: String
+    ) {
+        let evidence = XCTAttachment(screenshot: screenshot)
+        evidence.name = String(format: "\(label) contrast %.2f to 1.png", sample.minimumRatio)
+        evidence.lifetime = .keepAlways
+        add(evidence)
+    }
+
     private func verifiedSheetText(
         _ element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication, labels: SheetLabels,
         folder: String?
@@ -223,10 +171,7 @@ extension TerminalAccessibilityAuditTests {
             let image = NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage,
             let contrast = SheetTextContrast(image, text: rendered, layout: layout)
         else { return false }
-        let evidence = XCTAttachment(screenshot: screenshot)
-        evidence.name = String(format: "Sheet label contrast %.2f to 1.png", contrast.minimumRatio)
-        evidence.lifetime = .keepAlways
-        add(evidence)
+        recordContrast(contrast, in: screenshot, label: "Sheet label")
         print("Sheet text measured \(contrast.minimumRatio):1 for \(text)")
         return contrast.passes
     }

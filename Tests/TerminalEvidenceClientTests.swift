@@ -1,12 +1,9 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -29,65 +26,60 @@ extension TerminalWindowTests {
         }
         #expect(client.reads == [2, 0, 2])
     }
-}
 
-extension TerminalWindowTests {
     @Test
     func leavingReviewBeforePreparationSkipsTheClient() async throws {
-        try await withFileEvidence { pair in
-            try pair.press("Review Draft")
-            let pending = try #require(pair.panel?.preflight)
-            try #require(pair.split.window.makeFirstResponder(pair.split.human.terminal))
-            try #require(pending.isCancelled)
-            await pending.value
-            #expect(pair.client.preparations.isEmpty)
-            #expect(pair.panel?.insertButton == nil && pair.panel?.approval == nil)
-            #expect(pair.draft.lastQueued == nil)
-            try pair.split.checkUndisclosed()
-            try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
-            #expect(pair.client.preparations.count == 1 && pair.client.observed == [0])
-        }
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        try pair.press("Review Draft")
+        let pending = try #require(pair.panel?.preflight)
+        try #require(pair.split.window.makeFirstResponder(pair.split.source))
+        try #require(pending.isCancelled)
+        await pending.value
+        #expect(pair.client.preparations.isEmpty)
+        #expect(pair.panel?.insertButton == nil && pair.panel?.approval == nil)
+        #expect(pair.draft.lastQueued == nil)
+        try pair.split.checkUndisclosed()
+        try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
+        #expect(pair.client.preparations.count == 1 && pair.client.observed == [0])
     }
 
     @Test
     func anInputCitationWithoutAQuoteStillOffersShowLine() async throws {
-        try await withFileEvidence { pair in
-            let token = "[\(pair.draft.excerpt.id):1]"
-            let answer = "The cache missed. \(token)"
-            try await pair.submit([], answer: answer)
-            try await pair.verifyNoQuotedResult()
-            let split = pair.split
-            try await split.recipient.presentUpdate("\r\n\(answer)\r\n")
-            let view = split.recipient.terminal
-            try #require(view.string.contains(token))
-            view.setSelectedRange((view.string as NSString).range(of: token))
-            try split.fixture.app.pressSelectionButton("Show line 1", in: split.window)
-            let reader = try #require(pair.draft.reader)
-            #expect(reader.textView.accessibilitySelectedText() == "cache miss")
-            #expect(reader.status.stringValue == "Line 1" && pair.client.reads == [0])
-            try await pair.verifyInput()
-        }
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        let token = "[\(pair.draft.excerpt.id):1]"
+        let answer = "The cache missed. \(token)"
+        try await pair.submit([], answer: answer)
+        try await pair.verifyNoQuotedResult()
+        let split = pair.split
+        try await split.recipient.presentUpdate("\r\n\(answer)\r\n")
+        let view = split.destination
+        try #require(view.string.contains(token))
+        view.selectOccurrence(token)
+        try split.app.pressSelectionButton("Show line 1", in: split.window)
+        let reader = try #require(pair.draft.reader)
+        #expect(reader.textView.accessibilitySelectedText() == "cache miss")
+        #expect(reader.status.stringValue == "Line 1" && pair.client.reads == [0])
+        try await pair.verifyInput()
     }
 
     @Test
     func reviewedFilesOpenSecondFirstSecondAndRestoreTheUnfinishedCommand() async throws {
-        try await withFileEvidence { pair in
-            try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
-            try await pair.ordinary()
-            try await pair.submit(["b.txt"], answer: "Run 2 `limit = 25`")
-            let recap = "Run 2 `limit = 25`\nRun 1 `limit = 25`"
-            try await pair.submit([], answer: recap)
-            try #require(pair.client.observed == [0, 2, 3] && pair.client.reads.isEmpty)
-            try #require(pair.split.window.makeFirstResponder(pair.split.human.terminal))
-            try await pair.checkRecap()
-            try await pair.verifyReturnToShell()
-        }
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
+        try await pair.ordinary()
+        try await pair.submit(["b.txt"], answer: "Run 2 `limit = 25`")
+        let recap = "Run 2 `limit = 25`\nRun 1 `limit = 25`"
+        try await pair.submit([], answer: recap)
+        try #require(pair.client.observed == [0, 2, 3] && pair.client.reads.isEmpty)
+        try #require(pair.split.window.makeFirstResponder(pair.split.source))
+        try await pair.checkRecap()
+        try await pair.verifyReturnToShell()
     }
 }
 
 extension FileEvidencePair {
     private func moveThroughSource(to title: String) throws {
-        let app = split.fixture.app
+        let app = split.app
         let view = try #require(panel?.visit?.selectedView)
         let picker = try #require(panel?.visit?.sourcePicker)
         let button = try split.control(title)
@@ -102,102 +94,96 @@ extension FileEvidencePair {
     }
 
     func checkRecap() async throws {
-        try await inspect("Check", "Run 2", file: "b.txt")
+        try await inspect(.check, .file(2, "b.txt", next: true, opened: 2))
         try #require(client.reads == [3, 2])
         try moveThroughSource(to: "Next")
-        try await inspect("Next", "Run 1", file: "a.txt")
+        try await inspect(.next, .file(1, "a.txt", opened: 3))
         try #require(client.reads == [3, 2, 0])
         try #require(panel?.visit?.hasNext == false)
         try moveThroughSource(to: "Done")
         let picker = try #require(panel?.visit?.sourcePicker)
-        try split.fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: picker)
-        try #require(split.window.firstResponder === split.human.terminal)
+        try split.perform(.type(.escape, in: picker), .expect(.focused(split.source)))
         try press("Last paste")
-        let preview = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        let preview = try draft.promptView()
         try #require(preview.string.utf8.elementsEqual(client.preparations.last ?? Data()))
         draft.reader?.textView.cancelOperation(nil)
-        try #require(split.window.firstResponder === split.human.terminal)
-        try await inspect("Check", "Run 2", file: "b.txt")
+        try #require(split.window.firstResponder === split.source)
+        try await inspect(.check, .file(2, "b.txt", next: true, opened: 2))
         try #require(client.reads == [3, 2, 0, 3, 2])
     }
 }
 
 extension TerminalWindowTests {
-    @Test
-    func ambiguousFilesRequireANamedChoiceAndRejectChangesOnReopen() async throws {
-        try await withFileEvidence { pair in
-            try await pair.submit(["a.txt", "b.txt"], answer: "Run 1 `limit = 25`")
-            try pair.press("Check")
+    @Test(arguments: [["a.txt"], ["a.txt", "b.txt"]])
+    func fileEvidenceRejectsJournalChanges(files: [String]) async throws {
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        try await pair.submit(files, answer: "Run 1 `limit = 25`")
+        let journal = pair.client
+        let original = journal.entries[0]
+        if files.count > 1 {
             try await pair.chooseSecondFile()
             try pair.press("Done")
-            let entry = pair.client.entries[0]
-            pair.client.entries[0].text = "policy\nlimit = 5\n"
-            try await pair.refuse(.mismatch)
-            pair.client.entries[0] = entry
-            pair.client.entries[0].files = ["c.txt", "b.txt"]
-            try await pair.refuse(.mismatch)
-            let original = try #require(pair.panel?.checkedPaste?.frozen)
-            #expect(original.sources.map(\.label) == ["a.txt", "b.txt"])
+            journal.entries[0].text = "policy\nlimit = 5\n"
+        } else {
+            journal.entries[0].files = ["a.txt", "a.txt"]
         }
-    }
-
-    @Test
-    func incompleteAndEditedEntriesNeverReachTheFileReader() async throws {
-        try await withFileEvidence { pair in
-            try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
-            let record = pair.client.entries[0]
-            pair.client.entries[0].files = ["a.txt", "a.txt"]
-            try await pair.refuse(.mismatch)
-            pair.client.entries[0] = record
-            pair.client.entries[0].complete = false
-            try await pair.refuse(.unfinished)
-            pair.client.entries[0] = .init(
-                approved: Data("edited".utf8), answer: record.answer, files: record.files)
-            try await pair.refuse(.mismatch)
-            try #require(pair.panel?.checkedPaste?.frozen == nil)
-            pair.client.entries[0] = record
-            try await pair.inspect("Check", "Run 1", file: "a.txt")
-            try pair.press("Done")
+        let frozen = pair.panel?.checkedPaste?.frozen
+        try await pair.expectRefusal(.mismatch)
+        #expect(pair.panel?.checkedPaste?.frozen == frozen)
+        journal.entries[0] = original
+        if files.count > 1 {
+            journal.entries[0].files = ["c.txt", "b.txt"]
+            try await pair.expectRefusal(.mismatch)
+            let retained = try #require(pair.panel?.checkedPaste?.frozen)
+            #expect(retained.sources.map(\.label) == ["a.txt", "b.txt"])
+        } else {
+            try await pair.rejectInvalidInput(original)
         }
     }
 
     @Test
     func anAmbiguousSubmissionCannotOpenEitherFileOrHideThePreviousRun() async throws {
-        try await withFileEvidence { pair in
-            try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
-            let bytes = try await pair.paste()
-            let possible = FileEvidenceClient.Entry(
-                approved: bytes, answer: "Run 2 `limit = 25`", files: ["b.txt"])
-            pair.client.entries += [possible, possible]
-            try await pair.sendReturn()
-            try await waitFor("the earlier run label") {
-                pair.panel?.checkedPaste?.button?.title == "Check Run 1"
-            }
-            try #require(pair.client.observed == [0] && pair.client.reads.isEmpty)
-            try #require(pair.draft.lastQueued?.run == 2)
-            try await pair.inspect("Check Run 1", "Run 1", file: "a.txt")
-            try #require(pair.client.reads == [0])
-            try pair.press("Done")
-        }
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
+        let bytes = try await pair.paste()
+        let possible = FileEvidenceClient.Entry(
+            approved: bytes, answer: "Run 2 `limit = 25`", files: ["b.txt"])
+        pair.client.entries += [possible, possible]
+        try await pair.sendReturn()
+        try await eventually(pair.panel?.checkedPaste?.button?.title == "Check Run 1")
+        try #require(pair.client.observed == [0] && pair.client.reads.isEmpty)
+        try #require(pair.draft.lastQueued?.run == 2)
+        try await pair.inspect(.firstRun, .file(1, "a.txt"))
+        try #require(pair.client.reads == [0])
+        try pair.press("Done")
     }
 
     @Test(arguments: [false, true])
     func disconnectRevokesQueuedAndOutstandingFileReads(afterRequest: Bool) async throws {
-        try await withFileEvidence { pair in
-            try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
-            try #require(pair.split.window.makeFirstResponder(pair.split.human.terminal))
-            try await pair.disconnectDuringCheck(afterRequest: afterRequest)
-            try #require(pair.split.window.firstResponder === pair.split.human.terminal)
-            try await pair.verifyInput()
-        }
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        try await pair.submit(["a.txt"], answer: "Run 1 `limit = 25`")
+        try #require(pair.split.window.makeFirstResponder(pair.split.source))
+        try await pair.disconnectDuringCheck(afterRequest: afterRequest)
+        try #require(pair.split.window.firstResponder === pair.split.source)
+        try await pair.verifyInput()
     }
 }
 
 extension FileEvidencePair {
+    func rejectInvalidInput(_ record: FileEvidenceClient.Entry) async throws {
+        client.entries[0].complete = false
+        try await expectRefusal(.unfinished)
+        client.entries[0] = .init(
+            approved: Data("edited".utf8), answer: record.answer, files: record.files)
+        try await expectRefusal(.mismatch)
+        try #require(panel?.checkedPaste?.frozen == nil)
+        client.entries[0] = record
+        try await inspect(.check, .file(1, "a.txt"))
+        try press("Done")
+    }
+
     func chooseSecondFile() async throws {
-        try await waitFor("an explicit choice") { self.panel?.visit?.choices.count == 2 }
-        let visit = try #require(panel?.visit)
-        try #require(visit.displayed == nil && visit.selectedView == nil)
+        let visit = try await choices(2)
         let menu = try #require(visit.sourcePicker?.menu)
         let choices = menu.items.filter { $0.title.hasSuffix("Line 2") }
         try #require(choices.map(\.title) == ["Run 1 · a.txt · Line 2", "Run 1 · b.txt · Line 2"])
@@ -205,17 +191,6 @@ extension FileEvidencePair {
         try #require(visit.displayed?.source?.id == .init("b.txt"))
         try #require(visit.selectedView?.selectedRange() == visit.displayed?.row?.range)
         try #require(client.reads == [0])
-        try await verifyInput()
-    }
-
-    func refuse(_ reason: EvidenceIssue) async throws {
-        try press("Check")
-        try await waitFor("refusal without a source or a jump") {
-            self.panel?.visit?.reader?.textView.string == reason.message(for: self.client.name)
-        }
-        let visit = try #require(panel?.visit)
-        try #require(visit.displayed == nil && visit.choices.isEmpty && visit.results.isEmpty)
-        try press("Done")
         try await verifyInput()
     }
 

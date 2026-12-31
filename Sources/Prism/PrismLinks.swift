@@ -5,10 +5,9 @@ import AppKit
 import UniformTypeIdentifiers
 
 @MainActor
-final class PrismLinks: NSObject {
+final class PrismLinks: TerminalLinkPresenter {
     typealias RowClip = (start: Bool, end: Bool)
     private(set) weak var session: PrismSession?
-    private weak var sheet: NSWindow?
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     init(session: PrismSession) { self.session = session }
@@ -27,9 +26,7 @@ final class PrismLinks: NSObject {
             return
         }
         let url = destination(link)
-        let alert = confirmation(for: url)
-        sheet = alert.window
-        alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) {
+        presentConsent(confirmation(for: url), in: window) {
             [weak self, weak window] response in
             guard let self, let window, let url, response == .alertSecondButtonReturn,
                 focused(in: window), session?.targets.snapshot() === target,
@@ -39,35 +36,14 @@ final class PrismLinks: NSObject {
         }
     }
 
-    func confirmation(for url: URL?) -> NSAlert {
-        let alert = NSAlert()
-        if let url {
-            let file = url.isFileURL
-            alert.messageText = file ? "Open this local file?" : "Open this web link?"
-            alert.informativeText =
-                file
-                ? "Resolved using the shell’s current folder."
-                : "Check the destination before opening."
-            alert.accessoryView = destinationView(file ? url.path : url.absoluteString, file: file)
-            alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
-            alert.addButton(withTitle: file ? "Open File" : "Open Link").keyEquivalent = ""
-        } else {
-            alert.messageText = "Relative file unavailable"
-            alert.informativeText =
-                "Moon Rabbit couldn’t find an openable file in the local shell’s current folder."
-            alert.addButton(withTitle: "OK")
-        }
-        return alert
-    }
-
     private func destination(_ link: PrismLink) -> URL? {
         switch link {
-        case .path(let path): destination(path)
+        case .path(let path): resolveLocalFile(path)
         case .visible(let url), .labeled(let url): url
         }
     }
 
-    private func destination(_ path: String) -> URL? {
+    private func resolveLocalFile(_ path: String) -> URL? {
         guard let session, session.foregroundActivity() == .shell,
             let directory = session.directorySample().current, directory.hasPrefix("/"),
             Self.printable(path)
@@ -103,38 +79,6 @@ final class PrismLinks: NSObject {
 
     func deactivate() {
         session = nil
-        if let sheet { sheet.sheetParent?.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
-    }
-
-    private func destinationView(_ path: String, file: Bool) -> NSView {
-        let limit = NSSize(width: 280, height: 192)
-        let label = TerminalTextLabel.wrapping(path)
-        label.lineBreakMode = .byCharWrapping
-        label.preferredMaxLayoutWidth = limit.width
-        label.setFrameSize(label.intrinsicContentSize)
-        guard label.frame.height > limit.height else { return label }
-
-        // Keep the buttons on screen even for paths expanded by escaping control characters.
-        let scroll = NSTextView.scrollableTextView()
-        scroll.setFrameSize(limit)
-        guard let text = scroll.documentView as? NSTextView else { return label }
-        text.isEditable = false
-        text.isRichText = false
-        text.font = label.font
-        text.setAccessibilityLabel(file ? "File path" : "Link destination")
-        text.delegate = self
-        text.string = path
-        return scroll
-    }
-}
-
-extension PrismLinks: NSTextViewDelegate {
-    // The read-only destination otherwise consumes Return as a newline.
-    func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard command == #selector(NSResponder.insertNewline(_:)),
-            let button = textView.window?.defaultButtonCell
-        else { return false }
-        button.performClick(textView)
-        return true
+        dismissConsent()
     }
 }

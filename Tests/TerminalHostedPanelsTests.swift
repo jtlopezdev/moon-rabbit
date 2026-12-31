@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
@@ -79,8 +77,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedActivityExport() throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = privatePasteboard()
         let report = TerminalActivityReport(events: [
             .init(sequence: 1, action: .keepVisibleText, outcome: .retained, microseconds: 17)
         ])
@@ -100,8 +97,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test(arguments: ["Pause Recording", "Resume Recording", "Clear Events", "Done"])
     func hostedActivityRequest(_ title: String) throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = privatePasteboard()
         var replies: [NSApplication.ModalResponse] = []
         let sheet = ActivitySheet(
             report: .init(events: []), paused: title == "Resume Recording", pasteboard: board

@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -11,8 +8,7 @@ extension TerminalWindowTests {
     func measureOnePassageWithoutCopyingTheViewport() async throws {
         let measure = ProcessInfo.processInfo.environment["MOON_RABBIT_MEASURE_PASSAGE"] == "1"
         let sizes = measure ? [(720, 482), (1440, 920), (2500, 1440)] : [(720, 482)]
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let session = try await fixture.ready()
         let view = session.terminal
         let window = try #require(view.window)
@@ -71,12 +67,12 @@ extension TerminalWindowTests {
     private func timeOrdinaryPresentation(columns: Int, rows: Int) throws {
         let view = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 680, height: 414))
         try #require(view.copyActivity == nil)
-        let row = (0..<columns).map { PrismViewCell(text: "i", bold: $0 % 16 < 7) }
+        let row = (0..<columns).map { prismCell("i", bold: $0 % 16 < 7) }
         var frame = Array(repeating: row, count: rows)
         let joins = Array(repeating: false, count: rows)
         var durations = [UInt64]()
         for n in 0..<28 {
-            frame[rows - 1][0] = PrismViewCell(text: n % 2 == 0 ? "1" : "2")
+            frame[rows - 1][0] = prismCell(n % 2 == 0 ? "1" : "2")
             let start = DispatchTime.now().uptimeNanoseconds
             autoreleasepool { view.show(frame, cursor: nil, joins: joins) }
             durations.append(DispatchTime.now().uptimeNanoseconds - start)

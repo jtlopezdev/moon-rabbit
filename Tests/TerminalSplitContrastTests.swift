@@ -1,9 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
+import QuartzCore
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -18,10 +17,9 @@ extension TerminalWindowTests {
     ) async throws {
         let appearance = try #require(NSAppearance(named: name))
         let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
-        let app = try HostedCommandWindow(shellFixture(splitColorScript(dark: dark)))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(
+            shellFixture(splitColorScript(dark: dark))
+        ).openWindow()
         window.appearance = appearance
         let first = controller.terminal
         try app.splitByShortcut(direction)
@@ -38,10 +36,7 @@ extension TerminalWindowTests {
 
     @Test
     func focusEdgeSurvivesRoundingOfADeepColorBackground() async throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         let appearance = try #require(NSAppearance(named: .darkAqua))
         window.appearance = appearance
         try app.split(.right)
@@ -51,30 +46,15 @@ extension TerminalWindowTests {
         pane.feed(text: "\u{1b}]11;#881178017801\u{7}")
         let expected = NSColor(
             srgbRed: 0x8811 / 65535, green: 0x7801 / 65535, blue: 0x7801 / 65535, alpha: 1)
-        try await waitFor("the 16-bit OSC 11 background") {
-            appearanceMatches(appearance, in: controller, background: expected)
-        }
+        try await eventually(appearanceMatches(appearance, in: controller, background: expected))
         _ = try checkFocusEdge(split, first: false)
     }
 
     @Test
     func onlyChangedActiveBackgroundsInvalidateTheDivider() throws {
-        let sessions = CompositionSessions()
-        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = try HostedCommandWindow(plan, makeSession: sessions.make)
-        defer { app.close() }
-        let window = app.window
-        let left = try #require(sessions.created.first)
-        try app.splitByShortcut(.right)
-        let right = try #require(sessions.created.last)
-        try #require(window.firstResponder === right.view)
+        let (window, left, right) = try focusedThemeSplit()
         let split = try #require(right.view.superview?.superview as? NSSplitView)
-        // Hidden windows do not create the display layer that receives invalidations.
-        split.wantsLayer = true
-        let layer = try #require(split.layer)
-        window.display()
-        layer.displayIfNeeded()
-        try #require(!layer.needsDisplay())
+        let layer = try cleanLayer(of: split, in: window)
         left.changeBackground(to: .black)
         #expect(!layer.needsDisplay())
         right.changeBackground(to: .red)
@@ -104,9 +84,7 @@ extension TerminalWindowTests {
     ) async throws {
         let pane = controller.terminal
         let split = try #require(pane.superview?.superview as? NSSplitView)
-        try await waitFor("the default background") {
-            appearanceMatches(appearance, in: controller)
-        }
+        try await eventually(appearanceMatches(appearance, in: controller))
         let original = try checkFocusEdge(split, first: first)
         let selection = try checkSelection(in: pane)
         pane.send(txt: "change\n")
@@ -115,14 +93,11 @@ extension TerminalWindowTests {
                 appearance, in: controller, background: TerminalTheme.moonRabbit.accentColor)
         }
         let window = try #require(controller.window)
-        try expectTitlebarBackground(.moonRabbit, in: window)
+        try window.expectTitlebarBackground(.moonRabbit)
         _ = try checkFocusEdge(split, first: first)
         #expect(try checkSelection(in: pane) != selection)
-        pane.send(txt: "reset\n")
-        try await waitFor("OSC 111 to restore the theme") {
-            appearanceMatches(appearance, in: controller)
-        }
-        try expectTitlebarBackground(.moonRabbit, in: window)
+        try await pane.sendLine("reset", until: appearanceMatches(appearance, in: controller))
+        try window.expectTitlebarBackground(.moonRabbit)
         #expect(try checkFocusEdge(split, first: first) == original)
         #expect(try checkSelection(in: pane) == selection)
     }

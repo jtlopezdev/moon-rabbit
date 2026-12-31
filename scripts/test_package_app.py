@@ -9,21 +9,13 @@ import plistlib
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-import unittest
 
 from git_fixture import git, git_fixture_environment
-from test_quality_workflow import run_step
+from script_fixture import ScriptCase, NONZERO, copy_scripts, fixture
 
 
-PACKAGER = Path(__file__).resolve().with_name("package-app")
-PREPARER = PACKAGER.with_name("prepare-swiftterm")
-INTEGRITY = PACKAGER.with_name("swiftterm-integrity")
-
-
-def write_file(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"{path.name} fixture\n", encoding="utf-8")
-    return path
+def write_file(path, **options):
+    return fixture(path, f"{path.name} fixture\n", **options)
 
 
 def commit_fixture(directory):
@@ -33,8 +25,13 @@ def commit_fixture(directory):
     return git(directory, "rev-parse", "HEAD").strip()
 
 
-class PackageAppTests(unittest.TestCase):
-    sparkle_binary_fixtures = (
+class PackageAppTests(ScriptCase):
+    swiftterm_files = (
+        "LICENSE", "LICENSE-MoonRabbit", "MOON-RABBIT.md", "Sources/SwiftTerm.swift", "Package.swift",
+        "Plugins/Plugin.swift", "scripts/regen_unicode_width_data.py", "swifterm-terminfo",
+    )
+    sparkle_files = (
+        "LICENSE", "Sparkle/SPUUpdater.m", "Tests/Resources/testappcast.xml",
         "Tests/Resources/SparkleTestCodeSignApp.aar",
         "Tests/Resources/SparkleTestCodeSignApp.dmg",
         "Tests/Resources/SparkleTestCodeSignApp.tar",
@@ -50,36 +47,26 @@ class PackageAppTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Build the three synthetic Git histories once, then give each case a private checkout.
-        directory = TemporaryDirectory()
-        cls.addClassCleanup(directory.cleanup)
-        cls.template = Path(directory.name) / "checkout"
-        cls.offline_archive = Path(directory.name) / "Offline.zip"
-        scripts = cls.template / "scripts"
-        scripts.mkdir(parents=True)
-        for script in (PACKAGER, PREPARER, INTEGRITY, PACKAGER.with_name("stamp-build-revision")):
-            shutil.copyfile(script, scripts / script.name)
+        template = TemporaryDirectory()
+        cls.addClassCleanup(template.cleanup)
+        cls.template = Path(template.name) / "checkout"
+        cls.offline_archive = Path(template.name) / "Offline.zip"
+        copy_scripts(cls.template, "package-app", "prepare-swiftterm", "swiftterm-integrity", "stamp-build-revision")
 
         swiftterm = cls.template / ".build/Dependencies/SwiftTerm"
-        for path in (
-            "LICENSE", "LICENSE-MoonRabbit", "MOON-RABBIT.md", "Sources/SwiftTerm.swift", "Package.swift",
-            "Plugins/Plugin.swift", "scripts/regen_unicode_width_data.py", "swifterm-terminfo",
-        ):
+        for path in cls.swiftterm_files:
             write_file(swiftterm / path)
         revision = commit_fixture(swiftterm) + "\n"
         (swiftterm / ".moon-rabbit-pin").write_text(revision, encoding="utf-8")
-        write_file(cls.template / "Config/SwiftTermRevision").write_text(revision, encoding="utf-8")
+        fixture(cls.template / "Config/SwiftTermRevision", revision)
 
         sparkle = cls.template / ".build/SourcePackages/checkouts/Sparkle"
-        for path in ("LICENSE", "Sparkle/SPUUpdater.m", "Tests/Resources/testappcast.xml", *cls.sparkle_binary_fixtures):
+        for path in cls.sparkle_files:
             write_file(sparkle / path)
         sparkle_revision = commit_fixture(sparkle)
-        lockfile = write_file(
-            cls.template / "MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-        )
-        lockfile.write_text(
-            json.dumps({"pins": [{"identity": "sparkle", "state": {"revision": sparkle_revision}}]}),
-            encoding="utf-8",
-        )
+        pin = {"identity": "sparkle", "state": {"revision": sparkle_revision}}
+        lockfile = cls.template / "MoonRabbit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        fixture(lockfile, json.dumps({"pins": [pin]}))
         write_file(cls.template / "LICENSE")
         write_file(cls.template / "LICENSES/Ghostty-MIT.txt")
         for path in cls.prism_files:
@@ -88,43 +75,27 @@ class PackageAppTests(unittest.TestCase):
         cls.commit = commit_fixture(cls.template)
 
     def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
+        directory = self.temporary()
         self.environment = git_fixture_environment()
-        self.root = shutil.copytree(self.template, Path(directory.name) / "checkout", symlinks=True)
-        self.script = self.root / "scripts" / PACKAGER.name
+        self.root = shutil.copytree(self.template, directory / "checkout", symlinks=True)
+        self.script = self.root / "scripts/package-app"
         self.swiftterm = self.root / ".build/Dependencies/SwiftTerm"
         self.swiftterm_license = self.swiftterm / "LICENSE"
-        self.fork_license = self.swiftterm / "LICENSE-MoonRabbit"
-        self.fork_notice = self.swiftterm / "MOON-RABBIT.md"
         self.swiftterm_source = self.swiftterm / "Sources/SwiftTerm.swift"
         self.original_source = self.swiftterm_source.read_bytes()
-        sparkle = self.root / ".build/SourcePackages/checkouts/Sparkle"
-        self.sparkle_license = sparkle / "LICENSE"
-        self.sparkle_source = sparkle / "Sparkle/SPUUpdater.m"
-        self.sparkle_test_feed = sparkle / "Tests/Resources/testappcast.xml"
-        self.license = self.root / "LICENSE"
-        self.notice = self.root / "LICENSES/Ghostty-MIT.txt"
-        self.prism = [self.root / "Packages/MoonPrism" / path for path in self.prism_files]
+        self.sparkle = self.root / ".build/SourcePackages/checkouts/Sparkle"
         self.revision = self.root / "Config/SwiftTermRevision"
 
-        self.app = Path(directory.name) / "Build Products/Moon Rabbit.app"
-        self.executable = self.app / "Contents/MacOS/Moon Rabbit"
-        self.executable.parent.mkdir(parents=True)
-        self.executable.write_bytes(b"#!/bin/sh\nexit 0\n")
-        self.executable.chmod(0o755)
-        (self.app / "Contents/Info.plist").write_bytes(
-            plistlib.dumps({"CFBundleExecutable": "Moon Rabbit"})
-        )
-        self.build_revision = self.app / "Contents/Resources/MoonRabbitBuildRevision.txt"
-        write_file(self.build_revision).write_text(self.commit + "\n", encoding="utf-8")
-        self.archive = Path(directory.name) / "Moon Rabbit preview.zip"
+        self.app = directory / "Build Products/Moon Rabbit.app"
+        contents = self.app / "Contents"
+        self.executable = fixture(contents / "MacOS/Moon Rabbit", "#!/bin/sh\nexit 0\n", mode=0o755)
+        fixture(contents / "Info.plist", plistlib.dumps({"CFBundleExecutable": "Moon Rabbit"}))
+        self.build_revision = fixture(contents / "Resources/MoonRabbitBuildRevision.txt", self.commit + "\n")
+        self.archive = directory / "Moon Rabbit preview.zip"
 
-    def package(self, archive=None):
-        return subprocess.run(
-            ["/bin/bash", self.script, self.app, archive or self.archive],
-            cwd=self.archive.parent, env=self.environment, capture_output=True, text=True, timeout=60,
-        )
+    def package(self, archive=None, *, status=0, error=None):
+        return self.command("/bin/bash", self.script, self.app, archive or self.archive, cwd=self.archive.parent,
+                            env=self.environment, timeout=60, status=status, error=error)
 
     def assert_packaged_contents(self, app_folder, licenses_folder, source_folder):
         executable = app_folder / self.app.name / "Contents/MacOS/Moon Rabbit"
@@ -133,60 +104,47 @@ class PackageAppTests(unittest.TestCase):
         packaged_revision = app_folder / self.app.name / "Contents/Resources" / self.build_revision.name
         self.assertEqual(packaged_revision.read_bytes(), self.build_revision.read_bytes())
         for path, original in (
-            ("LICENSE", self.license),
-            ("LICENSES/Ghostty-MIT.txt", self.notice),
-            ("LICENSES/Sparkle.txt", self.sparkle_license),
+            ("LICENSE", self.root / "LICENSE"),
+            ("LICENSES/Ghostty-MIT.txt", self.root / "LICENSES/Ghostty-MIT.txt"),
+            ("LICENSES/Sparkle.txt", self.sparkle / "LICENSE"),
             ("SwiftTerm-LICENSE.txt", self.swiftterm_license),
         ):
             with self.subTest(path=path):
                 self.assertEqual((licenses_folder / path).read_bytes(), original.read_bytes())
-        for path, original in (
-            ("Source/Config/SwiftTermRevision", self.revision),
-            ("Source/Vendor/SwiftTerm/LICENSE", self.swiftterm_license),
-            ("Source/Vendor/SwiftTerm/LICENSE-MoonRabbit", self.fork_license),
-            ("Source/Vendor/SwiftTerm/MOON-RABBIT.md", self.fork_notice),
-            ("Source/Vendor/SwiftTerm/Sources/SwiftTerm.swift", self.swiftterm_source),
-            ("Source/Vendor/SwiftTermRevision", self.revision),
-            ("Source/Vendor/Sparkle/Sparkle/SPUUpdater.m", self.sparkle_source),
-            ("Source/Vendor/Sparkle/Tests/Resources/testappcast.xml", self.sparkle_test_feed),
+        source = source_folder / "Source"
+        vendor = source / "Vendor"
+        for original, archived, files in (
+            (self.root / "Packages/MoonPrism", source / "Packages/MoonPrism", self.prism_files),
+            (self.swiftterm, vendor / "SwiftTerm", self.swiftterm_files),
+            (self.sparkle, vendor / "Sparkle", self.sparkle_files),
         ):
-            with self.subTest(path=path):
-                self.assertEqual((source_folder / path).read_bytes(), original.read_bytes())
-        for original in self.prism:
-            archived = source_folder / "Source" / original.relative_to(self.root)
-            self.assertEqual(archived.read_bytes(), original.read_bytes())
-        manifest = source_folder / "Source/Vendor/SwiftTerm.mtree"
+            for path in files:
+                with self.subTest(path=archived / path):
+                    self.assertEqual((archived / path).read_bytes(), (original / path).read_bytes())
+        for revision in (source / "Config/SwiftTermRevision", vendor / "SwiftTermRevision"):
+            self.assertEqual(revision.read_bytes(), self.revision.read_bytes())
+        manifest = vendor / "SwiftTerm.mtree"
         self.assertTrue(manifest.is_file())
         self.assertIn(hashlib.sha256(self.original_source).hexdigest(), manifest.read_text())
-        for fixture in self.sparkle_binary_fixtures:
-            with self.subTest(fixture=fixture):
-                archived = source_folder / "Source/Vendor/Sparkle" / fixture
-                original = self.root / ".build/SourcePackages/checkouts/Sparkle" / fixture
-                self.assertEqual(archived.read_bytes(), original.read_bytes())
 
     def extract_zip(self, archive):
         extracted = self.archive.with_name("Unzipped")
-        subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True, timeout=10)
+        self.command("ditto", "-x", "-k", archive, extracted)
         return extracted / "Source"
 
     def offline_source(self):
         # Reuse the original ZIP only. Changes to extracted files stay inside the test.
         if not self.offline_archive.exists():
-            result = self.package(self.offline_archive)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.package(self.offline_archive)
         return self.extract_zip(self.offline_archive)
 
-    def prepare_offline(self, source):
-        return subprocess.run(
-            ["/bin/bash", source / "scripts" / PREPARER.name],
-            env=self.environment, capture_output=True, text=True, timeout=10,
-        )
+    def prepare_offline(self, source, *, status=0):
+        return self.command("/bin/bash", source / "scripts/prepare-swiftterm", env=self.environment, status=status)
 
     def test_relative_zip_preserves_the_app_and_includes_notices_and_source(self):
         self.build_revision.unlink()
         self.stamp()
-        result = self.package(self.archive.name)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.package(self.archive.name)
         self.assertTrue(self.archive.is_file())
         source = self.extract_zip(self.archive)
         self.assert_packaged_contents(source.parent, source.parent, source.parent)
@@ -198,8 +156,7 @@ class PackageAppTests(unittest.TestCase):
         shutil.copytree(self.app, app)
         executable = app / "Contents/MacOS" / name
         executable.with_name("Moon Rabbit").rename(executable)
-        runner = write_file(directory / "MoonRabbitUITests-Runner.app/Contents/MacOS/runner")
-        runner.chmod(0o755)
+        write_file(directory / "MoonRabbitUITests-Runner.app/Contents/MacOS/runner", mode=0o755)
         for filename in ("all", "group-1", "group-2", "tests.json"):
             write_file(directory / filename)
         return directory
@@ -208,37 +165,31 @@ class PackageAppTests(unittest.TestCase):
         products = self.accessibility_products()
         for output in (self.archive, self.archive.with_suffix(".dmg")):
             with self.subTest(output=output):
-                result = subprocess.run(
-                    ["/bin/bash", self.script, "--accessibility", products, output],
-                    env=self.environment, capture_output=True, text=True, timeout=60,
-                )
-                self.assertEqual(result.returncode, 2, result.stderr)
+                self.command("/bin/bash", self.script, "--accessibility", products, output,
+                             env=self.environment, status=2, timeout=60)
                 self.assertFalse(output.exists())
 
     def test_sequoia_handoff_preserves_the_app_with_matching_source(self):
         directory = self.archive.parent
         output = directory / "outputs"
         filename = "moon-rabbit-sequoia-2.zip"
-        result = run_step(
+        self.run_step(
             "Archive the checked Release app for Sequoia", cwd=self.root, RUNNER_TEMP=directory,
             GITHUB_OUTPUT=output, GITHUB_SHA=self.commit, GITHUB_RUN_ATTEMPT="2",
             RELEASE_APP=self.app, **self.environment,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_text(), f"name={filename}\n")
         extracted = directory / "Handoff"
-        subprocess.run(["ditto", "-x", "-k", directory / filename, extracted], check=True, timeout=10)
+        self.command("ditto", "-x", "-k", directory / filename, extracted)
         self.assert_packaged_contents(extracted, extracted, extracted)
 
     def prepared_zip(self):
         source = self.offline_source()
-        prepared = self.prepare_offline(source)
-        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        self.prepare_offline(source)
         return source, source / ".build/Dependencies/SwiftTerm"
 
     def expect_offline_rejection(self, source):
-        result = self.prepare_offline(source)
-        self.assertNotEqual(result.returncode, 0, result.stderr)
+        result = self.prepare_offline(source, status=NONZERO)
         self.assertIn("SwiftTerm", result.stderr)
         self.assertRegex(result.stderr.lower(), r"move|restore|extract")
 
@@ -249,13 +200,11 @@ class PackageAppTests(unittest.TestCase):
         xcode.mkdir(parents=True)
         xcode_identity = xcode.stat().st_ino
         for _ in range(2):
-            repeated = self.prepare_offline(source)
-            self.assertEqual(repeated.returncode, 0, repeated.stderr)
+            self.prepare_offline(source)
             self.assertEqual(xcode.stat().st_ino, xcode_identity)
         (source / "Vendor/SwiftTerm/Sources/.DS_Store").write_bytes(b"finder")
         (dependency / "Sources/.DS_Store").write_bytes(b"finder")
-        repeated = self.prepare_offline(source)
-        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.prepare_offline(source)
         self.assertEqual(dependency.stat().st_ino, identity)
         self.assertEqual(
             (dependency / "Sources/SwiftTerm.swift").read_bytes(), self.original_source
@@ -355,8 +304,7 @@ class PackageAppTests(unittest.TestCase):
 
     def test_dmg_mounts_with_install_shortcut_and_separate_matching_source(self):
         image = self.archive.with_name("Moon Rabbit.dmg")
-        result = self.package(image)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.package(image)
 
         mount_point = image.with_name("mounted")
         mount_point.mkdir()
@@ -372,63 +320,51 @@ class PackageAppTests(unittest.TestCase):
         )
         source_zip = image.with_name("Moon Rabbit-source.zip")
         source_folder = image.with_name("Extracted source")
-        subprocess.run(["ditto", "-x", "-k", source_zip, source_folder], check=True, timeout=10)
+        self.command("ditto", "-x", "-k", source_zip, source_folder)
         self.assert_packaged_contents(mount_point, mount_point / "Licenses and Notices", source_folder)
 
-    def expect_archive_preserved(self, message):
-        self.archive.write_bytes(b"existing archive")
-        result = self.package()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn(message, result.stderr)
-        self.assertEqual(self.archive.read_bytes(), b"existing archive")
+    def expect_rejected(self, message, *, existing=False, status=1):
+        if existing:
+            self.archive.write_bytes(b"existing archive")
+        result = self.package(status=status, error=message)
+        if existing:
+            self.assertEqual(self.archive.read_bytes(), b"existing archive")
+        else:
+            self.assertFalse(self.archive.exists())
+        return result
 
     def test_packaging_errors_leave_an_existing_archive_intact(self):
         license_contents = self.swiftterm_license.read_bytes()
         self.swiftterm_license.unlink()
-        self.expect_archive_preserved("SwiftTerm license is missing")
+        self.expect_rejected("SwiftTerm license is missing", existing=True)
         self.swiftterm_license.write_bytes(license_contents)
         self.revision.write_text("Uncommitted change\n", encoding="utf-8")
-        self.expect_archive_preserved("Package from the clean checkout")
+        self.expect_rejected("Package from the clean checkout", existing=True)
 
     def test_rejects_untracked_source_even_when_git_status_hides_it(self):
         git(self.root, "config", "status.showUntrackedFiles", "no")
         write_file(self.root / "Sources/Untracked.swift")
-        result = self.package()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Package from the clean checkout", result.stderr)
-        self.assertFalse(self.archive.exists())
+        self.expect_rejected("Package from the clean checkout")
 
     def expect_swiftterm_rejected(self):
-        self.archive.write_bytes(b"existing archive")
-        result = self.package()
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn("SwiftTerm", result.stderr)
+        result = self.expect_rejected("SwiftTerm", existing=True, status=NONZERO)
         self.assertIn("move", result.stderr.lower())
-        self.assertEqual(self.archive.read_bytes(), b"existing archive")
 
     def stamp(self):
-        subprocess.run(
-            ["bash", self.script.with_name("stamp-build-revision"), self.build_revision],
-            env=self.environment, check=True, timeout=10,
-        )
+        self.command("bash", self.script.with_name("stamp-build-revision"), self.build_revision, env=self.environment)
 
     def test_restoring_swiftterm_after_build_does_not_clear_a_dirty_stamp(self):
         self.swiftterm_source.write_text("// local change\n")
         self.stamp()
         self.swiftterm_source.write_bytes(self.original_source)
-        result = self.package()
-        self.assertNotEqual(result.returncode, 0)
+        self.package(status=NONZERO)
         self.assertEqual(self.build_revision.read_text().strip(), self.commit + "-dirty")
         self.assertFalse(self.archive.exists())
 
     def test_packaging_rejects_an_export_ignored_source_before_making_the_manifest(self):
         attributes = self.swiftterm / ".git/info/attributes"
-        write_file(attributes).write_text("Sources/SwiftTerm.swift export-ignore\n")
-        self.archive.write_bytes(b"existing archive")
-        result = self.package()
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn("SwiftTerm", result.stderr)
-        self.assertEqual(self.archive.read_bytes(), b"existing archive")
+        fixture(attributes, "Sources/SwiftTerm.swift export-ignore\n")
+        self.expect_rejected("SwiftTerm", existing=True, status=NONZERO)
 
     def test_rejects_a_swiftterm_marker_that_disagrees_with_head(self):
         (self.swiftterm / ".moon-rabbit-pin").write_text("0" * 40)
@@ -451,18 +387,12 @@ class PackageAppTests(unittest.TestCase):
 
     def test_packaging_requires_a_matching_clean_build_revision(self):
         self.build_revision.unlink()
-        result = self.package()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("App build revision is missing", result.stderr)
-        self.assertFalse(self.archive.exists())
+        self.expect_rejected("App build revision is missing")
         for revision in ("a" * len(self.commit), self.commit + "-dirty", "unknown"):
             with self.subTest(revision=revision):
                 self.build_revision.write_text(revision + "\n", encoding="utf-8")
-                self.expect_archive_preserved("App build revision does not match")
+                self.expect_rejected("App build revision does not match", existing=True)
 
     def test_rejects_a_bundle_without_an_executable(self):
         self.executable.chmod(0o644)
-        result = self.package()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Expected a built Moon Rabbit.app", result.stderr)
-        self.assertFalse(self.archive.exists())
+        self.expect_rejected("Expected a built Moon Rabbit.app")

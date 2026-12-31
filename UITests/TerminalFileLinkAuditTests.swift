@@ -11,7 +11,6 @@ private let fileAlertLabels: SheetLabels = {
 }()
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     private func launchFileLink(longPath: Bool = false) throws -> (XCUIApplication, URL) {
         let folder = try makeFileFolder(longPath: longPath)
         let file = folder.appendingPathComponent("link-\(UUID().uuidString).txt")
@@ -27,7 +26,6 @@ extension TerminalAccessibilityAuditTests {
         return (try launchFixture(script: script), file.resolvingSymlinksInPath())
     }
 
-    @MainActor
     private func makeFileFolder(longPath: Bool) throws -> URL {
         let base = try temporaryFolder()
         guard longPath else { return base }
@@ -37,17 +35,15 @@ extension TerminalAccessibilityAuditTests {
         return deep
     }
 
-    @MainActor
     private func presentFileLink(_ name: String, in app: XCUIApplication) -> XCUICoordinate {
-        expectTerminalOutput("./" + name, in: app)
+        app.output("./" + name)
         let origin = app.textViews.element.coordinate(withNormalizedOffset: .zero)
         let link = origin.withOffset(CGVector(dx: 36, dy: 9))
         XCUIElement.perform(withKeyModifiers: .command) { link.click() }
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.sheets.firstMatch.appeared()
         return link
     }
 
-    @MainActor
     func testEscapeAndReturnCancelOpeningALocalFile() throws {
         let (app, file) = try launchFileLink()
         _ = presentFileLink(file.lastPathComponent, in: app)
@@ -55,16 +51,21 @@ extension TerminalAccessibilityAuditTests {
         expectFileDetails(file.path, in: sheet)
         try auditSheet(sheet, in: app, verifying: fileAlertLabels)
         try cancelFileLink(with: .escape, in: app)
-        try expectReplies(["<escaped>"], in: app.textViews.element)
+        try app.verify(replies: ["<escaped>"])
 
         let link = presentFileLink(file.lastPathComponent, in: app)
         expectFileDetails(file.path, in: sheet)
         try cancelFileLink(in: app)
-        try expectReplies(["<escaped>", "<resumed>"], in: app.textViews.element)
-        confirmFileLink(link, name: file.lastPathComponent, in: app)
+        try app.verify(replies: ["<escaped>", "<resumed>"])
+
+        let name = file.lastPathComponent
+        XCUIElement.perform(withKeyModifiers: .command) { link.click() }
+        let open = app.sheets.firstMatch.buttons["Open File"].appeared()
+        app.clickOn(open).shown(app.staticTexts["File open requested"])
+        XCTAssertTrue(app.staticTexts[name].exists)
+        app.press(.return).gone(app.staticTexts["File open requested"])
     }
 
-    @MainActor
     func testScrollAndCancelALongFileDestinationFromTheKeyboard() throws {
         let (app, file) = try launchFileLink(longPath: true)
         _ = presentFileLink(file.lastPathComponent, in: app)
@@ -79,32 +80,28 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertLessThanOrEqual(path.frame.maxX, clip.frame.maxX + 1)
         try auditSheet(sheet, in: app, verifying: fileAlertLabels)
         // The sheet gives its read-only text view initial keyboard focus.
-        app.typeKey(.upArrow, modifierFlags: .command)
+        app.press(.upArrow, .command)
         XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))
-        app.typeKey(.downArrow, modifierFlags: .command)
+        app.press(.downArrow, .command)
         XCTAssertTrue(path.wait(for: \.frame.maxY, toEqual: clip.frame.maxY, timeout: 5))
-        app.typeKey(.upArrow, modifierFlags: .command)
+        app.press(.upArrow, .command)
         XCTAssertTrue(path.wait(for: \.frame.minY, toEqual: clip.frame.minY, timeout: 5))
         XCTAssertEqual(path.value as? String, file.path)
         try cancelFileLink(in: app)
-        try expectReplies(["<resumed>"], in: app.textViews.element)
+        try app.verify(replies: ["<resumed>"])
     }
 
-    @MainActor
     private func cancelFileLink(with key: XCUIKeyboardKey = .return, in app: XCUIApplication) throws
     {
         let sheet = app.sheets.firstMatch
-        app.typeKey(key, modifierFlags: [])
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        app.press(key).gone(sheet)
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
         let reply = key == .escape ? "escaped" : "resumed"
-        app.typeText("\(reply)\n")
-        expectTerminalOutput("fixture received <\(reply)>", in: app)
+        app.submit(reply, expecting: "<\(reply)>")
         XCTAssertFalse(app.staticTexts["File open requested"].exists)
         try audit(app)
     }
 
-    @MainActor
     private func expectFileDetails(_ destination: String, in sheet: XCUIElement) {
         XCTAssertTrue(sheet.staticTexts["Open this local file?"].exists)
         let path = sheet.staticTexts.matching(NSPredicate(format: "value == %@", destination))
@@ -116,17 +113,5 @@ extension TerminalAccessibilityAuditTests {
             XCTAssertTrue(button.isEnabled)
             XCTAssertLessThanOrEqual(path.frame.maxY, button.frame.minY)
         }
-    }
-
-    @MainActor
-    private func confirmFileLink(_ link: XCUICoordinate, name: String, in app: XCUIApplication) {
-        XCUIElement.perform(withKeyModifiers: .command) { link.click() }
-        let open = app.sheets.firstMatch.buttons["Open File"]
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
-        open.click()
-        XCTAssertTrue(app.staticTexts["File open requested"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts[name].exists)
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["File open requested"].waitForNonExistence(timeout: 5))
     }
 }

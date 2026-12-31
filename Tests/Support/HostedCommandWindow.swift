@@ -1,16 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 /// Production commands and sessions without launching the delegate or installing a menu.
 @MainActor
-struct HostedCommandWindow {
+struct HostedCommandWindow: TestFixture {
     let delegate: TerminalApplicationDelegate
     let controller: TerminalWindowController
     let window: TerminalWindow
@@ -43,9 +41,7 @@ struct HostedCommandWindow {
             boards.close()
             throw error
         }
-        delegate.windowSelection = { [window] in
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        delegate.selectWindow(window)
         root = delegate.makeMenu(windowMenu: delegate.makeWindowMenu())
         controller.activePane.prepare(plan)
         controller.activePane.session.launch(plan)
@@ -87,11 +83,7 @@ struct HostedCommandWindow {
     }
 
     func item(_ title: String, in group: String) throws -> NSMenuItem {
-        let menu =
-            group == "Find"
-            ? root.item(withTitle: "Edit")?.submenu?.item(withTitle: group)?.submenu
-            : root.item(withTitle: group)?.submenu
-        return try #require(menu?.item(withTitle: title))
+        try root.commandItem(title, in: group)
     }
 
     func command(_ title: String, in group: String) throws -> PreparedWindow.MenuItem {
@@ -178,5 +170,38 @@ private struct CommandPasteboards {
     func close() {
         find.releaseGlobally()
         clipboard.releaseGlobally()
+    }
+}
+
+extension NSMenu {
+    func choose(_ title: String, at location: SourceLocation = #_sourceLocation) throws {
+        let command = try #require(item(withTitle: title), sourceLocation: location)
+        performActionForItem(at: index(of: command))
+    }
+
+    func commandItem(
+        _ title: String, in group: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> NSMenuItem {
+        let menu =
+            group == "Find"
+            ? item(withTitle: "Edit")?.submenu?.item(withTitle: group)?.submenu
+            : item(withTitle: group)?.submenu
+        return try #require(menu?.item(withTitle: title), sourceLocation: sourceLocation)
+    }
+}
+
+extension AppFixture {
+    func item(_ title: String, in group: String, sourceLocation: SourceLocation = #_sourceLocation)
+        throws -> NSMenuItem
+    {
+        let menu = try #require(application.mainMenu, sourceLocation: sourceLocation)
+        return try menu.commandItem(title, in: group, sourceLocation: sourceLocation)
+    }
+
+    func dispatch(_ item: NSMenuItem, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let action = try #require(item.action, sourceLocation: sourceLocation)
+        try #require(
+            application.sendAction(action, to: item.target, from: item),
+            sourceLocation: sourceLocation)
     }
 }

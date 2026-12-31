@@ -1,10 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 
 @MainActor
@@ -24,7 +20,7 @@ struct AgentSharedSelection {
         window.center()
         window.makeKeyAndOrderFront(nil)
         let human = controller.prism
-        try app.press("d", keyCode: 2, in: window)
+        try app.press(.splitRight, in: window)
         try #require(controller.prism !== human)
     }
 
@@ -40,12 +36,10 @@ struct AgentSharedSelection {
         try #require(human !== pane)
         try Self.perform("Use This Pane for Drafts", in: window, app: app)
         try #require(agent.draftPairing?.recipient?.pane?.view === pane)
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         try #require(window.firstResponder === human)
         human.sendText(SharingSplit.command)
-        try await waitFor("the unsubmitted human command") {
-            human.string.contains(SharingSplit.command)
-        }
+        try await eventually(human.string.contains(SharingSplit.command))
         writes.begin(pane.smokeSession)
         (reader, preview) = try Self.ask(about: human, question: question, app: app)
         id = try #require(reader.sharing?.excerpt.id)
@@ -72,7 +66,7 @@ struct AgentSharedSelection {
         try #require(!preview.isHiddenOrHasHiddenAncestor && !preview.string.contains("private"))
         try #require(preview.string.utf8.elementsEqual(sharing.prompt.utf8))
         let reviewed = preview.string
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         try #require(window.firstResponder === source)
         return (reader, reviewed)
     }
@@ -80,7 +74,7 @@ struct AgentSharedSelection {
     func closeSource() throws {
         let controller = try #require(window.windowController as? TerminalWindowController)
         try #require(window.makeFirstResponder(human) && controller.prism === human)
-        try app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
+        try app.press(.close, in: window)
         try #require(controller.terminalPanes.count == 1 && controller.prism === pane)
         try #require(reader.textView.string == SharingSplit.selected)
     }
@@ -109,9 +103,7 @@ struct AgentSharedSelection {
 
     private func reviewAndInsert() throws {
         let selection = app.delegate.windowSelection
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        app.delegate.selectWindow(window)
         defer { app.delegate.windowSelection = selection }
         let panel = try #require(reader.sidebar?.panel)
         let review = try #require(alertButton("Review Draft", in: panel))
@@ -130,7 +122,6 @@ struct AgentSharedSelection {
         try #require(alertButton("Show Draft", in: panel) != nil)
         try #require(window.firstResponder === pane && !pane.isHidden)
     }
-
 }
 
 extension AgentSharedSelection {
@@ -162,9 +153,7 @@ extension AgentSharedSelection {
             "Retry later (\(id):2)", "The cause is unclear.", "Can you share the timeout line?",
         ]
         await drainTerminalCallbacks()
-        try await waitFor("the answer beside the selected evidence") {
-            lines.allSatisfy { pane.string.contains($0) }
-        }
+        try await eventually(lines.allSatisfy { pane.string.contains($0) })
         for line in lines { _ = try visibleText(line, in: pane) }
         let text = reader.textView
         try #require(
@@ -190,9 +179,7 @@ extension AgentSharedSelection {
     ) throws {
         // A background test host may have no AppKit key window.
         let selection = app.delegate.windowSelection
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        app.delegate.selectWindow(window)
         defer { app.delegate.windowSelection = selection }
         let root = try #require(app.application.mainMenu?.item(withTitle: "Window")?.submenu)
         root.delegate?.menuNeedsUpdate?(root)
@@ -227,9 +214,7 @@ extension AgentSharedSelection {
     }
 
     private static func edit(_ title: String, in window: NSWindow, app: AppFixture) throws {
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        app.delegate.selectWindow(window)
         let menu = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
         menu.update()
         let item = try #require(menu.item(withTitle: title))

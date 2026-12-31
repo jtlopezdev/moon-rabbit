@@ -1,29 +1,25 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func checkKeepsTheNamedFileAndSelectedRowAcrossThemeChanges() async throws {
-        try await withFileEvidence { pair in
-            let split = pair.split
-            let app = split.fixture.app
-            try await pair.submit(["Retry.JSON"], answer: "Run 1 `limit = 25`")
-            try #require(split.window.makeFirstResponder(split.human.terminal))
-            try await pair.inspect("Check", "Run 1", file: "Retry.JSON")
-            let visit = try #require(pair.panel?.visit)
-            try checkThemes(in: visit, menu: themeMenu(in: app))
-            let reader = try #require(visit.reader)
-            try app.findInResult("policy", in: reader, window: split.window)
-            #expect(reader.textView.accessibilityLabel() == "Run 1 · Retry.JSON · Line 1")
-            #expect(reader.textView.accessibilitySelectedText() == "policy")
-            #expect(pair.client.reads == [0])
-            try await pair.verifyReturnToShell()
-        }
+        let pair = try await FileEvidencePair(split: makeSharingSplit())
+        let split = pair.split
+        let app = split.app
+        try await pair.submit(["Retry.JSON"], answer: "Run 1 `limit = 25`")
+        try #require(split.window.makeFirstResponder(split.source))
+        try await pair.inspect(.check, .file(1, "Retry.JSON"))
+        let visit = try #require(pair.panel?.visit)
+        try checkThemes(in: visit, menu: themeMenu(in: app))
+        let reader = try #require(visit.reader)
+        try app.findInResult("policy", in: reader, window: split.window)
+        #expect(reader.textView.accessibilityLabel() == "Run 1 · Retry.JSON · Line 1")
+        #expect(reader.textView.accessibilitySelectedText() == "policy")
+        #expect(pair.client.reads == [0])
+        try await pair.verifyReturnToShell()
     }
 
     private func checkThemes(in visit: EvidenceVisit, menu: NSMenu) throws {
@@ -44,8 +40,7 @@ extension TerminalWindowTests {
 
     @Test
     func detachedQuestionFollowsTheThemeMenu() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let menu = try themeMenu(in: fixture.app)
         let session = try await fixture.ready()
         try selectTheme(.mercuryMist, in: menu)
@@ -55,8 +50,7 @@ extension TerminalWindowTests {
             tint.usingColorSpace(.sRGB)
                 == TerminalTheme.mercuryMist.actionColor.usingColorSpace(.sRGB))
         fixture.defaults.set("moonRabbit", forKey: "terminalTheme")
-        let reader = try fixture.open("Ask About Selection…")
-        let draft = try #require(reader.sharing)
+        let (reader, draft) = try fixture.openQuestion()
         let surface = try #require(reader.view as? NSBox)
         let panel = SharedSelectionStyle(.mercuryMist).panel
         #expect(surface.fillColor.usingColorSpace(.sRGB) == panel.usingColorSpace(.sRGB))
@@ -86,33 +80,24 @@ extension TerminalWindowTests {
 
     @Test
     func themeChangesKeepTheQuestionAndReviewInPlace() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
-        defer { fixture.close() }
-        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
-        split.window.setContentSize(NSSize(width: 1060, height: 772))
-        try await split.pair()
+        let split = try await pairedSplit(size: NSSize(width: 1060, height: 772))
         let ask = try #require(split.window.titlebar.ask)
         try expectPixels(#require(ask.image), pixels: .ask, label: "Ask")
         try #require(ask.accessibilityLabel() == "Ask About Selection")
         try #require(ask.accessibilityPerformPress())
         let draft = try #require(split.window.sharingSidebar?.current?.sharing)
-        let menu = try themeMenu(in: fixture.app)
-        try checkEmptyQuestion(draft, in: split, menu: menu)
-        try checkEditingQuestion(draft, in: split, menu: menu)
+        let menu = try themeMenu(in: split.app)
+        try split.checkEmptyQuestion(draft, menu: menu)
+        try split.checkEditingQuestion(draft, menu: menu)
         let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~".utf8)
-        let insert = try checkInsertColors(in: split, menu: menu)
-        try split.checkUndisclosed()
-        try #require(insert.accessibilityPerformPress())
-        try await verifyReviewedPaste(expected, in: split, writes: 1)
+        let insert = try split.checkInsertColors(menu: menu)
+        try split.perform(.expect(.undisclosed), .press(insert))
+        try await split.verifyReviewedPaste(expected, writes: 1)
     }
+}
 
-    private func checkEmptyQuestion(
-        _ draft: TerminalSelectionSharing, in split: SharingSplit, menu: NSMenu
-    ) throws {
-        let window = split.window
+extension SharingSplit {
+    fileprivate func checkEmptyQuestion(_ draft: TerminalSelectionSharing, menu: NSMenu) throws {
         let root = try #require(window.contentView)
         let surface = try #require(draft.reader?.view as? NSBox)
         let field = draft.question
@@ -135,12 +120,9 @@ extension TerminalWindowTests {
         }
     }
 
-    private func checkEditingQuestion(
-        _ draft: TerminalSelectionSharing, in split: SharingSplit, menu: NSMenu
-    ) throws {
-        let window = split.window
+    fileprivate func checkEditingQuestion(_ draft: TerminalSelectionSharing, menu: NSMenu) throws {
         try #require(window.makeFirstResponder(draft.question))
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        let editor = try draft.editQuestion()
         editor.insertText("Why did this fail?", replacementRange: editor.selectedRange())
         let selection = NSRange(location: 4, length: 3)
         editor.setSelectedRange(selection)
@@ -156,18 +138,17 @@ extension TerminalWindowTests {
         #expect(draft.question.stringValue == "Why did this fail?")
     }
 
-    private func checkInsertColors(in split: SharingSplit, menu: NSMenu) throws -> NSButton {
-        let window = split.window
+    fileprivate func checkInsertColors(menu: NSMenu) throws -> NSButton {
         let root = try #require(window.contentView)
-        let insert = try split.review()
+        let insert = try review()
         for theme in TerminalTheme.allCases {
             try selectTheme(theme, in: menu)
-            try #require(try split.control("Insert Draft") === insert)
+            try #require(try self.control("Insert Draft") === insert)
             for name in [NSAppearance.Name.aqua, .darkAqua] {
                 window.appearance = NSAppearance(named: name)
                 root.layoutSubtreeIfNeeded()
                 root.displayIfNeeded()
-                for control in [insert, try split.control("Cancel Review")] {
+                for control in [insert, try self.control("Cancel Review")] {
                     try checkSharedInk(control.convert(control.bounds, to: root), in: root)
                 }
             }

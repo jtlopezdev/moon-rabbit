@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 @MainActor
@@ -15,9 +12,7 @@ func visibleDraftButton(_ title: String, in view: NSView) -> NSButton? {
 
 extension SharingSplit {
     func pair(ready: String = "input-ready") async throws {
-        try await waitFor("the job to choose in the split") {
-            self.recipient.terminal.string.contains(ready)
-        }
+        try await eventually(self.recipient.terminal.string.contains(ready))
         try fixture.chooseRecipient()
         try #require(controller.draftPairing?.recipient?.pane?.session === recipient)
         try await begin(ready: ready)
@@ -63,5 +58,70 @@ extension SharingSplit {
         try #require(controller.focusedCommandSession === recipient)
         try #require(!recipient.view.isHiddenOrHasHiddenAncestor)
         return try control("Insert Draft")
+    }
+}
+
+extension TerminalWindowTests {
+    func pairedSplit(
+        size: NSSize? = nil, reader: (@MainActor (URL) -> ShellLaunchPlan)? = nil,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> SharingSplit {
+        let split = try makeSharingSplit(reader: reader, sourceLocation: sourceLocation)
+        if let size { split.window.setContentSize(size) }
+        try await split.pair()
+        return split
+    }
+
+    func collapsedCitation(sourceLocation: SourceLocation = #_sourceLocation) async throws
+        -> (SharingSplit, TerminalReading, String)
+    {
+        let split = try await pairedSplit(sourceLocation: sourceLocation)
+        let reader = try split.fixture.shareAndResume()
+        let id = try #require(reader.sharing?.excerpt.id, sourceLocation: sourceLocation)
+        try split.perform(.control("Show Terminal"))
+        return (split, reader, id)
+    }
+}
+
+/// Retain the exact button when testing stale actions. Resolve named controls
+/// only after the preceding gesture, when the sidebar may have changed.
+enum DraftAction {
+    case click(NSButton)
+    case press(NSButton)
+    case control(String)
+    case type(ViewKey, in: NSView)
+    case expect(DraftExpectation)
+}
+
+enum DraftExpectation {
+    case focused(NSView)
+    case undisclosed
+    case writes(Int)
+}
+
+extension SharingSplit {
+    func perform(_ actions: DraftAction..., at location: SourceLocation = #_sourceLocation) throws {
+        for action in actions { try apply(action, location) }
+    }
+
+    private func apply(_ action: DraftAction, _ location: SourceLocation) throws {
+        switch action {
+        case .click(let button): button.performClick(nil)
+        case .press(let button):
+            try #require(button.accessibilityPerformPress(), sourceLocation: location)
+        case .control(let name): try control(name).performClick(nil)
+        case .type(let key, let view): try fixture.app.type(key, in: view)
+        case .expect(let state): try verify(state, location)
+        }
+    }
+
+    private func verify(_ state: DraftExpectation, _ location: SourceLocation) throws {
+        switch state {
+        case .focused(let view):
+            try #require(window.firstResponder === view, sourceLocation: location)
+        case .undisclosed: try checkUndisclosed(sourceLocation: location)
+        case .writes(let count):
+            try #require(recipient.process.sendCount == count, sourceLocation: location)
+        }
     }
 }

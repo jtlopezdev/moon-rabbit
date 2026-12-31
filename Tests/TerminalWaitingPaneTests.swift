@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -11,10 +9,8 @@ extension TerminalWindowTests {
     @Test
     func windowSuppliesTheNotificationSourceEvenWhenTheViewIsDetached() async throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(ProgramBadgeFixture.shell, makeSession: sessions.make)
-        defer { app.close() }
-        let probe = NotificationProbe()
-        probe.install(in: app)
+        let app = AppFixture(ProgramBadgeFixture.shell, makeSession: sessions.make).scoped()
+        let probe = NotificationProbe(in: app.delegate)
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.terminalWindow)
         let session = try #require(sessions.created.first)
@@ -31,14 +27,9 @@ extension TerminalWindowTests {
 
     @Test
     func pendingAttentionKeepsItsSourceWhileTheLiveBadgeFollowsTheSplit() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        let probe = NotificationProbe()
-        defer {
-            probe.authorizations.releaseAll()
-            app.close()
-        }
-        probe.install(in: app)
-        probe.authorizations.isHolding = true
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
+        let probe = NotificationProbe(in: app.delegate)
+        _ = probe.hold(.authorizing)
         let controller = try #require(app.delegate.controllers.first)
         let window = try #require(controller.terminalWindow)
         try await requestInputInBottomPane(in: app, controller: controller, window: window)
@@ -46,10 +37,10 @@ extension TerminalWindowTests {
         #expect(window.subtitle == "Needs Input · Bottom pane")
         probe.authorizations.isHolding = false
         window.setCustomTabTitle("Release")
-        try app.pressFocusPaneShortcut(in: window)
-        try app.press("w", keyCode: 13, in: window)
-        try expectCenteredWindowTitle(
-            "Release – Needs Input", in: window, truncating: .byTruncatingHead)
+        try app.press(.focusOtherPane, in: window)
+        try app.press(.close, in: window)
+        try window.expectCenteredWindowTitle(
+            "Release – Needs Input", truncating: .byTruncatingHead)
         probe.authorizations.releaseAll()
         try await waitFor("the original request to post") { !probe.posted.isEmpty }
         await drainTerminalCallbacks()
@@ -62,7 +53,7 @@ extension TerminalWindowTests {
     ) async throws {
         try await ProgramBadgeFixture.writeLine("top-ready", in: controller.terminal)
         window.setCustomTabTitle("Review")
-        try app.press("D", keyCode: 2, in: window, modifiers: [.command, .shift])
+        try app.press(.splitBelow, in: window)
         controller.terminal.send(txt: "blocked\n")
     }
 
@@ -75,22 +66,21 @@ extension TerminalWindowTests {
             app.close()
             dock.badgeLabel = previous
         }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try app.firstWindow()
         let left = controller.terminal
         left.send(txt: "blocked\n")
-        try await awaitIndicator("Needs Input", in: window)
+        try await window.awaitIndicator("Needs Input")
         let badge = try #require(window.tab.accessoryView as? NSImageView)
-        try expectWaitingBadge("Needs Input", count: "1", badge: badge, in: window)
+        try window.expectWaitingBadge("Needs Input", count: "1", badge: badge)
         let right = try app.splitRight(in: controller)
-        try expectWaitingBadge("Needs Input · Left pane", count: "1", badge: badge, in: window)
+        try window.expectWaitingBadge("Needs Input · Left pane", count: "1", badge: badge)
         try await changeWaitingSource(in: app, controller: controller, badge: badge)
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         try #require(window.firstResponder === left)
-        try expectWaitingBadge("Needs Input · Right pane", count: "1", badge: badge, in: window)
-        try app.press("w", keyCode: 13, in: window)
+        try window.expectWaitingBadge("Needs Input · Right pane", count: "1", badge: badge)
+        try app.press(.close, in: window)
         try #require(controller.terminalPanes.count == 1 && controller.terminal === right)
-        try expectWaitingBadge("Needs Input", count: "1", badge: badge, in: window)
+        try window.expectWaitingBadge("Needs Input", count: "1", badge: badge)
     }
 
     private func changeWaitingSource(
@@ -99,39 +89,35 @@ extension TerminalWindowTests {
         let window = try #require(controller.window)
         let left = try #require(controller.terminalPanes.first?.view as? LocalProcessTerminalView)
         let right = controller.terminal
-        right.send(txt: "blocked\n")
-        try await waitFor("both panes to wait") { app.application.dockTile.badgeLabel == "2" }
-        try expectWaitingBadge("Needs Input · Both panes", count: "2", badge: badge, in: window)
+        try await right.sendLine("blocked", until: app.application.dockTile.badgeLabel == "2")
+        try window.expectWaitingBadge("Needs Input · Both panes", count: "2", badge: badge)
         let episodes = controller.terminalPanes.map(\.attentionEpisodes)
         try await ProgramBadgeFixture.writeLine("notice-repeat-both", in: right)
         await drainTerminalCallbacks()
         #expect(controller.terminalPanes.map(\.attentionEpisodes) == episodes)
-        try expectWaitingBadge("Needs Input · Both panes", count: "2", badge: badge, in: window)
+        try window.expectWaitingBadge("Needs Input · Both panes", count: "2", badge: badge)
 
         try app.type("a", keyCode: 0, in: right)
-        left.send(txt: "working\n")
-        try await waitFor("only the right pane to wait") {
-            app.application.dockTile.badgeLabel == "1"
-        }
-        try expectWaitingBadge("Needs Input · Right pane", count: "1", badge: badge, in: window)
+        try await left.sendLine("working", until: app.application.dockTile.badgeLabel == "1")
+        try window.expectWaitingBadge("Needs Input · Right pane", count: "1", badge: badge)
         #expect(window.accessibilityFocusedUIElement as? NSView === right)
         try app.type("a", keyCode: 0, in: right)
-        try app.type("\r", keyCode: 36, in: right)
+        try app.type(.enter, in: right)
         try await ProgramBadgeFixture.awaitLine("aa", in: right)
         controller.applyTheme(.mercuryMist)
-        try expectWaitingBadge("Needs Input · Right pane", count: "1", badge: badge, in: window)
+        try window.expectWaitingBadge("Needs Input · Right pane", count: "1", badge: badge)
     }
+}
 
-    private func expectWaitingBadge(
-        _ label: String, count: String, badge: NSImageView, in window: NSWindow
-    ) throws {
-        #expect(window.tab.accessoryView === badge)
-        #expect(window.subtitle == label)
+extension NSWindow {
+    fileprivate func expectWaitingBadge(_ label: String, count: String, badge: NSImageView) throws {
+        #expect(tab.accessoryView === badge)
+        #expect(subtitle == label)
         #expect(badge.toolTip == label)
         #expect(badge.accessibilityLabel() == label)
         #expect(badge.image?.accessibilityDescription == label)
         #expect(NSApp.dockTile.badgeLabel == count)
         try expectCenteredWindowTitle(
-            "\(window.title) – \(label)", in: window, truncating: .byTruncatingHead)
+            "\(title) – \(label)", truncating: .byTruncatingHead)
     }
 }

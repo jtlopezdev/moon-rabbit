@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -8,8 +6,7 @@ extension TerminalWindowTests {
     @Test
     func reportTerminalANSIContrastAgainstThemeBackgrounds() async throws {
         let controller = TerminalWindowController()
-        let window = try #require(controller.window)
-        defer { window.close() }
+        _ = try #require(controller.window).scoped()
         let light = try #require(NSAppearance(named: .aqua))
         let dark = try #require(NSAppearance(named: .darkAqua))
         let rows =
@@ -35,8 +32,7 @@ extension TerminalWindowTests {
     private func ansiContrastRows(
         for appearance: NSAppearance, in controller: TerminalWindowController
     ) async throws -> [String] {
-        let window = try #require(controller.window)
-        window.appearance = appearance
+        try #require(controller.window).appearance = appearance
         let dark = appearance.name == .darkAqua
         var rows: [String] = []
         for theme in TerminalTheme.allCases {

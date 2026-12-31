@@ -4,7 +4,6 @@
 import Foundation
 import MoonPrism
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -74,19 +73,17 @@ struct PrismFindRetryTests {
         return fresh.projections.withLock { $0 == 0 }
     }
 
-    @Test
-    func theRetainedMatchAndItsWholeViewportMoveTogether() throws {
-        for line in ["FAIL one", "👋fail", "e\u{301} FAIL", "1234567FAIL", "1234567界FAIL"] {
-            let old = try history(line)
-            var next = old
-            // Fill the free space, then evict the two complete leading rows.
-            let remaining = limit - old.historyCount
-            for _ in 0...(remaining + 2) {
-                #expect(reusedMatch(request(), before: old, after: next))
-                _ = next.receive(Array("\r\nFAIL new".utf8)[...])
-            }
-            #expect(!reusedMatch(request(), before: old, after: next))
+    @Test(arguments: ["FAIL one", "👋fail", "e\u{301} FAIL", "1234567FAIL", "1234567界FAIL"])
+    func prismRetainsMatchesThroughEviction(_ line: String) throws {
+        let old = try history(line)
+        var next = old
+        // Fill the free space, then evict the two complete leading rows.
+        let remaining = limit - old.historyCount
+        for _ in 0...(remaining + 2) {
+            #expect(reusedMatch(request(), before: old, after: next))
+            _ = next.receive(Array("\r\nFAIL new".utf8)[...])
         }
+        #expect(!reusedMatch(request(), before: old, after: next))
     }
 
     @Test
@@ -160,5 +157,58 @@ extension PrismFindRetryTests {
             }
         }
         #expect(reused > 0 && rescanned > 0)
+    }
+}
+
+struct PrismFindObservationTests {
+    typealias Row = PrismFindDocument.Row
+
+    @Test
+    func onlyTheSameViewportCanAdvanceAnOccurrence() throws {
+        let row: Row = ("one one", 2, false, false)
+        let document = PrismFindDocument(rows: [row], first: 0, height: 1)
+        let settings = TerminalFindOptions()
+        let hit = try document.requireHit("one", settings: settings)
+        let position = PrismFindPosition(hit, in: document, text: "one", settings: settings)
+        let next = PrismFindRequest(
+            text: "one", settings: settings, forward: true, previous: position)
+        #expect(nextOffset(next, in: document) == 4)
+        let older: Row = ("past", 5, false, false)
+        let rebased = PrismFindDocument(rows: [older, row], first: 1, height: 1)
+        #expect(nextOffset(next, in: rebased) == 4)
+        for other: Row in [
+            ("one two", 2, false, false), ("one one", 3, false, false),
+            ("one one", 2, true, false), ("one one", 2, false, true),
+        ] {
+            let changed = PrismFindDocument(rows: [other], first: 0, height: 1)
+            #expect(nextOffset(next, in: changed) == 0)
+        }
+        let alternate = PrismFindDocument(rows: [row], first: 0, height: 1, alternate: true)
+        #expect(nextOffset(next, in: alternate) == 0)
+        #expect(position.occurrence(in: document, text: "ONE", settings: settings) == nil)
+        #expect(position.occurrence(in: document, text: "one", settings: .init(regex: true)) == nil)
+    }
+
+    @Test
+    func navigationUsesTheDestinationAndLiteralBytesAfterAWrappedMatch() throws {
+        let rows: [Row] = [("é", 1, false, false), ("界", 0, true, true), ("a", 1, false, false)]
+        let page = PrismFindDocument(rows: rows, first: 1, height: 2)
+        let settings = TerminalFindOptions()
+        let hit = try page.requireHit("é界", settings: settings)
+        let position = PrismFindPosition(hit, in: page, text: "é界", settings: settings)
+        let destination = PrismFindDocument(rows: rows, first: 0, height: 2)
+        #expect(
+            position.occurrence(in: destination, text: "é界", settings: settings) == hit.occurrence)
+        #expect(position.occurrence(in: destination, text: "e\u{301}界", settings: settings) == nil)
+        #expect(position.occurrence(in: page, text: "é界", settings: settings) == nil)
+        var edited = rows
+        edited[0].text = "e\u{301}"
+        let replacement = PrismFindDocument(rows: edited, first: 0, height: 2)
+        #expect(position.occurrence(in: replacement, text: "é界", settings: settings) == nil)
+    }
+
+    private func nextOffset(_ request: PrismFindRequest, in document: PrismFindDocument) -> Int? {
+        guard case .found(let position) = request.search(in: document) else { return nil }
+        return position.hit.selection.location
     }
 }

@@ -1,22 +1,19 @@
-import AppKit
 import AppKitTesting
 import Darwin
 import SwiftTerm
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func quitTimeoutAnnouncesTheKeyWindowOnlyOnce() throws {
-        let app = AppFixture(shellFixture(""), makeSession: CompositionSessions().make)
-        defer { app.close() }
+        let app = AppFixture(.emptyScript, makeSession: CompositionSessions().make).scoped()
         let first = try #require(app.delegate.controllers.first?.terminalWindow)
-        try app.press("t", keyCode: 17, in: first)
+        try app.press(.newTab, in: first)
         let key = try #require(app.delegate.controllers.last?.terminalWindow)
         try #require(first.tabGroup?.selectedWindow === key)
-        try app.press("d", keyCode: 2, in: key)
+        try app.press(.splitRight, in: key)
         for controller in app.delegate.controllers { controller.closeSession() }
         let recorder = AnnouncementRecorder()
         let message =
@@ -29,8 +26,7 @@ extension TerminalWindowTests {
         }
         // Keep the native tab selection through delivery, then borrow the replacement content.
         key.orderOut(nil)
-        let host = try AppKitHost(window: key)
-        defer { host.close() }
+        let host = try AppKitHost(window: key).scoped()
         let notice = try host.staticText(message)
         #expect(notice.atLookup.value == message)
         let layout = try notice.textLayout
@@ -44,8 +40,7 @@ extension TerminalWindowTests {
         defer { try? FileManager.default.removeItem(at: input) }
         let app = AppFixture(shutdownShell(recording: input))
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try app.firstWindow()
         let first = controller.terminal
         let held = try app.splitRight(in: controller)
         // Allow for the quit wait and both fresh-shell waits even on a slow test host.
@@ -83,7 +78,7 @@ extension TerminalWindowTests {
     }
 
     private func shellReady(_ terminal: LocalProcessTerminalView) -> Bool {
-        terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("ready")
+        terminal.visibleLines.contains("ready")
     }
 
     private func releaseChild(_ terminal: LocalProcessTerminalView) {
@@ -96,7 +91,7 @@ extension TerminalWindowTests {
         #expect(app.delegate.canCloseFromMenu)
         #expect(!controller.canFocusOtherPane)
         #expect(!app.delegate.canShowPanePicker)
-        #expect(!controller.canPerformPaneCommands)
+        #expect(controller.paneCommandSession == nil)
         #expect(controller.paneViews.allSatisfy { $0.window == nil })
         #expect(!controller.paneViews.contains { window.firstResponder === $0 })
         window.sendEvent(try app.keyEvent("x", keyCode: 7, in: window, modifiers: []))
@@ -127,23 +122,21 @@ extension TerminalWindowTests {
     }
 
     private func openFreshShellAndDismissSplit(in app: AppFixture, split: NSWindow) async throws {
-        try app.press("n", keyCode: 45, in: split)
+        try app.press(.newWindow, in: split)
         try #require(app.delegate.controllers.count == 2)
         #expect(app.delegate.canShowPanePicker)
         let fresh = try #require(app.delegate.controllers.last)
         let terminal = fresh.terminal
         try await waitFor("the new shell") { shellReady(terminal) }
         split.makeKeyAndOrderFront(nil)
-        try app.press("w", keyCode: 13, in: split)
+        try app.press(.close, in: split)
         #expect(!split.isVisible)
         #expect(app.delegate.controllers == [fresh])
         try #require(fresh.window).makeKeyAndOrderFront(nil)
         try app.type("n", keyCode: 45, in: terminal)
-        try app.type("\r", keyCode: 36, in: terminal)
+        try app.type(.enter, in: terminal)
         try await waitFor("the fresh shell to acknowledge input") {
-            !terminal.process.running
-                && terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains(
-                    "received:n")
+            !terminal.process.running && terminal.visibleLines.contains("received:n")
         }
     }
 
@@ -151,11 +144,10 @@ extension TerminalWindowTests {
     func retrySavesOnlyTheRemainingWorkspace(replaceSplit: Bool) throws {
         let defaults = AppFixture.isolatedDefaults()
         let sessions = CompositionSessions(directory: "/private/var")
-        let app = AppFixture(shellFixture(""), defaults: defaults, makeSession: sessions.make)
-        defer { app.close() }
+        let app = AppFixture(.emptyScript, defaults: defaults, makeSession: sessions.make).scoped()
         let split = try #require(app.delegate.controllers.first?.terminalWindow)
         split.setCustomTabTitle("Project")
-        try app.press("d", keyCode: 2, in: split)
+        try app.press(.splitRight, in: split)
         try #require(sessions.created.count == 2)
         sessions.created[1].directory = "/private/etc"
         let fraction = try setOffCenterDivider(in: split)
@@ -184,12 +176,12 @@ extension TerminalWindowTests {
     private func replaceTimedOutSplit(
         _ split: NSWindow, in app: AppFixture, sessions: CompositionSessions
     ) throws {
-        try app.press("t", keyCode: 17, in: split)
+        try app.press(.newTab, in: split)
         try #require(sessions.created.count == 3)
         try #require(split.tabGroup?.windows.count == 2)
         sessions.created[2].directory = "/private/tmp"
         split.revealTerminalTab()
-        try app.press("w", keyCode: 13, in: split)
+        try app.press(.close, in: split)
         #expect(!split.isVisible)
         #expect(sessions.created.map(\.closeCalls) == [1, 1, 0])
     }
@@ -233,15 +225,13 @@ extension TerminalWindowTests {
     @Test
     func exitedShellsStillCloseOnePaneAtATime() throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try app.press("d", keyCode: 2, in: window)
+        let (app, controller, window) = try AppFixture(.emptyScript, makeSession: sessions.make)
+            .openWindow()
+        try app.press(.splitRight, in: window)
         try #require(sessions.created.count == 2)
         for session in sessions.created { session.exit(0) }
         #expect(controller.canFocusOtherPane)
-        try app.press("w", keyCode: 13, in: window)
+        try app.press(.close, in: window)
         #expect(window.isVisible)
         #expect(window.firstResponder === sessions.created[0].view)
         #expect(sessions.created.map(\.closeCalls) == [0, 1])

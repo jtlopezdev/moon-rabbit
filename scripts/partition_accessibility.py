@@ -9,40 +9,10 @@ from pathlib import Path
 import sys
 
 from accessibility_evidence import accessibility_tests, inventory
+from local_checks import AUDITS
 
 
-# Rounded median seconds on macos-26 across the six full 24-test runs through PR #180.
-# These estimates only determine scheduling. Xcode discovers the tests to run.
-SECONDS = {
-    "testCancelClipboardRequestsWithEscapeAndReturn": 25,
-    "testEscapeFromReplacePreservesTheExistingExport": 21,
-    "testInsertFilePathsWithoutDragging": 19,
-    "testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement": 16,
-    "testJumpToWaitingTerminalFromFind": 9,
-    "testMixedFileDrag": 9,
-    "testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn": 19,
-    "testReplaceSavesTheReviewedScrollback": 19,
-    "testScrollAndCancelALongFileDestinationFromTheKeyboard": 13,
-    "testSwitchPaneAccessibility": 3,
-    "testTabWithNeedsInputBadge": 12,
-    # Combined workflows from a full local run on macOS 27.3.
-    "testEscapeAndReturnCancelOpeningALocalFile": 21,
-    # Combined foreground journeys measured alongside the hidden AppKit cases.
-    "testTerminalWindowBeforeAndAfterSplit": 12,
-    "testTerminalCommandsWithTheAboutPanelKey": 19,
-    "testEscapeAndReleaseOutsideClosePreserveWaitingInput": 23,
-    "testKeptSelectionAndVisibleTextPreserveFocusAndClipboard": 21,
-    "testCopyAtTheMarginPreservesTheLastWriteAcrossAnEmptySelection": 16,
-    "testFindSwitchCloseAndReturnToLive": 23,
-    "testSwitchPaneRestoresFocusOnEscapeAndRoutesReturnToTheExactPane": 20,
-    # Foreground shared-selection journeys, local macOS 27.3.1.
-    "testSharedSelectionQuestionCopyAndReveal": 22,
-    "testChoosingAPaneInsideTheDraftKeepsTheQuestion": 16,
-    "testPairedDraftAfterRedrawReturnsToTheInvokingPane": 44,
-    "testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI": 18,
-    "testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts": 19,
-    "testCheckARecordedCommandAndAskAboutOneRow": 35,
-}
+SECONDS = {name: audit.seconds for name, audit in AUDITS.items() if audit.seconds is not None}
 DEFAULT_SECONDS = 12
 TARGET_SECONDS = 180
 MAX_RUNNERS = 4

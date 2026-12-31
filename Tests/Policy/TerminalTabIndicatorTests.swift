@@ -4,10 +4,10 @@ import Testing
 
 struct TerminalTabIndicatorTests {
     @Test func needsInputTakesPrecedenceOverResultReady() {
-        #expect(terminalTabIndicator(needsInput: true, hasReadyResult: true) == .needsInput)
-        #expect(terminalTabIndicator(needsInput: true, hasReadyResult: false) == .needsInput)
-        #expect(terminalTabIndicator(needsInput: false, hasReadyResult: true) == .resultReady)
-        #expect(terminalTabIndicator(needsInput: false, hasReadyResult: false) == nil)
+        expectPolicy(
+            terminalTabIndicator(needsInput:hasReadyResult:),
+            ((true, true), .needsInput), ((true, false), .needsInput),
+            ((false, true), .resultReady), ((false, false), nil))
     }
 
     @Test(arguments: [

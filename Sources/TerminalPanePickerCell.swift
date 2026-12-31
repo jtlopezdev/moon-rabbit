@@ -52,10 +52,7 @@ final class TerminalPanePickerCell: NSTableCellView {
 
     private func makeStack(heading: [NSTextField], details: [NSTextField]) -> NSStackView {
         let lines = [NSStackView(views: heading), NSStackView(views: details)]
-        let stack = NSStackView(views: lines)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 2
+        let stack = NSStackView.column(lines, spacing: 2, filling: [])
         for line in lines {
             line.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor).isActive = true
         }

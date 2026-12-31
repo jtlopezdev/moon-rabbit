@@ -1,25 +1,13 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 private let home = "\u{1b}[H"
 private let query = "\u{1b}[6n"
 
-private func blank(_ width: Int, height: Int = 3) throws -> Screen {
-    try Screen(rows: Array(repeating: Array(repeating: 32, count: width), count: height))
-}
-
-private func saved(_ state: StreamState) throws -> String {
-    String(decoding: try state.scrollbackExport(byteLimit: 100), as: UTF8.self)
-}
-
 @Test func movingTheCursorCannotDecideWhichLettersSurvive() throws {
     for word in ["ABCDEFG", "ABXYZZG"] {
-        let screen = try blank(6)
-        let start = try screen.stream(scrollbackLimit: 2)
-        let parent = try screen.feed(Array(word.utf8), from: start).state
+        let (screen, start) = try transcript(6, 3, history: 2)
+        let parent = try screen.feed(word, from: start).state
         for row in [2, 3] {
             let address = Array("\u{1b}[\(row);2H".utf8)
             let placed = try screen.feed(address, from: parent).state
@@ -27,45 +15,48 @@ private func saved(_ state: StreamState) throws -> String {
             let lastPair = Array(word.utf8.dropFirst(4).prefix(2))
             #expect(narrow.board.rows == [lastPair, [71, 32], [32, 32]])
             #expect(narrow.row == row - 1 && narrow.column == 1)
-            #expect(try saved(narrow) == word + "\n\n")
+            try narrow.checked(.text(100, word + "\n\n"))
             let restored = try screen.resize(columns: 6, from: narrow).state
             #expect(restored.board.rows == parent.board.rows)
-            #expect(try saved(restored) == word + "\n\n")
-            #expect(try saved(parent) == word + "\n\n")
+            try restored.checked(.text(100, word + "\n\n"))
+            try parent.checked(.text(100, word + "\n\n"))
         }
     }
 }
 
 @Test func erasingTheOnlySuccessorOfAGapLeavesNoPhantomSpaces() throws {
-    let screen = try blank(4, height: 2)
-    let start = try screen.stream(scrollbackLimit: 8)
+    let (screen, start) = try transcript(4, 2, history: 8)
     for (text, expected, firstRow) in [("A\u{1b}[1;4HX", "A\n\n", "A"), ("A  X", "A \n\n", " ")] {
-        let parent = try screen.feed(Array(text.utf8), from: start).state
+        let parent = try screen.feed(text, from: start).state
         let narrow = try screen.resize(columns: 2, from: parent).state
-        #expect(try saved(narrow) == "A  X\n\n")
+        try narrow.checked(.text(100, "A  X\n\n"))
         let intact = try screen.resize(columns: 4, from: narrow).state
         #expect(intact.board.rows == parent.board.rows)
-        #expect(try saved(intact) == "A  X\n\n")
-        var current = try screen.feed(Array((home + "\u{1b}[2K").utf8), from: narrow).state
-        #expect(try saved(current) == expected)
+        try intact.checked(.text(100, "A  X\n\n"))
+        var current = try screen.feed(home + "\u{1b}[2K", from: narrow).state
+        try current.checked(.text(100, expected))
         let single = try screen.resize(columns: 1, from: current).state
         #expect(single.board.rows[0] == Array(firstRow.utf8))
         current = try screen.resize(columns: 4, from: current).state
-        #expect(try saved(current) == expected)
+        try current.checked(.text(100, expected))
         #expect(current.column == 2)
-        let typed = try screen.feed([89], from: current)
-        #expect(try saved(typed.state) == "A Y\n\n")
+        try screen.feed([89], from: current).state.checked(.text(100, "A Y\n\n"))
         for width in [8, 16, 3, 2, 4] {
             current = try screen.resize(columns: width, from: current).state
-            #expect(try saved(current) == expected)
+            try current.checked(.text(100, expected))
         }
     }
 }
 
+@Test func aWholeRowOfGapsInHistoryDependsOnTheNextPrintedCell() throws {
+    let (screen, full) = try transcript(4, 1, history: 1, after: "\u{1b}[1;4HX")
+    let narrow = try screen.resize(columns: 2, from: full).state.checked(.text(5, "   X\n"))
+    try screen.feed("\u{1b}[2K", from: narrow).state.checked(.text(0, ""))
+}
+
 @Test func resizeRejectsMissingEvidenceAndNeverConsumesAnIdentityOnFailure() throws {
-    let screen = try blank(4)
-    let start = try screen.stream(scrollbackLimit: 0)
-    let other = try blank(4)
+    let (screen, start) = try transcript(4, 3, history: 0)
+    let other = try blank(4, 3)
     #expect(throws: ScreenError.foreignScreen) { try other.resize(columns: 4, from: start) }
     #expect(throws: ScrollbackError.notRecorded) {
         try screen.resize(columns: 2, from: screen.stream())
@@ -89,8 +80,7 @@ private func saved(_ state: StreamState) throws -> String {
 }
 
 @Test func partialReportAndPendingPrintSurviveGeometryChanges() throws {
-    let screen = try blank(4, height: 1)
-    let start = try screen.stream(scrollbackLimit: 2)
+    let (screen, start) = try transcript(4, 1, history: 2)
     let bytes = Array("ABCD\u{1b}[".utf8)
     for cut in 0...bytes.count {
         let part = try screen.feed(Array(bytes[..<cut]), from: start).state
@@ -100,77 +90,69 @@ private func saved(_ state: StreamState) throws -> String {
         let wide = try screen.resize(columns: 5, from: narrow).state
         #expect(!wide.wrapPending && wide.column == 4)
         for (state, position) in [(narrow, 2), (wide, 5)] {
-            let step = try screen.feed(Array(("6n" + query + "E").utf8), from: state)
-            let reply = StreamEvent.reply(Array("\u{1b}[1;\(position)R".utf8))
+            let step = try screen.feed("6n" + query + "E", from: state)
+            let reply = StreamEvent.cursor(1, position)
             #expect(step.events.prefix(2) == [reply, reply])
-            #expect(try saved(step.state) == "ABCDE\n")
-            #expect(try saved(state) == "ABCD\n")
+            try step.state.checked(.text(100, "ABCDE\n"))
+            try state.checked(.text(100, "ABCD\n"))
         }
     }
 }
 
 @Test func reflowPreservesHardBoundariesAndRejectsUnsettledMargins() throws {
-    let screen = try blank(8, height: 2)
-    let start = try screen.stream(scrollbackLimit: 4)
+    let (screen, start) = try transcript(8, 2, history: 4)
     let change = "\u{1b}[?69h\u{1b}[1;4s"
     let reset = "\u{1b}[?69l"
-    let prefix = try screen.feed(Array(("\u{1b}[1;5HEFGH" + change).utf8), from: start).state
-    let inset = try screen.feed(Array((home + "AAAAI").utf8), from: prefix).state
+    let prefix = try screen.feed("\u{1b}[1;5HEFGH" + change, from: start).state
+    let inset = try screen.feed(home + "AAAAI", from: prefix).state
     #expect(throws: ResizeError.activeMargins) { try screen.resize(columns: 3, from: inset) }
-    let unclear = try screen.feed(Array(reset.utf8), from: prefix).state
+    let unclear = try screen.feed(reset, from: prefix).state
     #expect(throws: ResizeError.requiresAddress) { try screen.resize(columns: 3, from: unclear) }
-    let margin = try screen.feed(Array(reset.utf8), from: inset).state
-    let hard = try screen.feed(Array("AAAAEFGH\r\nI".utf8), from: start).state
-    let soft = try screen.feed(Array("AAAAEFGHI".utf8), from: start).state
+    let margin = try screen.feed(reset, from: inset).state
+    let hard = try screen.feed("AAAAEFGH\r\nI", from: start).state
+    let soft = try screen.feed("AAAAEFGHI", from: start).state
     let split = "AAAAEFGH\nI\n"
     for (state, expected) in [(margin, split), (hard, split), (soft, "AAAAEFGHI\n")] {
         #expect(state.board.rows == margin.board.rows)
-        let resized = try screen.resize(columns: 3, from: state).state
-        #expect(try saved(resized) == expected)
-        #expect(try resized.lineStart(row: 0, prefixLength: 1) == .unknown)
-        #expect(try resized.lineEnding(row: 0, prefixLength: 1) == .unknown)
+        try screen.resize(columns: 3, from: state).state.checked(
+            .text(100, expected), .start(0, 1, .unknown), .end(0, 1, .unknown))
     }
 }
 
 @Test func evictionDuringReflowIsPhysicalAndCannotBeUndoneByWidening() throws {
-    let screen = try blank(4, height: 1)
+    let screen = try blank(4, 1)
     for (limit, text) in [(0, "D"), (1, "CD"), (3, "ABCD"), (Int.max, "ABCD")] {
         let parent = try screen.feed(
             Array("ABCD".utf8), from: screen.stream(scrollbackLimit: limit))
         let narrow = try screen.resize(columns: 1, from: parent.state).state
         #expect(narrow.board.rows == [[68]] && narrow.wrapPending)
         let wide = try screen.resize(columns: 5, from: narrow).state
-        #expect(try saved(narrow) == text + "\n")
-        #expect(try saved(wide) == text + "\n")
-        #expect(try saved(parent.state) == "ABCD\n")
+        try narrow.checked(.text(100, text + "\n"))
+        try wide.checked(.text(100, text + "\n"))
+        try parent.state.checked(.text(100, "ABCD\n"))
     }
 }
 
 @Test func sparseCellsSurviveARoundTripThroughTheHistoryBuffer() throws {
-    let screen = try blank(3, height: 2)
-    let start = try screen.stream(scrollbackLimit: 2)
+    let (screen, start) = try transcript(3, 2, history: 2)
     let deleteTwo = "\u{1b}[1;3H\u{1b}[P\u{1b}[P"
     for (prefix, expected) in [("\u{1b}[1;3HA", "\nC\n"), ("  A", "  \nC\n")] {
-        let text = try screen.feed(Array((prefix + "B\r\nC").utf8), from: start).state
-        let wide = try screen.resize(columns: 6, from: text).state
-        #expect(try saved(wide) == "  AB\nC\n")
-        let deleted = try screen.feed(Array(deleteTwo.utf8), from: wide).state
-        #expect(try saved(deleted) == expected)
+        let text = try screen.feed(prefix + "B\r\nC", from: start).state
+        let wide = try screen.resize(columns: 6, from: text).state.checked(.text(100, "  AB\nC\n"))
+        try screen.feed(deleteTwo, from: wide).state.checked(.text(100, expected))
     }
 }
 
 @Test func unusedResizePaddingCannotEvictTextOrLoseAWatch() throws {
-    let screen = try blank(2, height: 2)
-    let seed = try screen.stream(scrollbackLimit: 0)
-    let parent = try screen.feed(Array("ABCD".utf8), from: seed).state
+    let (screen, parent) = try transcript(2, 2, history: 0, after: "ABCD")
     let watch = try parent.board.watch(row: 0, columns: 0..<2)
     let wide = try screen.resize(columns: 4, from: parent)
-    #expect(try saved(wide.state) == "ABCD\n\n")
-    let addressed = try screen.feed(Array(("\u{1b}[2;4H" + query).utf8), from: wide.state)
+    try wide.state.checked(.text(100, "ABCD\n\n"))
+    let addressed = try screen.feed("\u{1b}[2;4H" + query, from: wide.state)
     for state in [wide.state, addressed.state] {
         let back = try screen.resize(columns: 2, from: state)
         #expect(back.state.board.rows == parent.board.rows)
-        #expect(try saved(back.state) == "ABCD\n")
+        try back.state.checked(.text(100, "ABCD\n"))
         #expect(back.state.row == 1 && back.state.column == 1)
         #expect(back.state.wrapPending == state.wrapPending)
         let board = back.state.board
@@ -180,9 +162,7 @@ private func saved(_ state: StreamState) throws -> String {
 }
 
 @Test func usingResizePaddingMakesItPartOfTheRecording() throws {
-    let screen = try blank(2, height: 2)
-    let start = try screen.stream(scrollbackLimit: 0)
-    let full = try screen.feed(Array("ABCD".utf8), from: start).state
+    let (screen, full) = try transcript(2, 2, history: 0, after: "ABCD")
     let wide = try screen.resize(columns: 4, from: full).state
     let bottom = "\u{1b}[2;1H"
     for (action, expected) in [
@@ -190,9 +170,8 @@ private func saved(_ state: StreamState) throws -> String {
         (bottom + "\u{1b}[2K", "CD\n\n"), (bottom + "\u{1b}[P", "CD\n\n"),
         ("E", "CDE\n"),
     ] {
-        let edited = try screen.feed(Array(action.utf8), from: wide).state
-        let back = try screen.resize(columns: 2, from: edited).state
-        #expect(try saved(back) == expected)
+        let edited = try screen.feed(action, from: wide).state
+        try screen.resize(columns: 2, from: edited).state.checked(.text(100, expected))
     }
-    #expect(try saved(screen.resize(columns: 2, from: wide).state) == "ABCD\n")
+    try screen.resize(columns: 2, from: wide).state.checked(.text(100, "ABCD\n"))
 }

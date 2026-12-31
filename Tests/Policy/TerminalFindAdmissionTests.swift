@@ -16,13 +16,10 @@ struct TerminalFindAdmissionTests {
 
     @Test
     func keepOnlySmallLiteralsInTheInitiatingEvent() {
-        let background = TerminalFindAdmission.useWorker
-        #expect(!background(1_000_000, 0, true))
-        #expect(!background(65_536, 512, false))
-        #expect(background(65_537, 1, false))
-        #expect(background(80, 513, false))
-        #expect(background(80, 1, true))
-        #expect(TerminalFindAdmission.canQueue(waiting: 63))
-        #expect(!TerminalFindAdmission.canQueue(waiting: 64))
+        expectPolicy(
+            TerminalFindAdmission.useWorker(cells:length:regex:),
+            ((1_000_000, 0, true), false), ((65_536, 512, false), false),
+            ((65_537, 1, false), true), ((80, 513, false), true), ((80, 1, true), true))
+        expectPolicy(TerminalFindAdmission.canQueue, (63, true), (64, false))
     }
 }

@@ -1,17 +1,13 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func sharingPreviewRetainsContrast() throws {
         let source = "The quick brown fox jumps over 1234"
-        let fixture = KeptTextFixture(sharing: source)
-        defer { fixture.close() }
+        let fixture = KeptTextFixture(sharing: source).scoped()
         let reader = fixture.window
         let draft = try #require(reader.reading.sharing)
         draft.question.stringValue = "Why does the test fail?"
@@ -34,7 +30,7 @@ extension TerminalWindowTests {
     func sharingLiveSelectionRetainsContrast() async throws {
         let sample = "   Selected output stays legible"
         let fixture = SelectionFixture(plan: shellFixture("printf '\(sample)'; IFS= read -r end"))
-        defer { fixture.close() }
+            .scoped()
         let session = try await fixture.ready(sample)
         let view = session.terminal
         let reader = try fixture.open("Ask About Selection…")
@@ -77,18 +73,19 @@ extension TerminalWindowTests {
             }
         }
     }
+}
 
-    func checkSharedInk(_ area: NSRect, in content: NSView) throws {
-        // Draw the actual control over its parent surface. Sample the backing
-        // inside the left inset, clear of both the title and the rounded edge.
-        let pixels = try #require(content.bitmapImageRepForCachingDisplay(in: area))
-        content.cacheDisplay(in: area, to: pixels)
-        let pixel = try #require(pixels.colorAt(x: 1, y: pixels.pixelsHigh / 2))
-        try #require(pixel.alphaComponent == 1)
-        let background = try contrastColor(pixel)
-        let columns = 10..<(pixels.pixelsWide - 10)
-        let ratios = try glyphContrasts(in: pixels, columns: columns, against: background)
-        let strokes = ratios.count { $0 >= TerminalContrast.textMinimum }
-        #expect(strokes * 100 >= ratios.count, "Missing or faint text in \(area)")
-    }
+@MainActor
+func checkSharedInk(_ area: NSRect, in content: NSView) throws {
+    // Draw the actual control over its parent surface. Sample the backing
+    // inside the left inset, clear of both the title and the rounded edge.
+    let pixels = try #require(content.bitmapImageRepForCachingDisplay(in: area))
+    content.cacheDisplay(in: area, to: pixels)
+    let pixel = try #require(pixels.colorAt(x: 1, y: pixels.pixelsHigh / 2))
+    try #require(pixel.alphaComponent == 1)
+    let background = try contrastColor(pixel)
+    let columns = 10..<(pixels.pixelsWide - 10)
+    let ratios = try glyphContrasts(in: pixels, columns: columns, against: background)
+    let strokes = ratios.count { $0 >= TerminalContrast.textMinimum }
+    #expect(strokes * 100 >= ratios.count, "Missing or faint text in \(area)")
 }

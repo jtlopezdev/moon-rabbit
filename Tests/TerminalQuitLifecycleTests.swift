@@ -1,8 +1,6 @@
-import AppKit
 import Darwin
 import SwiftTerm
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -16,10 +14,8 @@ extension TerminalWindowTests {
             if terminal.process.running { terminal.send(txt: "finish\n") }
             app.close()
         }
-        try await waitFor("the TERM-ignoring child") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("ready")
-                && !controller.requiresCloseConfirmation
-        }
+        try await eventually(
+            terminal.visibleLines.contains("ready") && !controller.requiresCloseConfirmation)
         let pid = terminal.process.shellPid
         if closeWindowFirst {
             try #require(controller.window).performClose(nil)
@@ -39,12 +35,8 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func quitUsesAnAppModalConfirmationWhenNoWindowCanHostASheet(approve: Bool) async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        controller.terminal.send(txt: "blocked\n")
-        try await waitFor("a session that needs input") { controller.needsInput }
+        let (app, controller, window) = try AppFixture(ProgramBadgeFixture.shell).openWindow()
+        try await controller.terminal.sendLine("blocked", until: controller.needsInput)
         window.orderOut(nil)
 
         let probe = QuitAlertProbe(approve: approve)
@@ -65,8 +57,7 @@ extension TerminalWindowTests {
     func quitTimeoutKeepsTheAppAvailableAndCanBeRetried() throws {
         let defaults = AppFixture.isolatedDefaults()
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), defaults: defaults, makeSession: sessions.make)
-        defer { app.close() }
+        let app = AppFixture(.emptyScript, defaults: defaults, makeSession: sessions.make).scoped()
         let reaped = Mutex(false)
         let first = try #require(sessions.created.first)
         first.childReaped = { reaped.withLock { $0 } }
@@ -77,7 +68,7 @@ extension TerminalWindowTests {
 
         let window = try #require(app.delegate.controllers.first?.window)
         try expectQuitRecovery(in: window, status: "This session is closed.")
-        try app.press("n", keyCode: 45, in: window)
+        try app.press(.newWindow, in: window)
         try #require(sessions.created.count == 2)
         #expect(sessions.created.last?.isRunning == true)
         reaped.withLock { $0 = true }
@@ -89,11 +80,9 @@ extension TerminalWindowTests {
     func keepsTheQuitWorkspaceWhenAppKitChangesTheActiveWindowBeforeReaping() throws {
         let defaults = AppFixture.isolatedDefaults()
         let sessions = CompositionSessions(directory: "/private/tmp")
-        let app = AppFixture(shellFixture(""), defaults: defaults, makeSession: sessions.make)
-        defer { app.close() }
+        let app = AppFixture(.emptyScript, defaults: defaults, makeSession: sessions.make).scoped()
         let firstWindow = try #require(app.delegate.controllers.first?.window)
-        try app.press("n", keyCode: 45, in: firstWindow)
-        let selected = try #require(app.delegate.controllers.last)
+        let selected = try app.open(.newWindow, in: firstWindow)
         let session = try #require(sessions.created.last)
         session.directory = "/private/etc"
         let reaped = Mutex(false)
@@ -119,13 +108,11 @@ extension TerminalWindowTests {
     func quitCapturesTheShellDirectoryAfterConfirmation() async throws {
         let defaults = AppFixture.isolatedDefaults()
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(
-            workspaceShell, closeConfirmation: presenter.confirmation, defaults: defaults)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (app, controller) = try AppFixture(
+            workspaceShell, closeConfirmation: presenter.confirmation, defaults: defaults
+        ).openController()
         try await changeWorkspaceDirectory(in: controller.terminal, to: "/private/var")
-        controller.terminal.send(txt: "block\n")
-        try await waitFor("the protected shell") { controller.needsInput }
+        try await controller.terminal.sendLine("block", until: controller.needsInput)
 
         var approved: Bool?
         try #require(app.delegate.requestTermination { approved = $0 } == .terminateLater)
@@ -182,15 +169,10 @@ private final class QuitAlertProbe {
         let application = NSApplication.shared
         guard let window = application.modalWindow, let content = window.contentView else { return }
         sawConfirmation = textValues(in: content).contains("Quit Moon Rabbit?")
-        if let button = button(titled: approve ? "Quit" : "Cancel", in: content) {
+        if let button = alertButton(approve ? "Quit" : "Cancel", in: content) {
             button.performClick(nil)
         } else {
             application.abortModal()
         }
-    }
-
-    private func button(titled title: String, in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.title == title { return button }
-        return view.subviews.lazy.compactMap { self.button(titled: title, in: $0) }.first
     }
 }

@@ -1,7 +1,5 @@
-import AppKit
 import AppKitTesting
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -31,8 +29,7 @@ extension TerminalWindowTests {
     func appOpensNativeTabsWithIndependentInjectedSessions() async throws {
         let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
         let sessions = CompositionSessions()
-        let app = AppFixture(plan, makeSession: sessions.make)
-        defer { app.close() }
+        let app = AppFixture(plan, makeSession: sessions.make).scoped()
         #expect(sessions.created.count == 1)
         let first = try #require(sessions.created.first)
         let firstWindow = try #require(app.delegate.controllers.first?.window)
@@ -41,7 +38,7 @@ extension TerminalWindowTests {
         #expect(first.launchCalls == 1)
 
         first.directory = "/private/var"
-        try app.press("t", keyCode: 17, in: firstWindow)
+        try app.press(.newTab, in: firstWindow)
         try #require(sessions.created.count == 2)
         let tab = try #require(sessions.created.last)
         let tabWindow = try #require(app.delegate.controllers.last?.window)
@@ -66,8 +63,8 @@ extension TerminalWindowTests {
             compositionLaunchPlan,
             directoryTitlePolling: TerminalDirectoryTitlePolling(
                 wait: poll.wait, isUnoccluded: { _ in true }),
-            makeSession: sessions.make)
-        defer { app.close() }
+            makeSession: sessions.make
+        ).scoped()
         let window = try #require(app.delegate.controllers.first?.window)
         #expect(window.title == "tmp")
         try await waitFor("the first directory poll") { poll.waits == 1 }
@@ -75,9 +72,7 @@ extension TerminalWindowTests {
         try await poll.advance()
         #expect(window.title == "var")
         window.performClose(nil)
-        try await waitFor("the clock to stop after the last window closes") {
-            poll.cancellations == 1 && poll.pending == 0
-        }
+        try await eventually(poll.cancellations == 1 && poll.pending == 0)
         #expect(app.delegate.controllers.isEmpty)
         #expect(poll.waits == 2)
 
@@ -94,23 +89,19 @@ extension TerminalWindowTests {
         let session = CompositionSession(frame: .zero)
         let occlusion = DirectoryOcclusion()
         let poll = DirectoryPoll()
-        let app = AppFixture(
+        let (controller, window) = try AppFixture(
             compositionLaunchPlan,
             directoryTitlePolling: TerminalDirectoryTitlePolling(
                 wait: poll.wait, isUnoccluded: { _ in occlusion.isUnoccluded }),
-            makeSession: { _ in session })
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+            makeSession: { _ in session }
+        ).scoped().firstWindow()
         try await waitFor("the first directory poll") { poll.waits == 1 }
 
         window.orderOut(nil)
         try await expectHiddenDirectoryIsSkipped(in: window, session: session, poll: poll)
 
         window.makeKeyAndOrderFront(nil)
-        try await waitFor("a directory title update when the window is revealed") {
-            window.title == "var"
-        }
+        try await eventually(window.title, equals: "var")
         try await expectOccludedDirectoryIsSkipped(
             in: window, controller: controller, session: session, occlusion: occlusion, poll: poll)
     }
@@ -167,14 +158,12 @@ extension TerminalWindowTests {
         #expect(pane.tabIndicator == .resultReady)
         #expect(!pane.needsInput)
     }
-
-    private var compositionLaunchPlan: ShellLaunchPlan {
-        ShellLaunchPlan(
-            executable: "/bin/sh", arguments: [], argumentZero: "sh", directory: "/private/tmp")
-    }
 }
 
 @MainActor
 private final class DirectoryOcclusion {
     var isUnoccluded = true
 }
+
+private let compositionLaunchPlan = ShellLaunchPlan(
+    executable: "/bin/sh", arguments: [], argumentZero: "sh", directory: "/private/tmp")

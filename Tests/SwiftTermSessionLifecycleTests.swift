@@ -1,7 +1,6 @@
 import Darwin
 import SwiftTerm
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -33,9 +32,7 @@ extension TerminalWindowTests {
         let script =
             #"printf '\033]7501;%s\007\033]7501;%s\007sampled\n' "$1" "$1"; IFS= read -r finish"#
         terminal.startProcess(executable: "/bin/sh", args: ["-c", script, "sh", report])
-        try await waitFor("the child to report twice") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("sampled")
-        }
+        try await terminal.expectVisibleLine("sampled")
         #expect(attention.programStatuses.map(\.state) == [state])
         #expect(samples.withLock { $0 } == expectedSamples)
     }
@@ -50,35 +47,15 @@ extension TerminalWindowTests {
             ])
     }
 
-    private var shellCapabilityFixture: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            [ "$SSH_AUTH_SOCK" = "/tmp/fixture=agent socket" ] || exit 1
-            [ "$LANG" = fr_FR.UTF-8 ] || exit 2
-            [ "$LC_NUMERIC" = C ] || exit 3
-            [ "$TERM" = xterm-256color ] || exit 4
-            [ "$COLORTERM" = truecolor ] || exit 5
-            /bin/stty -echo -icanon min 0 time 20 || exit 6
-            # XTGETTCAP TN returns the terminal name as hexadecimal ASCII.
-            expected=$(printf '\033P1+r544E=787465726D2D323536636F6C6F72\033\\')
-            printf '\033P+q544E\033\\'
-            actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
-            [ "$actual" = "$expected" ] || exit 7
-            """#)
-    }
-
     @Test
     func clearsAJobThatExitsBeforeTheMainActorReceivesItsBlockedReport() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
         let terminal = try #require(session.view as? LocalProcessTerminalView)
         session.launch(
             ShellLaunchPlan(
                 executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
                 directory: "/private/tmp"))
-        try await waitFor("stock zsh to show its prompt") {
-            terminal.terminalInputStateSnapshot()?.bracketedPasteMode == true
-        }
+        try await eventually(terminal.terminalInputStateSnapshot()?.bracketedPasteMode == true)
         let shell = terminal.process.shellPid
         terminal.send(
             txt: #"/bin/sh -c 'printf "\033]7501;state=blocked\007"; IFS= read -r line'"# + "\n")
@@ -89,15 +66,12 @@ extension TerminalWindowTests {
         try whileHoldingMainActor("zsh to retake the foreground") {
             terminal.process.foregroundJob()?.group == shell
         }
-        try await waitFor("the exited child's blocked report to clear") {
-            !session.programStatuses.contains(where: \.needsInput)
-        }
+        try await eventually(!session.programStatuses.contains(where: \.needsInput))
     }
 
     @Test
     func lateCodexTitleDoesNotMarkAReplacementTurn() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
         let terminal = try #require(session.view as? LocalProcessTerminalView)
         var deliveredTitle: String?
         session.onEvent = { event in
@@ -112,12 +86,9 @@ extension TerminalWindowTests {
         session.launch(shellFixture(script))
         terminal.send(txt: "start\n")
         try whileHoldingMainActor("the replacement Codex status to arrive") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
-                .contains { $0.contains("replacement parsed") }
+            terminal.visibleLines.contains { $0.contains("replacement parsed") }
         }
-        try await waitFor("the earlier turn's title to reach the UI") {
-            deliveredTitle == "[ ! ] Action Required"
-        }
+        try await eventually(deliveredTitle, equals: "[ ! ] Action Required")
         #expect(session.programStatuses.first?.needsInput == false)
     }
 
@@ -129,8 +100,7 @@ extension TerminalWindowTests {
         (#"\033]7501;state=blocked:id=child\007\033]7501;state=clear:id=child\007"#, true),
     ])
     func pendingTitleRespectsProgramBoundaries(boundary: String, needsInput: Bool) throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
         let script = #"""
             printf '\033]0;[ ! ] Action Required\007'
             printf '%b' "$1"
@@ -170,20 +140,34 @@ extension TerminalWindowTests {
         try await waitFor("the first job's title") { deliveredTitle == "[ ! ] Action Required" }
         let titleGroup = try #require(terminal.process.foregroundJob()?.group)
         terminal.send(txt: "finish\n")
-        try await waitFor("the second job's working report") {
-            session.programStatuses.first?.state == .working
-        }
+        try await eventually(session.programStatuses.first?.state, equals: .working)
         let statusGroup = try #require(terminal.process.foregroundJob()?.group)
         #expect(titleGroup != statusGroup)
         #expect(session.programStatuses.first?.needsInput == false)
     }
+}
 
-    // PTY parsing runs independently while main-actor status callbacks wait.
-    func whileHoldingMainActor(_ description: String, until condition: () -> Bool) throws {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while !condition() {
-            try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")
-            usleep(1_000)
-        }
+private let shellCapabilityFixture = shellFixture(
+    #"""
+    [ "$SSH_AUTH_SOCK" = "/tmp/fixture=agent socket" ] || exit 1
+    [ "$LANG" = fr_FR.UTF-8 ] || exit 2
+    [ "$LC_NUMERIC" = C ] || exit 3
+    [ "$TERM" = xterm-256color ] || exit 4
+    [ "$COLORTERM" = truecolor ] || exit 5
+    /bin/stty -echo -icanon min 0 time 20 || exit 6
+    # XTGETTCAP TN returns the terminal name as hexadecimal ASCII.
+    expected=$(printf '\033P1+r544E=787465726D2D323536636F6C6F72\033\\')
+    printf '\033P+q544E\033\\'
+    actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
+    [ "$actual" = "$expected" ] || exit 7
+    """#)
+
+// PTY parsing runs independently while main-actor status callbacks wait.
+@MainActor
+func whileHoldingMainActor(_ description: String, until condition: () -> Bool) throws {
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !condition() {
+        try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")
+        usleep(1_000)
     }
 }

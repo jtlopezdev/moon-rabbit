@@ -1,11 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -13,20 +9,16 @@ extension TerminalWindowTests {
         let turns = try CodexReply.recorded("disputedMeasurement")
         let original = try #require(turns.first?.selection)
         let pair = try makeCodexPair()
-        defer { pair.close() }
         // A valid reference can contain the other region's measurement, 391.
         var references: [UInt32] = [0x0123_ABCD, 0xA391_FFFF]
         pair.app.delegate.readers = TerminalReadingWindows { references.removeFirst() }
         try await pair.pair()
         pair.human.terminal.sendText("print 'sfo2|'2'|531'\r")
-        try await waitFor("the different region on its own line") {
-            pair.human.terminal.string.contains("\n\(original)\nlive> ")
-        }
+        try await eventually(pair.human.terminal.string.contains("\n\(original)\nlive> "))
         let draft = try pair.ask(original)
         try await pair.runMeasurements(turns, for: draft)
         try await pair.inspectCorrectedMeasurements()
-        let evidence = try await pair.inspect(
-            "Next", name: "Your lines", line: 1, item: nil, text: original)
+        let evidence = try await pair.inspect(.next, .input(1, original, opened: 3))
         try #require(pair.panel?.visit?.hasNext == false)
         try #require(pair.panel?.visit?.displayed?.title == "Your lines · Line 1")
         try #require(evidence.accessibilitySelectedText() == original)
@@ -42,32 +34,26 @@ extension CodexPairFixture {
         let questions = ["Can SFO ship?", "Rerun after the change.", "Summarize. No commands."]
         let falseClaim = "Hold SFO. Shard 2 exceeded 400 ms."
         for (index, question) in questions.enumerated() {
-            let turn = turns[index + 1]
-            let answer = turn.answer.replacingOccurrences(
+            let record = turns[index + 1]
+            let answer = record.answer.replacingOccurrences(
                 of: "different region, irrelevant to SFO.", with: falseClaim)
-            try reply(index + 1, turn.executions, answer)
-            try await paste(draft, question)
-            try await submit()
+            try await turn(index + 1, draft, question, .init(record.executions, answer))
         }
-        try await waitFor("the disputed statement in the receiving pane") {
-            self.client?.terminal.string.contains("Hold SFO.") == true
-        }
+        try await eventually(self.client?.terminal.string.contains("Hold SFO.") == true)
         #expect(requests.isEmpty)
     }
 
     func inspectCorrectedMeasurements() async throws {
         let text = try await inspect(
-            "Check", name: "Run 2", line: 4, item: "c1", text: "sfo|2|391")
+            .check, .run(2, "c1", 4, "sfo|2|391", then: (true, 2)))
         _ = try visibleText("A read at the limit is acceptable.", in: text)
         try #require(requests == ["turn-03", "turn-02"])
-        _ = try await inspect(
-            "Next", name: "Run 1", line: 1, item: "c2", text: "sfo|2|400")
+        try await inspect(.next, .run(1, "c2", 1, "sfo|2|400", then: (true, 3)))
         try #require(requests == ["turn-03", "turn-02", "turn-01", "turn-01"])
     }
 
     func challengeClaim(_ row: String, after draft: TerminalSelectionSharing) throws {
-        try app.pressSelectionButton("Ask", in: window)
-        let question = try #require(fixture.app.delegate.readers.drafts.last?.sharing)
+        let question = try askSelection()
         let editor = try #require(question.question.currentEditor() as? NSTextView)
         editor.insertText(
             "Does this establish that SFO is blocked?", replacementRange: editor.selectedRange())

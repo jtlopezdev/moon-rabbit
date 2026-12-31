@@ -10,19 +10,9 @@ enum TerminalForeground: Hashable {
 
 struct TerminalCloseActivity: Hashable {
     let foreground: TerminalForeground
-    let job: TerminalForegroundJob?
-    let shellReplaced: Bool
-    let stoppedGroups: Set<Int32>
-
-    init(
-        foreground: TerminalForeground, job: TerminalForegroundJob? = nil,
-        shellReplaced: Bool = false, stoppedGroups: Set<Int32> = []
-    ) {
-        self.foreground = foreground
-        self.job = job
-        self.shellReplaced = shellReplaced
-        self.stoppedGroups = stoppedGroups
-    }
+    private(set) var job: TerminalForegroundJob?
+    private(set) var shellReplaced = false
+    private(set) var stoppedGroups: Set<Int32> = []
 
     func requiresConfirmation(needsInput: Bool) -> Bool {
         guard foreground != .inactive else { return false }

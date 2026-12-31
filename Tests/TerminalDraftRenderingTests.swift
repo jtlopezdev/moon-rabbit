@@ -1,50 +1,24 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func pairedControlsRetainContrastAndVisibleHitTargets() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let fixture = SelectionFixture(plan: try demoShell(in: home))
-        defer { fixture.close() }
-        let split = try SharingSplit(
-            fixture, home: home, direction: .right, job: sharedForegroundReader(demoJob(in: home)))
+        let split = try makeSharingSplit(shell: demoShell, reader: demoJob)
         let window = split.window
         window.setContentSize(NSSize(width: 1060, height: 772))
         window.setCustomTabTitle("moon-rabbit")
-        try await prepareReview(split)
+        try await split.prepareReview()
         let draft = try #require(window.sharingSidebar?.current?.sharing)
-        try comparePaneSizes(split)
-        try split.control("Exact prompt").performClick(nil)
-        try checkReviewControls(split, appearance: .darkAqua)
+        try split.comparePaneSizes()
+        try split.perform(.control("Exact prompt"))
+        try split.checkReviewControls(appearance: .darkAqua)
         try captureReview(window, name: "paired-prompt")
         try #require(!draft.disclosure.scroll.isHidden)
         try split.checkUndisclosed()
-        try await checkCompactControls(split, draft: draft)
-    }
-
-    private func comparePaneSizes(_ split: SharingSplit) throws {
-        let window = split.window
-        try checkReviewControls(split, appearance: .aqua)
-        try captureReview(window, name: "paired-light")
-        try checkReviewControls(split, appearance: .darkAqua)
-        try captureReview(window, name: "paired-dark")
-        window.setContentSize(NSSize(width: 712, height: 450))
-        try checkReviewControls(split, appearance: .aqua)
-        let agent = split.recipient.terminal
-        try #require(!agent.isHiddenOrHasHiddenAncestor && agent.rows >= 5)
-        try #require(agent.string.contains("Ready for a question"))
-        try #require(try split.control("Exact prompt").visibleRect.height > 0)
-        try captureReview(window, name: "paired-narrow")
-        window.setContentSize(NSSize(width: 1060, height: 772))
-        window.contentView?.layoutSubtreeIfNeeded()
+        try await split.checkCompactControls(draft: draft)
     }
 
     private func demoShell(in home: URL) throws -> ShellLaunchPlan {
@@ -74,53 +48,70 @@ extension TerminalWindowTests {
             executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
             directory: home.path)
     }
+}
 
-    private func prepareReview(_ split: SharingSplit) async throws {
-        let source = split.human.terminal
+extension SharingSplit {
+    fileprivate func comparePaneSizes() throws {
+        try checkReviewControls(appearance: .aqua)
+        try captureReview(window, name: "paired-light")
+        try checkReviewControls(appearance: .darkAqua)
+        try captureReview(window, name: "paired-dark")
+        window.setContentSize(NSSize(width: 712, height: 450))
+        try checkReviewControls(appearance: .aqua)
+        let agent = destination
+        try #require(!agent.isHiddenOrHasHiddenAncestor && agent.rows >= 5)
+        try #require(agent.string.contains("Ready for a question"))
+        try #require(try control("Exact prompt").visibleRect.height > 0)
+        try captureReview(window, name: "paired-narrow")
+        window.setContentSize(NSSize(width: 1060, height: 772))
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    fileprivate func prepareReview() async throws {
+        let source = self.source
         let evidence =
             "× AttentionEpisodesTests\n  Two identical blocked reports\n  Expected 1 badge, got 2"
         try await waitFor("both controlled jobs") {
             source.string.contains(evidence)
-                && split.recipient.terminal.string.contains("Ready for")
+                && destination.string.contains("Ready for")
         }
-        try split.fixture.chooseRecipient()
-        split.controller.focusOtherPane()
+        try fixture.chooseRecipient()
+        controller.focusOtherPane()
         let command = "git diff -- Sources/Policy/"
-        try #require(split.human.send(Array(command.utf8)))
-        try await waitFor("the partial command") { source.string.contains(command) }
-        source.setSelectedRange((source.string as NSString).range(of: evidence))
-        let reader = try split.fixture.open("Ask About Selection…")
+        try #require(human.send(Array(command.utf8)))
+        try await expectOutput(command, in: source.string)
+        source.selectOccurrence(evidence)
+        let reader = try fixture.open("Ask About Selection…")
         let editor = try #require(reader.sharing?.question.currentEditor() as? NSTextView)
         editor.insertText(
             "Why did one event produce two badges?", replacementRange: editor.selectedRange())
-        try split.fixture.app.type("\u{1b}", keyCode: 53, in: editor)
+        try app.type(.escape, in: editor)
         try #require(reader.textView.string == evidence)
     }
 
-    private func checkReviewControls(_ split: SharingSplit, appearance: NSAppearance.Name) throws {
-        let root = try #require(split.window.contentView)
-        split.window.appearance = NSAppearance(named: appearance)
+    fileprivate func checkReviewControls(appearance: NSAppearance.Name) throws {
+        let root = try #require(window.contentView)
+        window.appearance = NSAppearance(named: appearance)
         root.layoutSubtreeIfNeeded()
         root.displayIfNeeded()
-        try checkDisclosureScope(in: split, root: root)
+        try checkDisclosureScope(root: root)
         for title in [
             "Review Draft", "Copy for Agent", "Right pane", "3 lines", "Show Terminal",
         ] {
-            let control = try split.control(title)
-            try expectDraftTarget(control, in: root)
+            try expectDraftTarget(self.control(title), in: root)
         }
         for title in ["Review Draft", "Copy for Agent"] {
-            let control = try split.control(title)
+            let control = try self.control(title)
             try checkSharedInk(control.convert(control.bounds, to: root), in: root)
         }
-        let collapse = try split.control("Show Terminal")
+        let collapse = try self.control("Show Terminal")
         try #require(collapse.imagePosition != .imageOnly)
         try #require(collapse.visibleRect.width >= collapse.intrinsicContentSize.width)
         try checkSharedInk(collapse.convert(collapse.bounds, to: root), in: root)
     }
 
-    private func checkDisclosureScope(in split: SharingSplit, root: NSView) throws {
-        let hint = try #require(split.window.sharingSidebar?.current?.sharing?.privacy)
+    fileprivate func checkDisclosureScope(root: NSView) throws {
+        let hint = try #require(window.sharingSidebar?.current?.sharing?.privacy)
         let summary = "This draft uses your question and selected output."
         try #require(!hint.isHiddenOrHasHiddenAncestor && hint.stringValue == summary)
         try #require(hint.accessibilityValue() == summary)
@@ -134,69 +125,66 @@ extension TerminalWindowTests {
         try checkSharedInk(frame, in: root)
     }
 
-    private func checkCompactControls(_ split: SharingSplit, draft: TerminalSelectionSharing)
-        async throws
-    {
-        let root = try #require(split.window.contentView)
-        let button = try split.review()
+    fileprivate func checkCompactControls(draft: TerminalSelectionSharing) async throws {
+        let root = try #require(window.contentView)
+        let button = try review()
         root.layoutSubtreeIfNeeded()
         try expectDraftTarget(button, in: root)
-        try expectDraftTarget(split.control("Cancel Review"), in: root)
+        try expectDraftTarget(control("Cancel Review"), in: root)
         try checkSharedInk(button.convert(button.bounds, to: root), in: root)
-        try captureReview(split.window, name: "paired-confirm")
-        try split.checkUndisclosed()
-        button.performClick(nil)
+        try captureReview(window, name: "paired-confirm")
+        try perform(.expect(.undisclosed), .click(button))
         root.layoutSubtreeIfNeeded()
-        try expectDraftTarget(split.control("Show Draft"), in: root)
+        try expectDraftTarget(control("Show Draft"), in: root)
         try #require(draft.lastQueued?.prompt == draft.prompt)
-        try captureReview(split.window, name: "paired-receipt")
-        try await checkRestingReceipt(in: split, root: root)
+        try captureReview(window, name: "paired-receipt")
+        try await checkRestingReceipt(root: root)
     }
 
-    private func checkRestingReceipt(in split: SharingSplit, root: NSView) async throws {
-        let panel = try #require(split.window.sharingSidebar?.panel)
-        let receipt = try split.control("Last paste")
+    fileprivate func checkRestingReceipt(root: NSView) async throws {
+        let panel = try #require(self.panel)
+        let receipt = try control("Last paste")
         try expectDraftTarget(receipt, in: root)
         try #require(receipt.accessibilityHelp()?.contains("without Return") == true)
         try #require(textValues(in: panel).contains("Paste queued"))
-        try #require(split.window.makeFirstResponder(receipt))
-        try #require(split.window.firstResponder === receipt)
+        try #require(window.makeFirstResponder(receipt))
+        try #require(window.firstResponder === receipt)
         await drainTerminalCallbacks()
-        try #require(split.window.firstResponder === receipt)
-        try await waitFor("only the local confirmation to clear") {
-            !textValues(in: panel).contains("Paste queued")
-        }
-        try #require(split.window.firstResponder === receipt)
-        let remaining = try split.control("Last paste")
+        try #require(window.firstResponder === receipt)
+        try await eventually(!textValues(in: panel).contains("Paste queued"))
+        try #require(window.firstResponder === receipt)
+        let remaining = try control("Last paste")
         try #require(remaining === receipt && panel.mode == .collapsed)
-        try captureReview(split.window, name: "paired-resting")
+        try captureReview(window, name: "paired-resting")
         try #require(receipt.accessibilityPerformPress())
-        try #require(panel.mode == .checking && split.recipient.process.sendCount == 1)
-        try #require(split.fixture.board.changeCount == split.changes)
+        try #require(panel.mode == .checking && recipientWrites == 1)
+        try #require(clipboardUnchanged)
     }
+}
 
-    private func expectDraftTarget(_ button: NSButton, in root: NSView) throws {
-        let parent = try #require(root.superview)
-        let point = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
-        let hit = root.hitTest(button.convert(point, to: parent))
-        #expect(hit === button)
-        #expect(button.visibleRect.contains(point))
-        let labels = [
-            "Right pane": "Draft destination", "3 lines": "Selection actions",
-            "Review Draft": "Review Draft in Right Pane",
-        ]
-        let label = labels[button.title] ?? button.title
-        #expect(button.cell?.accessibilityLabel() == label || button.accessibilityLabel() == label)
-    }
+@MainActor
+private func expectDraftTarget(_ button: NSButton, in root: NSView) throws {
+    let parent = try #require(root.superview)
+    let point = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+    let hit = root.hitTest(button.convert(point, to: parent))
+    #expect(hit === button)
+    #expect(button.visibleRect.contains(point))
+    let labels = [
+        "Right pane": "Draft destination", "3 lines": "Selection actions",
+        "Review Draft": "Review Draft in Right Pane",
+    ]
+    let label = labels[button.title] ?? button.title
+    #expect(button.cell?.accessibilityLabel() == label || button.accessibilityLabel() == label)
+}
 
-    func captureReview(_ window: NSWindow, name: String) throws {
-        guard let directory = ProcessInfo.processInfo.environment["MOON_RABBIT_DRAFT_RENDERS"]
-        else { return }
-        let root = try #require(window.contentView?.superview)
-        root.layoutSubtreeIfNeeded()
-        let image = try #require(root.bitmapImageRepForCachingDisplay(in: root.bounds))
-        root.cacheDisplay(in: root.bounds, to: image)
-        let png = try #require(image.representation(using: .png, properties: [:]))
-        try png.write(to: URL(filePath: directory).appending(path: name + ".png"))
-    }
+@MainActor
+func captureReview(_ window: NSWindow, name: String) throws {
+    guard let directory = ProcessInfo.processInfo.environment["MOON_RABBIT_DRAFT_RENDERS"]
+    else { return }
+    let root = try #require(window.contentView?.superview)
+    root.layoutSubtreeIfNeeded()
+    let image = try #require(root.bitmapImageRepForCachingDisplay(in: root.bounds))
+    root.cacheDisplay(in: root.bounds, to: image)
+    let png = try #require(image.representation(using: .png, properties: [:]))
+    try png.write(to: URL(filePath: directory).appending(path: name + ".png"))
 }

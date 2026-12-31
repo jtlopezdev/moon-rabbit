@@ -1,28 +1,18 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func citationFromAnotherWindowReturnsToItsOwnPaneAfterSourceClose(inspect: Bool) async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let source = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
+        let (fixture, source, _, reader, id) = try await SelectionFixture().shareSelection()
         let delegate = fixture.app.delegate
         delegate.newWindow(nil)
         let controller = try #require(delegate.controllers.last)
         let agent = try #require(controller.focusedCommandSession as? PrismSession)
         let window = try #require(controller.terminalWindow)
-        delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        delegate.selectWindow(window)
         source.view.window?.close()
         try #require(reader.hostWindow is TerminalReadingWindow)
         try await selectReference(id, in: agent)
@@ -31,16 +21,16 @@ extension TerminalWindowTests {
         try #require(window.makeFirstResponder(nil))
         let focused =
             try inspect ? inspectDetachedPrompt(in: reader, app: fixture.app) : reader.textView
-        try fixture.app.type("\u{1b}", keyCode: 53, in: focused)
+        try fixture.app.type(.escape, in: focused)
         #expect(window.firstResponder === agent.terminal && agent.process.sendCount == 1)
         #expect(reader.textView.returnFromCitation == nil)
     }
 
     private func selectReference(_ id: String, in agent: PrismSession) async throws {
-        try await waitFor("the other window") { agent.terminal.string.contains("Café") }
+        try await expectOutput("Café", in: agent.terminal.string)
         try #require(agent.send(Array("go\n\(id):2\n".utf8)))
-        try await waitFor("the cross-window reference") { agent.terminal.string.contains(id) }
-        agent.terminal.setSelectedRange((agent.terminal.string as NSString).range(of: id + ":2"))
+        try await expectOutput(id, in: agent.terminal.string)
+        agent.terminal.selectOccurrence(id + ":2")
     }
 
     private func inspectDetachedPrompt(in reader: TerminalReading, app: AppFixture)
@@ -49,12 +39,12 @@ extension TerminalWindowTests {
         let draft = try #require(reader.sharing)
         let host = try #require(reader.hostWindow)
         let button = try #require(alertButton("Exact prompt", in: reader.view))
-        try app.type("\t", keyCode: 48, in: reader.textView)
+        try app.type(.tab, in: reader.textView)
         let copy = try #require(alertButton("Copy for Agent", in: reader.view))
-        try app.type("\t", keyCode: 48, in: copy)
+        try app.type(.tab, in: copy)
         try #require(host.firstResponder === button)
         try #require(button.accessibilityPerformPress())
-        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        let text = try draft.promptView()
         try #require(text.string == draft.prompt && host.makeFirstResponder(text))
         text.selectAll(nil)
         try #require(text.accessibilitySelectedText() == draft.prompt)
@@ -63,16 +53,11 @@ extension TerminalWindowTests {
 
     @Test
     func citationOffersOneContextualActionAndPreservesNativeCopy() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
+        let button = try view.citationButton()
         try #require(session.send(Array("go\n\(id) \(id):2 \(id):1-2 \(id):3\n".utf8)))
-        try await waitFor("three addresses") { view.string.contains("\(id):3") }
-        view.setSelectedRange((view.string as NSString).range(of: id + ":3"))
+        try await expectOutput("\(id):3", in: view.string)
+        view.selectOccurrence(id + ":3")
         #expect(button.title == "Ask")
         let range = (view.string as NSString).range(of: id + ":2")
         view.setSelectedRange(range, affinity: .downstream, stillSelecting: true)
@@ -94,7 +79,7 @@ extension TerminalWindowTests {
         let window = try #require(view.window as? TerminalWindow)
         let titles = [(":2", "line 2"), (":1-2", "lines 1–2"), ("", "excerpt")]
         for (suffix, label) in titles {
-            view.setSelectedRange((view.string as NSString).range(of: id + suffix))
+            view.selectOccurrence(id + suffix)
             try #require(button.accessibilityLabel() == "Show \(label)")
             window.titlebar.layoutSubtreeIfNeeded()
             #expect(button.frame.width >= button.intrinsicContentSize.width)
@@ -104,7 +89,7 @@ extension TerminalWindowTests {
             #expect(
                 reader.textView.selectedRange() == reader.sharing?.excerpt.range(for: id + suffix))
             #expect(window.firstResponder === reader.textView)
-            try fixture.app.type("\u{1b}", keyCode: 53, in: reader.textView)
+            try fixture.app.type(.escape, in: reader.textView)
             #expect(window.firstResponder === view)
         }
         #expect(fixture.board.changeCount == before && session.process.sendCount == 1)
@@ -114,9 +99,7 @@ extension TerminalWindowTests {
 
     @Test
     func citationClosedBetweenSelectionAndClickCannotBecomeAsk() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let reader = try fixture.shareAndResume()
         let other = try fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id)
@@ -125,8 +108,8 @@ extension TerminalWindowTests {
         let window = try #require(view.window as? TerminalWindow)
         let button = try #require(window.titlebar.ask)
         try #require(session.send(Array("go\n\(id):2\n".utf8)))
-        try await waitFor("reference to the first reading") { view.string.contains(id) }
-        view.setSelectedRange((view.string as NSString).range(of: id + ":2"))
+        try await expectOutput(id, in: view.string)
+        view.selectOccurrence(id + ":2")
         try #require(button.title == "Show line 2")
         let offer = try #require(TerminalCitation(in: fixture.app.delegate, view: view))
         reader.close()
@@ -139,18 +122,13 @@ extension TerminalWindowTests {
 
     @Test
     func citationIsBoundToTheOriginalTokenAndDisplay() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
+        let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
         try #require(session.send(Array("go\n\(id):2\n".utf8)))
-        try await waitFor("the second line citation") { view.string.contains(id) }
+        try await expectOutput(id, in: view.string)
         let range = (view.string as NSString).range(of: id + ":2")
         view.setSelectedRange(range)
         let offer = try #require(TerminalCitation(in: fixture.app.delegate, view: view))
-        view.setSelectedRange((view.string as NSString).range(of: id))
+        view.selectOccurrence(id)
         #expect(!offer.follow(in: fixture.app.delegate))
         view.setSelectedRange(range)
         let size = view.frame.size
@@ -163,17 +141,12 @@ extension TerminalWindowTests {
 
     @Test
     func citationDuringAnIdenticalPendingRedrawNeverCreatesADraft() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
+        let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
         try #require(session.send(Array("go\n\(id):2\n".utf8)))
-        try await waitFor("a citation to select") { view.string.contains(id) }
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        try await expectOutput(id, in: view.string)
+        let button = try view.citationButton()
         let range = (view.string as NSString).range(of: id + ":2")
-        session.dataReceived(slice: Array("\r\(id):2".utf8)[...])
+        session.receiveFrames("\r\(id):2")
         try #require(session.liveRevision != view.displayedRevision)
         view.setSelectedRange(range)
         try #require(button.title == "Show line 2")
@@ -188,8 +161,7 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func citationToEmptyLineIsAnnouncedAndCopiedUntilSelectionChanges() throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let id = "MR7A31BFC0"
         let draft = TerminalSelectionSharing(
             excerpt: SharedExcerpt(id: id, text: "\ncache miss  \nretry later\n"),
@@ -215,15 +187,13 @@ extension TerminalWindowTests {
 
     @Test
     func citationChecksOnlyOneShortSelectionIncludingSoftWraps() {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let fixture = SelectionFixture().scoped()
+        let session = PrismSession.child()
         let view = session.terminal
         view.recordCopy(with: fixture.activity)
         let id = "MR7A31BFC0"
         view.show(
-            [[PrismViewCell(text: id)], [PrismViewCell(text: ":2")]], cursor: nil,
+            [[prismCell(id)], [prismCell(":2")]], cursor: nil,
             joins: [false, true])
         view.selectAll(nil)
         #expect(session.selectedReference() == id + ":2")
@@ -233,7 +203,7 @@ extension TerminalWindowTests {
         ]
         #expect(session.selectedReference() == nil)
         for input in [String(repeating: "a", count: 129), String(repeating: "🐇", count: 33)] {
-            view.show([[PrismViewCell(text: input)]], cursor: nil)
+            view.show([[prismCell(input)]], cursor: nil)
             view.selectAll(nil)
             #expect(session.selectedReference() == nil)
         }

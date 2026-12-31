@@ -25,9 +25,7 @@ func showNotificationPermissionResult(_ result: Result<Bool, any Error>, in wind
     case .failure(let error):
         content = ("Couldn’t Enable Desktop Notifications", error.localizedDescription)
     }
-    let alert = NSAlert()
-    alert.messageText = content.title
-    alert.informativeText = content.detail
+    let alert = NSAlert(content.title, detail: content.detail)
     alert.addButton(withTitle: "OK")
     alert.present(in: window)
 }

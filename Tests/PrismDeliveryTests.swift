@@ -1,27 +1,24 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func prismDeliversResetBetweenQueuedReportsOnTheMainActor() async {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = PrismSession.child()
         var changes = [[ProgramStatus.State]]()
         session.onEvent = { [weak session] event in
             if case .programStatusesChanged = event, let session {
                 changes.append(session.attention.statuses.map(\.state))
             }
         }
-        session.launch(shellFixture("IFS= read -r line"))
+        session.runShell("IFS= read -r line")
         let bytes = "\u{1b}]7501;state=blocked\u{7}\u{1b}c\u{1b}]7501;state=done\u{7}"
         // Keep the main actor until all three records have been queued.
-        session.dataReceived(slice: Array(bytes.utf8)[...])
+        session.receive(bytes)
         #expect(changes.isEmpty)
         #expect(session.attention.statuses.isEmpty)
         await drainTerminalCallbacks()
@@ -32,14 +29,14 @@ extension TerminalWindowTests {
     @Test
     func prismCloseDiscardsQueuedResetAndLaterReports() async {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        session.launch(shellFixture("IFS= read -r line"))
+        session.runShell("IFS= read -r line")
         session.attention.receive(status: "state=blocked", job: nil)
         var changes = 0
         session.onEvent = { event in
             if case .programStatusesChanged = event { changes += 1 }
         }
         let bytes = "\u{1b}c\u{1b}]7501;state=done\u{7}"
-        session.dataReceived(slice: Array(bytes.utf8)[...])
+        session.receive(bytes)
         #expect(session.attention.statuses.map(\.state) == [.blocked])
         session.close()
         await drainTerminalCallbacks()
@@ -109,8 +106,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismKeepsTheForegroundGroupAtOutputReceipt() async throws {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = PrismSession.child()
         let script = #"""
             set -m
             /bin/sh -c 'printf first; IFS= read -r command'
@@ -121,39 +117,24 @@ extension TerminalWindowTests {
             ShellLaunchPlan(
                 executable: "/bin/bash", arguments: ["-c", script], argumentZero: "bash",
                 directory: "/private/tmp"))
-        try await waitFor("first foreground job") { session.terminal.string.contains("first") }
+        try await session.terminal.waitForText("first", for: "first foreground job")
         let first = try #require(session.process.foregroundJob())
         try #require(!first.isShell)
-        session.dataReceived(slice: Array("\u{1b}]0;[ ! ] Action Required\u{7}".utf8)[...])
-        session.send(Array("finish\n".utf8))
+        session.receive("\u{1b}]0;[ ! ] Action Required\u{7}")
+        session.sendText("finish\n")
         try whileHoldingMainActor("next foreground group") {
             guard let next = session.process.foregroundJob() else { return false }
             return !next.isShell && next != first
         }
         let working = "\u{1b}]7501;state=working:app=codex\u{7}"
-        session.dataReceived(slice: Array(working.utf8)[...])
+        session.receive(working)
         await drainTerminalCallbacks()
         #expect(session.attentionEpisodes[.needsInput] == nil)
     }
 
-    private var burst: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo
-            printf 'A\033]0;ready\007'
-            IFS= read -r key && [ "$key" = x ] || exit 2
-            for c in B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
-                printf %s "$c" || exit 3
-                /bin/sleep 0.015
-            done
-            exit 7
-            """#)
-    }
-
     @Test
     func prismDrainsWhileTheWindowIsBusy() async throws {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = PrismSession.child()
         var exits = [Int32?]()
         session.onEvent = { [weak session] event in
             if case .titleChanged("ready") = event {
@@ -173,3 +154,15 @@ extension TerminalWindowTests {
         #expect(session.terminal.string.hasPrefix("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
     }
 }
+
+private let burst = shellFixture(
+    #"""
+    /bin/stty -echo
+    printf 'A\033]0;ready\007'
+    IFS= read -r key && [ "$key" = x ] || exit 2
+    for c in B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+        printf %s "$c" || exit 3
+        /bin/sleep 0.015
+    done
+    exit 7
+    """#)

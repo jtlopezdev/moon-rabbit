@@ -104,7 +104,9 @@ def check(package):
     debug = package.parent / "debug.xml"
     release = package.parent / "release.xml"
     tests = ["test", "--disable-xctest", *flags]
-    print(swift(package, *tests, "--enable-code-coverage", "--xunit-output", str(debug)), end="")
+    # Parallel runs of the same binary can disagree on covered lines. Serialize
+    # only the instrumented run and keep the Release suite parallel.
+    print(swift(package, *tests, "--no-parallel", "--enable-code-coverage", "--xunit-output", str(debug)), end="")
     report = Path(swift(package, "test", "--show-codecov-path").strip())
     summary = coverage_summary(package, json.loads(report.read_text(encoding="utf-8")))
     print(f"Moon Prism line coverage passed at {summary}.")

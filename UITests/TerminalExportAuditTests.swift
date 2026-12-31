@@ -4,13 +4,11 @@
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     func testEscapeFromReplacePreservesTheExistingExport() throws {
         let data = try exportOverExistingFile(replace: false)
         XCTAssertEqual(data, originalExport)
     }
 
-    @MainActor
     func testReplaceSavesTheReviewedScrollback() throws {
         let data = try exportOverExistingFile(replace: true)
         let text = try XCTUnwrap(String(data: data, encoding: .utf8))
@@ -22,22 +20,17 @@ extension TerminalAccessibilityAuditTests {
 
     private var originalExport: Data { Data("original export\n".utf8) }
 
-    @MainActor
     private func exportOverExistingFile(replace: Bool) throws -> Data {
         let folder = try temporaryFolder()
         let file = folder.appendingPathComponent("Scrollback.txt")
         try originalExport.write(to: file, options: .withoutOverwriting)
-        let app = try launchFixture(existingExport: file)
-        expectTerminalOutput("review target 314159", in: app)
-        app.typeText("before")
-        expectTerminalOutput("before", in: app)
+        let app = try launchFixture(existingExport: file).output("review target 314159")
+        app.type("before").output("before")
         let panel = try exportPanel(in: app, folder: folder)
         try answerReplacement(in: app, panel: panel, file: file, approve: replace)
-        app.typeText("after\n")
-        expectTerminalOutput("fixture received beforeafter", in: app)
-        try expectReplies(["beforeafter"], in: app.textViews.element)
+        try app.submit("after", expecting: "beforeafter").verify(replies: ["beforeafter"])
         // Ordinary quit waits for any pending export writes to finish.
-        app.typeKey("q", modifierFlags: .command)
+        app.press("q", .command)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         XCTAssertEqual(
             try FileManager.default.contentsOfDirectory(atPath: folder.path),
@@ -45,34 +38,29 @@ extension TerminalAccessibilityAuditTests {
         return try Data(contentsOf: file)
     }
 
-    @MainActor
     private func answerReplacement(
         in app: XCUIApplication, panel: XCUIElement, file: URL, approve: Bool
     ) throws {
-        app.typeKey(.return, modifierFlags: [])
+        app.press(.return)
         // The Touch Bar also exposes Replace while the sheet is visible.
-        let replace = panel.buttons["Replace"]
-        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        let replace = panel.buttons["Replace"].appeared()
         XCTAssertTrue(replace.isEnabled)
         XCTAssertEqual(try Data(contentsOf: file), originalExport)
         if approve {
             replace.click()
         } else {
-            app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(replace.waitForNonExistence(timeout: 5))
+            app.press(.escape).gone(replace)
             XCTAssertTrue(panel.buttons["Save"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
             XCTAssertEqual(try Data(contentsOf: file), originalExport)
-            app.typeKey(.escape, modifierFlags: [])
+            app.press(.escape)
         }
-        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        app.gone(panel)
         if !approve { XCTAssertEqual(try Data(contentsOf: file), originalExport) }
     }
 
-    @MainActor
     private func exportPanel(in app: XCUIApplication, folder: URL) throws -> XCUIElement {
-        app.typeKey("s", modifierFlags: [.command, .shift])
-        let panel = app.sheets.firstMatch
-        XCTAssertTrue(panel.buttons["Save"].waitForExistence(timeout: 5))
+        let panel = app.press("s", [.command, .shift]).sheets.firstMatch
+        panel.buttons["Save"].appeared()
         let suggestedName = NSPredicate(format: "value IN %@", ["Scrollback", "Scrollback.txt"])
         let filename = panel.textFields.matching(suggestedName).firstMatch
         // Never submit Save until the panel identifies the private test folder.

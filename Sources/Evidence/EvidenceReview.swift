@@ -43,8 +43,8 @@ final class EvidenceReview {
         recipient?.evidence === self && recipient?.isCurrent == true && client.isCurrent
     }
 
-    private var session: (any TerminalSharedInsertion)? {
-        recipient?.pane?.session as? any TerminalSharedInsertion
+    private var session: (any TerminalSession)? {
+        recipient?.pane?.session
     }
 
     func prepare(_ draft: SharedDraft) async throws -> EvidenceSubmission {

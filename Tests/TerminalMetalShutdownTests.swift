@@ -39,14 +39,10 @@
         @Test
         func closingTheTerminalReleasesTheViewBeforeMetalCompletion() async throws {
             let frame = try await closeTerminalWithPendingMetalFrame()
-            try await waitFor("the closed pane to release while the frame is pending") {
-                frame.pane == nil
-            }
+            try await eventually(frame.pane == nil)
             #expect(frame.layer != nil && frame.renderer != nil)
             frame.complete()
-            try await waitFor("Metal resources to release after command buffer completion") {
-                frame.layer == nil && frame.renderer == nil
-            }
+            try await eventually(frame.layer == nil && frame.renderer == nil)
         }
 
         private func closeTerminalWithPendingMetalFrame() async throws -> PendingMetalFrame {
@@ -63,9 +59,7 @@
             terminal.feed(text: "frame to finish after close")
             terminal.publishFrameViewState(try #require(terminal.captureFrameViewState()))
             try #require(terminal.renderLoop).signal()
-            try await waitFor("Metal to reach the gated completion handler") {
-                frame.receivedCompletion()
-            }
+            try await eventually(frame.receivedCompletion())
             terminal.updateUiClosed()
             #expect(!terminal.isUsingMetalRenderer)
             #expect(!terminal.isUsingRenderLoop)

@@ -1,21 +1,24 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension PrismTerminalView {
-    func waitForFind() async throws {
-        try await waitFor("Find to finish applying or declining its selection") {
-            self.liveFind?.pending != true
-        }
+    var findBar: TerminalFindControls? {
+        subviews.compactMap { $0 as? TerminalFindControls }.first
     }
 
-    func useFindDocument(_ document: @escaping () -> PrismFindDocument) {
+    func waitForFind() async throws {
+        try await eventually(self.liveFind?.pending != true)
+    }
+
+    func searchRows(
+        _ rows: PrismFindDocument.Row..., history: @autoclosure @escaping () -> [String] = []
+    ) {
         findSource = {
-            let sampled = document()
+            let previous = history().map { ($0, 0, false, false) }
+            let sampled = PrismFindDocument(
+                rows: previous + rows, first: previous.count, height: rows.count)
             return PrismFindSource(
                 cells: 80, page: nil,
                 document: { sampled },
@@ -34,10 +37,12 @@ final class FindInterruption {
     private(set) var decisions = [TerminalFindAdmission]()
     private(set) var movements = [Int]()
 
-    func perform(
-        in view: PrismTerminalView, before: @escaping @MainActor (Bool) -> Void,
-        action: () throws -> Void
+    init(
+        _ query: String, in split: SharingSplit, output: String,
+        forward: Bool = true, repeatOnRetry: Bool = false
     ) async throws {
+        let session = split.human
+        let view = session.terminal
         let sample = view.findSource
         defer { view.findSource = sample }
         view.findSource = {
@@ -46,14 +51,27 @@ final class FindInterruption {
                 cells: source.cells, page: source.page, document: source.document
             ) {
                 [self] scroll, retrying in
-                before(retrying)
+                if !retrying || repeatOnRetry {
+                    session.dataReceived(slice: Array(output.utf8)[...])
+                }
                 guard let decision = source.commit(scroll, retrying) else { return nil }
                 movements.append(scroll)
                 decisions.append(decision)
                 return decision
             }
         }
-        try action()
+        split.findEvidence(query, forward: forward)
         try await view.waitForFind()
+    }
+}
+
+extension PrismFindDocument {
+    func requireHit(
+        _ query: String, settings: TerminalFindOptions, forward: Bool = true, after: NSRange? = nil,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> Hit {
+        try #require(
+            try find(query, settings: settings, forward: forward, after: after),
+            sourceLocation: sourceLocation)
     }
 }

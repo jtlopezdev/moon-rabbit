@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 private let abc = Array("ABC".utf8)
 private let csi: [UInt8] = [27, 91]
 private let query = csi + Array("6n".utf8)
@@ -72,7 +69,7 @@ private let query = csi + Array("6n".utf8)
 }
 
 @Test func decimalAddressesAndBounds() throws {
-    let screen = try Screen(rows: Array(repeating: [UInt8](repeating: 32, count: 12), count: 10))
+    let screen = try blank(12, 10)
     let start = try screen.stream()
     let step = try screen.feed(csi + Array("10;12HX".utf8) + query, from: start)
     #expect(step.state.board.rows[9][11] == 88)

@@ -1,6 +1,5 @@
 import Foundation
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -100,15 +99,10 @@ enum TerminalHostCallback: CaseIterable {
         let output = String(repeating: outputEvent, count: count)
         terminal.startProcess(
             executable: "/bin/sh", args: ["-c", Self.childScript, "sh", output, input])
-        try await waitFor("the child's output to finish parsing") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("fixture-ready")
-        }
+        try await terminal.expectVisibleLine("fixture-ready")
         guard self == .userInput else { return }
         for key in input.map(String.init) + ["\n"] { terminal.send(txt: key) }
-        try await waitFor("the child to receive all identical keystrokes") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains(
-                "fixture-input-received")
-        }
+        try await terminal.expectVisibleLine("fixture-input-received")
     }
 
     private var outputEvent: String {

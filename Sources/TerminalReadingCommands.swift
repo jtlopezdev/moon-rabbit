@@ -3,13 +3,6 @@
 
 import AppKit
 
-/// Optional capability. Sampling the terminal is the adapter's responsibility.
-@MainActor
-protocol TerminalReadingSource: TerminalSession {
-    var selectionIsActive: Bool { get }
-    func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture
-}
-
 enum TerminalReadingScope {
     case viewport, selection
 
@@ -39,24 +32,14 @@ extension TerminalApplicationDelegate {
         return (key as? TerminalReadingWindow)?.reading
     }
 
-    var readingSource: (window: NSWindow, session: any TerminalReadingSource)? {
+    var readingSource: (window: NSWindow, session: any TerminalSession)? {
         let selection = windowSelection()
         guard isRunning, pendingClosePrompt == nil, copyActivity != nil,
             let key = selection.key, key.canPresentSheet,
             let controller = activeController(in: selection), key === controller.window,
-            let session = controller.focusedCommandSession as? any TerminalReadingSource
+            let session = controller.focusedCommandSession
         else { return nil }
         return (key, session)
-    }
-
-    func validateReadingCommand(_ item: NSMenuItem) -> Bool? {
-        switch item.action {
-        case #selector(keepVisibleText(_:)): return readingSource != nil
-        case #selector(keepSelection(_:)): return readingSource?.session.selectionIsActive == true
-        case #selector(findInTerminal(_:)):
-            return focusedReader != nil || activeController?.canPerformPaneCommands == true
-        default: return validateSharingCommand(item)
-        }
     }
 
     func liveFindAction(_ item: NSMenuItem) -> TerminalRuntimeLog.Action? {
@@ -119,13 +102,10 @@ extension TerminalApplicationDelegate {
                 ? "There’s no selected text. Select some text and try again."
                 : "There’s no visible text to keep."
         }
-        let alert = NSAlert()
-        alert.messageText =
+        let title =
             sharing
             ? "Couldn’t Share Selection"
             : scope == .selection ? "Couldn’t Keep Selection" : "Couldn’t Keep Visible Text"
-        alert.informativeText = reason
-        alert.addButton(withTitle: "OK")
-        alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) { _ in }
+        NSAlert.explain(title, reason, in: window)
     }
 }

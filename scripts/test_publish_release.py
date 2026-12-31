@@ -6,7 +6,6 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
 from urllib.error import HTTPError
@@ -14,6 +13,7 @@ from urllib.error import HTTPError
 from publish_release import (
     ReleaseError, check_public_asset, prepare_review, publish_release, review_digest, verify_build_artifacts,
 )
+from script_fixture import ScriptCase
 from stage_release import Asset, Candidate
 
 
@@ -30,12 +30,10 @@ CANDIDATE = Candidate(
 )
 
 
-class PublishReleaseTests(unittest.TestCase):
+class PublishReleaseTests(ScriptCase):
     def setUp(self):
         for name in ("list_api", "gh", "verify_tag", "verify_build_artifacts", "check_public_asset"):
-            mock = patch(f"publish_release.{name}")
-            setattr(self, name, mock.start())
-            self.addCleanup(mock.stop)
+            setattr(self, name, self.start_patch(patch(f"publish_release.{name}")))
 
     def release(self, **changes):
         return {
@@ -50,48 +48,50 @@ class PublishReleaseTests(unittest.TestCase):
             **changes,
         }
 
-    def test_only_the_completed_signing_run_requests_review(self):
-        release = self.release()
-        self.list_api.return_value = [release]
-        self.verify_build_artifacts.return_value = 42
-        self.gh.return_value = json.dumps(release)
-        with TemporaryDirectory() as directory:
-            output = Path(directory) / "output"
-            summary = Path(directory) / "summary"
-            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary),
-                            SIGNING_NUMBER="11"):
-                prepare_review(REPO, "", "43")
-                self.assertFalse(output.exists())
-                os.environ["SIGNING_NUMBER"] = "10"
-                with self.assertRaisesRegex(ReleaseError, "completed signing run"):
-                    prepare_review(REPO, "", "43")
-                prepare_review(REPO, "", "42")
-                self.assertIn(f"digest={review_digest(release)}", output.read_text())
-                self.assertIn(COMMIT, summary.read_text())
-                self.assertIn(CANDIDATE.app.sha256, summary.read_text())
-
-    def test_changed_draft_cannot_replace_a_waiting_review_after_artifact_checks(self):
+    def review_output(self, **environment):
         self.list_api.return_value = [self.release()]
         self.verify_build_artifacts.return_value = 42
-        with TemporaryDirectory() as directory:
-            output = Path(directory) / "output"
-            summary = Path(directory) / "summary"
-            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)):
-                for change in (dict(draft=False), dict(prerelease=True), dict(name="Updated"), dict(id=13)):
-                    self.gh.return_value = json.dumps(self.release(**change))
-                    with self.subTest(change=change), self.assertRaisesRegex(ReleaseError, "changed during verification"):
-                        prepare_review(REPO, CANDIDATE.tag, "")
-                    self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
-                    self.assertFalse(output.exists())
-                    self.assertFalse(summary.exists())
+        root = self.temporary()
+        output, summary = root / "output", root / "summary"
+        self.start_patch(patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary),
+                                    **environment))
+        return output, summary
+
+    def test_only_the_completed_signing_run_requests_review(self):
+        output, summary = self.review_output(SIGNING_NUMBER="11")
+        release, = self.list_api.return_value
+        self.gh.return_value = json.dumps(release)
+        prepare_review(REPO, "", "43")
+        self.assertFalse(output.exists())
+        os.environ["SIGNING_NUMBER"] = "10"
+        with self.assertRaisesRegex(ReleaseError, "completed signing run"):
+            prepare_review(REPO, "", "43")
+        prepare_review(REPO, "", "42")
+        self.assertIn(f"digest={review_digest(release)}", output.read_text())
+        self.assertIn(COMMIT, summary.read_text())
+        self.assertIn(CANDIDATE.app.sha256, summary.read_text())
+
+    def test_changed_draft_cannot_replace_a_waiting_review_after_artifact_checks(self):
+        output, summary = self.review_output()
+        for change in (dict(draft=False), dict(prerelease=True), dict(name="Updated"), dict(id=13)):
+            self.gh.return_value = json.dumps(self.release(**change))
+            with self.subTest(change=change), self.assertRaisesRegex(ReleaseError, "changed during verification"):
+                prepare_review(REPO, CANDIDATE.tag, "")
+            self.gh.assert_called_with("api", f"repos/{REPO}/releases/12")
+            self.assertFalse(output.exists())
+            self.assertFalse(summary.exists())
+
+    def assert_blocked(self, error, *, digest=None, **options):
+        with self.assertRaisesRegex(ReleaseError, error):
+            expected = review_digest(self.release()) if digest is None else digest
+            publish_release(REPO, CANDIDATE.tag, digest=expected, **options)
 
     def test_stale_approval_and_rejection_cannot_act_on_a_replacement(self):
         digest = review_digest(self.release())
         for change in (dict(id=13), dict(body=f"New notes\n{CANDIDATE.marker}")):
             self.list_api.return_value = [self.release(**change)]
             for reject in (True, False):
-                with self.assertRaisesRegex(ReleaseError, "reviewed draft changed"):
-                    publish_release(REPO, CANDIDATE.tag, digest=digest, reject=reject)
+                self.assert_blocked("reviewed draft changed", digest=digest, reject=reject)
         self.gh.assert_not_called()
 
     @patch("publish_release.discard_draft")
@@ -102,10 +102,15 @@ class PublishReleaseTests(unittest.TestCase):
         publish_release(REPO, CANDIDATE.tag, digest=digest, reject=True)
         for change in (dict(draft=False), dict(author={"login": "maintainer"})):
             self.list_api.return_value = [draft | change]
-            with self.assertRaisesRegex(ReleaseError, "can be discarded"):
-                publish_release(REPO, CANDIDATE.tag, digest=digest, reject=True)
+            self.assert_blocked("can be discarded", digest=digest, reject=True)
         discard.assert_called_once_with(f"repos/{REPO}", draft)
         self.gh.assert_not_called()
+
+    def assert_downloads(self):
+        self.assertEqual(self.check_public_asset.call_args_list, [
+            call(f"https://github.com/{REPO}/releases/latest/download/appcast.xml", CANDIDATE.appcast.sha256),
+            call(f"https://github.com/{REPO}/releases/download/{CANDIDATE.tag}/{DMG}", CANDIDATE.app.sha256),
+        ])
 
     def test_publishes_a_complete_verified_draft_as_latest(self):
         edited = self.release(body=f"Edited notes\r\n\r\n{CANDIDATE.marker}\r\n")
@@ -125,10 +130,7 @@ class PublishReleaseTests(unittest.TestCase):
         self.assertEqual(publish.args, ("api", f"repos/{REPO}/releases/12", "--method", "PATCH", "--input", "-"))
         self.assertEqual(json.loads(publish.kwargs["input_text"]), {"draft": False, "make_latest": "true"})
         self.assertEqual([call.kwargs["required"] for call in self.verify_tag.call_args_list], [False, True])
-        self.assertEqual(self.check_public_asset.call_args_list, [
-            call(f"https://github.com/{REPO}/releases/latest/download/appcast.xml", CANDIDATE.appcast.sha256),
-            call(f"https://github.com/{REPO}/releases/download/{CANDIDATE.tag}/{DMG}", CANDIDATE.app.sha256),
-        ])
+        self.assert_downloads()
 
     def test_rejects_missing_mismatched_and_unverified_files_before_publishing(self):
         assets = self.release()["assets"]
@@ -138,55 +140,48 @@ class PublishReleaseTests(unittest.TestCase):
             (self.release(body="Handwritten notes"), "missing its signed-build record"),
             (self.release(target_commitish="b" * 40), "different commit"),
         ):
-            with self.subTest(error=error), self.assertRaisesRegex(ReleaseError, error):
+            with self.subTest(error=error):
                 self.list_api.return_value = [draft]
-                publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release()))
+                self.assert_blocked(error)
         self.gh.assert_not_called()
         self.check_public_asset.assert_not_called()
 
     def test_rejects_older_draft_and_unrelated_commit(self):
         self.list_api.return_value = [self.release(), self.release(id=11, draft=False, tag_name="v0.10.0")]
-        with self.assertRaisesRegex(ReleaseError, "must be newer"):
-            publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release()))
+        self.assert_blocked("must be newer")
         self.gh.assert_not_called()
 
         self.list_api.return_value[1]["tag_name"] = "v0.2.1"
         self.gh.return_value = json.dumps({"status": "diverged"})
-        with self.assertRaisesRegex(ReleaseError, "must follow"):
-            publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release()))
+        self.assert_blocked("must follow")
         self.gh.assert_called_once_with("api", f"repos/{REPO}/compare/v0.2.1...{COMMIT}")
         self.check_public_asset.assert_not_called()
 
     def test_edits_during_verification_prevent_the_publish_request(self):
         self.list_api.return_value = [self.release()]
         self.gh.return_value = json.dumps(self.release(name="Changed while verifying"))
-        with self.assertRaisesRegex(ReleaseError, "changed during verification"):
-            publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release()))
+        self.assert_blocked("changed during verification")
         self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/12")
 
     def test_draft_with_no_independent_build_record_is_never_published(self):
         self.list_api.return_value = [self.release()]
         self.verify_build_artifacts.side_effect = ReleaseError("Missing build")
-        with self.assertRaisesRegex(ReleaseError, "Missing build"):
-            publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release()))
+        self.assert_blocked("Missing build")
         self.gh.assert_not_called()
 
-    def test_retries_verification_without_publishing_again(self):
+    def retry_published(self, latest):
         self.list_api.return_value = [self.release(draft=False, immutable=True)]
-        self.gh.return_value = json.dumps({"id": 12})
+        self.gh.return_value = json.dumps({"id": latest})
         self.assertEqual(publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release())), URL)
         self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/latest")
+
+    def test_retries_verification_without_publishing_again(self):
+        self.retry_published(12)
         self.verify_build_artifacts.assert_not_called()
-        self.assertEqual(self.check_public_asset.call_args_list, [
-            call(f"https://github.com/{REPO}/releases/latest/download/appcast.xml", CANDIDATE.appcast.sha256),
-            call(f"https://github.com/{REPO}/releases/download/{CANDIDATE.tag}/{DMG}", CANDIDATE.app.sha256),
-        ])
+        self.assert_downloads()
 
     def test_retry_does_not_undo_a_deliberate_change_to_latest(self):
-        self.list_api.return_value = [self.release(draft=False, immutable=True)]
-        self.gh.return_value = json.dumps({"id": 11})
-        self.assertEqual(publish_release(REPO, CANDIDATE.tag, digest=review_digest(self.release())), URL)
-        self.gh.assert_called_once_with("api", f"repos/{REPO}/releases/latest")
+        self.retry_published(11)
         self.check_public_asset.assert_not_called()
 
 
@@ -216,21 +211,19 @@ class BuildArtifactTests(unittest.TestCase):
 
 
 class PublicFeedTests(unittest.TestCase):
-    def test_retries_a_truncated_multichunk_disk_image(self):
-        expected = b"x" * (2 * 1024 * 1024) + b"tail"
+    def verify_retry(self, url, expected, *failures):
         with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
-            download.side_effect = [TimeoutError(), BytesIO(expected[:-1]), BytesIO(expected)]
-            check_public_asset("https://example.invalid/app.dmg", hashlib.sha256(expected).hexdigest())
+            download.side_effect = [*failures, BytesIO(expected)]
+            check_public_asset(url, hashlib.sha256(expected).hexdigest())
         self.assertEqual(download.call_count, 3)
 
+    def test_retries_a_truncated_multichunk_disk_image(self):
+        expected = b"x" * (2 * 1024 * 1024) + b"tail"
+        self.verify_retry("https://example.invalid/app.dmg", expected, TimeoutError(), BytesIO(expected[:-1]))
+
     def test_retries_stale_and_missing_feed_until_digest_matches(self):
-        expected = b"verified appcast"
-        digest = hashlib.sha256(expected).hexdigest()
         missing = BytesIO(b"Not found")
-        with patch("publish_release.time.sleep"), patch("publish_release.urlopen") as download:
-            download.side_effect = [BytesIO(b"old feed"), HTTPError("", 404, "", {}, missing), BytesIO(expected)]
-            check_public_asset(REPO, digest)
-        self.assertEqual(download.call_count, 3)
+        self.verify_retry(REPO, b"verified appcast", BytesIO(b"old feed"), HTTPError("", 404, "", {}, missing))
         self.assertTrue(missing.closed)
 
     def test_reports_an_error_when_the_feed_does_not_converge(self):

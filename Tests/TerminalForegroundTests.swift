@@ -1,6 +1,5 @@
 import Darwin
 import Dispatch
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -8,18 +7,14 @@ import Testing
 extension TerminalWindowTests {
     @Test
     func stockZshClearsNeedsInputWhenTheNextJobImmediatelyTakesTheForeground() async throws {
-        let app = stockZshApp()
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (_, controller) = try stockZshApp().openController()
         let terminal = controller.terminal
-        let shell = try await waitForStockZsh(terminal)
+        let shell = try await terminal.waitForStockZsh()
         let command = #"""
             /bin/sh -c 'printf "\033]7501;state=blocked:id=first\007"; IFS= read -r finish'; /bin/sleep 20
             """#
         terminal.send(txt: command + "\n")
-        try await waitFor("the first foreground job to mark its tab") {
-            controller.needsInput && controller.window?.tab.accessoryView != nil
-        }
+        try await eventually(controller.needsInput && controller.window?.tab.accessoryView != nil)
         let first = try #require(terminal.process.foregroundJob()?.group)
         try #require(first != shell)
 
@@ -29,7 +24,7 @@ extension TerminalWindowTests {
             guard let group = terminal.process.foregroundJob()?.group else { return false }
             return group != first && group != shell && kill(-first, 0) == -1 && errno == ESRCH
         }
-        try await waitForStockZshAttentionToClear(in: controller)
+        try await controller.waitForStockZshAttentionToClear()
         #expect(terminal.process.foregroundJob()?.group != shell)
     }
 
@@ -61,8 +56,7 @@ extension TerminalWindowTests {
 
     @Test
     func drainingShellStillRequiresCloseConfirmation() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
         let terminal = try #require(session.view as? LocalProcessTerminalView)
         let plan = shellFixture("/bin/stty -echo && printf 'ready\\n'; IFS= read -r finish")
         let pane = TerminalPane(session: session)
@@ -96,10 +90,7 @@ extension TerminalWindowTests {
         session.launch(plan)
         try await waitFor("the PTY output to reach the callback") { wasSignaled(entered) }
         #expect(session.foregroundActivity() == .shell)
-        terminal.send(txt: "finish\n")
-        try await waitFor("the reaper to enter the blocked drain") {
-            terminal.process.shellPid == 0
-        }
+        try await terminal.sendLine("finish", until: terminal.process.shellPid == 0)
         try #require(terminal.process.running)
         verify()
     }

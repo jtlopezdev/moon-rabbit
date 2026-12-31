@@ -33,3 +33,15 @@ struct AttentionEpisodesTests {
         #expect(acknowledged.observing([done]).current[.resultReady] != result)
     }
 }
+
+struct AttentionNotificationChangeTests {
+    @Test(arguments: [false, true])
+    func onlyNewEpisodesRequestDeliveryInTheBackground(inBackground: Bool) {
+        let observed = AttentionNotificationChange.observe(episode: 2, deliver: inBackground)
+        expectPolicy(
+            AttentionNotificationChange.reconcile(from:to:inBackground:),
+            ((nil, nil, inBackground), .unchanged), ((1, 1, inBackground), .unchanged),
+            ((1, nil, inBackground), .clear), ((nil, 2, inBackground), observed),
+            ((1, 2, inBackground), observed))
+    }
+}

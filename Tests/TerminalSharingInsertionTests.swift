@@ -1,18 +1,12 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func sharingMenuRequiresBothAnOpenDraftAndACompatibleRecipient() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let menu = try fixture.insertionMenu()
         #expect(menu.items.map(\.title) == ["Share a selection first"])
         let reader = try fixture.shareAndResume()
@@ -26,15 +20,9 @@ extension TerminalWindowTests {
 
     @Test
     func sharingInsertsTheRequestedDraftWithoutUsingTheClipboard() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let fixture = SelectionFixture(plan: plan)
-        defer { fixture.close() }
-        let session = try await fixture.ready("input-ready")
+        let (fixture, session, bytes) = try await manualDraftTarget()
         let before = fixture.board.changeCount
-        let first = try fixture.open("Ask About Selection…")
-        let sharing = try #require(first.sharing)
+        let (first, sharing) = try fixture.openQuestion()
         sharing.question.stringValue = "Is it ready?"
         try #require(first.hostWindow?.makeFirstResponder(session.view) == true)
         let second = try fixture.shareAndResume()
@@ -45,9 +33,9 @@ extension TerminalWindowTests {
         try #require(session.process.sendCount == 1)
         #expect(sharing.lastQueued?.prompt == sharing.prompt)
         #expect(first.status.stringValue == "Paste queued. Check the receiving pane.")
-        try appendingMarker(in: fixture, session: session)
+        try fixture.app.type(.x, in: session.terminal)
         let expected = Data("\u{1b}[200~\(sharing.prompt)\u{1b}[201~x".utf8)
-        try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
+        try await verifyPastedBytes(expected, at: bytes)
         #expect(fixture.board.changeCount == before)
         #expect(fixture.activity.runtime.events.isEmpty)
     }
@@ -62,58 +50,44 @@ extension TerminalWindowTests {
         #expect(second.sharing?.choices.itemTitles == Array(labels.reversed()))
     }
 
-    @Test
-    func sharingStaleMenuCannotInsertAfterClosureOrLostFocus() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let fixture = SelectionFixture(plan: plan)
-        defer { fixture.close() }
-        let session = try await fixture.ready("input-ready")
-        let window = try #require(session.view.window)
-        let reader = try fixture.shareAndResume()
-        let item = try #require(try fixture.insertionMenu().items.first)
-        try #require(item.isEnabled)
-        try #require(window.makeFirstResponder(nil))
-        try checkExpiredShare(item, in: fixture, session: session)
-        try #require(window.makeFirstResponder(session.view))
-        reader.close()
-        try checkExpiredShare(item, in: fixture, session: session)
-        try appendingMarker(in: fixture, session: session)
-        try await verifyPastedBytes(Data("x".utf8), at: home.appending(path: "bytes"))
-    }
+    enum InsertionFailure: CaseIterable { case focusThenClose, unbracketed, editedThenUndone }
 
-    @Test
-    func sharingFailedInsertionLeavesInputUntouchedAndExplainsRecovery() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let fixture = SelectionFixture(plan: plan)
-        defer { fixture.close() }
-        let session = try await fixture.ready("input-ready")
+    @Test(arguments: InsertionFailure.allCases)
+    func staleInsertionProtectsTheReceivingPrompt(_ failure: InsertionFailure) async throws {
+        let (fixture, session, bytes) = try await manualDraftTarget()
         let window = try #require(session.view.window)
         let reader = try fixture.shareAndResume()
         let menu = try fixture.insertionMenu()
-        try #require(menu.items.first?.isEnabled == true)
-        session.dataReceived(slice: Array("\u{1b}[?2004l".utf8)[...])
-        menu.performActionForItem(at: 0)
-        #expect(session.process.sendCount == 0)
-        try await dismissReadingWarning(window, message: "Couldn’t Insert Shared Selection")
-        #expect(reader.textView.string == "input-ready")
-        try appendingMarker(in: fixture, session: session)
-        try await verifyPastedBytes(Data("x".utf8), at: home.appending(path: "bytes"))
+        let item = try #require(menu.items.first)
+        try #require(item.isEnabled)
+        if failure == .unbracketed {
+            session.receiveFrames("\u{1b}[?2004l")
+            menu.performActionForItem(at: 0)
+            #expect(session.process.sendCount == 0)
+            try await dismissReadingWarning(window, message: "Couldn’t Insert Shared Selection")
+            #expect(reader.textView.string == "input-ready")
+        } else if failure == .focusThenClose {
+            try #require(window.makeFirstResponder(nil))
+            try fixture.checkExpiredShare(item, session: session)
+            try #require(window.makeFirstResponder(session.view))
+            reader.close()
+            try fixture.checkExpiredShare(item, session: session)
+        } else {
+            try fixture.verifyUndoneEdit(reader, session, item)
+            #expect(try Data(contentsOf: bytes).isEmpty)
+            return
+        }
+        try fixture.app.type(.x, in: session.terminal)
+        try await verifyPastedBytes(Data("x".utf8), at: bytes)
     }
 
-    private func checkExpiredShare(
-        _ item: NSMenuItem, in fixture: SelectionFixture, session: PrismSession
-    ) throws {
-        #expect(!fixture.app.delegate.validateMenuItem(item))
-        fixture.app.delegate.insertSharedSelection(item)
-        try #require(session.process.sendCount == 0)
-    }
-
-    private func appendingMarker(in fixture: SelectionFixture, session: PrismSession) throws {
-        try fixture.app.type("x", keyCode: 7, in: session.terminal)
+    func manualDraftTarget(sourceLocation: SourceLocation = #_sourceLocation) async throws
+        -> (SelectionFixture, PrismSession, URL)
+    {
+        let home = try temporaryHome()
+        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let fixture = SelectionFixture(plan: plan).scoped(sourceLocation: sourceLocation)
+        return (fixture, try await fixture.ready("input-ready"), home.appending(path: "bytes"))
     }
 }
 
@@ -129,12 +103,7 @@ extension SelectionFixture {
 extension TerminalWindowTests {
     @Test
     func sharingAcrossPanesKeepsTheHumanDraftIntact() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let fixture = SelectionFixture(plan: plan)
-        defer { fixture.close() }
-        let agent = try await fixture.ready("input-ready")
+        let (fixture, agent, bytes) = try await manualDraftTarget()
         let controller = try #require(fixture.app.delegate.controllers.first)
         // Mount the sidebar before capturing the source. Its first appearance
         // can change the grid on small screens, retiring the old presentation.
@@ -144,27 +113,21 @@ extension TerminalWindowTests {
         let draft = try #require(reader.sharing)
         #expect(draft.excerpt.text == "cache miss")
         controller.focusOtherPane()
-        try insertAfterChangingFocus(
-            in: fixture, controller: controller, agent: agent, human: human)
-        try appendingMarker(in: fixture, session: agent)
+        try fixture.insertAfterChangingFocus(
+            controller: controller, agent: agent, human: human)
+        try fixture.app.type(.x, in: agent.terminal)
         let expected = Data("\u{1b}[200~\(draft.prompt)\u{1b}[201~x".utf8)
-        try await verifyPastedBytes(expected, at: home.appending(path: "bytes"))
-        let show = try #require(alertButton("Show in Terminal", in: reader.view))
-        show.performClick(nil)
+        try await verifyPastedBytes(expected, at: bytes)
+        try reader.click("Show in Terminal")
         try #require(controller.focusedCommandSession === human)
         try #require(human.send([10]))
-        try await waitFor("the original human draft") {
-            human.terminal.string.contains("draft intact")
-        }
+        try await expectOutput("draft intact", in: human.terminal.string)
     }
 
     @Test
     func sharingAcrossPanesDoesNotRedirectInputAfterReflow() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let other = try await fixture.ready()
-        let controller = try #require(fixture.app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (fixture, other) = try await SelectionFixture().select()
+        let (controller, window) = try fixture.app.firstWindow()
         window.setFrame(try #require(window.screen?.visibleFrame), display: true)
         let human = try await openHumanDraft(in: controller)
         let original = try #require(human.selectionEvidence())
@@ -172,12 +135,11 @@ extension TerminalWindowTests {
         window.contentView?.layoutSubtreeIfNeeded()
         try #require(!original.isCurrent)
         controller.focusOtherPane()
-        let show = try #require(alertButton("Show in Terminal", in: reader.view))
-        show.performClick(nil)
+        try reader.click("Show in Terminal")
         try #require(reader.status.stringValue == "Original unavailable. Showing saved text.")
         try #require(controller.focusedCommandSession === other)
         try #require(reader.textView.string == "cache miss")
-        try fixture.app.type("x", keyCode: 7, in: other.terminal)
+        try fixture.app.type(.x, in: other.terminal)
         #expect(other.process.sendCount == 1 && human.process.sendCount == 1)
     }
 
@@ -195,26 +157,46 @@ extension TerminalWindowTests {
         controller.split(.right, plan: plan, make: startupSession)
         let session = try #require(controller.focusedCommandSession as? PrismSession)
         let view = session.terminal
-        try await waitFor("the human pane") { view.string.contains("private cache miss private") }
+        try await expectOutput("private cache miss private", in: view.string)
         try #require(session.send(Array("my draft".utf8)))
-        view.setSelectedRange((view.string as NSString).range(of: "cache miss"))
+        view.selectOccurrence("cache miss")
         return session
     }
+}
 
-    private func insertAfterChangingFocus(
-        in fixture: SelectionFixture, controller: TerminalWindowController, agent: PrismSession,
-        human: PrismSession
+extension SelectionFixture {
+    fileprivate func verifyUndoneEdit(
+        _ reading: TerminalReading, _ session: PrismSession, _ item: NSMenuItem
     ) throws {
-        let stale = try #require(try fixture.insertionMenu().items.first)
+        let draft = try #require(reading.sharing)
+        let original = draft.snapshot
+        draft.question.selectText(nil)
+        try draft.editQuestion("X").deleteBackward(nil)
+        try #require(draft.question.stringValue.isEmpty && !draft.matches(original))
+        try #require(session.terminal.window?.makeFirstResponder(session.terminal) == true)
+        #expect(!app.delegate.validateMenuItem(item))
+        app.delegate.insertSharedSelection(item)
+        #expect(session.process.sendCount == 0)
+    }
+
+    fileprivate func checkExpiredShare(_ item: NSMenuItem, session: PrismSession) throws {
+        #expect(!app.delegate.validateMenuItem(item))
+        app.delegate.insertSharedSelection(item)
+        try #require(session.process.sendCount == 0)
+    }
+
+    fileprivate func insertAfterChangingFocus(
+        controller: TerminalWindowController, agent: PrismSession, human: PrismSession
+    ) throws {
+        let stale = try #require(try insertionMenu().items.first)
         try #require(stale.isEnabled)
         let sends = human.process.sendCount
         controller.focusOtherPane()
         try #require(controller.focusedCommandSession === human)
-        try checkExpiredShare(stale, in: fixture, session: agent)
+        try checkExpiredShare(stale, session: agent)
         #expect(human.process.sendCount == sends)
         controller.focusOtherPane()
-        let fresh = try fixture.insertionMenu()
-        fresh.performActionForItem(at: 0)
+        try insertionMenu().performActionForItem(at: 0)
         try #require(agent.process.sendCount == 1)
         #expect(human.process.sendCount == sends)
     }

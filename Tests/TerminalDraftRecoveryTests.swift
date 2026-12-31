@@ -1,89 +1,127 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test(arguments: [680, 760])
-    func twoCitationsSurviveFourMoreUploadsAndACompactWindow(height: Int) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let run = LongDraft.upload
-        let fixture = SelectionFixture(plan: try run.shell(in: home))
-        defer { fixture.close() }
-        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
-        let draft = try await askAboutLog(run, in: split, height: CGFloat(height))
-        let bytes = try await submitKeyboardReview(draft, in: split)
-        try await showShortenedAnswer(draft, after: run, in: split)
-        try rejectBareNumber(in: split)
-        for line in [17, 24] {
-            try await checkDelay(line, draft: draft, in: split)
-            try await verifyPastedBytes(bytes, at: split.bytes)
-        }
-        try fixture.app.type("z", keyCode: UInt16(kVK_ANSI_Z), in: split.human.terminal)
-        try await waitFor("the first key back at the same command") {
-            split.human.terminal.string.contains("echo pending-z")
-        }
-        try await verifyPastedBytes(bytes, at: split.bytes)
-        #expect(fixture.board.changeCount == split.changes)
-    }
-
-    private func showShortenedAnswer(
+    func showShortenedAnswer(
         _ draft: TerminalSelectionSharing, after run: LongDraft, in split: SharingSplit
     ) async throws {
         let id = draft.excerpt.id
         let reply = "Requested 25 s (\(id):17), observed 7 s (\(id):24)."
-        let pane = split.recipient.terminal
+        let pane = split.destination
         try await rerunLog(run, reply: reply + "\r\nRequest on line 17", in: split)
         try #require(run.later.split(separator: "\n").count == 120)
         try #require(pane.string.contains("HTTP 429  Retry-After: 25"))
         try captureReview(split.window, name: "burst-wide")
         split.window.setContentSize(NSSize(width: 1220, height: 448))
         split.window.contentView?.layoutSubtreeIfNeeded()
-        try await waitFor("the compact viewport") {
-            split.human.terminal.rows == 24 && pane.string.contains(reply)
-        }
+        try await eventually(split.source.rows == 24 && pane.string.contains(reply))
         try #require(!pane.string.contains("Retry-After: 25"))
-        try #require(!split.human.terminal.string.contains("Retry-After: 25"))
-        try #require(split.human.terminal.string.contains("Retry-After: 5"))
+        try #require(!split.source.string.contains("Retry-After: 25"))
+        try #require(split.source.string.contains("Retry-After: 5"))
         try captureReview(split.window, name: "burst-compact")
     }
 
-    private func rejectBareNumber(in split: SharingSplit) throws {
-        let pane = split.recipient.terminal
-        try #require(split.window.makeFirstResponder(pane))
-        let bare = "line 17"
-        pane.setSelectedRange((pane.string as NSString).range(of: bare))
-        try #require(pane.accessibilitySelectedText() == bare)
-        try #require(split.window.titlebar.ask?.title == "Ask")
-        try #require(split.fixture.app.delegate.readers.resolve(bare) == nil)
-        try #require(split.window.makeFirstResponder(split.human.terminal))
-    }
-
-    private func checkDelay(_ line: Int, draft: TerminalSelectionSharing, in split: SharingSplit)
+    @Test(arguments: [SplitDirection.right, .below])
+    func delayedCitationChoosesTheSubmittedRunAndKeepsTheNextOneLocal(direction: SplitDirection)
         async throws
     {
-        let pane = split.recipient.terminal
-        let token = "\(draft.excerpt.id):\(line)"
+        let split = try makeSharingSplit(direction: direction, reader: delayedAnswer)
+        split.window.setContentSize(NSSize(width: 720, height: 482))
+        try await split.pair()
+        let draft = try split.ask()
         let reader = try #require(draft.reader)
-        let rect = try visibleText(token, in: pane)
-        try clickCitation(in: split, at: NSPoint(x: rect.midX, y: rect.midY))
+        let submitted = try await split.submitOnlyAfterReview(draft)
+        let runs = try await SharingRerun(
+            reader, source: split.source, app: split.app)
+        try await verifyPastedBytes(submitted, at: split.bytes)
+        try await split.releaseReply(to: runs)
+        try runs.showCurrentDraft(beside: split.destination)
+        try await runs.followReply(in: split.destination)
+        try await verifyPastedBytes(submitted, at: split.bytes)
+        let human = SharingSplit.command + "xx\r" + SharingRerun.command + SharingRerun.partial
+        try #require(try Data(contentsOf: split.input) == Data(human.utf8))
+        try await runs.finishCommand(in: split.source)
+        #expect(try Data(contentsOf: split.input) == Data((human + "xx\r").utf8))
+        #expect(
+            split.clipboardUnchanged
+                && split.fixture.activity.runtime.events.isEmpty)
+    }
+
+    func delayedAnswer(in home: URL) -> ShellLaunchPlan {
+        let script = #"""
+            /bin/stty raw -echo || exit 1
+            exec 3>bytes
+            printf '\033[?2004hinput-ready\r\n'
+            while IFS= read -r -k 1 byte; do
+                printf '%s' "$byte" >&3
+                if [[ $byte == $'\r' ]]; then
+                    printf 'submitted\r\n'
+                    while [[ ! -f reply ]]; do /bin/sleep 0.02; done
+                    /bin/cat reply
+                fi
+            done
+            """#
+        return ShellLaunchPlan(
+            executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
+            directory: home.path)
+    }
+}
+
+extension SharingSplit {
+    func rejectBareNumber() throws {
+        let pane = destination
+        try #require(window.makeFirstResponder(pane))
+        let bare = "line 17"
+        pane.selectOccurrence(bare)
+        try #require(pane.accessibilitySelectedText() == bare)
+        try #require(window.titlebar.ask?.title == "Ask")
+        try #require(app.delegate.readers.resolve(bare) == nil)
+        try #require(window.makeFirstResponder(source))
+    }
+
+    func checkDelay(_ line: String, reader: TerminalReading) async throws {
+        let pane = destination
         await drainTerminalCallbacks()
-        let value = line == 17 ? "HTTP 429  Retry-After: 25" : "retry after 7 seconds"
-        try #require(split.window.firstResponder === reader.textView)
+        let value = line == "17" ? "HTTP 429  Retry-After: 25" : "retry after 7 seconds"
+        try #require(window.firstResponder === reader.textView)
         try #require(reader.textView.accessibilitySelectedText() == value)
-        try captureReview(split.window, name: "burst-\(line)")
+        try captureReview(window, name: "burst-\(line)")
         _ = try visibleText(value, in: reader.textView)
         _ = try visibleText("Requested 25 s", in: pane)
         _ = try visibleText("observed 7 s", in: pane)
-        _ = try visibleText(token, in: pane)
-        try split.fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: reader.textView)
-        try #require(split.window.firstResponder === split.human.terminal)
+    }
+
+    fileprivate func submitOnlyAfterReview(_ draft: TerminalSelectionSharing) async throws -> Data {
+        let preview = try draft.promptView()
+        let prompt = draft.prompt
+        try #require(preview.string.utf8.elementsEqual(prompt.utf8))
+        let paste = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
+        try checkUndisclosed()
+        let submit = try review()
+        try checkUndisclosed()
+        try #require(try Data(contentsOf: input) == Data(SharingSplit.command.utf8))
+        try perform(.click(submit), .click(submit), .expect(.writes(1)))
+        try await verifyPastedBytes(paste, at: bytes)
+        try #require(!destination.string.contains("submitted"))
+        try #require(clipboardUnchanged)
+        try app.type(.enter, in: destination)
+        try await expectOutput("submitted", in: destination.string)
+        return paste + Data([13])
+    }
+
+    fileprivate func releaseReply(to runs: SharingRerun) async throws {
+        let editor = try #require(runs.later.sharing?.question.currentEditor())
+        try #require(window.firstResponder === editor)
+        let id = runs.queued.excerpt.id
+        let reply = "Cache miss \(id):1\r\nRetry (\(id):2).\r\nCan you share the timeout line?\r\n"
+        try Data(reply.utf8).write(to: home.appending(path: "reply"), options: .atomic)
+        try await expectOutput("timeout line", in: destination.string)
+        await drainTerminalCallbacks()
+        #expect(window.firstResponder === editor)
+        #expect(window.sharingSidebar?.current === runs.later)
+        #expect(recipientWrites == 2)
+        try runs.verifyReadings()
     }
 }

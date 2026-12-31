@@ -36,7 +36,8 @@ struct LiveRowGrid: Sendable {
         return cells.prefix(clipped ? columns - 1 : columns)
     }
 
-    func visible(_ columns: Int) -> [LiveCell] {
+    func visible(_ columns: Int, padded: Bool = true) -> [LiveCell] {
+        if !padded { return cells.count <= columns ? cells : Array(visiblePrefix(columns)) }
         if cells.count == columns { return cells }
         var view = Array(visiblePrefix(columns))
         view += repeatElement(LiveCell(), count: columns - view.count)

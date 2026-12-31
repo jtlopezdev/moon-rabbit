@@ -3,6 +3,42 @@
 
 import AppKit
 
+extension NSMenu {
+    // A nil target lets AppKit follow the responder chain.
+    @discardableResult
+    func addCommand(
+        _ title: String, _ action: Selector? = nil, key: String = "", target: AnyObject? = nil
+    ) -> NSMenuItem {
+        let item = addItem(withTitle: title, action: action, keyEquivalent: key)
+        if let target { item.target = target }
+        return item
+    }
+
+    func addSubmenu(_ child: NSMenu) {
+        let item = NSMenuItem(title: child.title, action: nil, keyEquivalent: "")
+        item.submenu = child
+        addItem(item)
+    }
+}
+
+/// Bind a family of choices to one selector. AppKit still owns target dispatch
+/// and validation. Each item carries its own strongly typed payload.
+@MainActor
+struct MenuChoices<Value> {
+    let menu: NSMenu
+    let target: AnyObject
+    let action: Selector
+
+    @discardableResult
+    func add(_ title: String, _ value: Value, key: String = "", checked: Bool? = nil) -> NSMenuItem
+    {
+        let item = menu.addCommand(title, action, key: key, target: target)
+        item.representedObject = value
+        if let checked { item.state = checked ? .on : .off }
+        return item
+    }
+}
+
 extension TerminalApplicationDelegate {
     var activeController: TerminalWindowController? { activeController(in: windowSelection()) }
 
@@ -11,8 +47,6 @@ extension TerminalApplicationDelegate {
         return selection.frontCommandWindow(in: controllers)?.windowController
             as? TerminalWindowController
     }
-
-    var canOpenTabFromMenu: Bool { canOpenTab(from: activeController) }
 
     func canOpenTab(from source: TerminalWindowController?) -> Bool {
         if let panel = panePicker?.window, windowSelection().key === panel { return false }
@@ -28,9 +62,7 @@ extension TerminalApplicationDelegate {
         }
         let application = makeApplicationMenu()
         for submenu in [application, makeFileMenu(), makeEditMenu(), makeViewMenu(), windowMenu] {
-            let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
-            item.submenu = submenu
-            menu.addItem(item)
+            menu.addSubmenu(submenu)
         }
         return menu
     }
@@ -46,63 +78,46 @@ extension TerminalApplicationDelegate {
 
     private func makeFileMenu() -> NSMenu {
         let file = NSMenu(title: "File")
-        file.addItem(
-            withTitle: "New Window", action: #selector(newWindow(_:)), keyEquivalent: "n"
-        ).target = self
-        file.addItem(
-            withTitle: "New Tab", action: #selector(newWindowForTab(_:)), keyEquivalent: "t"
-        ).target = self
-        addSplitItems(to: file)
-        file.addItem(
-            withTitle: "Close", action: #selector(closeFromMenu(_:)), keyEquivalent: "w"
-        ).target = self
+        file.addCommand("New Window", #selector(newWindow(_:)), key: "n", target: self)
+        file.addCommand("New Tab", #selector(newWindowForTab(_:)), key: "t", target: self)
+        let split = MenuChoices<SplitDirection>(
+            menu: file, target: self, action: #selector(splitPane(_:)))
+        split.add("Split Right", .right, key: "d")
+        split.add("Split Below", .below, key: "D")
+        file.addCommand("Close", #selector(closeFromMenu(_:)), key: "w", target: self)
         file.addItem(.separator())
-        let export = file.addItem(
-            withTitle: "Export Scrollback…", action: #selector(exportScrollback(_:)),
-            keyEquivalent: "s")
-        export.target = self
+        let export = file.addCommand(
+            "Export Scrollback…", #selector(exportScrollback(_:)), key: "s", target: self)
         export.keyEquivalentModifierMask = [.command, .shift]
         return file
     }
 
-    private func addSplitItems(to menu: NSMenu) {
-        let action = #selector(splitPane(_:))
-        let right = menu.addItem(withTitle: "Split Right", action: action, keyEquivalent: "d")
-        right.target = self
-        right.representedObject = SplitDirection.right
-        let below = menu.addItem(withTitle: "Split Below", action: action, keyEquivalent: "D")
-        below.target = self
-        below.representedObject = SplitDirection.below
-    }
-
     private func makeEditMenu() -> NSMenu {
         let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(
-            withTitle: "Insert File Paths…", action: #selector(insertFilePaths(_:)),
-            keyEquivalent: ""
-        ).target = self
-        edit.addItem(
-            withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        edit.addItem(
-            withTitle: "Clear Scrollback", action: #selector(clearScrollback(_:)),
-            keyEquivalent: "k"
-        ).target = self
+        edit.addCommand("Copy", #selector(NSText.copy(_:)), key: "c")
+        edit.addCommand("Paste", #selector(NSText.paste(_:)), key: "v")
+        edit.addCommand("Insert File Paths…", #selector(insertFilePaths(_:)), target: self)
+        edit.addCommand("Select All", #selector(NSText.selectAll(_:)), key: "a")
+        edit.addCommand("Clear Scrollback", #selector(clearScrollback(_:)), key: "k", target: self)
         if copyActivity != nil {
             addReadingCommands(to: edit)
         }
-        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = makeFindMenu()
+        edit.addSubmenu(makeFindMenu())
         return edit
     }
 
     @objc func findInTerminal(_ sender: NSMenuItem) {
         if let reader = focusedReader { return reader.find(sender) }
-        guard let controller = activeController, controller.canPerformPaneCommands else { return }
-        guard let activity = copyActivity, let action = liveFindAction(sender) else {
-            return controller.findInTerminal(sender)
+        guard let controller = activeController, controller.paneCommandSession != nil else {
+            return
         }
-        activity.runtime.measure(action) { (controller.findInTerminal(sender), .dispatched) }
+        guard let activity = copyActivity, let action = liveFindAction(sender) else {
+            controller.paneCommandSession?.find(sender)
+            return
+        }
+        activity.runtime.measure(action) {
+            (controller.paneCommandSession?.find(sender), .dispatched)
+        }
     }
 
     private enum CloseMenuTarget {
@@ -177,24 +192,16 @@ private final class TerminalMainMenu: NSMenu {
 extension TerminalApplicationDelegate {
     func makeFindMenu() -> NSMenu {
         let menu = NSMenu(title: "Find")
-        addFindItem("Find…", action: .showFindPanel, key: "f", to: menu)
-        addFindItem("Find Next", action: .next, key: "g", to: menu)
-        addFindItem("Find Previous", action: .previous, key: "G", to: menu)
-        let selection = menu.addItem(
-            withTitle: "Use Selection for Find",
-            action: #selector(useSelectionForFind(_:)),
-            keyEquivalent: "e")
-        selection.target = self
-        selection.tag = Int(NSFindPanelAction.setFindString.rawValue)
+        func add(_ title: String, key: String, action: NSFindPanelAction) {
+            let selector =
+                action == .setFindString
+                ? #selector(useSelectionForFind(_:)) : #selector(findInTerminal(_:))
+            menu.addCommand(title, selector, key: key, target: self).tag = Int(action.rawValue)
+        }
+        add("Find…", key: "f", action: .showFindPanel)
+        add("Find Next", key: "g", action: .next)
+        add("Find Previous", key: "G", action: .previous)
+        add("Use Selection for Find", key: "e", action: .setFindString)
         return menu
-    }
-
-    private func addFindItem(
-        _ title: String, action: NSFindPanelAction, key: String, to menu: NSMenu
-    ) {
-        let item = menu.addItem(
-            withTitle: title, action: #selector(findInTerminal(_:)), keyEquivalent: key)
-        item.target = self
-        item.tag = Int(action.rawValue)
     }
 }

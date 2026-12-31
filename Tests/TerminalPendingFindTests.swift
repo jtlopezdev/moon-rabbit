@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -40,22 +37,28 @@ extension TerminalWindowTests {
             try #require(source.machine.historyCount == 20_000)
             try #require(view.string.hasPrefix("PASS two"))
             await drainTerminalCallbacks()
-            try await checkEviction(in: split, next: passing)
+            try await split.checkEviction(next: passing)
         }
     }
 
-    private func checkEviction(in split: SharingSplit, next: String) async throws {
-        let source = split.human
+    @Test
+    func closingThePaneDiscardsTheSampleAndDoesNotCreateAnother() async throws {
+        let (_, session) = try await SelectionFixture().select()
+        let sample = try #require(session.findSource())
+        session.close()
+        #expect(sample.commit(1, false) == nil)
+        #expect(session.findSource() == nil)
+    }
+}
+
+extension SharingSplit {
+    fileprivate func checkEviction(next: String) async throws {
+        let source = human
         let view = source.terminal
         let before = view.string
-        try #require(split.fixture.board.setString("sentinel", forType: .string))
-        let count = split.fixture.board.changeCount
-        let interruption = FindInterruption()
-        try await interruption.perform(in: view) { retrying in
-            if !retrying { source.dataReceived(slice: Array(next.utf8)[...]) }
-        } action: {
-            split.findEvidence("FAIL", forward: true)
-        }
+        try #require(fixture.board.setString("sentinel", forType: .string))
+        let count = fixture.board.changeCount
+        let interruption = try await FindInterruption("FAIL", in: self, output: next)
         #expect(interruption.decisions == [.retry, .apply])
         #expect(interruption.movements == [20_000, 0])
         for pass in 0..<2 {
@@ -63,20 +66,9 @@ extension TerminalWindowTests {
             #expect(source.machine.historyCount == 20_000)
             #expect(view.string == before)
             #expect(!source.hasTextSelection && !source.isScrolledBack)
-            #expect(split.window.titlebar.ask?.isHidden == true)
-            #expect(split.fixture.board.changeCount == count)
-            #expect(split.fixture.board.string(forType: .string) == "sentinel")
+            #expect(window.titlebar.ask?.isHidden == true)
+            #expect(fixture.board.changeCount == count)
+            #expect(fixture.board.string(forType: .string) == "sentinel")
         }
-    }
-
-    @Test
-    func closingThePaneDiscardsTheSampleAndDoesNotCreateAnother() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let sample = try #require(session.findSource())
-        session.close()
-        #expect(sample.commit(1, false) == nil)
-        #expect(session.findSource() == nil)
     }
 }

@@ -1,10 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -27,9 +25,7 @@ struct PanePickerControls {
     static func presented(in app: AppFixture) async throws -> Self {
         let picker = try #require(app.delegate.panePicker)
         let panel = try #require(picker.window)
-        try await waitFor("the pane search field to gain keyboard focus") {
-            picker.isOpen && panel.isVisible && panel.firstResponder is NSTextView
-        }
+        try await eventually(picker.isOpen && panel.isVisible && panel.firstResponder is NSTextView)
         let view = try #require(panel.contentView)
         let search = try #require(firstSubview(NSSearchField.self, in: view))
         let table = try #require(firstSubview(NSTableView.self, in: view))

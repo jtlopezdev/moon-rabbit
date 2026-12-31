@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
@@ -8,14 +6,12 @@ import UserNotifications
 extension TerminalWindowTests {
     @Test
     func aTerminalReportFromAnInactiveSplitNotifiesWhileMoonRabbitIsActive() async throws {
-        let app = AppFixture(sourceNotificationShell)
-        defer { app.close() }
+        let app = AppFixture(sourceNotificationShell).scoped()
         let probe = NotificationProbe()
         probe.active = true
         let center = probe.install(in: app)
         let panes = try sourceNotificationSplit(in: app)
-        panes.original.send(txt: "titled\n")
-        try await waitFor("the report from the inactive split") { probe.posted.count == 1 }
+        try await panes.original.sendLine("titled", until: probe.posted.count == 1)
         let request = try #require(probe.posted.first)
         #expect(request.content.title == "Test runner")
         #expect(request.content.body == "The background split is ready")
@@ -28,15 +24,11 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func aBriefKeyWindowVisitLeavesTheProgramResultReady(visit: Bool) async throws {
         let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
-        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
+        let feedback = AttentionFeedback(AppFixture(.emptyScript) { _ in session }).scoped()
         let probe = feedback.probe
-        defer {
-            probe.authorizations.releaseAll()
-            feedback.close()
-        }
         probe.active = true
         probe.keyTab = nil
-        probe.authorizations.isHolding = true
+        _ = probe.hold(.authorizing)
         session.latestProgramStatuses = [ProgramStatus(id: "", state: .done, isAcknowledged: false)]
         session.onEvent?(.programStatusesChanged)
         session.onEvent?(.bell)
@@ -84,73 +76,44 @@ extension TerminalWindowTests {
         feedback.expectBadge("Result Ready", dock: nil)
     }
 
-    @Test
-    func visitingTheSourceWhileAuthorizationIsPendingDiscardsTheOldReport() async throws {
-        let app = AppFixture(sourceNotificationShell)
+    @Test(arguments: NotificationProbe.Phase.allCases)
+    func visitingTheSourceInvalidatesMessages(during phase: NotificationProbe.Phase) async throws {
+        let app = AppFixture(sourceNotificationShell).scoped()
         let probe = NotificationProbe()
-        defer {
-            probe.authorizations.releaseAll()
-            app.close()
-        }
         probe.active = true
-        probe.authorizations.isHolding = true
-        probe.install(in: app)
-        let panes = try sourceNotificationSplit(in: app)
-        panes.original.send(txt: "titled\n")
-        try await waitFor("authorization to suspend for the hidden pane") {
-            probe.authorizations.count == 1
-        }
-        try #require(panes.window.makeFirstResponder(panes.original))
-        try #require(panes.window.makeFirstResponder(panes.split))
-        probe.authorizations.releaseAll()
-        panes.original.send(txt: "one\n")
-        try await waitFor("a report from the new hidden interval") {
-            probe.posted.contains { $0.content.body == "One result" }
-        }
-        await drainTerminalCallbacks()
-        #expect(probe.posted.map(\.content.body) == ["One result"])
-    }
-
-    @Test
-    func visitingTheSourceWhileSystemPostingIsPendingWithdrawsTheLateReport() async throws {
-        let app = AppFixture(sourceNotificationShell)
-        let probe = NotificationProbe()
-        defer {
-            probe.posts.releaseAll()
-            app.close()
-        }
-        probe.active = true
-        probe.posts.isHolding = true
         let center = probe.install(in: app)
         let panes = try sourceNotificationSplit(in: app)
-        panes.original.send(txt: "titled\n")
-        try await waitFor("the system post to suspend for the hidden pane") {
-            probe.posts.count == 1
-        }
+        let gate = probe.hold(phase)
+        try await panes.original.sendLine("titled", until: gate.count == 1)
         try #require(panes.window.makeFirstResponder(panes.original))
         try #require(panes.window.makeFirstResponder(panes.split))
-        probe.posts.releaseAll()
-        try await waitFor("the late terminal report to be withdrawn") { probe.removed.count == 1 }
-        let request = try #require(probe.posted.first)
-        #expect(probe.removed == [request.identifier])
-        #expect(presentationOptions(for: request, through: center).isEmpty)
+        gate.releaseAll()
+        if phase == .posting {
+            try await eventually(probe.removed.count, equals: 1)
+            let request = try #require(probe.posted.first)
+            #expect(probe.removed == [request.identifier])
+            #expect(presentationOptions(for: request, through: center).isEmpty)
+        }
+        // During authorization the next interval starts before the old request resumes.
+        panes.original.send(txt: "one\n")
+        try await eventually(probe.posted.contains { $0.content.body == "One result" })
+        await drainTerminalCallbacks()
+        #expect(
+            probe.posted.dropFirst(phase == .posting ? 1 : 0).map(\.content.body) == ["One result"])
     }
 
     @Test
     func viewingANativeTabInvalidatesOnlyTheSelectedPanesOldPresentation() async throws {
-        let app = AppFixture(sourceNotificationShell)
-        defer { app.close() }
+        let app = AppFixture(sourceNotificationShell).scoped()
         let probe = NotificationProbe()
         probe.active = true
         let center = probe.install(in: app)
         let panes = try sourceNotificationSplit(in: app)
-        try app.press("t", keyCode: 17, in: panes.window)
-        let decoy = try #require(app.delegate.controllers.last?.window)
+        let decoy = try #require(app.open(.newTab, in: panes.window).window)
         let group = try #require(decoy.tabGroup)
         try #require(group.selectedWindow === decoy)
         panes.original.send(txt: "titled\n")
-        panes.split.send(txt: "one\n")
-        try await waitFor("both reports from the inactive tab") { probe.posted.count == 2 }
+        try await panes.split.sendLine("one", until: probe.posted.count == 2)
         let split = try #require(probe.posted.first { $0.content.body == "One result" })
         let original = try #require(probe.posted.first { $0.content.title == "Test runner" })
         #expect(presentationOptions(for: split, through: center) == [.banner, .list])
@@ -166,8 +129,7 @@ extension TerminalWindowTests {
     private func sourceNotificationSplit(in app: AppFixture) throws -> (
         window: NSWindow, original: LocalProcessTerminalView, split: LocalProcessTerminalView
     ) {
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try app.firstWindow()
         let original = controller.terminal
         let split = try app.splitRight(in: controller)
         try #require(window.firstResponder === split)
@@ -180,17 +142,15 @@ extension TerminalWindowTests {
         center.presentationOptions(
             for: TerminalNotice.terminalMessageSource(in: request.content.userInfo))
     }
-
-    private var sourceNotificationShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            while IFS= read -r command; do
-                case "$command" in
-                    titled) printf '\033]777;notify;Test runner;The background split is ready\007' ;;
-                    one) printf '\033]9;One result\007' ;;
-                esac
-            done
-            """#)
-    }
 }
+
+private let sourceNotificationShell = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    while IFS= read -r command; do
+        case "$command" in
+            titled) printf '\033]777;notify;Test runner;The background split is ready\007' ;;
+            one) printf '\033]9;One result\007' ;;
+        esac
+    done
+    """#)

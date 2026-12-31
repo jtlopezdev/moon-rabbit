@@ -1,18 +1,15 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func approvedQuitRestoresNativeTabOrderSelectionAndShellDirectories() async throws {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
+        let (suite, defaults) = privateDefaults()
         let expected = try await saveWorkspaceWithNativeTabs(defaults: defaults)
         let app = AppFixture(
-            workspaceShell, defaults: AppFixture.isolatedDefaults(suiteName: suite))
-        defer { app.close() }
+            workspaceShell, defaults: AppFixture.isolatedDefaults(suiteName: suite)
+        ).scoped()
         let restored = try #require(app.delegate.controllers.first?.window?.tabGroup)
         try #require(restored.windows.count == 2)
         #expect(restored.selectedWindow?.tab.toolTip == expected.selected)
@@ -25,23 +22,32 @@ extension TerminalWindowTests {
         try await app.selectOtherNativeTab(restored.windows[1])
         #expect(restored.selectedWindow?.accessibilityTitle() == "Review")
 
-        app.delegate.applicationDidFinishLaunching(
-            Notification(
-                name: NSApplication.didFinishLaunchingNotification, object: app.application))
+        app.finishLaunching()
         #expect(app.delegate.controllers.count == 2)
         #expect(restored.windows.count == 2)
     }
 
-    @Test
-    func restoresOtherTabsWhenASavedDirectoryIsMissing() async throws {
-        let defaults = AppFixture.isolatedDefaults()
-        let deleted = "/private/tmp/\(UUID().uuidString)"
-        try seedWorkspace([deleted, "/private/etc"], selectedTab: 1, in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let group = try #require(app.delegate.controllers.first?.window?.tabGroup)
-        try await expectWorkspaceShells(in: group, directories: ["/private/tmp", "/private/etc"])
-        #expect(group.selectedWindow?.tab.toolTip == "/private/etc")
+    @Test(arguments: [
+        (false, ["/private/tmp", "/private/etc"]),
+        (true, ["/private/var", "/private/tmp"]),
+    ])
+    func missingWorkspaceDirectory(split: Bool, directories: [String]) async throws {
+        let missing = "/private/tmp/\(UUID().uuidString)"
+        let defaults = try savedWorkspace(
+            split
+                ? .split(.right, "/private/var", missing, secondary: true)
+                : .tabs([missing, "/private/etc"], selected: 1))
+        let (tab, window) = try AppFixture(workspaceShell, defaults: defaults).scoped()
+            .firstWindow()
+        if split {
+            let panes = tab.paneViews.compactMap { $0 as? LocalProcessTerminalView }
+            try await expectWorkspaceShells(panes, in: directories)
+            #expect(window.firstResponder === panes[1])
+        } else {
+            let group = try #require(window.tabGroup)
+            try await expectWorkspaceShells(in: group, directories: directories)
+            #expect(group.selectedWindow?.tab.toolTip == "/private/etc")
+        }
     }
 
     @Test
@@ -60,21 +66,15 @@ extension TerminalWindowTests {
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
         let tab = try #require(app.delegate.controllers.first)
-        try await waitFor("the shell to use the now-available directory") {
-            workspaceOutput(tab.terminal).contains("started:\(directory)")
-        }
+        try await expectOutput("started:\(directory)", in: tab.terminal.transcript)
     }
 
     @Test
     func quitSavesEveryWindowAndTracksTheFrontWindow() async throws {
         let defaults = AppFixture.isolatedDefaults()
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        let firstWindow = try #require(first.window)
-        try app.press("n", keyCode: 45, in: firstWindow)
-        try #require(app.delegate.controllers.count == 2)
-        let second = try #require(app.delegate.controllers.last)
+        let (app, first, firstWindow) = try AppFixture(workspaceShell, defaults: defaults)
+            .openWindow()
+        let second = try app.open(.newWindow, in: firstWindow, expecting: 2)
         let secondWindow = try #require(second.window)
         try await changeWorkspaceDirectory(in: first.terminal, to: "/private/var")
         try await changeWorkspaceDirectory(in: second.terminal, to: "/private/etc")
@@ -82,8 +82,7 @@ extension TerminalWindowTests {
         try #require(app.delegate.activeController === second)
 
         try quitWorkspace(app)
-        let data = try #require(defaults.data(forKey: workspaceKey))
-        let saved = try JSONDecoder().decode(TerminalWorkspaceSnapshot.self, from: data)
+        let saved = try readQuitWorkspace(in: defaults)
         #expect(saved.version == 2)
         #expect(saved.groups.map(\.directories) == [["/private/var"], ["/private/etc"]])
         #expect(saved.frontGroup == 1)
@@ -93,55 +92,37 @@ extension TerminalWindowTests {
     func unreadableWorkspaceOpensOneDefaultShell() async throws {
         let defaults = AppFixture.isolatedDefaults()
         defaults.set(Data([0xFF]), forKey: workspaceKey)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (app, controller) = try AppFixture(workspaceShell, defaults: defaults).openController()
         #expect(app.delegate.controllers.count == 1)
-        try await waitFor("the default shell to launch") {
-            workspaceOutput(controller.terminal).contains("started:/private/tmp")
-        }
+        try await expectOutput("started:/private/tmp", in: controller.terminal.transcript)
     }
 
-    @Test
-    func cancellingQuitLeavesTheSavedWorkspaceAndChildIntact() async throws {
-        let defaults = AppFixture.isolatedDefaults()
-        try seedWorkspace(["/private/var"], selectedTab: 0, in: defaults)
+    @Test(arguments: [true, false])
+    func lastWindowWorkspace(cancelQuit: Bool) async throws {
+        let defaults = try savedWorkspace(.tabs(["/private/var"]))
         let saved = try #require(defaults.data(forKey: workspaceKey))
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await changeWorkspaceDirectory(in: controller.terminal, to: "/private/etc")
-        controller.terminal.send(txt: "block\n")
-        try await waitFor("a shell that needs input") { controller.needsInput }
-
-        var reply: Bool?
-        #expect(app.delegate.requestTermination { reply = $0 } == .terminateLater)
-        let sheet = try #require(window.attachedSheet)
-        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
-        try await waitFor("the canceled Quit decision") { reply == false }
-        #expect(defaults.data(forKey: workspaceKey) == saved)
-        #expect(controller.terminal.process.running)
-    }
-
-    @Test
-    func closingTheLastWindowClearsTheWorkspaceOnExit() async throws {
-        let defaults = AppFixture.isolatedDefaults()
-        try seedWorkspace(["/private/var"], selectedTab: 0, in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await waitFor("the idle shell") {
-            workspaceOutput(controller.terminal).contains("started:/private/var")
-                && !controller.requiresCloseConfirmation
+        let (app, controller, window) = try AppFixture(workspaceShell, defaults: defaults)
+            .openWindow()
+        if cancelQuit {
+            try await changeWorkspaceDirectory(in: controller.terminal, to: "/private/etc")
+            try await controller.terminal.sendLine("block", until: controller.needsInput)
+            var reply: Bool?
+            #expect(app.delegate.requestTermination { reply = $0 } == .terminateLater)
+            let sheet = try #require(window.attachedSheet)
+            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            try await eventually(reply, equals: false)
+            #expect(controller.terminal.process.running)
+        } else {
+            try await waitFor("the idle shell") {
+                controller.terminal.transcript.contains("started:/private/var")
+                    && !controller.requiresCloseConfirmation
+            }
+            window.performClose(nil)
+            try await eventually(app.delegate.controllers.isEmpty, equals: true)
+            #expect(app.delegate.applicationShouldTerminateAfterLastWindowClosed(app.application))
+            try quitWorkspace(app)
         }
-
-        window.performClose(nil)
-        try await waitFor("the last native window to close") { app.delegate.controllers.isEmpty }
-        #expect(app.delegate.applicationShouldTerminateAfterLastWindowClosed(app.application))
-        try quitWorkspace(app)
-        #expect(defaults.data(forKey: workspaceKey) == nil)
+        #expect(defaults.data(forKey: workspaceKey) == (cancelQuit ? saved : nil))
     }
 
     private func saveWorkspaceWithNativeTabs(defaults: UserDefaults) async throws
@@ -149,17 +130,13 @@ extension TerminalWindowTests {
     {
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        let firstWindow = try #require(first.window)
+        let (first, firstWindow) = try app.firstWindow()
         try await changeWorkspaceDirectory(in: first.terminal, to: "/private/var")
-        try await editTabTitle("Review", in: app, window: firstWindow)
-        try app.press("t", keyCode: 17, in: firstWindow)
-        let second = try #require(app.delegate.controllers.last)
+        try await app.editTabTitle("Review", window: firstWindow)
+        let second = try app.open(.newTab, in: firstWindow)
         try #require(second !== first)
         try await changeWorkspaceDirectory(in: second.terminal, to: "/private/etc")
-        try await waitFor("the second shell's title report") {
-            second.window?.tab.title == "Workspace /private/etc"
-        }
+        try await eventually(second.window?.tab.title, equals: "Workspace /private/etc")
         let group = try await reorderWorkspaceTabs(first: firstWindow, second: second, in: app)
         try #require(group.windows.count == 2)
         #expect(group.windows.last?.tab.title == "Review")
@@ -186,14 +163,10 @@ extension TerminalWindowTests {
 
     private var workspaceKey: String { "terminalWorkspace" }
 
-    private func seedWorkspace(
-        _ directories: [String?], selectedTab: Int, in defaults: UserDefaults
-    ) throws {
-        try seedWorkspace(
-            TerminalWorkspaceSnapshot(groups: [
-                .init(directories: directories, selectedTab: selectedTab)
-            ]),
-            in: defaults)
+    func savedWorkspace(_ snapshot: TerminalWorkspaceSnapshot) throws -> UserDefaults {
+        let defaults = AppFixture.isolatedDefaults()
+        try seedWorkspace(snapshot, in: defaults)
+        return defaults
     }
 
     func seedWorkspace(_ snapshot: TerminalWorkspaceSnapshot, in defaults: UserDefaults) throws {
@@ -204,44 +177,56 @@ extension TerminalWindowTests {
         async throws
     {
         terminal.send(txt: path + "\n")
-        try await waitFor("shell to change directory to \(path)") {
-            workspaceOutput(terminal).contains("changed:\(path)")
-        }
+        try await expectOutput("changed:\(path)", in: terminal.transcript)
     }
 
     private func expectWorkspaceShells(in group: NSWindowTabGroup, directories: [String])
         async throws
     {
         let tabs = group.windows.compactMap { $0.windowController as? TerminalWindowController }
-        try #require(tabs.count == directories.count)
-        for (tab, directory) in zip(tabs, directories) {
-            try await waitFor("fresh shell to start in \(directory)") {
-                workspaceOutput(tab.terminal).contains("started:\(directory)")
-            }
+        try await expectWorkspaceShells(tabs.map(\.terminal), in: directories)
+    }
+
+    func expectWorkspaceShells(_ panes: [LocalProcessTerminalView], in directories: [String])
+        async throws
+    {
+        try #require(panes.count == directories.count)
+        for (pane, directory) in zip(panes, directories) {
+            try await expectOutput("started:\(directory)", in: pane.transcript)
         }
-        let shells = tabs.map { $0.terminal.process.shellPid }
+        let shells = panes.map { $0.process.shellPid }
         #expect(shells.allSatisfy { $0 > 0 } && Set(shells).count == directories.count)
     }
+}
 
-    func workspaceOutput(_ terminal: LocalProcessTerminalView) -> String {
-        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+extension TerminalWorkspaceSnapshot {
+    static func tabs(_ paths: [String], selected: Int = 0) -> Self {
+        Self(groups: [.init(directories: paths, selectedTab: selected)])
     }
 
-    var workspaceShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            printf 'initial-grid:%s\n' "$(/bin/stty size)"
-            printf 'started:%s\n' "$PWD"
-            while IFS= read -r directory; do
-                if [ "$directory" = block ]; then
-                    printf '\033]7501;app=workspace-test:state=blocked\007'
-                    continue
-                fi
-                if cd "$directory"; then
-                    printf '\033]2;Workspace %s\007changed:%s\n' "$PWD" "$PWD"
-                fi
-            done
-            """#)
+    static func split(
+        _ direction: SplitDirection, _ first: String, _ second: String,
+        secondary: Bool = false, fraction: Double? = nil
+    ) -> Self {
+        let split = Split(
+            direction: direction, directory: second, selectsSecondary: secondary,
+            dividerFraction: fraction)
+        return Self(groups: [.init(directories: [first], selectedTab: 0, splits: [0: split])])
     }
 }
+
+let workspaceShell = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    printf 'initial-grid:%s\n' "$(/bin/stty size)"
+    printf 'started:%s\n' "$PWD"
+    while IFS= read -r directory; do
+        if [ "$directory" = block ]; then
+            printf '\033]7501;app=workspace-test:state=blocked\007'
+            continue
+        fi
+        if cd "$directory"; then
+            printf '\033]2;Workspace %s\007changed:%s\n' "$PWD" "$PWD"
+        fi
+    done
+    """#)

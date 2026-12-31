@@ -1,18 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
     func clickRelativeLink(in terminal: LocalProcessTerminalView, window: NSWindow) throws {
         let point = try relativeLinkPoint(in: terminal)
-        terminal.mouseDown(with: try linkClick(.leftMouseDown, at: point, in: window))
+        terminal.mouseDown(with: try window.linkClick(.leftMouseDown, at: point))
         try #require(window.attachedSheet == nil)
-        terminal.mouseUp(with: try linkClick(.leftMouseUp, at: point, in: window))
+        terminal.mouseUp(with: try window.linkClick(.leftMouseUp, at: point))
     }
 
     func relativeLinkPoint(in terminal: LocalProcessTerminalView, row: Int = 0) throws -> NSPoint {
@@ -22,16 +19,6 @@ extension TerminalWindowTests {
             y: terminal.bounds.height - cell.height * (CGFloat(row) + 0.5))
         try #require(terminal.visibleRect.contains(point))
         return terminal.convert(point, to: nil)
-    }
-
-    func linkClick(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow)
-        throws -> NSEvent
-    {
-        try #require(
-            NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: .command, timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                pressure: type == .leftMouseUp ? 0 : 1))
     }
 }
 
@@ -73,4 +60,14 @@ struct RelativeFileFixture {
     }
 
     func remove() { try? FileManager.default.removeItem(at: directory) }
+}
+
+extension NSWindow {
+    func linkClick(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: .command, timestamp: 0,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1))
+    }
 }

@@ -1,10 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -21,7 +17,7 @@ extension TerminalWindowTests {
         -> NSSearchField
     {
         let window = try #require(terminal.window)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try app.press(.find, in: window)
         let editor = try #require(window.firstResponder as? NSTextView)
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
@@ -47,16 +43,16 @@ extension TerminalWindowTests {
     }
 
     func chooseFindItem(_ title: String, in field: NSSearchField) throws {
-        let menu = try #require(field.searchMenuTemplate)
-        let item = try #require(menu.item(withTitle: title))
-        menu.performActionForItem(at: menu.index(of: item))
+        try #require(field.searchMenuTemplate).choose(title)
     }
+}
 
-    func activeFindBar(in terminal: NSView) throws -> any TerminalFindBar {
-        try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
-    }
+@MainActor
+func activeFindBar(in terminal: NSView) throws -> any TerminalFindBar {
+    try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
+}
 
-    func findSearchField(in view: NSView) -> NSSearchField? {
-        (view as? NSSearchField) ?? view.subviews.lazy.compactMap(findSearchField).first
-    }
+@MainActor
+func findSearchField(in view: NSView) -> NSSearchField? {
+    firstSubview(NSSearchField.self, in: view)
 }

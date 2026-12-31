@@ -1,7 +1,5 @@
-import AppKit
 import AppKitTesting
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm

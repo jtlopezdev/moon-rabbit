@@ -17,7 +17,7 @@ struct TerminalCitation {
     init?(in application: TerminalApplicationDelegate, view: NSTextView) {
         guard !application.readers.drafts.isEmpty,
             let controller = view.window?.windowController as? TerminalWindowController,
-            let source = controller.focusedCommandSession as? any TerminalEvidenceSource,
+            let source = controller.focusedCommandSession,
             source.view === view, let token = source.selectedReference(),
             let (reader, address) = application.readers.resolve(token)
         else { return nil }
@@ -35,7 +35,7 @@ struct TerminalCitation {
         -> TerminalReading?
     {
         guard let reader, reader.owner === application.readers, let view,
-            let source = application.readingSource?.session as? any TerminalEvidenceSource,
+            let source = application.readingSource?.session,
             source.view === view, checkPresentation(activating), view.selectedRange() == selection,
             source.selectedReference()?.utf8.elementsEqual(token.utf8) == true
         else { return nil }
@@ -150,5 +150,26 @@ extension TerminalReading {
             textView.completeVisibleContext(sharing.excerpt.nearbyPassages(for: citation))
         }
         return true
+    }
+}
+
+/// The source owns the checks and original selection coordinates. No window
+/// or session should be kept alive by an excerpt.
+@MainActor
+struct TerminalSelectionEvidence {
+    private let current: @MainActor () -> Bool
+    private let restore: @MainActor () -> Bool
+
+    init(current: @escaping @MainActor () -> Bool, restore: @escaping @MainActor () -> Bool) {
+        self.current = current
+        self.restore = restore
+    }
+
+    var isCurrent: Bool { current() }
+
+    @discardableResult
+    func reveal() -> Bool {
+        // Changing a selection can synchronously run AppKit observers.
+        isCurrent && restore() && isCurrent
     }
 }

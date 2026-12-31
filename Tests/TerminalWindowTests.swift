@@ -1,37 +1,34 @@
-import AppKit
 import Metal
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, FixtureScope())
 struct TerminalWindowTests {
     @Test
     func sendsAppKitKeyboardInputAndPreservesOutputAndExitTitle() async throws {
-        let app = AppFixture(
+        let (app, controller) = try AppFixture(
             shellFixture(
                 #"""
                 stty -echo || exit 1
                 printf '\033]0;Fixture\007ready\n'
                 IFS= read -r line || exit 1
                 printf 'received:%s\n' "$line"
-                """#))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        try await waitFor("shell prompt and title") {
-            transcript(controller).contains("ready") && controller.window?.title == "Fixture"
-        }
+                """#)
+        ).openController()
+        try await eventually(
+            controller.terminal.transcript.contains("ready")
+                && controller.window?.title == "Fixture")
         #expect(controller.window?.tab.title == "Fixture")
-        try app.type("o", keyCode: 31, in: controller.terminalView)
-        try app.type("k", keyCode: 40, in: controller.terminalView)
-        try app.type("\r", keyCode: 36, in: controller.terminalView)
+        try app.type(.o, .k, .enter, in: controller.terminalView)
         let exitTitle = "Moon Rabbit — Shell exited"
         try await waitFor("shell exit") { controller.window?.title == exitTitle }
         controller.simulateTerminalTitle("")
         #expect(controller.window?.tab.title == exitTitle)
-        #expect(transcript(controller).split(whereSeparator: \.isNewline).contains("received:ok"))
+        #expect(
+            controller.terminal.transcript.split(whereSeparator: \.isNewline).contains(
+                "received:ok"))
         #expect(controller.window?.isVisible == true)
         #expect(controller.directoryForNewShell() == nil)
     }
@@ -50,30 +47,25 @@ struct TerminalWindowTests {
                 """#))
         try await waitFor("initial PTY size") { reportedSize("before:", in: controller) != nil }
         let before = try #require(reportedSize("before:", in: controller))
-        let window = try #require(controller.window)
-        window.setContentSize(NSSize(width: 1_000, height: 640))
+        try #require(controller.window).setContentSize(NSSize(width: 1_000, height: 640))
         controller.terminal.layoutSubtreeIfNeeded()
         controller.terminal.send(txt: "measure\n")
         try await waitFor("resized PTY") { reportedSize("after:", in: controller) != nil }
         let after = try #require(reportedSize("after:", in: controller))
         #expect(after != before)
-        #expect(transcript(controller).contains("directory:/private/tmp"))
+        #expect(controller.terminal.transcript.contains("directory:/private/tmp"))
     }
 
     @Test
     func newTabStartsItsChildAtTheLaidOutPTYSize() async throws {
         let app = AppFixture(
-            shellFixture("printf 'initial-size:'; /bin/stty size; IFS= read -r line"))
-        defer { app.close() }
+            shellFixture("printf 'initial-size:'; /bin/stty size; IFS= read -r line")
+        ).scoped()
         let firstWindow = try #require(app.delegate.controllers.first?.window)
-        try app.press("t", keyCode: 17, in: firstWindow)
-        try #require(app.delegate.controllers.count == 2)
-        let tab = try #require(app.delegate.controllers.last)
+        let tab = try app.open(.newTab, in: firstWindow, expecting: 2)
         let window = try #require(tab.window)
         #expect(firstWindow.tabGroup?.selectedWindow === window)
-        try await waitFor("the new tab's initial PTY size") {
-            reportedSize("initial-size:", in: tab) != nil
-        }
+        try await eventually(reportedSize("initial-size:", in: tab) != nil)
         let size = tab.terminal.terminalDimensions
         #expect(tab.terminal.isUsingMetalRenderer == (MTLCreateSystemDefaultDevice() != nil))
         #expect(size.rows > 0 && size.cols > 0)
@@ -83,9 +75,9 @@ struct TerminalWindowTests {
     @Test
     func closingTheWindowStopsTheShell() async throws {
         let controller = TerminalWindowController()
-        controller.open(shellFixture("printf 'waiting\\n'; IFS= read -r line"))
+        controller.open(.prompt("'waiting\\n'"))
         defer { controller.closeSession() }
-        try await waitFor("running child") { transcript(controller).contains("waiting") }
+        try await expectOutput("waiting", in: controller.terminal.transcript)
         #expect(controller.terminal.process.running)
         #expect(controller.terminal.isUsingMetalRenderer == (MTLCreateSystemDefaultDevice() != nil))
         controller.window?.close()
@@ -108,14 +100,10 @@ struct TerminalWindowTests {
         #expect(controller.window?.isVisible == true)
     }
 
-    private func transcript(_ controller: TerminalWindowController) -> String {
-        String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
-    }
-
     private func reportedSize(
         _ prefix: String, in controller: TerminalWindowController
     ) -> Substring? {
-        transcript(controller).split(whereSeparator: \.isNewline)
+        controller.terminal.transcript.split(whereSeparator: \.isNewline)
             .first { line in
                 line.hasPrefix(prefix)
                     && line.dropFirst(prefix.count).split(separator: " ").count == 2
@@ -129,27 +117,22 @@ extension TerminalWindowTests {
         #"cd /private/var; printf '\033]7;file://localhost/private/tmp\007'"#,
     ])
     func newTabInheritsTheActiveLocalDirectory(_ updateDirectory: String) async throws {
-        let app = AppFixture(
+        let (app, source, sourceWindow) = try AppFixture(
             directoryFixture(updateDirectory),
-            directoryTitlePolling: .init(isUnoccluded: { _ in true }))
-        defer { app.close() }
-        let source = try #require(app.delegate.controllers.first)
-        let sourceWindow = try #require(source.window)
+            directoryTitlePolling: .init(isUnoccluded: { _ in true })
+        ).openWindow()
         try await waitFor("the shell and its native directory title to become ready") {
-            transcript(source).contains("directory:/private/tmp") && sourceWindow.tab.title == "tmp"
+            source.terminal.transcript.contains("directory:/private/tmp")
+                && sourceWindow.tab.title == "tmp"
         }
         source.terminal.send(txt: "change\n")
-        try await waitFor("new directory") { transcript(source).contains("directory-ready") }
-        try app.press("t", keyCode: 17, in: sourceWindow)
-        try #require(app.delegate.controllers.count == 2)
-        let tab = try #require(app.delegate.controllers.last)
+        try await expectOutput("directory-ready", in: source.terminal.transcript)
+        let tab = try app.open(.newTab, in: sourceWindow, expecting: 2)
         let tabWindow = try #require(tab.window)
         #expect(tabWindow.tab.title == "var")
         #expect(sourceWindow.tabGroup?.windows.contains(tabWindow) == true)
         #expect(sourceWindow.tabGroup?.selectedWindow === tabWindow)
-        try await waitFor("inherited directory") {
-            transcript(tab).contains("directory:/private/var")
-        }
+        try await expectOutput("directory:/private/var", in: tab.terminal.transcript)
         tabWindow.performClose(nil)
         try await waitFor("closed tab shell") { !tab.terminal.process.running }
         #expect(app.delegate.controllers.count == 1)
@@ -158,39 +141,30 @@ extension TerminalWindowTests {
 
     @Test
     func newWindowIsIndependentAndAppQuitStopsBothShells() async throws {
-        let app = AppFixture(directoryFixture("cd /private/var"))
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        let firstWindow = try #require(first.window)
-        try await waitFor("first shell") { transcript(first).contains("directory:/private/tmp") }
+        let (app, first, firstWindow) = try AppFixture(directoryFixture("cd /private/var"))
+            .openWindow()
+        try await expectOutput("directory:/private/tmp", in: first.terminal.transcript)
         first.terminal.send(txt: "change\n")
-        try await waitFor("directory change") { transcript(first).contains("directory-ready") }
-        try app.press("n", keyCode: 45, in: firstWindow)
-        try #require(app.delegate.controllers.count == 2)
-        let second = try #require(app.delegate.controllers.last)
+        try await expectOutput("directory-ready", in: first.terminal.transcript)
+        let second = try app.open(.newWindow, in: firstWindow, expecting: 2)
         let secondWindow = try #require(second.window)
         #expect(firstWindow.tabGroup?.windows.contains(secondWindow) != true)
-        try await waitFor("second shell") { transcript(second).contains("directory:/private/tmp") }
+        try await expectOutput("directory:/private/tmp", in: second.terminal.transcript)
         #expect(app.delegate.applicationShouldTerminateAfterLastWindowClosed(app.application))
         app.delegate.applicationWillTerminate(
             Notification(name: NSApplication.willTerminateNotification, object: app.application))
-        try await waitFor("quit cleanup") {
-            !first.terminal.process.running && !second.terminal.process.running
-        }
+        try await eventually(!first.terminal.process.running && !second.terminal.process.running)
     }
 
     @Test
     func findShortcutSearchesScrollback() async throws {
         let needle = "q"
-        let app = AppFixture(findFixture(needle))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(findFixture(needle)).openWindow()
         let terminal = controller.terminal
-        try await waitFor("scrollback fixture") { transcript(controller).contains("search-ready") }
+        try await expectOutput("search-ready", in: controller.terminal.transcript)
         let content = try #require(terminal.terminalContentSnapshot(region: .all))
         #expect(content.liveTopRow > 2)
-        try app.press("f", keyCode: 3, in: window)
+        try app.press(.find, in: window)
         let bar = try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
         #expect(!bar.isHidden)
         let editor = try #require(window.firstResponder as? NSTextView)

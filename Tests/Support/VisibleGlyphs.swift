@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @MainActor
 func visibleText(_ string: String, in text: NSTextView) throws -> NSRect {
     let range = (text.string as NSString).range(of: string)

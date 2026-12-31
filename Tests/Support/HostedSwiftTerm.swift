@@ -1,16 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 /// Keep the legacy terminal, PTY and title callbacks, without launching the application delegate.
 @MainActor
-struct HostedSwiftTerm {
+struct HostedSwiftTerm: TestFixture {
     private let controller: TerminalWindowController
     private let mount: AppKitHost
     private let board: NSPasteboard

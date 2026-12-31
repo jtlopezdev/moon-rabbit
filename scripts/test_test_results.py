@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from check_test_results import main, verify_batch
+from xcode_fixture import passed_arguments, report
 
 
 NATIVE_TEST = "MoonRabbitTests/TerminalWindowTests/nativeAction()"
@@ -22,50 +23,43 @@ SMOKE_TESTS = (
 )
 
 
-def report(*outcomes, bundle="MoonRabbitTests", kind="Unit test bundle", durations=None):
-    cases = []
-    for identifier, outcome in outcomes:
-        case = {"nodeType": "Test Case", "nodeIdentifier": identifier.split("/", 1)[1], "result": outcome}
-        if durations and identifier in durations:
-            case["durationInSeconds"] = durations[identifier]
-        cases.append(case)
-    return {"testNodes": [{"nodeType": kind, "name": bundle, "children": [
-        {"nodeType": "Test Suite", "children": cases},
-    ]}]}
-
-
 class TestResultChecks(unittest.TestCase):
+    def test_a_passing_scenario_requires_each_argument_result(self):
+        test = "MoonRabbitTests/TerminalWindowTests/finishedSessionRejectsRelaunch(_:ending:)"
+        result = report((test, "Passed"))
+        case = result["testNodes"][0]["children"][0]["children"][0]
+        rows = passed_arguments(map(str, range(3)))
+        case["children"] = rows
+        self.assertEqual(verify_batch([test], result), [])
+        for invalid in ([], rows[:2], rows[:2] + rows[:1], rows + rows[:1], rows[:2] + [dict(rows[2], result="Skipped")]):
+            case["children"] = invalid
+            with self.subTest(invalid=invalid):
+                self.assertIn("3 distinct passing cases", verify_batch([test], result)[0])
+
+    def check_result(self, test, outcome, *, allow_skips=False, **target):
+        actual = report(**target) if outcome is None else report((test, outcome), **target)
+        problem = outcome if outcome is not None else "missing from the test result"
+        expected = [] if outcome == "Passed" else [f"{test}: {problem}"]
+        options = {"allow_agent_smoke_skips": True} if allow_skips else {}
+        self.assertEqual(verify_batch({test}, actual, **options), expected)
+
     def test_ui_audits_require_a_recorded_pass(self):
         test = "MoonRabbitUITests/TerminalAccessibilityAuditTests/testTerminalWindowBeforeAndAfterSplit()"
         target = {"bundle": "MoonRabbitUITests", "kind": "UI test bundle"}
-        self.assertEqual(verify_batch({test}, report((test, "Passed"), **target)), [])
-        self.assertEqual(
-            verify_batch({test}, report((test, "Skipped"), **target)), [f"{test}: Skipped"],
-        )
-        self.assertEqual(
-            verify_batch({test}, report(**target)), [f"{test}: missing from the test result"],
-        )
+        self.check_result(test, "Passed", **target)
+        self.check_result(test, "Skipped", **target)
+        self.check_result(test, None, **target)
 
     def test_only_agent_smokes_can_skip_and_only_when_debug_explicitly_allows_it(self):
         tests = (*SMOKE_TESTS, POLICY_TEST)
         actual = report(*((test, "Skipped") for test in tests))
-        self.assertEqual(
-            verify_batch(tests, actual, allow_agent_smoke_skips=True),
-            [f"{POLICY_TEST}: Skipped"],
-        )
-
+        self.assertEqual(verify_batch(tests, actual, allow_agent_smoke_skips=True), [f"{POLICY_TEST}: Skipped"])
         for test in SMOKE_TESTS:
             with self.subTest(test=test):
-                self.assertEqual(verify_batch({test}, report((test, "Skipped"))), [f"{test}: Skipped"])
-                self.assertEqual(verify_batch({test}, report((test, "Passed"))), [])
-                self.assertEqual(
-                    verify_batch({test}, report(), allow_agent_smoke_skips=True),
-                    [f"{test}: missing from the test result"],
-                )
-                self.assertEqual(
-                    verify_batch({test}, report((test, "Failed")), allow_agent_smoke_skips=True),
-                    [f"{test}: Failed"],
-                )
+                self.check_result(test, "Skipped")
+                self.check_result(test, "Passed")
+                self.check_result(test, None, allow_skips=True)
+                self.check_result(test, "Failed", allow_skips=True)
 
     def test_successful_result_cannot_silently_omit_a_selected_test(self):
         actual = report((NATIVE_TEST, "Passed"))
@@ -76,9 +70,7 @@ class TestResultChecks(unittest.TestCase):
     def test_an_ordinary_test_must_pass(self):
         for status in ("Skipped", "Failed"):
             with self.subTest(status=status):
-                self.assertEqual(verify_batch({NATIVE_TEST}, report((NATIVE_TEST, status))), [
-                    f"{NATIVE_TEST}: {status}",
-                ])
+                self.check_result(NATIVE_TEST, status)
 
     def test_unexpected_and_duplicate_results_fail_the_batch(self):
         actual = report((NATIVE_TEST, "Passed"), (NATIVE_TEST, "Passed"), (POLICY_TEST, "Passed"))
@@ -101,10 +93,7 @@ class TestResultChecks(unittest.TestCase):
             (NATIVE_TEST, "Passed"), (POLICY_TEST, "Passed"), durations={NATIVE_TEST: 1.2},
         ))
         for selection_text, info_text, error, flags in cases:
-            with (
-                self.subTest(selection=selection_text, info=info_text, flags=flags),
-                TemporaryDirectory() as temporary,
-            ):
+            with self.subTest(selection=selection_text, info=info_text, flags=flags), TemporaryDirectory() as temporary:
                 selection = Path(temporary) / "test-selection"
                 bundle = Path(temporary) / "Tests.xcresult"
                 bundle.mkdir()
@@ -113,13 +102,11 @@ class TestResultChecks(unittest.TestCase):
                 if info_text is not None:
                     (bundle / "Info.plist").write_text(info_text, encoding="utf-8")
                 arguments = ["check_test_results.py", str(selection), str(bundle), *flags]
-                timings = StringIO()
-                diagnostics = StringIO()
                 with (
                     patch("sys.argv", arguments),
                     patch("check_test_results.subprocess.check_output", return_value=response) as xcresult,
-                    redirect_stdout(timings),
-                    redirect_stderr(diagnostics),
+                    redirect_stdout(StringIO()) as timings,
+                    redirect_stderr(StringIO()) as diagnostics,
                 ):
                     self.assertEqual(main(), int(error is not None))
                 if error is None:

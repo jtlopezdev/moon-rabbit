@@ -25,13 +25,10 @@ struct TerminalBellPolicyTests {
 
     @Test
     func programIndicatorsTakePrecedenceOverUnreadBells() {
-        #expect(
-            terminalTabBadge(panes: [.needsInput], split: nil, hasUnreadBell: true)
-                == .needsInput(source: nil))
-        #expect(
-            terminalTabBadge(panes: [.resultReady], split: nil, hasUnreadBell: true) == .resultReady
-        )
-        #expect(terminalTabBadge(panes: [nil], split: nil, hasUnreadBell: true) == .bell)
-        #expect(terminalTabBadge(panes: [nil], split: nil, hasUnreadBell: false) == nil)
+        expectPolicy(
+            terminalTabBadge,
+            (([.needsInput], nil, true), .needsInput(source: nil)),
+            (([.resultReady], nil, true), .resultReady),
+            (([nil], nil, true), .bell), (([nil], nil, false), nil))
     }
 }

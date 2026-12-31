@@ -1,10 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -13,8 +11,7 @@ extension TerminalWindowTests {
     @Test
     func findKeepsTypedQueriesLiteralWhenFocusLeaves() throws {
         let bar = TerminalFindControls()
-        let host = try AppKitHost(bar, size: NSSize(width: 320, height: 52))
-        defer { host.close() }
+        let host = try AppKitHost(bar, size: NSSize(width: 320, height: 52)).scoped()
         let window = try #require(bar.window)
         let shared = try #require(window.fieldEditor(true, for: nil) as? NSTextView)
         let originalChecks = shared.enabledTextCheckingTypes
@@ -82,8 +79,7 @@ extension TerminalWindowTests {
     func hostedPaneReservesTheMinimumFindViewport() throws {
         let terminal = NSView()
         let pane = TerminalPaneChrome(terminal: terminal)
-        let host = try AppKitHost(pane, size: NSSize(width: 110, height: 150))
-        defer { host.close() }
+        let host = try AppKitHost(pane, size: NSSize(width: 110, height: 150)).scoped()
         try #require(try host.contentSize == NSSize(width: 124, height: 150))
         #expect(terminal.frame == NSRect(x: 6, y: 11, width: 112, height: 128))
 
@@ -136,25 +132,20 @@ extension TerminalWindowTests {
 
     @Test(arguments: [SplitDirection.right, .below])
     func findSuggestionRecoversTheSameQueryWithoutTakingFocus(split: SplitDirection) async throws {
-        let app = AppFixture(shellFixture("printf 'review [ready]\\n'; IFS= read -r line"))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(.prompt("'review [ready]\\n'")).openWindow()
         try app.splitPane(split, in: controller)
         let pane = controller.terminal
         let recorder = observeFindFeedback(in: pane, keyWindow: true)
-        try await waitFor("the literal bracket") {
-            pane.visibleRowsText(0..<1) == ["review [ready]"]
-        }
+        try await eventually(pane.visibleRowsText(0..<1), equals: ["review [ready]"])
         window.setContentSize(NSSize(width: 320, height: 256))
         #expect(window.contentView?.bounds.size == NSSize(width: 320, height: 256))
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try app.press(.find, in: window)
         let bar = try activeFindBar(in: pane)
         try correctInvalidPattern(in: bar, app: app, recorder: recorder, window: window)
         #expect(pane.accessibilitySelectedText() == "[")
         #expect(controller.terminal === pane)
         let editor = try #require(window.firstResponder as? NSTextView)
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         #expect(window.accessibilityFocusedUIElement as? NSView === pane)
         recorder.expectMessages([invalidPatternMessage], in: window)
     }
@@ -171,7 +162,7 @@ extension TerminalWindowTests {
         #expect(field.currentEditor() === editor)
         bar.window?.contentView?.layoutSubtreeIfNeeded()
         try expectFindFeedbackFits(#require(visibleFindFeedback(in: bar).first), in: bar)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        try app.type(.enter, in: editor)
         recorder.expectMessages([invalidPatternMessage], in: window)
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == [invalidPatternMessage])
         try chooseFindItem("Regular Expression", in: field)
@@ -179,5 +170,29 @@ extension TerminalWindowTests {
         #expect(field.stringValue == "[")
         #expect(visibleFindFeedback(in: bar).isEmpty)
         recorder.expectMessages([invalidPatternMessage], in: window)
+    }
+
+    @Test(arguments: [SplitDirection.right, .below], [true, false])
+    func findRemainsVisibleAsTheDividerMoves(direction: SplitDirection, primary: Bool) throws {
+        let (app, controller, window) = try HostedCommandWindow(splitFixture).openWindow()
+        try app.split(direction)
+        if primary { try app.focusOtherPane() }
+        let pane = controller.terminal
+        let split = try #require(pane.superview?.superview as? NSSplitView)
+        let divider = try #require(
+            split.accessibilitySplitters()?.first as? any NSAccessibilityProtocol)
+        try #require(divider.accessibilityRole() == .splitter)
+        let size = direction.extent(in: split.bounds.size) - split.dividerThickness
+        let initial = direction.extent(in: pane.bounds.size)
+        try expectHostedFindAtLimit(in: pane, app: app) {
+            divider.setAccessibilityValue(NSNumber(value: primary ? 36 : size - 36))
+        }
+        #expect(direction.extent(in: pane.bounds.size) < initial)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
+        #expect(window.frame.size == window.minSize)
+        try expectInvalidFindVisible(in: pane, editor: editor)
+        #expect(split.visibleRect.contains(split.bounds))
+        #expect(controller.terminal === pane)
     }
 }

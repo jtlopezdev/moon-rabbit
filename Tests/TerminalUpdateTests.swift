@@ -1,10 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Network
 import Sparkle
-import Testing
 
 @testable import MoonRabbit
 
@@ -15,7 +13,7 @@ extension TerminalWindowTests {
         defer { feed.listener.cancel() }
         try await waitFor("the loopback appcast to listen") { feed.listener.port != nil }
         let updater = try #require(TerminalUpdater(feedURL: feed.url, delegate: feed))
-        let delegate = TerminalApplicationDelegate(launchPlan: shellFixture("IFS= read -r line")) {
+        let delegate = TerminalApplicationDelegate(launchPlan: ShellLaunchPlan.waitingForInput) {
             SwiftTermSession(frame: $0)
         }
         delegate.updater = updater
@@ -37,7 +35,7 @@ extension TerminalWindowTests {
     @Test(arguments: [nil, ""] as [String?])
     func checkForUpdatesIsUnavailableWithoutAFeed(feed: String?) throws {
         let delegate = TerminalApplicationDelegate(
-            launchPlan: shellFixture(""), defaults: AppFixture.isolatedDefaults(),
+            launchPlan: .emptyScript, defaults: AppFixture.isolatedDefaults(),
             makeSession: startupSession)
         delegate.updater = TerminalUpdater(feedURL: feed)
         let menu = delegate.makeApplicationMenu()

@@ -1,127 +1,103 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, FixtureScope())
 struct PrismReentrantFindTests {
     @Test(arguments: [TerminalFindAdmission.apply, .retry, .busy])
     func previousOnTheSameQueryOwnsTheResult(decision: TerminalFindAdmission) {
-        let search = NestedSearch()
-        defer { search.close() }
+        let search = NestedSearch().scoped()
         search.onCommit = {
-            search.navigate(.previous)
+            search.view.findAction(.previous)
             return decision
         }
-        search.navigate(.next)
+        search.view.findAction(.next)
         #expect(search.commits == 2)
-        #expect(search.view.selectedRange() == NSRange(location: 8, length: 3))
+        #expect(search.view.selectedRange() == NSRange(8..<11))
         #expect(search.view.accessibilitySelectedText() == "old")
-        #expect(search.view.subviews.compactMap { $0 as? TerminalFindControls }.isEmpty)
-        search.navigate(.next)
-        #expect(search.view.selectedRange() == NSRange(location: 0, length: 3))
+        #expect(search.view.findBar == nil)
+        search.view.findAction(.next, selecting: 0..<3)
     }
 
-    @Test
-    func decliningTheOldCommitCannotCancelANewWorker() async throws {
-        let search = NestedSearch()
-        defer { search.close() }
-        search.onCommit = {
-            search.replaceQuery("new")
-            search.background = true
-            search.navigate(.next)
-            search.navigate(.next)
-            return nil
-        }
-        search.navigate(.next)
-        #expect(search.view.liveFind?.pending == true)
-        try await search.view.waitForFind()
-        #expect(search.commits == 3)
-        #expect(search.view.selectedRange() == NSRange(location: 12, length: 3))
-        #expect(search.view.selectedPlainText == "new")
-    }
-
-    @Test
-    func aNestedSearchCanReplaceItsOwnSource() async throws {
-        let search = NestedSearch()
-        defer { search.close() }
-        let source = search.view.findSource
-        search.view.findSource = {
-            search.view.findSource = source
-            search.background = true
-            search.navigate(.previous)
-            return nil
-        }
-        search.navigate(.next)
-        try await search.view.waitForFind()
-        #expect(search.commits == 1)
-        #expect(search.view.selectedRange() == NSRange(location: 8, length: 3))
-    }
-
-    @Test
-    func aSelectionDuringARepaintAlsoRetiresTheCommit() throws {
-        let search = NestedSearch()
-        defer { search.close() }
+    @Test(arguments: [(false, 3, 12..<15), (true, 1, 8..<11)])
+    func nestedFindOwnsTheWorker(replaceSource: Bool, commits: Int, selection: Range<Int>)
+        async throws
+    {
+        let search = NestedSearch().scoped()
         let view = search.view
-        let storage = try #require(view.textStorage)
-        let newer = NSRange(location: 4, length: 3)
-        let center = NotificationCenter.default
-        let token = center.addObserver(
-            forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil
-        ) { _ in
-            MainActor.assumeIsolated { search.view.setSelectedRange(newer) }
+        if replaceSource {
+            let source = view.findSource
+            view.findSource = {
+                view.findSource = source
+                search.background = true
+                view.findAction(.previous)
+                return nil
+            }
+        } else {
+            search.onCommit = {
+                search.replaceQuery("new")
+                search.background = true
+                view.findAction(.next)
+                view.findAction(.next)
+                return nil
+            }
         }
-        defer { center.removeObserver(token) }
+        view.findAction(.next)
+        if !replaceSource { #expect(view.liveFind?.pending == true) }
+        try await view.waitForFind()
+        #expect(search.commits == commits)
+        #expect(view.selectedRange() == NSRange(selection))
+        if !replaceSource { #expect(view.selectedPlainText == "new") }
+    }
+
+    @Test(arguments: [(true, 4..<7), (false, 2..<6)])
+    func selectionDuringFindCommitWins(repaint: Bool, selection: Range<Int>) throws {
+        let search = NestedSearch().scoped()
+        let view = search.view
+        let newer = NSRange(selection)
+        let token =
+            repaint
+            ? try #require(view.textStorage).whenEdited { view.setSelectedRange(newer) } : nil
+        defer { if let token { NotificationCenter.default.removeObserver(token) } }
         search.onCommit = {
-            let cells = view.string.map { PrismViewCell(text: String($0), underline: true) }
-            view.show([cells], cursor: nil, revision: 2)
+            if repaint {
+                let cells = view.string.map { prismCell(String($0), underline: true) }
+                view.show([cells], cursor: nil, revision: 2)
+            } else {
+                view.setSelectedRange(newer, affinity: .upstream, stillSelecting: true)
+            }
             return .apply
         }
-        search.navigate(.next)
+        view.findAction(.next)
         #expect(search.commits == 1)
         #expect(view.selectedRange() == newer)
-        #expect(view.selectedPlainText == "new")
-    }
-
-    @Test
-    func anIndependentSelectionDuringCommitWins() {
-        let search = NestedSearch()
-        defer { search.close() }
-        let newer = NSRange(location: 2, length: 4)
-        search.onCommit = {
-            search.view.setSelectedRange(newer, affinity: .upstream, stillSelecting: true)
-            return .apply
+        if repaint {
+            #expect(view.selectedPlainText == "new")
+        } else {
+            #expect(view.selectionAffinity == .upstream)
         }
-        search.navigate(.next)
-        #expect(search.commits == 1)
-        #expect(search.view.selectedRange() == newer)
-        #expect(search.view.selectionAffinity == .upstream)
     }
 
     @Test
     func aTemporaryLossOfPermissionCannotAuthorizeAWrongResult() {
-        let search = NestedSearch()
-        defer { search.close() }
+        let search = NestedSearch().scoped()
         search.onCommit = {
             search.view.canCopy = { false }
             return .apply
         }
-        search.navigate(.next)
+        search.view.findAction(.next)
         #expect(search.commits == 1)
         #expect(search.view.selectedRange().length == 0)
         search.view.canCopy = { true }
-        search.navigate(.next)
-        #expect(search.view.selectedRange() == NSRange(location: 0, length: 3))
+        search.view.findAction(.next, selecting: 0..<3)
     }
 }
 
 @MainActor
-private final class NestedSearch {
-    let view = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 400, height: 180))
+private final class NestedSearch: TestFixture {
+    let view = PrismTerminalView(400, 180)
     private let board = NSPasteboard.withUniqueName()
     var commits = 0
     var background = false
@@ -131,7 +107,7 @@ private final class NestedSearch {
         view.findPasteboard = board
         replaceQuery("old")
         let text = "old new old new"
-        view.show([text.map { PrismViewCell(text: String($0)) }], cursor: nil, revision: 1)
+        view.showRows(text, revision: 1)
         view.findSource = { [weak self] in
             guard let self else { return nil }
             return PrismFindSource(
@@ -148,12 +124,6 @@ private final class NestedSearch {
         guard let callback = onCommit else { return .apply }
         onCommit = nil
         return callback()
-    }
-
-    func navigate(_ direction: NSFindPanelAction) {
-        let item = NSMenuItem()
-        item.tag = Int(direction.rawValue)
-        view.performFindPanelAction(item)
     }
 
     func replaceQuery(_ text: String) {

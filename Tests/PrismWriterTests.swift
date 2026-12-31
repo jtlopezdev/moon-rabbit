@@ -4,7 +4,6 @@
 import Foundation
 import MoonPrism
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -147,35 +146,37 @@ struct PrismWriterTests {
         #expect(transport.writes.last == [7, 8, 9, 10, 11])
     }
 
-    @Test
-    func aFailedWriteMayAlreadyHaveDeliveredBytes() {
+    @Test(arguments: [
+        (false, 4, [UInt8(1), 2], [UInt8(3), 4], [false, true]),
+        (true, 2, [UInt8(1)], [UInt8(1)], [true, false]),
+    ])
+    func lateCompletionsCannotRestartAWriter(
+        closed: Bool, limit: Int, first: [UInt8], queued: [UInt8], results: [Bool]
+    ) {
         let transport = ControlledWrite()
-        let writer = transport.writer(limit: 4)
-        #expect(writer.enqueue([1, 2]))
-        #expect(writer.enqueue([3, 4]))
-        transport.completions[0](false)
-        #expect(transport.failures == 1 && transport.writes == [[1, 2]])
-        transport.completions[0](false)
-        transport.completions[0](true)
-        #expect(!writer.enqueue([5]))
-        #expect(transport.failures == 1 && transport.writes == [[1, 2]])
-    }
-
-    @Test
-    func closingDropsQueuedWorkAndDetachesLateCompletions() {
-        let transport = ControlledWrite()
-        let writer = transport.writer(limit: 2)
-        #expect(!writer.enqueue([]))
-        #expect(!writer.enqueue([1, 2, 3]))
-        #expect(transport.writes.isEmpty)
-        #expect(writer.enqueue([1]))
-        #expect(writer.enqueue([1]))
-        writer.close()
-        writer.close()
-        transport.completions[0](true)
-        transport.completions[0](false)
-        #expect(!writer.enqueue([2]))
-        #expect(transport.writes == [[1]] && transport.failures == 0)
+        let writer = transport.writer(limit: limit)
+        if closed {
+            #expect(!writer.enqueue([]))
+            #expect(!writer.enqueue([1, 2, 3]))
+            #expect(transport.writes.isEmpty)
+        }
+        #expect(writer.enqueue(first))
+        #expect(writer.enqueue(queued))
+        if closed {
+            writer.close()
+            writer.close()
+        } else {
+            // The first write may already have delivered bytes.
+            transport.completions[0](false)
+            #expect(transport.failures == 1 && transport.writes == [[1, 2]])
+        }
+        for result in results { transport.completions[0](result) }
+        #expect(!writer.enqueue(closed ? [2] : [5]))
+        if closed {
+            #expect(transport.writes == [[1]] && transport.failures == 0)
+        } else {
+            #expect(transport.failures == 1 && transport.writes == [[1, 2]])
+        }
     }
 
     @Test
@@ -202,22 +203,19 @@ struct PrismWriterTests {
         defer { pump.writer.withLock { $0 = nil } }
         #expect(writer.enqueue([42]))
         #expect(pump.writes == Array(repeating: [42], count: 256))
-        let low = try #require(pump.depths.min())
-        let high = try #require(pump.depths.max())
-        #expect(low > 0 && high - low <= 4)
+        try pump.depths.expectBoundedVariation(4, count: 256)
     }
 }
 
 private final class InlineWrite: Sendable {
     let writer = Mutex<PrismWriter?>(nil)
     private let sent = Mutex<[[UInt8]]>([])
-    private let stack = Mutex<[Int]>([])
+    let depths = CallbackStackDepths()
     var writes: [[UInt8]] { sent.withLock { $0 } }
-    var depths: [Int] { stack.withLock { $0 } }
 
     func submit(_ bytes: [UInt8], _ finish: @escaping @Sendable (Bool) -> Void) {
         sent.withLock { $0.append(bytes) }
-        stack.withLock { $0.append(Thread.callStackReturnAddresses.count) }
+        depths.record()
         if writes.count < 256 { #expect(writer.withLock { $0 }?.enqueue(bytes) == true) }
         finish(true)
         finish(false)

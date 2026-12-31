@@ -18,9 +18,7 @@ func startupSession(
         session.terminal.clipboard = auditClipboard ?? .general
         // Show the requested destination to XCTest without launching an external app.
         session.links.open = { url in
-            let alert = NSAlert()
-            alert.messageText = "File open requested"
-            alert.informativeText = url.lastPathComponent
+            let alert = NSAlert("File open requested", detail: url.lastPathComponent)
             alert.runModal()
         }
         if let name = ProcessInfo.processInfo.environment["MOON_RABBIT_AUDIT_FIND"] {

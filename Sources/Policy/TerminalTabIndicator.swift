@@ -1,16 +1,11 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-enum TerminalTabIndicator: CaseIterable, Hashable, Sendable {
-    case needsInput
-    case resultReady
+enum TerminalTabIndicator: String, CaseIterable, Sendable {
+    case needsInput = "Needs Input"
+    case resultReady = "Result Ready"
 
-    var label: String {
-        switch self {
-        case .needsInput: "Needs Input"
-        case .resultReady: "Result Ready"
-        }
-    }
+    var label: String { rawValue }
 }
 
 func terminalTabIndicator(needsInput: Bool, hasReadyResult: Bool) -> TerminalTabIndicator? {
@@ -37,10 +32,9 @@ enum TerminalTabBadgeContent: Equatable {
 func terminalTabBadge(
     panes: [TerminalTabIndicator?], split: SplitDirection?, hasUnreadBell: Bool
 ) -> TerminalTabBadgeContent? {
-    let waiting = panes.indices.filter { panes[$0] == .needsInput }
-    if let first = waiting.first {
-        let source =
-            waiting.count > 1 ? "Both panes" : split?.panePositionLabel(isPrimary: first == 0)
+    if let first = panes.firstIndex(of: .needsInput) {
+        let both = panes[(first + 1)...].contains(.needsInput)
+        let source = both ? "Both panes" : split?.panePositionLabel(isPrimary: first == 0)
         return .needsInput(source: source)
     }
     if panes.contains(.resultReady) { return .resultReady }

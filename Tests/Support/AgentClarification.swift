@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -59,13 +57,11 @@ extension SharingRerun {
             try #require(pane.window?.firstResponder === pane)
             try app.type(String(character), keyCode: UInt16(code), in: pane)
         }
-        try await waitFor("the unsubmitted timeout in the original composer") {
-            pane.string.contains(fact)
-        }
+        try await eventually(pane.string.contains(fact))
         try #require(writes.input.flatMap { $0 } == Array(fact.utf8))
         try #require(!pane.string.contains("You supplied a 12s timeout."))
         try #require(pane.window?.firstResponder === pane)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: pane)
+        try app.type(.enter, in: pane)
     }
 
     private func checkEarlierRetry(in pane: PrismTerminalView, token: String, observation: String)
@@ -83,7 +79,7 @@ extension SharingRerun {
         _ = try visibleText("You supplied a 12s timeout.", in: pane)
         _ = try visibleText(observation, in: pane)
         _ = try visibleText("The cause is still unclear.", in: pane)
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
+        try app.type(.escape, in: first.textView)
         try #require(window.firstResponder === pane)
     }
 }

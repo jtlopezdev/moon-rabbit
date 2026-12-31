@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -32,44 +29,10 @@ extension TerminalWindowTests {
     func narrowingAnAlternatePageKeepsTheFoundRun(forward: Bool) async throws {
         try await withEvidenceSplit { split in
             let narrow = split.resizeEvidence(width: 924)
-            try await checkWidePage(in: split, narrow: narrow, forward: forward)
-            try await checkNarrowPage(in: split, columns: narrow, forward: forward)
+            try await split.checkWidePage(narrow: narrow, forward: forward)
+            try await split.checkNarrowPage(columns: narrow, forward: forward)
         }
     }
-
-    private func checkWidePage(in split: SharingSplit, narrow: Int, forward: Bool) async throws {
-        let view = split.human.terminal
-        let wide = split.resizeEvidence(width: 1220)
-        try #require(wide > narrow + 8 && narrow > 34)
-        let table =
-            "\u{1B}[?1049h\u{1B}[HBuild log\u{1B}[\(wide - 6)GRUNNING"
-            + "\u{1B}[2;1HID17  compile assets\u{1B}[2;\(narrow - 8)HID42  test"
-        try await split.displayEvidence(table, until: "ID42  test")
-        try #require(split.human.alternate && view.string.contains("RUNNING"))
-        try #require(
-            split.window.firstResponder === view && split.human.isActivePane?() == true)
-        split.findEvidence("ID17", forward: forward)
-        try #require(
-            view.selectedRange() == NSRange(location: wide + 1, length: 4),
-            "First responder \(split.window.firstResponder === view), displayed \(view.displayedRevision ?? 0), live \(split.human.liveRevision)"
-        )
-        try #require(view.selectedPlainText == "ID17")
-        view.setSelectedRange(NSRange(location: 0, length: 0))
-    }
-
-    private func checkNarrowPage(in split: SharingSplit, columns: Int, forward: Bool) async throws {
-        let view = split.human.terminal
-        try #require(split.resizeEvidence(width: 924) == columns)
-        try #require(!view.string.contains("RUNNING") && view.string.contains("ID42"))
-        try #require(view.string.hasPrefix("Build log\nID17  compile assets"))
-        split.findEvidence("ID17", forward: forward)
-        try await split.checkFoundPassage("ID17", at: 10, prefix: "Build log\nID17")
-        let draft = try #require(split.fixture.app.delegate.readers.drafts.last)
-        draft.close()
-        _ = split.resizeEvidence(width: 1220)
-        #expect(view.string.contains("RUNNING"))
-    }
-
 }
 
 extension SharingSplit {
@@ -115,5 +78,39 @@ extension SharingSplit {
         #expect(draft.excerpt.text == query)
         #expect(fixture.board.changeCount == count)
         try #require(recipient.process.sendCount == 0)
+    }
+}
+
+extension SharingSplit {
+    fileprivate func checkWidePage(narrow: Int, forward: Bool) async throws {
+        let view = human.terminal
+        let wide = resizeEvidence(width: 1220)
+        try #require(wide > narrow + 8 && narrow > 34)
+        let table =
+            "\u{1B}[?1049h\u{1B}[HBuild log\u{1B}[\(wide - 6)GRUNNING"
+            + "\u{1B}[2;1HID17  compile assets\u{1B}[2;\(narrow - 8)HID42  test"
+        try await displayEvidence(table, until: "ID42  test")
+        try #require(human.alternate && view.string.contains("RUNNING"))
+        try #require(
+            window.firstResponder === view && human.isActivePane?() == true)
+        findEvidence("ID17", forward: forward)
+        try #require(
+            view.selectedRange() == NSRange(location: wide + 1, length: 4),
+            "First responder \(window.firstResponder === view), displayed \(view.displayedRevision ?? 0), live \(human.liveRevision)"
+        )
+        try #require(view.selectedPlainText == "ID17")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+    }
+
+    fileprivate func checkNarrowPage(columns: Int, forward: Bool) async throws {
+        let view = human.terminal
+        try #require(resizeEvidence(width: 924) == columns)
+        try #require(!view.string.contains("RUNNING") && view.string.contains("ID42"))
+        try #require(view.string.hasPrefix("Build log\nID17  compile assets"))
+        findEvidence("ID17", forward: forward)
+        try await checkFoundPassage("ID17", at: 10, prefix: "Build log\nID17")
+        try #require(fixture.app.delegate.readers.drafts.last).close()
+        _ = resizeEvidence(width: 1220)
+        #expect(view.string.contains("RUNNING"))
     }
 }

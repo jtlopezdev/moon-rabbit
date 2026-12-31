@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-
 /// Snapshot only fixture-owned boards with local, eagerly supplied data.
 /// A write can change the contents without advancing changeCount.
 struct HostedPasteboardState: Equatable {

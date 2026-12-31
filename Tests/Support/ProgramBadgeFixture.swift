@@ -1,5 +1,4 @@
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -55,7 +54,7 @@ enum ProgramBadgeFixture {
     {
         // Let the shell consume all preceding input, including any stray submissions.
         try await writeLine("barrier", in: terminal)
-        let rows = terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+        let rows = terminal.visibleLines
         let expected = (lines + ["barrier"]).map { "fixture=<\($0)>" }
         #expect(rows.filter { $0.hasPrefix("fixture=") } == expected)
     }
@@ -66,9 +65,6 @@ enum ProgramBadgeFixture {
     }
 
     static func awaitLine(_ value: String, in terminal: LocalProcessTerminalView) async throws {
-        try await waitFor("the child to receive \(value)") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains(
-                "fixture=<\(value)>")
-        }
+        try await terminal.expectVisibleLine("fixture=<\(value)>")
     }
 }

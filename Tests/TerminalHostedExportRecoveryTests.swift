@@ -1,22 +1,18 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalHostedAccessibilityTests {
     @Test(arguments: [false, true])
     func hostedExportFailureKeepsItsWindowAndRevision(failureFirst: Bool) async throws {
-        let first = try HostedTerminal(setup: HostedExports.setup)
-        defer { first.close() }
-        let probe = try HostedExports(first)
-        defer { probe.close() }
+        let first = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let probe = try HostedExports(first).scoped()
         let alpha = try await probe.captureThenAdvance(first, "alpha")
         let second = try HostedTerminal(setup: HostedExports.setup, sharing: first.application)
-        defer { second.close() }
+            .scoped()
         let bravo = try await probe.captureThenAdvance(second, "bravo")
         try probe.watch(second, pane: second.left, also: first)
         let missing = probe.directory.appending(path: "missing/alpha.txt")
@@ -34,13 +30,11 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedExportTwoFailuresKeepSeparateRetrySnapshots() async throws {
-        let first = try HostedTerminal(setup: HostedExports.setup)
-        defer { first.close() }
-        let probe = try HostedExports(first)
-        defer { probe.close() }
+        let first = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let probe = try HostedExports(first).scoped()
         let alpha = try await probe.captureThenAdvance(first, "alpha")
         let second = try HostedTerminal(setup: HostedExports.setup, sharing: first.application)
-        defer { second.close() }
+            .scoped()
         let bravo = try await probe.captureThenAdvance(second, "bravo")
         try probe.watch(second, pane: second.left, also: first)
         let alphaPath = probe.directory.appending(path: "missing/alpha.txt")

@@ -4,23 +4,13 @@
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     func testInsertFilePathsWithoutDragging() throws {
         let app = try launchFixture()
-        let edit = app.menuBars.menuBarItems["Edit"]
-        edit.click()
-        edit.menuItems["Insert File Paths…"].click()
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        let insert = sheet.buttons["Insert"]
-        XCTAssertTrue(insert.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText("/bin/ls")
-        app.typeKey(.return, modifierFlags: [])
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        expectTerminalOutput("'/bin/ls'", in: app)
-        app.typeText("x\n")
-        expectTerminalOutput("fixture received '/bin/ls'x", in: app)
+        app.menuBars.menuBarItems["Edit"].choose("Insert File Paths…")
+        let sheet = app.sheets.firstMatch.appeared()
+        sheet.buttons["Insert"].appeared()
+        app.press("g", [.command, .shift]).type("/bin/ls")
+        app.press(.return).press(.return).gone(sheet).output("'/bin/ls'")
+        app.submit("x", expecting: "'/bin/ls'x")
     }
 }

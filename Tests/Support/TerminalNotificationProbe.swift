@@ -1,4 +1,4 @@
-import AppKit
+import SwiftTerm
 import UserNotifications
 
 @testable import MoonRabbit
@@ -24,6 +24,15 @@ final class NotificationProbe {
     ) {
         self.authorization = authorization
         self.permission = permission
+    }
+
+    convenience init(
+        in app: TerminalApplicationDelegate, active: Bool = false,
+        authorization: UNAuthorizationStatus = .authorized
+    ) {
+        self.init(authorization: authorization)
+        self.active = active
+        install(in: app)
     }
 
     @discardableResult
@@ -53,6 +62,37 @@ final class NotificationProbe {
         return center
     }
 
+    // A held request can become stale on either side of the system post.
+    enum Phase: CaseIterable { case authorizing, posting }
+
+    func hold(_ phase: Phase) -> NotificationGate {
+        let gate = phase == .posting ? posts : authorizations
+        gate.isHolding = true
+        return gate.scoped()
+    }
+
+    /// Invalidate the source while a single request is in flight. Closing a pane
+    /// withdraws immediately. A late successful post also needs its own withdrawal.
+    func interrupt(
+        _ command: String, in terminal: LocalProcessTerminalView, during phase: Phase,
+        immediate: Int, change: () throws -> Void
+    ) async throws {
+        let gate = hold(phase)
+        try await terminal.sendLine(command, until: gate.count == 1)
+        try change()
+        #expect(removed.count == immediate)
+        gate.releaseAll()
+        let late = phase == .posting ? 1 : 0
+        try await eventually(gate.resumed == 1 && self.removed.count == immediate + late)
+        await drainTerminalCallbacks()
+        #expect(postAttempts == late && posted.count == late)
+        #expect(removed.count == immediate + late)
+        if phase == .posting {
+            let request = try #require(posted.first)
+            #expect(removed == Array(repeating: request.identifier, count: immediate + late))
+        }
+    }
+
     private func authorizationStatus() async -> UNAuthorizationStatus {
         authorizationChecks += 1
         await authorizations.waitIfHeld()
@@ -68,7 +108,9 @@ final class NotificationProbe {
 }
 
 @MainActor
-final class NotificationGate {
+final class NotificationGate: TestFixture {
+    func close() { releaseAll() }
+
     var isHolding = false
     private(set) var resumed = 0
     private(set) var cancelled = 0

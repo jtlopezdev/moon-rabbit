@@ -1,18 +1,12 @@
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func agentWaitKeepsTheFirstMatchAcrossRedrawAndShellExit() async throws {
         let plan = shellFixture("printf 'ready'; IFS= read -r line && printf 'finished'")
-        let app = try HostedCommandWindow(plan)
-        defer { app.close() }
-        let controller = app.controller
+        let controller = try HostedCommandWindow(plan).scoped().controller
         let marker = "[Image #1]"
-        try await waitFor("the live shell") {
-            agentSmokeTranscript(controller).contains("ready")
-        }
+        try await expectOutput("ready", in: agentSmokeTranscript(controller))
         var reads = 0
         try await waitForAgentSmoke("the dropped screenshot", in: controller) {
             reads += 1

@@ -1,21 +1,18 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import MoonPrism
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func prismTrackpadDiscardsFractionsBetweenGestures() async throws {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = PrismSession.child()
         let view = session.terminal
         let minimum = view.minimumViewportSize
         view.setFrameSize(CGSize(width: minimum.width * 3, height: minimum.height * 2))
-        session.launch(shellFixture(#"printf 'A\r\nB\r\nC'; read -r line"#))
+        session.runShell(#"printf 'A\r\nB\r\nC'; read -r line"#)
         try await waitFor("history under the trackpad") { view.string == "B\nC" }
         let height = Int32(minimum.height)
         let version = session.sampleForFind().1
@@ -41,15 +38,13 @@ extension TerminalWindowTests {
         try await withHostedFindSplit { split in
             let session = split.human
             let view = session.terminal
-            session.dataReceived(slice: Array("\u{1b}[?1000;1006h".utf8)[...])
-            let gate = FindGate(view)
-            defer { gate.restore(view) }
-            split.findEvidence("ready", forward: true)
-            try await gate.entered()
-            try rejectMomentum(in: session)
-            try await gate.resume(view)
-            #expect(gate.decisions == [.apply] && gate.samples.count == 1)
-            #expect(view.selectedPlainText == "ready")
+            session.receive("\u{1b}[?1000;1006h")
+            try await view.whileFinding(split.findEvidence("ready", forward: true)) { gate, _ in
+                try rejectMomentum(in: session)
+                try await gate.resume(view)
+                #expect(gate.decisions == [.apply] && gate.samples.count == 1)
+                #expect(view.selectedPlainText == "ready")
+            }
         }
     }
 
@@ -71,14 +66,8 @@ extension TerminalWindowTests {
 
     @Test
     func prismTrackpadReportsOnTheLastPointOfEachRow() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
-        session.launch(rawInputReader(in: home))
-        let view = session.terminal
-        try await waitFor("the reader's final line feed") { session.machine.cursor?.row == 1 }
-        session.dataReceived(slice: Array("\u{1b}[?1000;1006h".utf8)[...])
+        let (session, view, home) = try await rawReader()
+        session.receive("\u{1b}[?1000;1006h")
         var expected = Data()
         for (index, size) in (10...16).enumerated() {
             view.applyFont(NSFont.monospacedSystemFont(ofSize: CGFloat(size), weight: .regular))
@@ -99,13 +88,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismTrackpadReplaysMomentumBeforeTheNextFrame() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
-        session.launch(rawInputReader(in: home))
-        let view = session.terminal
-        try await waitFor("the reader's final line feed") { session.machine.cursor?.row == 1 }
+        let (session, view, home) = try await rawReader()
         let height = Int32(view.minimumViewportSize.height)
         try view.trackpad(height - 2, .began)
         try view.trackpad(0, .ended)

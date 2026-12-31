@@ -1,6 +1,4 @@
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -12,20 +10,19 @@ extension TerminalWindowTests {
         let environment = ProcessInfo.processInfo.environment
         let launcher = try #require(environment["MOON_RABBIT_OPENCODE_SMOKE_LAUNCHER"])
         let directory = try #require(environment["MOON_RABBIT_OPENCODE_SMOKE_DIRECTORY"])
-        let app = makeAgentSmokeApp(in: directory)
-        defer { app.close() }
+        let app = makeAgentSmokeApp(in: directory).scoped()
         let other = try #require(app.delegate.controllers.first?.window)
         let openCode = try await openProgramBadgeTestTab(from: other, in: app)
         let window = try #require(openCode.window)
 
         try await launchOpenCode(launcher, in: openCode)
-        try await requestOpenCodeQuestion(
-            in: openCode, switchingTo: other, directory: directory, app: app)
-        let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: other)
+        try await app.requestOpenCodeQuestion(
+            in: openCode, switchingTo: other, directory: directory)
+        let badge = try await window.awaitVisibleBadge("Needs Input", shownIn: other)
         #expect(other.tab.accessoryView == nil)
-        try await answerOpenCodeQuestion(in: openCode, from: other, app: app)
-        try await awaitBadgeRemoval(badge, from: window)
-        try await exitOpenCode(in: openCode, app: app)
+        try await app.answerOpenCodeQuestion(in: openCode, from: other)
+        try await window.awaitBadgeRemoval(badge)
+        try await app.exitOpenCode(in: openCode)
     }
 
     private func launchOpenCode(_ launcher: String, in controller: TerminalWindowController)
@@ -35,57 +32,55 @@ extension TerminalWindowTests {
         try await waitForAgentSmoke(
             "OpenCode to show its fixture model and report idle", in: controller
         ) {
-            openCodeRootStatus(in: controller) == .idle
+            controller.openCodeRootStatus() == .idle
                 && agentSmokeTranscript(controller).contains("Moon Rabbit fixture")
         }
     }
+}
 
-    private func requestOpenCodeQuestion(
-        in controller: TerminalWindowController, switchingTo other: NSWindow, directory: String,
-        app: AppFixture
+extension AppFixture {
+    fileprivate func requestOpenCodeQuestion(
+        in controller: TerminalWindowController, switchingTo other: NSWindow, directory: String
     ) async throws {
         let prompt = "Ask the fixture color question."
         controller.prism.sendText("\u{1B}[200~" + prompt + "\u{1B}[201~")
         try await waitForAgentSmoke("OpenCode to show the prompt", in: controller) {
             agentSmokeTranscript(controller).contains(prompt)
         }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.prism)
-        try await app.selectOtherNativeTab(other)
+        try type(.enter, in: controller.prism)
+        try await selectOtherNativeTab(other)
         try await waitForAgentSmoke("the background turn to start", in: controller) {
-            openCodeRootStatus(in: controller) == .working
+            controller.openCodeRootStatus() == .working
         }
         try #require(!controller.needsInput)
         // Release the response only after the other native tab has become selected.
         let gate = URL(fileURLWithPath: directory).appending(path: "release-question")
         try Data().write(to: gate, options: .atomic)
         try await waitForAgentSmoke("OpenCode to render its background question", in: controller) {
-            openCodeRootStatus(in: controller) == .blocked
+            controller.openCodeRootStatus() == .blocked
                 && agentSmokeTranscript(controller).contains("Which fixture color should we use?")
                 && agentSmokeTranscript(controller).contains("Indigo")
         }
     }
 
-    private func answerOpenCodeQuestion(
-        in controller: TerminalWindowController, from other: NSWindow, app: AppFixture
+    fileprivate func answerOpenCodeQuestion(
+        in controller: TerminalWindowController, from other: NSWindow
     ) async throws {
         let window = try #require(controller.window)
-        try app.press("U", keyCode: UInt16(kVK_ANSI_U), in: other, modifiers: [.command, .shift])
-        try await waitFor("the shortcut to focus OpenCode’s terminal") {
-            other.tabGroup?.selectedWindow === window
-                && window.firstResponder === controller.prism
-        }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: controller.prism)
+        try press(.jumpToAgent, in: other)
+        try await eventually(
+            other.tabGroup?.selectedWindow === window && window.firstResponder === controller.prism)
+        try type(.enter, in: controller.prism)
         try await waitForAgentSmoke(
             "OpenCode to show the accepted answer and return to idle", in: controller
         ) {
-            openCodeRootStatus(in: controller) == .idle && !controller.needsInput
+            controller.openCodeRootStatus() == .idle && !controller.needsInput
                 && agentSmokeTranscript(controller).contains("Moon Rabbit fixture accepted Indigo.")
         }
     }
 
-    private func exitOpenCode(in controller: TerminalWindowController, app: AppFixture) async throws
-    {
-        try app.type(
+    fileprivate func exitOpenCode(in controller: TerminalWindowController) async throws {
+        try type(
             "\u{04}", keyCode: UInt16(kVK_ANSI_D), in: controller.prism, modifiers: .control)
         try await waitForAgentSmoke(
             "the original zsh to resume after OpenCode exits", in: controller
@@ -99,9 +94,10 @@ extension TerminalWindowTests {
             agentSmokeTranscript(controller).contains("shell-responsive")
         }
     }
+}
 
-    private func openCodeRootStatus(in controller: TerminalWindowController) -> ProgramStatus.State?
-    {
-        controller.prism.sessionStatuses.first { $0.id.isEmpty && $0.app == "opencode" }?.state
+extension TerminalWindowController {
+    fileprivate func openCodeRootStatus() -> ProgramStatus.State? {
+        prism.sessionStatuses.first { $0.id.isEmpty && $0.app == "opencode" }?.state
     }
 }

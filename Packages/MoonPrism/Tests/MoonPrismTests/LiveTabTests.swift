@@ -1,27 +1,17 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 struct LiveTabTests {
     private let csi = "\u{1b}["
 
-    private func shell(columns: Int = 20) throws -> LiveSession {
-        let size = try #require(LiveSize(columns: columns, rows: 3))
-        var session = LiveSession(size: size)
-        try #require(session.start() == true)
-        return session
-    }
-
     private func reply(_ column: Int, row: Int = 1) -> LiveEffect {
-        .reply(Array("\(csi)\(row);\(column)R".utf8))
+        .reply("\(csi)\(row);\(column)R")
     }
 
     @Test(arguments: [("Z", 9), ("0Z", 9), ("2Z", 1), ("999Z", 1), ("65535Z", 1)])
     func backwardTabsTakeEffectAtTheFinalByte(command: String, column: Int) throws {
-        var parent = try shell()
-        #expect(parent.read("\t\t\(csi)6n") == [reply(17)])
+        var parent = try terminal(20, 3)
+        parent.expectOutput("\t\t\(csi)6n", effects: [reply(17)])
         let move = csi + command
         let bytes = Array((move + csi + "6n").utf8)
         for cut in 0...bytes.count {
@@ -32,70 +22,64 @@ struct LiveTabTests {
             let last = branch.receive(bytes[cut...])
             #expect(last == (cut == bytes.count ? [] : [reply(column)]))
             #expect(branch.export() == "\n\n\n")
-            #expect(branch.read("X").isEmpty)
+            branch.expectOutput("X")
             #expect(branch.export() == String(repeating: " ", count: column - 1) + "X\n\n\n")
         }
-        #expect(parent.read("\(csi)6n") == [reply(17)])
-        #expect(parent.export() == "\n\n\n")
+        parent.expectOutput("\(csi)6n", effects: [reply(17)], exports: "\n\n\n")
     }
 
     @Test
     func tabsUseStopsStrictlyOnEitherSideOfTheCursor() throws {
-        var child = try shell()
+        var child = try terminal(20, 3)
         for (start, previous, next) in [(1, 1, 9), (9, 1, 17), (10, 9, 17), (20, 17, 20)] {
             let place = "\(csi)\(start)G"
-            #expect(child.read(place + csi + "Z").isEmpty)
-            #expect(child.read(csi + "6n") == [reply(previous)])
-            #expect(child.read(place + "\t").isEmpty)
-            #expect(child.read(csi + "6n") == [reply(next)])
+            child.expectOutput(place + csi + "Z")
+            child.expectOutput(csi + "6n", effects: [reply(previous)])
+            child.expectOutput(place + "\t")
+            child.expectOutput(csi + "6n", effects: [reply(next)])
         }
-        #expect(child.read("\(csi)19G\(csi)2Z\(csi)6n") == [reply(9)])
+        child.expectOutput("\(csi)19G\(csi)2Z\(csi)6n", effects: [reply(9)])
     }
 
     @Test
     func countedTabPreservesTheWideGlyphUnderTheCursorAndTheSavedPosition() throws {
-        var child = try shell(columns: 41)
-        #expect(child.read("\(csi)16G\(csi)s界\(csi)41G").isEmpty)
+        var child = try terminal(41, 3, showing: "\(csi)16G\(csi)s界\(csi)41G")
         let before = child.viewport()
         // The third stop is column 17, the second cell of 界.
-        #expect(child.read("\(csi)3Z").isEmpty)
+        child.expectOutput("\(csi)3Z")
         #expect(child.viewport() == before)
-        #expect(child.read(csi + "6n") == [reply(17)])
-        #expect(child.read("X").isEmpty)
+        child.expectOutput(csi + "6n", effects: [reply(17)])
+        child.expectOutput("X")
         #expect(child.export() == String(repeating: " ", count: 16) + "X\n\n\n")
-        #expect(child.read("\(csi)u\(csi)6n") == [reply(16)])
+        child.expectOutput("\(csi)u\(csi)6n", effects: [reply(16)])
     }
 
     @Test
     func backwardTabUsesTheAddressedColumnOnTheActivePage() throws {
-        var child = try shell()
-        #expect(child.read("\t\t\(csi)?1049h").isEmpty)
-        #expect(child.read("\(csi)1;10f\(csi)2d\(csi)6n") == [reply(10, row: 2)])
-        #expect(child.read("\(csi)Z\(csi)6n") == [reply(9, row: 2)])
-        #expect(child.read("\(csi)?1049l\(csi)6n") == [reply(17)])
+        var child = try terminal(20, 3, showing: "\t\t\(csi)?1049h")
+        child.expectOutput("\(csi)1;10f\(csi)2d\(csi)6n", effects: [reply(10, row: 2)])
+        child.expectOutput("\(csi)Z\(csi)6n", effects: [reply(9, row: 2)])
+        child.expectOutput("\(csi)?1049l\(csi)6n", effects: [reply(17)])
     }
 
     @Test
     func aBackwardTabCancelsPendingWrapOnTheSameRow() throws {
-        var parent = try shell(columns: 9)
-        #expect(parent.read("\(csi)3;1H123456789").isEmpty)
+        var parent = try terminal(9, 3, showing: "\(csi)3;1H123456789")
         var moved = parent
-        #expect(moved.read(csi + "Z").isEmpty)
-        #expect(moved.read(csi + "6n") == [reply(1, row: 3)])
-        #expect(moved.read("\u{301}X").isEmpty)
-        #expect(moved.export() == "\n\nX23456789\n")
+        moved.expectOutput(csi + "Z")
+        moved.expectOutput(csi + "6n", effects: [reply(1, row: 3)])
+        moved.expectOutput("\u{301}X", exports: "\n\nX23456789\n")
         #expect(moved.historyCount == 0)
-        #expect(parent.read("X").isEmpty)
+        parent.expectOutput("X")
         #expect(parent.historyCount == 1)
     }
 
     @Test
     func unfinishedTabUsesTheGeometryWhenZArrives() throws {
-        var parent = try shell()
-        #expect(parent.read("\t\t" + csi).isEmpty)
-        let resize = LiveObservation.resize(try #require(LiveSize(columns: 2, rows: 3)))
-        let finish = LiveObservation.output(Array("Z".utf8))
-        let query = LiveObservation.output(Array((csi + "6n").utf8))
+        let parent = try terminal(20, 3, showing: "\t\t" + csi)
+        let resize = LiveObservation.resize(try liveSize(2, 3))
+        let finish = LiveObservation.output("Z")
+        let query = LiveObservation.output(csi + "6n")
         let early = parent.replay([finish, resize, query])
         let late = parent.replay([resize, finish, query])
         #expect(early.effects == [[], [], [reply(2)]])
@@ -106,12 +90,11 @@ struct LiveTabTests {
 
     @Test
     func unsupportedOrCancelledSequencesDoNotTab() throws {
-        var child = try shell()
-        #expect(child.read("\t\t").isEmpty)
+        var child = try terminal(20, 3, showing: "\t\t")
         for body in ["?Z", ">Z", "1:2Z", " Z", "65536Z"] {
-            #expect(child.read(csi + body + csi + "6n") == [reply(17)])
+            child.expectOutput(csi + body + csi + "6n", effects: [reply(17)])
         }
-        #expect(child.read("\(csi)2\u{18}Z\(csi)6n") == [reply(18)])
+        child.expectOutput("\(csi)2\u{18}Z\(csi)6n", effects: [reply(18)])
         #expect(child.export() == String(repeating: " ", count: 16) + "Z\n\n\n")
     }
 }

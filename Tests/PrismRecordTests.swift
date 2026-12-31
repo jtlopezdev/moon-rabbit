@@ -3,7 +3,6 @@
 
 import Foundation
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -144,22 +143,23 @@ extension PrismRecordTests {
         #expect(buffer.append(.title("next", sample)) == .schedule)
     }
 
-    @Test
-    func tinyRecordsStayBoundedAndWakeOnlyAfterReleasingABatch() throws {
+    @Test(arguments: [(0, 16_383, 256), (32_768, 15, 2)])
+    func onlyTheLastRecordReleasesABatch(titleBytes: Int, fillCount: Int, wakeAt: Int) throws {
         var buffer = PrismOutputBuffer()
-        let tiny = PrismRecord.title("", nil)
-        try #require(buffer.append(tiny) == .schedule)
-        for _ in 1..<16_384 { try #require(buffer.append(tiny) == .joined) }
-        #expect(buffer.append(tiny) == .wait)
-        for _ in 1..<256 { #expect(buffer.take()?.wake == false) }
-        #expect(buffer.append(tiny) == .wait)
+        let title = PrismRecord.title(String(repeating: "x", count: titleBytes), nil)
+        let fill =
+            titleBytes == 0 ? title : PrismRecord.event(.kitty(Array(repeating: 1, count: 65_536)))
+        try #require(buffer.append(title) == .schedule)
+        if titleBytes > 0 { try #require(buffer.append(title) == .joined) }
+        for _ in 0..<fillCount { try #require(buffer.append(fill) == .joined) }
+        #expect(buffer.append(title) == .wait)
+        for _ in 1..<wakeAt { #expect(buffer.take()?.wake == false) }
+        #expect(buffer.append(title) == .wait)
         #expect(buffer.take()?.wake == true)
-        #expect(buffer.append(tiny) == .joined)
-        #expect(buffer.take()?.wake == false)
+        #expect(buffer.append(fill) == .joined)
+        if titleBytes == 0 { #expect(buffer.take()?.wake == false) }
     }
-}
 
-extension PrismRecordTests {
     @Test
     func firstWatchInAPartiallyFilledBatchCountsAgainstTheLimit() throws {
         var buffer = PrismOutputBuffer()
@@ -171,20 +171,5 @@ extension PrismRecordTests {
         #expect(buffer.append(.clipboard("y", PrismOutput.Origin(nil))) == .wait)
         #expect(buffer.take()?.wake == false)
         #expect(buffer.take()?.wake == true)
-    }
-
-    @Test
-    func aPartlyDrainedBatchReleasesItsEntireChargeOnCompletion() throws {
-        var buffer = PrismOutputBuffer()
-        let half = PrismRecord.title(String(repeating: "x", count: 32_768), nil)
-        let full = PrismRecord.event(.kitty(Array(repeating: 1, count: 65_536)))
-        try #require(buffer.append(half) == .schedule)
-        try #require(buffer.append(half) == .joined)
-        for _ in 1..<16 { try #require(buffer.append(full) == .joined) }
-        #expect(buffer.append(half) == .wait)
-        #expect(buffer.take()?.wake == false)
-        #expect(buffer.append(half) == .wait)
-        #expect(buffer.take()?.wake == true)
-        #expect(buffer.append(full) == .joined)
     }
 }

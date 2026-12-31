@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -13,11 +11,9 @@ private let pendingPath = "'/tmp/path'"
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func identicalCursorBytesOnlyAcknowledgeWhenCommittedAsText(committed: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        let host = try AppKitHost(session.view)
-        defer { host.close() }
+        let host = try AppKitHost(session.view).scoped()
         defer { session.close() }
         try host.byRole(.textArea).exactlyOne().focus()
         session.launch(rawInputReader(in: home))

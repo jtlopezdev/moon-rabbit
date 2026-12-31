@@ -42,19 +42,17 @@ struct CodexResultTests {
         let mixed = variant(message, ["content": [["type": "image", "text": "café"]]])
         let extra = variant(
             message, ["content": [["type": "text", "text": "café", "text_elements": [1]]]])
-        for first in [altered, mixed, extra, variant(message, ["content": []]), command] {
-            #expect(throws: EvidenceIssue.mismatch) { try result([first, final]) }
+        let invalid: [[Item]] = [
+            [altered, final], [mixed, final], [extra, final],
+            [variant(message, ["content": []]), final],
+            [command, final], [message, command, command, final],
+            [message, variant(final, ["id": ""])],
+            [message, command], [message, variant(final, ["text": ""])], [],
+        ]
+        for items in invalid {
+            #expect(throws: EvidenceIssue.mismatch, "\(items)") { try result(items) }
         }
         #expect(throws: EvidenceIssue.mismatch) { try result([message, final], turn: "other") }
-        #expect(throws: EvidenceIssue.mismatch) { try result([message, command, command, final]) }
-        #expect(throws: EvidenceIssue.mismatch) {
-            try result([message, variant(final, ["id": ""])])
-        }
-        #expect(throws: EvidenceIssue.mismatch) { try result([message, command]) }
-        #expect(throws: EvidenceIssue.mismatch) {
-            try result([message, variant(final, ["text": ""])])
-        }
-        #expect(throws: EvidenceIssue.mismatch) { try result([]) }
     }
 
     @Test

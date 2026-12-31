@@ -125,13 +125,12 @@ struct EvidenceQuoteTests {
             ).first
             return quote?.inputRows(in: selection.text).map(\.number) ?? []
         }
-        #expect(matches("Run 3", row, "(MRABCDEF12:1)") == [1])
-        #expect(matches("Run 3", "OK", "[MRABCDEF12:2]") == [2])
-        #expect(matches("Run 3", "OK", "[MRABCDEF12:1-2]") == [2])
-        #expect(matches("Run 1", row, "[MRABCDEF12:1]").isEmpty)
-        #expect(matches("Run 3", "OK", "[MRABCDEF12:1]").isEmpty)
-        #expect(matches("Run 3", " OK", "[MRABCDEF12:2]").isEmpty)
-        #expect(matches("Your lines", "OK", "") == [2])
+        expectPolicy(
+            matches,
+            (("Run 3", row, "(MRABCDEF12:1)"), [1]), (("Run 3", "OK", "[MRABCDEF12:2]"), [2]),
+            (("Run 3", "OK", "[MRABCDEF12:1-2]"), [2]), (("Run 1", row, "[MRABCDEF12:1]"), []),
+            (("Run 3", "OK", "[MRABCDEF12:1]"), []), (("Run 3", " OK", "[MRABCDEF12:2]"), []),
+            (("Your lines", "OK", ""), [2]))
         for suffix in ["", "MRABCDEF12", "MRABCDEF12:1-3", "MR00000000:1", "MRABCDEF12:2"] {
             #expect(matches("Run 3", row, suffix).isEmpty)
         }

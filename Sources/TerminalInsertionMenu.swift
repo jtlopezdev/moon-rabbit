@@ -3,21 +3,6 @@
 
 import AppKit
 
-@MainActor
-protocol TerminalSharedInsertion: TerminalSession {
-    /// Observe just the next admitted action after a checked paste. Only
-    /// report whether it was Return. The action itself stays with the PTY.
-    var afterDraft: (@MainActor (Bool) -> Void)? { get set }
-
-    /// A non-shell foreground generation, independent of individual keystrokes.
-    func watchDraftJob() -> (@MainActor () -> Bool)?
-    func draftIssue(for text: String) -> DraftInsertionIssue?
-
-    /// Bind the menu action to the current recipient. Only an explicit user
-    /// action may invoke the returned function. Success means input was admitted.
-    func prepareSharedInsertion() -> (@MainActor (String) -> Bool)?
-}
-
 /// A menu may outlive both the draft and its intended foreground job.
 @MainActor
 private final class SharedInsertion {
@@ -44,24 +29,24 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         }
         menu.removeAllItems()
         guard !readers.drafts.isEmpty else {
-            menu.addItem(withTitle: "Share a selection first", action: nil, keyEquivalent: "")
+            menu.addCommand("Share a selection first")
             return
         }
-        guard let destination = readingSource?.session as? any TerminalSharedInsertion,
+        guard let destination = readingSource?.session,
             let insert = destination.prepareSharedInsertion()
         else {
             let title =
                 readingSource?.session.isScrolledBack == true
                 ? "Return to Live in the agent pane"
                 : "Focus an agent that accepts bracketed paste"
-            menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            menu.addCommand(title)
             return
         }
         addShares(to: menu, destination: destination, insert: insert)
     }
 
     private func addShares(
-        to menu: NSMenu, destination: any TerminalSharedInsertion,
+        to menu: NSMenu, destination: any TerminalSession,
         insert: @escaping @MainActor (String) -> Bool
     ) {
         for reader in readers.drafts.reversed() where reader.sidebar?.recipient == nil {
@@ -73,19 +58,17 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
                     sharing.disclosure.showingQueued
                     ? "Show current first" : DraftInsertionIssue.tooLarge.message
                 let label = "\(sharing.menuLabel) — \(reason)"
-                menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
+                menu.addCommand(label)
                 continue
             }
-            let item = menu.addItem(
-                withTitle: sharing.menuLabel, action: #selector(insertSharedSelection(_:)),
-                keyEquivalent: "")
-            item.target = self
+            let item = menu.addCommand(
+                sharing.menuLabel, #selector(insertSharedSelection(_:)), target: self)
             sharing.insertionItem = item
             item.representedObject = SharedInsertion(
                 reader: reader, draft: draft, destination: destination, insert: insert)
         }
         if menu.items.isEmpty {
-            menu.addItem(withTitle: "Review in the chosen pane", action: nil, keyEquivalent: "")
+            menu.addCommand("Review in the chosen pane")
         }
     }
 
@@ -107,7 +90,7 @@ extension TerminalApplicationDelegate: NSMenuDelegate {
         else { return }
         sharing.invalidateInsertion()
         guard request.insert(request.draft.prompt) else {
-            return explainSharingFailure(
+            return NSAlert.explain(
                 "Couldn’t Insert Shared Selection",
                 "Check the agent pane and retry when input is idle. For large excerpts, use Copy for Agent.",
                 in: source.window)

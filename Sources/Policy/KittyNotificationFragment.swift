@@ -36,12 +36,10 @@ struct KittyNotificationFragment {
     }
 
     private static func values(in metadata: String) -> [Substring: Substring] {
-        let pairs = metadata.split(separator: ":").compactMap { entry -> (Substring, Substring)? in
-            let pair = entry.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            guard pair.count == 2 else { return nil }
-            return (pair[0], pair[1])
+        metadata.split(separator: ":").reduce(into: [:]) { values, entry in
+            guard let index = entry.firstIndex(of: "=") else { return }
+            values[entry[..<index]] = entry[entry.index(after: index)...]
         }
-        return Dictionary(pairs, uniquingKeysWith: { _, last in last })
     }
 
     private static func flag(_ value: Substring?, defaultingTo fallback: Bool) -> Bool? {

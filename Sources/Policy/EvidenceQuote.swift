@@ -9,13 +9,7 @@ struct EvidenceQuote: Sendable {
     static let selection = "Your lines"
     let source: String
     let text: String
-    private let citedInput: ClosedRange<Int>?
-
-    init(source: String, text: String, citedInput: ClosedRange<Int>? = nil) {
-        self.source = source
-        self.text = text
-        self.citedInput = citedInput
-    }
+    private(set) var citedInput: ClosedRange<Int>?
 
     private var identity: Data {
         let span = citedInput.map { "\($0.lowerBound)-\($0.upperBound)" } ?? ""

@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 @Test func fullSelectionHasNoExcerptLimitOrWhitespaceFilter() {
     let row = String(repeating: "x", count: 65) + " 界e\u{301} \n"
     let selection = String(repeating: row, count: 20_000) + " "

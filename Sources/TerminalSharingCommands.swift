@@ -6,40 +6,23 @@ import AppKit
 extension TerminalApplicationDelegate {
     func addReadingCommands(to edit: NSMenu) {
         edit.addItem(.separator())
-        edit.addItem(
-            withTitle: "Keep Visible Text", action: #selector(keepVisibleText(_:)),
-            keyEquivalent: "K"
-        ).target = self
-        edit.addItem(
-            withTitle: "Keep Selection", action: #selector(keepSelection(_:)), keyEquivalent: ""
-        ).target = self
-        edit.addItem(
-            withTitle: "Share Selection…", action: #selector(shareSelection(_:)), keyEquivalent: ""
-        ).target = self
-        edit.addItem(
-            withTitle: "Ask About Selection…", action: #selector(askAboutSelection(_:)),
-            keyEquivalent: "A"
-        ).target = self
-        addInsertionCommands(to: edit)
-    }
-
-    private func addInsertionCommands(to edit: NSMenu) {
+        edit.addCommand("Keep Visible Text", #selector(keepVisibleText(_:)), key: "K", target: self)
+        edit.addCommand("Keep Selection", #selector(keepSelection(_:)), target: self)
+        edit.addCommand("Share Selection…", #selector(shareSelection(_:)), target: self)
+        edit.addCommand(
+            "Ask About Selection…", #selector(askAboutSelection(_:)), key: "A", target: self)
         let insert = NSMenu(title: "Insert Shared Selection")
         insert.delegate = self
-        edit.addItem(withTitle: insert.title, action: nil, keyEquivalent: "").submenu = insert
-        edit.addItem(
-            withTitle: "Reveal Evidence", action: #selector(revealEvidence(_:)), keyEquivalent: "R"
-        ).target = self
-        let focus = edit.addItem(
-            withTitle: "Switch Between Terminal and Agent",
-            action: #selector(switchSharingFocus(_:)),
-            keyEquivalent: "a")
-        focus.target = self
+        edit.addSubmenu(insert)
+        edit.addCommand("Reveal Evidence", #selector(revealEvidence(_:)), key: "R", target: self)
+        let focus = edit.addCommand(
+            "Switch Between Terminal and Agent", #selector(switchSharingFocus(_:)), key: "a",
+            target: self)
         focus.keyEquivalentModifierMask = [.option, .command]
         edit.addItem(.separator())
     }
 
-    private var activeSharingSidebar: TerminalSharingSidebar? {
+    var activeSharingSidebar: TerminalSharingSidebar? {
         guard isRunning, pendingClosePrompt == nil, copyActivity != nil,
             let window = windowSelection().key as? TerminalWindow,
             window.attachedSheet == nil, let sidebar = window.sharingSidebar
@@ -56,20 +39,6 @@ extension TerminalApplicationDelegate {
             sidebar.current?.sharing?.question.selectText(nil)
         } else {
             sidebar.returnToTerminal()
-        }
-    }
-
-    func validateSharingCommand(_ item: NSMenuItem) -> Bool? {
-        switch item.action {
-        case #selector(askAboutSelection(_:)):
-            return keptQuestionSource != nil || checkedQuestionSource != nil
-                || readingSource?.session.selectionIsActive == true
-        case #selector(shareSelection(_:)), #selector(revealEvidence(_:)):
-            return readingSource?.session.selectionIsActive == true
-        case #selector(insertSharedSelection(_:)):
-            return canInsertShare(item)
-        case #selector(switchSharingFocus(_:)): return activeSharingSidebar != nil
-        default: return nil
         }
     }
 
@@ -95,7 +64,7 @@ extension TerminalApplicationDelegate {
             return explainReadingFailure(
                 capture, scope: .selection, in: source.window, sharing: true)
         }
-        let evidence = (pane.session as? any TerminalEvidenceSource)?.selectionEvidence()
+        let evidence = pane.session.selectionEvidence()
         let reader = makeSharedReading(text, activity: activity) {
             [weak self, id = pane.notificationID] in
             self?.showOriginal(id, evidence: evidence) == true
@@ -148,7 +117,7 @@ extension TerminalApplicationDelegate {
         {
             return
         }
-        explainSharingFailure(
+        NSAlert.explain(
             "Couldn’t Reveal Evidence",
             "Select a reference such as MR7A31BFC0:2-4. Keep its draft open.",
             in: source.window)
@@ -159,15 +128,7 @@ extension TerminalApplicationDelegate {
             keptGaps
             ? "Keep one continuous passage before asking a question."
             : "Select one continuous passage for each draft."
-        explainSharingFailure(
+        NSAlert.explain(
             "Select One Passage", advice + " To copy separate selections, use Copy.", in: window)
-    }
-
-    func explainSharingFailure(_ title: String, _ reason: String, in window: NSWindow) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = reason
-        alert.addButton(withTitle: "OK")
-        alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) { _ in }
     }
 }

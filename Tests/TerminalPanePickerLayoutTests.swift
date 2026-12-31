@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
@@ -15,8 +13,7 @@ extension TerminalWindowTests {
             id: UUID(), title: String(repeating: "Long title ", count: 20), folder: folder,
             position: "Right pane", status: .resultReady, canReveal: false)
         let initial = NSSize(width: 520, height: 46)
-        let host = try AppKitHost(TerminalPanePickerCell(choice), size: initial)
-        defer { host.close() }
+        let host = try AppKitHost(TerminalPanePickerCell(choice), size: initial).scoped()
         try #require(try host.contentSize == initial)
         try host.resize(to: NSSize(width: width, height: 46))
 

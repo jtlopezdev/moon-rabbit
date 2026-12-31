@@ -1,41 +1,34 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func staleSourceMenusAndNavigationCannotReplaceTheCurrentResult() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         try await pair.openSequence()
         let menu = try pair.sourceMenu()
         let visit = try #require(pair.panel?.visit)
         let original = try #require(visit.reader)
         let next = try #require(visibleDraftButton("Next", in: original.view))
         let done = try #require(visibleDraftButton("Done", in: original.view))
-        let current = try await pair.inspect("Next", name: "Run 1", line: 2, item: "c", text: "B")
+        let current = try await pair.inspect(
+            .next, .run(1, "c", 2, "B", then: (true, 1)))
         try #require(next.window == nil && done.window == nil)
-        let item = try #require(menu.item(withTitle: "Your lines"))
-        menu.performActionForItem(at: menu.index(of: item))
+        try menu.choose("Your lines")
         #expect(visit.selectedView === current)
         next.performClick(nil)
         #expect(visit.selectedView === current && visit.hasNext)
         done.performClick(nil)
         try #require(visit.selectedView === current && visit.isCurrent)
-        _ = try await pair.inspect("Next", name: "Run 1", line: 3, item: "c", text: "C")
-        try pair.press("Done")
-        try await pair.verifyInput()
+        try await pair.inspect(.next, .run(1, "c", 3, "C"))
+        try await pair.finishCheck()
     }
 
     @Test
     func askRequiresTheSameResultSelectionAtMouseDownAndDispatch() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         try await activateTestWindow(pair.window)
         try await pair.openSequence()
         let previous = try #require(pair.panel?.visit?.selectedView)
@@ -60,10 +53,8 @@ extension CodexPairFixture {
         try await pair()
         let draft = try ask()
         let command = CodexReply.Command(item: "c", command: "./test", output: "A\nB\nC", exit: 0)
-        try reply(1, [command], "Run 1 \u{60}A\u{60}\nRun 1 \u{60}B\u{60}\nRun 1 \u{60}C\u{60}")
-        try await paste(draft, "Which rows?")
-        try await submit()
-        _ = try await inspect("Check", name: "Run 1", line: 1, item: "c", text: "A")
+        try await turn(1, draft, "Which rows?", .init([command], "Run 1 `A`\nRun 1 `B`\nRun 1 `C`"))
+        try await inspect(.check, .run(1, "c", 1, "A", then: (true, 1)))
     }
 }
 

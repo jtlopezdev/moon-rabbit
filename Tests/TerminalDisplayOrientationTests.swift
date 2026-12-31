@@ -1,25 +1,19 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test(arguments: [SplitDirection.right, .below])
     func splitFindStaysOperableAcrossPortraitAndLandscape(direction: SplitDirection) async throws {
-        let app = AppFixture(orientationInput.shell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (app, controller) = try AppFixture(orientationInput.shell).openController()
         let first = controller.terminal
         try app.splitPane(direction, in: controller)
         let second = controller.terminal
-        try await waitFor("both prompts before resizing") {
-            [first, second].allSatisfy { $0.visibleRowsText(0..<1) == ["go go"] }
-        }
+        try await eventually([first, second].allSatisfy { $0.visibleRowsText(0..<1) == ["go go"] })
         let field = try enterFindQuery("go", in: second, app: app)
         let editor = try #require(field.currentEditor() as? NSTextView)
         let portrait = NSSize(width: 320, height: 512)
@@ -30,7 +24,7 @@ extension TerminalWindowTests {
             #expect(controller.terminal === second)
             #expect(first.accessibilitySelectedText() == nil)
         }
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         try await expectIndependentReplies(active: second, inactive: first, app: app)
     }
 
@@ -62,7 +56,7 @@ extension TerminalWindowTests {
         try #require(before.total == 2)
         for step in 0..<2 {
             let next = (before.index + step) % 2 + 1
-            try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+            try app.type(.enter, in: editor)
             #expect(terminal.searchMatchSummary("go").index == next)
             #expect(terminal.accessibilitySelectedText() == "go")
             #expect(
@@ -79,10 +73,10 @@ extension TerminalWindowTests {
         let window = try #require(active.window)
         try await expectReply("x", key: kVK_ANSI_X, in: active, app: app)
         #expect(inactive.visibleRowsText(0..<2) == ["go go", ""])
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         try await expectReply("y", key: kVK_ANSI_Y, in: inactive, app: app)
         #expect(active.visibleRowsText(0..<2) == ["go go", "got <x>"])
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         try await expectReply("z", key: kVK_ANSI_Z, in: active, row: 2, app: app)
         try await orientationInput.expectLines(["x", "z"], in: active, marker: "a")
         try await orientationInput.expectLines(["y"], in: inactive, marker: "b")
@@ -96,11 +90,9 @@ extension TerminalWindowTests {
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
         try app.type(text, keyCode: UInt16(key), in: terminal)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try app.type(.enter, in: terminal)
         let reply = row..<(row + 1)
-        try await waitFor("the reply to \(text)") {
-            terminal.visibleRowsText(reply).first?.hasSuffix(">") == true
-        }
+        try await eventually(terminal.visibleRowsText(reply).first?.hasSuffix(">"), equals: true)
         #expect(terminal.visibleRowsText(reply) == ["got <\(text)>"])
     }
 }

@@ -1,17 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
-private func fixture(_ text: String = "A\r\nABCDEFGH") throws -> (Screen, StreamState) {
-    let screen = try Screen(rows: Array(repeating: Array("        ".utf8), count: 3))
-    let state = try screen.feed(Array(text.utf8), from: screen.stream(scrollbackLimit: 8)).state
-    return (screen, state)
-}
-
 @Test func originalWritesSplitAcrossRowsAndReuniteOnWidening() throws {
-    let (screen, start) = try fixture()
+    let (screen, start) = try transcript(8, 3, history: 8, after: "A\r\nABCDEFGH")
     let watch = try start.board.watch(row: 1, columns: 2..<6)
     let narrow = try screen.resize(columns: 4, from: start)
     let board = narrow.state.board
@@ -33,12 +24,12 @@ private func fixture(_ text: String = "A\r\nABCDEFGH") throws -> (Screen, Stream
 }
 
 @Test func repaintOfAnyFragmentLosesTheEntireOccurrence() throws {
-    let (screen, start) = try fixture()
+    let (screen, start) = try transcript(8, 3, history: 8, after: "A\r\nABCDEFGH")
     let watch = try start.board.watch(row: 1, columns: 2..<6)
     let split = try screen.resize(columns: 4, from: start)
     let sibling = try screen.resize(columns: 4, from: start)
     for command in ["\u{1b}[1;3HC", "\u{1b}[2;2HF", "\u{1b}[2;1H\u{1b}[P"] {
-        let repaint = try screen.feed(Array(command.utf8), from: split.state)
+        let repaint = try screen.feed(command, from: split.state)
         let loss = try #require(repaint.edits.first)
         let restore = try screen.resize(columns: 8, from: repaint.state)
         let path = split.edits + repaint.edits + restore.edits
@@ -53,7 +44,7 @@ private func fixture(_ text: String = "A\r\nABCDEFGH") throws -> (Screen, Stream
 }
 
 @Test func fragmentsCanJoinAndSplitInTheSameResize() throws {
-    let (screen, start) = try fixture("A\r\nB\r\nABCDEFGH")
+    let (screen, start) = try transcript(8, 3, history: 8, after: "A\r\nB\r\nABCDEFGH")
     let watch = try start.board.watch(row: 2, columns: 1..<8)
     let three = try screen.resize(columns: 3, from: start)
     let five = try screen.resize(columns: 5, from: three.state)
@@ -83,7 +74,7 @@ private func fixture(_ text: String = "A\r\nABCDEFGH") throws -> (Screen, Stream
         return try board.watch(row: row, columns: column..<(column + 1))
     }
 
-    let (screen, start) = try fixture("A\r\nB\r\nCDEFGHIJ")
+    let (screen, start) = try transcript(8, 3, history: 8, after: "A\r\nB\r\nCDEFGHIJ")
     for width in 3...8 {
         let before = try screen.resize(columns: width, from: start).state
         for next in 3...8 {
@@ -99,7 +90,7 @@ private func fixture(_ text: String = "A\r\nABCDEFGH") throws -> (Screen, Stream
 }
 
 @Test func losingOneFragmentToHistoryEndsFollowingEvenIfTheFileSurvives() throws {
-    let (screen, start) = try fixture("ABCDEFGH")
+    let (screen, start) = try transcript(8, 3, history: 8, after: "ABCDEFGH")
     let narrowed = try screen.resize(columns: 4, from: start)
     let loss = try #require(narrowed.edits.first)
     let widened = try screen.resize(columns: 8, from: narrowed.state)
@@ -110,12 +101,12 @@ private func fixture(_ text: String = "A\r\nABCDEFGH") throws -> (Screen, Stream
     let visible = try narrowed.state.board.watch(row: 0, columns: 0..<4)
     #expect(tail.follow(to: visible.at, via: narrowed.edits) == .live(visible))
     for state in [start, narrowed.state, widened.state] {
-        #expect(try state.scrollbackExport(byteLimit: 11) == Array("ABCDEFGH\n\n\n".utf8))
+        try state.checked(.bytes(11, Array("ABCDEFGH\n\n\n".utf8)))
     }
 }
 
 @Test func paddingHasNoDestinationButAnInteriorGapAndPrintedSpaceDo() throws {
-    let (screen, start) = try fixture("A\r\nB\u{1b}[2;4H ")
+    let (screen, start) = try transcript(8, 3, history: 8, after: "A\r\nB\u{1b}[2;4H ")
     let narrower = try screen.resize(columns: 5, from: start)
     let edit = try #require(narrower.edits.first)
     let board = narrower.state.board

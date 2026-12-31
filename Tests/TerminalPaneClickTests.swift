@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -13,13 +11,11 @@ extension TerminalWindowTests {
     func clickingSplitPaneRoutesTypingOnlyToItsChild(direction: SplitDirection, padding: Bool)
         async throws
     {
-        let fixture = PaneClickFixture()
-        defer { fixture.close() }
-        let controller = try #require(fixture.app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let fixture = PaneClickFixture().scoped()
+        let (controller, window) = try fixture.app.firstWindow()
         let first = controller.terminal
         let second = try await fixture.split(direction, in: controller)
-        try fixture.app.pressFocusPaneShortcut(in: window)
+        try fixture.app.press(.focusOtherPane, in: window)
         try #require(window.firstResponder === first)
         let sends = first.process.sendCount
         try PaneClickFixture.click(second, padding: padding)
@@ -39,10 +35,8 @@ extension TerminalWindowTests {
 
     @Test
     func splitClickKeepsSelectionAndFindInTheirOwnPanes() async throws {
-        let fixture = PaneClickFixture()
-        defer { fixture.close() }
-        let controller = try #require(fixture.app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let fixture = PaneClickFixture().scoped()
+        let (controller, window) = try fixture.app.firstWindow()
         let first = controller.terminal
         let second = try await fixture.split(.right, in: controller)
         let field = try enterFindQuery("needle", in: second, app: fixture.app)
@@ -64,17 +58,15 @@ extension TerminalWindowTests {
 
     @Test
     func splitFocusLeavesControlsAndDividerToAppKit() async throws {
-        let fixture = PaneClickFixture()
-        defer { fixture.close() }
-        let controller = try #require(fixture.app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let fixture = PaneClickFixture().scoped()
+        let (controller, window) = try fixture.app.firstWindow()
         let first = controller.terminal
         let second = try await fixture.split(.right, in: controller)
         second.scrollerStyle = .legacy
         let field = try enterFindQuery("ready", in: second, app: fixture.app)
         let scroller = try #require(second.subviews.compactMap { $0 as? NSScroller }.first)
         let split = try #require(second.superview?.superview as? TerminalSplitView)
-        try fixture.app.pressFocusPaneShortcut(in: window)
+        try fixture.app.press(.focusOtherPane, in: window)
         try #require(window.firstResponder === first)
         window.contentView?.layoutSubtreeIfNeeded()
         for view in [field, scroller] as [NSView] {
@@ -89,10 +81,8 @@ extension TerminalWindowTests {
 
     @Test
     func modifiedClicksDoNotRetargetTyping() async throws {
-        let fixture = PaneClickFixture()
-        defer { fixture.close() }
-        let controller = try #require(fixture.app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let fixture = PaneClickFixture().scoped()
+        let (controller, window) = try fixture.app.firstWindow()
         let first = controller.terminal
         let second = try await fixture.split(.right, in: controller)
         try #require(window.firstResponder === second)
@@ -105,10 +95,8 @@ extension TerminalWindowTests {
 
     @Test
     func splitClickReportsOnlyTheTerminalPressAndRelease() async throws {
-        let fixture = PaneClickFixture()
-        defer { fixture.close() }
-        let controller = try #require(fixture.app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let fixture = PaneClickFixture().scoped()
+        let (controller, window) = try fixture.app.firstWindow()
         let first = controller.terminal
         let second = try await fixture.split(.right, in: controller)
         for pane in [first, second] {
@@ -131,7 +119,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-struct PaneClickFixture {
+struct PaneClickFixture: TestFixture {
     let app: AppFixture
     private let board = NSPasteboard.withUniqueName()
     private let input = FindInput(prompt: "ready")
@@ -223,8 +211,7 @@ struct PaneClickFixture {
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedMarginRoutesTypingToTheHitPane() async throws {
-        let fixture = try HostedTerminal()
-        defer { fixture.close() }
+        let fixture = try HostedTerminal().scoped()
         let right = try await fixture.split()
         try #require(try right.element.isFocused)
         // Exercise the window override only on passive chrome. Native clicks and

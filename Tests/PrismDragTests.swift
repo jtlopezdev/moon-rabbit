@@ -1,83 +1,54 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func prismDragRejectsReplacementOnRelease() async throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        fixture.show("Build A\nID42 test\nclock 01")
-        var released = false
-        try fixture.window.drag(fixture.view) { type in
-            guard type == .leftMouseUp else { return }
-            released = true
-            fixture.expectSelection("ID42")
-            fixture.show("Build B\nID88 test\nclock 02")
-            fixture.expectSelection(nil)
-            fixture.expectBoard()
-        }
-        try #require(released)
-        fixture.expectSelection(nil)
-        fixture.expectBoard()
-        await drainTerminalCallbacks()
-        fixture.expectSelection(nil)
-        fixture.expectBoard()
-        fixture.view.copy(nil)
-        fixture.expectBoard()
-        fixture.expectSelection(nil)
-    }
-}
+    enum DragCheckpoint: Sendable { case release, drag, selection }
 
-extension TerminalWindowTests {
-    enum DragUpdate: CaseIterable {
-        case counter, append, sameID, replacement
-
-        var text: String {
-            switch self {
-            case .counter: "Build A\nID42 test\nclock 02"
-            case .append: "Build A\nID42 test\nclock 01\nmore"
-            case .sameID: "Build B\nID42 test\nclock 01"
-            case .replacement: "Build B\nID88 test\nclock 02"
-            }
-        }
-    }
-
-    @Test(arguments: DragUpdate.allCases, [false, true])
-    func prismDragCancelsEvenWhenTheIDSurvives(_ update: DragUpdate, again: Bool) throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        fixture.show("Build A\nID42 test\nclock 01")
+    @Test(arguments: dragUpdates)
+    func prismDragRetiresChangedText(_ text: String, at checkpoint: DragCheckpoint) async throws {
+        let fixture = try PrismDragFixture.showing("Build A\nID42 test\nclock 01")
+        let again = checkpoint == .drag
         var changed = false
         try fixture.window.drag(fixture.view, again: again) { type in
-            guard fixture.view.selectedRange().length > 0, !changed else { return }
-            #expect(type == (again ? .leftMouseDragged : .leftMouseUp))
+            if checkpoint == .release {
+                guard type == .leftMouseUp else { return }
+            } else {
+                guard fixture.view.selectedRange().length > 0, !changed else { return }
+                #expect(type == (again ? .leftMouseDragged : .leftMouseUp))
+            }
             fixture.expectSelection(again ? "ID" : "ID42")
-            fixture.show(update.text)
+            fixture.show(text)
             changed = true
-            fixture.expectSelection(nil)
-            fixture.expectBoard()
+            fixture.expectSelection(nil, boardUnchanged: true)
         }
         try #require(changed)
-        fixture.expectSelection(nil)
-        fixture.expectBoard()
+        fixture.expectSelection(nil, boardUnchanged: true)
+        if checkpoint == .release {
+            await drainTerminalCallbacks()
+            fixture.expectSelection(nil, boardUnchanged: true)
+        }
         fixture.view.copy(nil)
         fixture.expectBoard()
+        if checkpoint == .release { fixture.expectSelection(nil) }
     }
-}
 
-extension TerminalWindowTests {
+    nonisolated private static let dragUpdates: [(String, DragCheckpoint)] =
+        [
+            ("Build B\nID88 test\nclock 02", .release)
+        ]
+        + [
+            "Build A\nID42 test\nclock 02", "Build A\nID42 test\nclock 01\nmore",
+            "Build B\nID42 test\nclock 01", "Build B\nID88 test\nclock 02",
+        ]
+        .flatMap { [($0, .selection), ($0, .drag)] }
+
     @Test
     func prismDragCannotRecoverOnAnotherDragOrReturnToOriginalText() throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        let view = fixture.view
         let original = "Build A\nID42 test"
-        fixture.show(original)
+        let fixture = try PrismDragFixture.showing(original)
+        let view = fixture.view
         var events = [NSEvent.EventType]()
         try fixture.window.drag(view, again: true) { type in
             events.append(type)
@@ -93,25 +64,21 @@ extension TerminalWindowTests {
         try #require(events == [.leftMouseDragged, .leftMouseUp])
         fixture.expectNoExport()
         try fixture.window.drag(view) { _ in fixture.expectSelection("ID42") }
-        fixture.expectSelection("ID42")
-        fixture.expectBoard()
+        fixture.expectSelection("ID42", boardUnchanged: true)
         view.copy(nil)
         fixture.expectBoard("ID42", writes: 1)
     }
 
     @Test
     func prismDragKeepsUnchangedTextUntilTheNextPresentation() throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        fixture.show("Build A\nID42 test")
+        let fixture = try PrismDragFixture.showing("Build A\nID42 test")
         let view = fixture.view
         try fixture.window.drag(view) { _ in
             fixture.expectSelection("ID42")
             view.applyTheme(.moonRabbit)
             fixture.expectSelection("ID42")
         }
-        fixture.expectSelection("ID42")
-        fixture.expectBoard()
+        fixture.expectSelection("ID42", boardUnchanged: true)
         // Services advertises legacy AppKit types, which can differ from .string.
         let types = view.writablePasteboardTypes
         let type = try #require(types.first)
@@ -124,56 +91,44 @@ extension TerminalWindowTests {
         fixture.expectBoard("ID42", writes: 1)
     }
 
-    @Test
-    func prismDragRejectsAChangedWrapEvenWithTheSameCharacters() throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        let view = fixture.view
-        fixture.show("Build A\nID42 test")
-        try fixture.window.drag(view) { _ in
-            fixture.expectSelection("ID42")
-            view.show(
-                ["Build A", "ID42 test"].map { $0.map { PrismViewCell(text: String($0)) } },
-                cursor: nil, joins: [false, true])
-            #expect(view.accessibilityValue() == "Build AID42 test")
-            fixture.expectNoExport()
-        }
-        fixture.expectNoExport()
-    }
-
     enum DragInterruption: CaseIterable {
         case cancel, focus, replacePane, close, closeWindow
     }
 
-    @Test(arguments: DragInterruption.allCases)
-    func prismDragEndsWithItsOwner(_ interruption: DragInterruption) throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
-        fixture.show("Build A\nID42 test")
+    enum DragChange: Sendable {
+        case rewrap
+        case interruption(DragInterruption)
+    }
+
+    @Test(arguments: [DragChange.rewrap] + DragInterruption.allCases.map(DragChange.interruption))
+    func prismInterruptedDragCannotExport(_ change: DragChange) throws {
+        let fixture = try PrismDragFixture.showing("Build A\nID42 test")
         let view = fixture.view
         var interrupted = false
         try fixture.window.drag(view) { _ in
             fixture.expectSelection("ID42")
-            fixture.interrupt(interruption)
+            switch change {
+            case .rewrap:
+                view.showRows("Build A", "ID42 test", joins: [false, true])
+                #expect(view.accessibilityValue() == "Build AID42 test")
+            case .interruption(let reason): fixture.interrupt(reason)
+            }
             interrupted = true
             fixture.expectNoExport()
         }
-        try #require(interrupted)
+        if case .interruption = change { try #require(interrupted) }
         fixture.expectNoExport()
-        #expect(view.selectionDrag == .idle)
+        if case .interruption = change { #expect(view.selectionDrag == .idle) }
     }
 
     @Test
     func prismClickAndAutoscrollDoNotStartAnotherSelection() throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
+        let fixture = try PrismDragFixture.showing("Build A\nID42 test")
         let view = fixture.view
-        fixture.show("Build A\nID42 test")
         let outside = try fixture.window.mouse(.leftMouseDragged, 10, view.bounds.maxY + 20, view)
         try fixture.window.click(view)
         fixture.expectSelection(nil)
-        let other = try PrismDragFixture()
-        defer { other.close() }
+        let other = try PrismDragFixture().scoped()
         other.show("Build A\nID42 test")
         try fixture.window.drag(view) { _ in
             other.show("Build B\nID88 test")
@@ -225,10 +180,8 @@ extension PrismDragFixture {
 extension TerminalWindowTests {
     @Test
     func prismDragRechecksContextCopyDuringTracking() throws {
-        let fixture = try PrismDragFixture()
-        defer { fixture.close() }
+        let fixture = try PrismDragFixture.showing("Build A\nID42 test")
         let view = fixture.view
-        fixture.show("Build A\nID42 test")
         let event = try fixture.window.mouse(.rightMouseDown, 8, view.cursorRect.height * 1.5, view)
         var dispatched = false
         try fixture.window.drag(view) { _ in

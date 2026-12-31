@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -11,15 +8,15 @@ extension TerminalWindowTests {
     @Test
     func defaultBellCoalescesABurstWithoutFlashing() async throws {
         let session = try #require(
-            startupSession(TerminalWindow.defaultContentRect) as? PrismSession)
-        defer { session.close() }
+            startupSession(TerminalWindow.defaultContentRect) as? PrismSession
+        ).scoped()
         session.terminal.wantsLayer = true
         var events = [String]()
         session.sound = { events.append("sound") }
         session.onEvent = { event in
             if case .bell = event { events.append("bell") }
         }
-        session.launch(shellFixture("printf ready; IFS= read -r line"))
+        session.launch(.prompt("ready"))
         try await waitFor("the bell control") { session.terminal.string.hasPrefix("ready") }
         #expect(events.isEmpty)
         session.dataReceived(slice: Array((String(repeating: "\u{7}", count: 64) + ">").utf8)[...])
@@ -34,8 +31,7 @@ extension TerminalWindowTests {
 
     @Test
     func legacyBellCoalescesABurstWithoutFlashing() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
         let terminal = try #require(session.view as? LocalProcessTerminalView)
         let recorder = TerminalEventRecorder(session)
         terminal.processDelegate = recorder

@@ -39,34 +39,28 @@ struct CodexGrantTests {
 
     @Test
     func headerReadsRejectPartialPagesDuplicateIDsAndExpandedItems() {
-        for data in [[turn(), turn()], [turn(), turn("t2"), turn("t3")]] {
-            #expect(throws: EvidenceIssue.changed) {
-                try CodexHeaders(data: data, nextCursor: nil).validate()
-            }
-        }
-        for data in [[], [turn()]] {
-            #expect(throws: EvidenceIssue.changed) {
-                try CodexHeaders(data: data, nextCursor: "another").validate()
-            }
-        }
-        let unexpected = CodexHeaders.Turn(
+        let expanded = CodexHeaders.Turn(
             id: "t", status: "completed", itemsView: "full", items: [1], error: nil, metadata: nil)
-        for item in [turn("a/b"), unexpected] {
-            #expect(throws: EvidenceIssue.mismatch) {
-                try CodexHeaders(data: [item], nextCursor: nil).validate()
-            }
+        let invalid: [([CodexHeaders.Turn], String?, EvidenceIssue)] = [
+            ([turn(), turn()], nil, .changed), ([turn(), turn("t2"), turn("t3")], nil, .changed),
+            ([], "another", .changed), ([turn()], "another", .changed),
+            ([turn("a/b")], nil, .mismatch), ([expanded], nil, .mismatch),
+        ]
+        for (turns, cursor, issue) in invalid {
+            let page = CodexHeaders(data: turns, nextCursor: cursor)
+            #expect(throws: issue, "\(page)") { try page.validate() }
         }
     }
 
     @Test
     func issuesSuggestASafeActionWithoutRevealingTurnContent() {
-        #expect(EvidenceIssue.limit.message(for: "Codex").contains("Too large"))
-        #expect(EvidenceIssue.unavailable.message(for: "Codex").contains("transcript"))
-        #expect(EvidenceIssue.mismatch.message(for: "Codex").contains("match"))
-        #expect(EvidenceIssue.changed.message(for: "Codex").contains("Pair again"))
-        #expect(EvidenceIssue.unfinished.message(for: "Codex").contains("Wait"))
-        #expect(EvidenceIssue.unsubmitted.message(for: "Codex").contains("edit the paste"))
-        #expect(EvidenceIssue.full.message(for: "Codex").contains("Close a draft"))
+        for (issue, hint) in [
+            (EvidenceIssue.limit, "Too large"), (.unavailable, "transcript"), (.mismatch, "match"),
+            (.changed, "Pair again"), (.unfinished, "Wait"), (.unsubmitted, "edit the paste"),
+            (.full, "Close a draft"),
+        ] {
+            #expect(issue.message(for: "Codex").contains(hint), "\(issue)")
+        }
     }
 
     @Test

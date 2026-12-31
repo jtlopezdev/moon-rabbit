@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -111,56 +108,32 @@ extension TerminalFileDropTests {
 }
 
 extension TerminalWindowTests {
-    @Test
-    func separatePromisedDropsDoNotInvalidateEachOther() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let terminal = try await readyInputReader(in: app)
-        let bytes = home.appending(path: "bytes")
+    enum DropOrder: CaseIterable {
+        case forward, reverse, interrupted
+    }
+
+    @Test(arguments: DropOrder.allCases)
+    func promisedDropsRespectCompletionOrder(order: DropOrder) async throws {
+        let (app, terminal, bytes) = try await inputReader()
         let sends = terminal.process.sendCount
         let first = DeferredScreenshotPromiseFixture()
         let second = DeferredScreenshotPromiseFixture()
         try #require(terminal.receivePromisedFiles([first]))
         try #require(terminal.receivePromisedFiles([second]))
-        let firstText = try finishScreenshot(first)
-        try await verifyPastedBytes(firstText, at: bytes)
+        let (early, late) = order == .forward ? (first, second) : (second, first)
+        let text = try finishScreenshot(early)
+        try await verifyPastedBytes(text, at: bytes)
         #expect(terminal.process.sendCount == sends + 1)
-        let folder = try #require(second.destination)
-        let both = try firstText + finishScreenshot(second)
-        try await waitFor("the second drop to be pasted or discarded") {
-            terminal.process.sendCount > sends + 1
-                || !FileManager.default.fileExists(atPath: folder.path)
+        let folder = try #require(late.destination)
+        if order == .interrupted { try app.type(.enter, in: terminal) }
+        let suffix = try finishScreenshot(late)
+        try await waitFor("the second completion to be pasted or discarded") {
+            !FileManager.default.fileExists(atPath: folder.path)
+                || (order != .interrupted && terminal.process.sendCount > sends + 1)
         }
-        try #require(FileManager.default.fileExists(atPath: folder.path))
-        try await verifyPastedBytes(both, at: bytes)
+        try #require(FileManager.default.fileExists(atPath: folder.path) == (order != .interrupted))
+        try await verifyPastedBytes(text + (order == .interrupted ? Data([13]) : suffix), at: bytes)
         #expect(terminal.process.sendCount == sends + 2)
-    }
-
-    @Test(arguments: [false, true])
-    func reversePromisedDropsRespectInterveningInput(interrupt: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let terminal = try await readyInputReader(in: app)
-        let bytes = home.appending(path: "bytes")
-        let first = DeferredScreenshotPromiseFixture()
-        let second = DeferredScreenshotPromiseFixture()
-        try #require(terminal.receivePromisedFiles([first]))
-        try #require(terminal.receivePromisedFiles([second]))
-        let later = try finishScreenshot(second)
-        try await verifyPastedBytes(later, at: bytes)
-        let folder = try #require(first.destination)
-        if interrupt { try app.type("\r", keyCode: 36, in: terminal) }
-        let earlier = try finishScreenshot(first)
-        if interrupt {
-            try await waitFor("discard of the stale drop") {
-                !FileManager.default.fileExists(atPath: folder.path)
-            }
-        }
-        try await verifyPastedBytes(later + (interrupt ? Data([13]) : earlier), at: bytes)
     }
 
     private func finishScreenshot(_ receiver: DeferredScreenshotPromiseFixture) throws -> Data {
@@ -172,14 +145,10 @@ extension TerminalWindowTests {
 
     @Test
     func mixedDropPastesOneOrderedBatch() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let existing = home.appending(path: "It's a screenshot.png")
         try Data([42]).write(to: existing)
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let terminal = try await readyInputReader(in: app)
-        let bytes = home.appending(path: "bytes")
+        let (_, terminal, bytes) = try await inputReader(in: home)
         let sends = terminal.process.sendCount
         let drop = MixedDrop(existing: existing)
         try #require(terminal.receiveDrop(drop.items))
@@ -236,9 +205,7 @@ private struct MixedDrop {
 
 @MainActor
 private func verifyDropCleanup(of partial: URL, retaining files: [URL]) async throws {
-    try await waitFor("failed entry cleanup") {
-        !FileManager.default.fileExists(atPath: partial.path)
-    }
+    try await eventually(!FileManager.default.fileExists(atPath: partial.path))
     await drainTerminalCallbacks()
     #expect(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 }

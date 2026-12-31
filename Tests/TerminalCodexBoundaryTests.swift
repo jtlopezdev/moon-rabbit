@@ -1,25 +1,16 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func checkStopsAtSixteenTurnsEvenWhenNewerMessagesAndResultsAreIdentical() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
-        let receipt = try await pair.offerFailure(draft)
+        let (pair, draft, receipt) = try await submittedFailure()
         let grant = try #require(receipt.codexGrant)
         for number in 2...16 { try pair.appendUnreviewedCopy(number) }
         let before = pair.headerPageCount
-        _ = try await pair.inspect(
-            "Check", name: "Run 1", line: 9, item: "c1", text: "AssertionError: 7 != 25")
+        try await pair.inspect(.check, .failure)
         try #require(pair.headerPageCount == before + 8)
         try #require(pair.requests == [grant.turn, grant.turn])
         try pair.press("Done")
@@ -30,61 +21,54 @@ extension TerminalWindowTests {
         try await pair.verifyLastPaste(of: draft)
     }
 
-    @Test
-    func reviewedTurnsRefuseWrongPromptsAndChangesWithoutLoadingUnrelatedPages() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
-        let receipt = try await pair.offerFailure(draft)
+    @Test(arguments: [(true, "cafe\u{301}"), (false, "OK")])
+    func frozenCodexResultResistsReplacement(command: Bool, replacement: String) async throws {
+        let (pair, draft, receipt) = try await submittedFailure()
         let grant = try #require(receipt.codexGrant)
-        let input = pair.home.appending(path: grant.turn)
-        try Data("changed".utf8).write(to: input)
-        try await pair.expectRefusal(.mismatch)
-        #expect(pair.requests == [grant.turn])
-        #expect(receipt.frozen == nil)
-        try grant.approved.write(to: input)
-        try pair.replyWithAccent("café")
-        _ = try await pair.inspect("Check", name: "Run 1", line: 1, item: "output", text: "café")
+        if command {
+            try await pair.rejectWrongPrompt(receipt, grant)
+            try pair.replyWithAccent("café")
+        }
+        try await pair.inspect(.check, command ? .run(1, "output", 1, "café") : .failure)
+        let frozen = try #require(receipt.frozen)
         try pair.press("Done")
-        try pair.replyWithAccent("cafe\u{301}")
+        if command {
+            try pair.replyWithAccent(replacement)
+        } else {
+            try pair.reply(1, [], "Run 1 `\(replacement)`")
+        }
         try await pair.expectRefusal(.mismatch)
-        let previous = try #require(receipt.frozen?.sources.first)
-        #expect(previous.output.utf8.elementsEqual("café".utf8))
+        #expect(receipt.frozen == frozen)
         #expect(pair.requests == [grant.turn, grant.turn, grant.turn])
-        try await pair.verifyLastPaste(of: draft)
+        if command {
+            let previous = try #require(receipt.frozen?.sources.first)
+            #expect(previous.output.utf8.elementsEqual("café".utf8))
+            try await pair.verifyLastPaste(of: draft)
+        } else {
+            try await pair.rejectChangedThread()
+        }
     }
 
     @Test
     func resultsStopAtThePageFrameAndCumulativeByteLimits() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let receipt = try await pair.offerFailure(pair.ask())
-        try pair.replyWithRows(count: 1, length: 65_536)
-        try await pair.expectRefusal(.limit)
-        try #require(pair.requests.count == 1)
-        try pair.replyWithRows(count: 30, length: 10)
-        try await pair.expectRefusal(.limit)
-        try #require(pair.requests.count == 9)
-        // Three pages below 64 KiB each would cumulatively exceed 128 KiB.
-        try pair.replyWithRows(count: 11, length: 14_000)
-        try await pair.expectRefusal(.limit)
-        try #require(pair.requests.count == 12 && receipt.frozen == nil)
+        let (pair, _, receipt) = try await submittedFailure()
+        // A single frame, a ninth page, then three sub-64 KiB pages totaling over 128 KiB.
+        for (rows, length, reads) in [(1, 65_536, 1), (30, 10, 9), (11, 14_000, 12)] {
+            try pair.replyWithRows(count: rows, length: length)
+            try await pair.expectRefusal(.limit)
+            try #require(pair.requests.count == reads)
+        }
+        try #require(receipt.frozen == nil)
         try pair.replyWithRows(count: 29, length: 128)
-        _ = try await pair.inspect("Check", name: "Run 1", line: 1, item: "cmd-28", text: "last")
+        try await pair.inspect(.check, .run(1, "cmd-28", 1, "last"))
         #expect(pair.requests.count == 20)
         #expect(receipt.frozen?.sources.count == 29)
-        try pair.press("Done")
-        try await pair.verifyInput()
+        try await pair.finishCheck()
     }
 
     @Test
     func checkWaitsForCompletionAndNeverReadsAnUnapprovedThread() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
+        let (pair, draft) = try await codexDraft()
         let working = pair.home.appending(path: "working")
         try Data().write(to: working)
         let receipt = try await pair.offerFailure(draft)
@@ -96,11 +80,9 @@ extension TerminalWindowTests {
         try FileManager.default.removeItem(at: working)
         let codex = try #require(pair.target?.codexClient)
         try await pair.rejectOtherIdentity(grant, in: codex)
-        _ = try await pair.inspect(
-            "Check", name: "Run 1", line: 9, item: "c1", text: "AssertionError: 7 != 25")
+        try await pair.inspect(.check, .failure)
         #expect(pair.requests == [grant.turn, grant.turn])
-        try pair.press("Done")
-        try await pair.verifyInput()
+        try await pair.finishCheck()
     }
 }
 
@@ -118,9 +100,26 @@ extension CodexPairFixture {
         }
     }
 
+    func rejectWrongPrompt(_ receipt: EvidenceReceipt, _ grant: CodexGrant) async throws {
+        let input = home.appending(path: grant.turn)
+        try Data("changed".utf8).write(to: input)
+        try await expectRefusal(.mismatch)
+        #expect(requests == [grant.turn])
+        #expect(receipt.frozen == nil)
+        try grant.approved.write(to: input)
+    }
+
+    func rejectChangedThread() async throws {
+        let count = requests.count
+        try Data().write(to: home.appending(path: "other"))
+        try await expectRefusal(.changed)
+        #expect(requests.count == count)
+        try await verifyInput()
+    }
+
     func replyWithAccent(_ word: String) throws {
         let task = CodexReply.Command(item: "output", command: "./test", output: word, exit: 0)
-        try reply(1, [task], "Run 1 \u{60}café\u{60}")
+        try reply(1, [task], "Run 1 `café`")
     }
 
     func replyWithRows(count: Int, length: Int) throws {
@@ -130,7 +129,7 @@ extension CodexPairFixture {
                 item: "cmd-\($0)", command: "./test-\($0)",
                 output: $0 > 0 && $0 == count - 1 ? "last" : output, exit: 0)
         }
-        try reply(1, commands, "Run 1 \u{60}last\u{60}")
+        try reply(1, commands, "Run 1 `last`")
     }
 
     func rejectOtherIdentity(_ grant: CodexGrant, in review: CodexEvidence) async throws {

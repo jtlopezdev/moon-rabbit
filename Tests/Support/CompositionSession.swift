@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-
 @testable import MoonRabbit
 
 @MainActor
@@ -23,11 +21,10 @@ final class CompositionSessions {
 }
 
 @MainActor
-final class CompositionSession: TerminalReadingSource {
+final class CompositionSession: TerminalSession {
     var viewport: TerminalReadingCapture = .unavailable
     private(set) var requestedLimits: [Int] = []
 
-    var selectionIsActive: Bool { hasTextSelection }
     var selectedText: TerminalReadingCapture = .unavailable
 
     func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture {
@@ -58,6 +55,7 @@ final class CompositionSession: TerminalReadingSource {
     private(set) var attentionSnapshotReads = 0
     var statusesAfterNextRead: [ProgramStatus]?
     private(set) var directoryReads = 0
+    var afterDraft: (@MainActor (Bool) -> Void)?
     var onEvent: ((TerminalSessionEvent) -> Void)?
     var onNotification: ((TerminalNotificationMessage) -> Void)?
     var childReaped: TerminalChildReaped = { true }
@@ -140,4 +138,15 @@ final class CompositionSession: TerminalReadingSource {
 
 private final class CompositionTerminalView: NSView {
     override var acceptsFirstResponder: Bool { true }
+}
+
+// The composition and SwiftTerm fixtures have no live reference or draft job.
+// Keep these defaults in the test bundle so the app must supply every operation.
+extension TerminalSession {
+    func selectionEvidence() -> TerminalSelectionEvidence? { nil }
+    func selectedReference() -> String? { nil }
+    func watchSelectedReference() -> @MainActor (Bool) -> Bool { { _ in false } }
+    func watchDraftJob() -> (@MainActor () -> Bool)? { nil }
+    func draftIssue(for text: String) -> DraftInsertionIssue? { .disconnected }
+    func prepareSharedInsertion() -> (@MainActor (String) -> Bool)? { nil }
 }

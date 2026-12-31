@@ -5,35 +5,29 @@ from dataclasses import replace
 import hashlib
 from io import StringIO
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
+from script_fixture import ScriptCase
 from stage_release import Asset, Candidate, ReleaseError, main, stage_release
 
 
 REPO = "fixture/moon-rabbit"
 COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
+FOUR_UPLOADS = (None,) * 4
 DRAFT_URL = "https://github.com/fixture/moon-rabbit/releases/tag/untagged-fixture"
 UPLOAD_URL = "https://uploads.github.com/repos/fixture/moon-rabbit/releases/12/assets"
 
 
 def pages(*items):
-    return json.dumps([list(items)])
+    return [items]
 
 
 def uploaded(asset, **changes):
-    return {
-        "name": asset.path.name,
-        "digest": f"sha256:{asset.sha256}",
-        "state": "uploaded",
-        **changes,
-    }
+    return dict(name=asset.path.name, digest=f"sha256:{asset.sha256}", state="uploaded") | changes
 
 
-class StageReleaseTests(unittest.TestCase):
+class StageReleaseTests(ScriptCase):
     def test_download_precedes_changes_and_links_to_this_version(self):
         args = ["stage_release.py", "--baseline", "0.1.0", "--repo", REPO, "--version", "0.1.1", "--commit", COMMIT,
                 "--build", "120", "--minimum-macos", "15.0", "--quality-url", "quality", "--run-url", "run"]
@@ -50,17 +44,13 @@ class StageReleaseTests(unittest.TestCase):
         self.assertLess(notes.index("macOS 15.0"), notes.index("Changes"))
 
     def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        directory = Path(temporary.name)
+        directory = self.temporary()
         app = self.asset(directory / "app.dmg", b"notarized disk image", "App DMG")
         source = self.asset(directory / "app-source.zip", b"matching source", "Source ZIP")
         symbols = self.asset(directory / "app-symbols.zip", b"matching symbols", "Symbols ZIP")
         appcast = self.asset(directory / "appcast.xml", b"matching appcast", "Sparkle XML")
         self.candidate = Candidate("0.1.1", COMMIT, "Release notes\n\n- A fix", app, source, symbols, appcast)
-        mock_gh = patch("stage_release.gh")
-        self.gh = mock_gh.start()
-        self.addCleanup(mock_gh.stop)
+        self.gh = self.start_patch(patch("stage_release.gh"))
 
     def asset(self, path, content, label):
         path.write_bytes(content)
@@ -80,6 +70,15 @@ class StageReleaseTests(unittest.TestCase):
             **changes,
         }
 
+    def stage(self, *responses, error=None, candidate=None, **options):
+        """Serve one JSON value per gh call, or None for an empty response."""
+        self.gh.side_effect = [json.dumps(response) if response is not None else "" for response in responses]
+        if error is not None:
+            with self.assertRaisesRegex(ReleaseError, error):
+                stage_release(REPO, candidate or self.candidate, **options)
+        else:
+            self.assertEqual(stage_release(REPO, candidate or self.candidate, **options), DRAFT_URL)
+
     def writes(self):
         return [call for call in self.gh.call_args_list if call.args[2:4] == ("--method", "POST")]
 
@@ -91,11 +90,8 @@ class StageReleaseTests(unittest.TestCase):
 
     def test_creates_unpublished_draft_and_verifies_all_assets(self):
         app, source, symbols, appcast = self.candidate.assets
-        draft = self.draft()
         completed = self.draft(*(uploaded(asset) for asset in self.candidate.assets))
-        self.gh.side_effect = [pages(), pages(), json.dumps(draft), "", "", "", "", json.dumps(completed)]
-
-        self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
+        self.stage(pages(), pages(), self.draft(), *FOUR_UPLOADS, completed)
         create, upload_app, upload_source, upload_symbols, upload_appcast = self.writes()
         self.assertEqual(create.args, ("api", f"repos/{REPO}/releases", "--method", "POST", "--input", "-"))
         self.assertEqual(json.loads(create.kwargs["input_text"]), {
@@ -115,11 +111,7 @@ class StageReleaseTests(unittest.TestCase):
         app, source, symbols, appcast = self.candidate.assets
         partial = self.draft(uploaded(app), uploaded(symbols), uploaded(appcast))
         complete = self.draft(*(uploaded(asset) for asset in self.candidate.assets))
-        self.gh.side_effect = [
-            pages(), pages(partial), "", json.dumps(complete),
-        ]
-
-        self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
+        self.stage(pages(), pages(partial), None, complete)
         upload, = self.writes()
         self.assertEqual(upload.args, self.upload_arguments(source, "Source+ZIP"))
 
@@ -127,17 +119,12 @@ class StageReleaseTests(unittest.TestCase):
         ref = {"ref": "refs/tags/v0.1.1", "object": {"type": "tag", "sha": "tag-id"}}
         annotated = {"object": {"type": "commit", "sha": COMMIT}}
         draft = self.draft(*(uploaded(asset) for asset in self.candidate.assets))
-        self.gh.side_effect = [pages(ref), json.dumps(annotated), pages(draft)]
-
-        self.assertEqual(stage_release(REPO, self.candidate), DRAFT_URL)
+        self.stage(pages(ref), annotated, pages(draft))
         self.assertEqual(self.writes(), [])
 
     def test_rejects_wrong_tag_before_touching_the_draft(self):
         ref = {"ref": "refs/tags/v0.1.1", "object": {"type": "commit", "sha": OTHER_COMMIT}}
-        self.gh.side_effect = [pages(ref)]
-
-        with self.assertRaisesRegex(ReleaseError, "points to a different commit"):
-            stage_release(REPO, self.candidate)
+        self.stage(pages(ref), error="points to a different commit")
         self.assertEqual(self.writes(), [])
 
     def test_rejects_conflicting_drafts_and_assets_without_writes(self):
@@ -153,31 +140,24 @@ class StageReleaseTests(unittest.TestCase):
         ):
             with self.subTest(release=release):
                 self.gh.reset_mock()
-                self.gh.side_effect = [pages(), pages(release)]
-                with self.assertRaisesRegex(ReleaseError, message):
-                    stage_release(REPO, self.candidate)
+                self.stage(pages(), pages(release), error=message)
                 self.assertEqual(self.writes(), [])
 
     def test_rejects_duplicate_releases_without_writes(self):
-        self.gh.side_effect = [pages(), pages(self.draft(), self.draft(id=13))]
-        with self.assertRaisesRegex(ReleaseError, "More than one GitHub release"):
-            stage_release(REPO, self.candidate)
+        drafts = pages(self.draft(), self.draft(id=13))
+        self.stage(pages(), drafts, error="More than one GitHub release")
         self.assertEqual(self.writes(), [])
 
     def test_checks_uploaded_digests_before_reporting_success(self):
         app, source, symbols, appcast = self.candidate.assets
         partial = self.draft(uploaded(app), uploaded(symbols), uploaded(appcast))
         corrupt = self.draft(uploaded(app), uploaded(source, digest="sha256:different"), uploaded(symbols), uploaded(appcast))
-        self.gh.side_effect = [pages(), pages(partial), "", json.dumps(corrupt)]
-
-        with self.assertRaisesRegex(ReleaseError, "does not match"):
-            stage_release(REPO, self.candidate)
+        self.stage(pages(), pages(partial), None, corrupt, error="does not match")
         self.assertEqual(len(self.writes()), 1)
 
     def test_verifies_local_bytes_before_accessing_github(self):
         self.candidate.source.path.write_bytes(b"wrong source")
-        with self.assertRaisesRegex(ReleaseError, "does not match"):
-            stage_release(REPO, self.candidate)
+        self.stage(error="does not match")
         self.gh.assert_not_called()
 
     def rolling_drafts(self):
@@ -197,25 +177,17 @@ class StageReleaseTests(unittest.TestCase):
         published, old, new = self.rolling_drafts()
         retired = old | dict(tag_name="superseded-12")
         promoted = new | dict(tag_name=self.candidate.tag)
-        self.gh.side_effect = [
-            pages(), pages(published, old), '{"status":"ahead"}',
-            json.dumps(new | dict(assets=[])), "", "", "", "", json.dumps(new),
-            json.dumps(old), json.dumps(retired), json.dumps(new), json.dumps(promoted),
-            json.dumps(retired), "",
-        ]
-        self.assertEqual(stage_release(REPO, self.candidate, baseline="0.1.0"), DRAFT_URL)
+        self.stage(pages(), pages(published, old), {"status": "ahead"}, new | dict(assets=[]), *FOUR_UPLOADS,
+                   new, old, retired, new, promoted, retired, None, baseline="0.1.0")
         changes = [call.args[-1] for call in self.gh.call_args_list if "PATCH" in call.args]
         self.assertEqual(changes, ["tag_name=superseded-12", "tag_name=v0.1.1"])
         self.gh.assert_called_with("api", f"repos/{REPO}/releases/12", "--method", "DELETE")
 
     def test_failed_replacement_preserves_old_draft(self):
         published, old, new = self.rolling_drafts()
-        self.gh.side_effect = [
-            pages(), pages(published, old), '{"status":"ahead"}',
-            json.dumps(new | dict(assets=[])), "", "", "", "", json.dumps(new | dict(assets=[])),
-        ]
-        with self.assertRaisesRegex(ReleaseError, "complete signed build"):
-            stage_release(REPO, self.candidate, baseline="0.1.0")
+        empty = new | dict(assets=[])
+        self.stage(pages(), pages(published, old), {"status": "ahead"}, empty, *FOUR_UPLOADS,
+                   empty, baseline="0.1.0", error="complete signed build")
         self.assertFalse(any("PATCH" in call.args or "DELETE" in call.args for call in self.gh.call_args_list))
 
     def test_concurrent_publication_newer_commit_or_foreign_draft_stops_replacement(self):
@@ -226,19 +198,14 @@ class StageReleaseTests(unittest.TestCase):
             (old, "newer or unrelated"),
         ):
             self.gh.reset_mock()
-            self.gh.side_effect = [pages(), pages(published, prior), '{"status":"behind"}']
-            with self.assertRaisesRegex(ReleaseError, error):
-                stage_release(REPO, self.candidate, baseline="0.1.0")
+            self.stage(pages(), pages(published, prior), {"status": "behind"}, baseline="0.1.0", error=error)
             self.assertFalse(any("--method" in call.args for call in self.gh.call_args_list))
 
     def test_version_bump_promotes_new_draft_before_removing_the_previous_one(self):
         published, old, new = self.rolling_drafts()
         candidate = replace(self.candidate, version="0.2.0")
-        self.gh.side_effect = [
-            pages(), pages(published, old, new), '{"status":"ahead"}',
-            json.dumps(new), json.dumps(new | dict(tag_name=candidate.tag)), json.dumps(old), "",
-        ]
-        self.assertEqual(stage_release(REPO, candidate, baseline="0.1.0"), DRAFT_URL)
+        self.stage(pages(), pages(published, old, new), {"status": "ahead"}, new,
+                   new | dict(tag_name=candidate.tag), old, None, candidate=candidate, baseline="0.1.0")
         writes = [call.args for call in self.gh.call_args_list if "--method" in call.args]
         self.assertEqual(writes, [
             ("api", f"repos/{REPO}/releases/13", "--method", "PATCH", "-f", "tag_name=v0.2.0"),
@@ -250,7 +217,5 @@ class StageReleaseTests(unittest.TestCase):
         app = self.asset(self.candidate.app.path.with_name("moon-rabbit-0.1.1-build-3-arm64-run-7-2.dmg"),
                          b"older disk image", "App DMG")
         candidate = replace(self.candidate, commit=OTHER_COMMIT, app=app)
-        self.gh.side_effect = [pages(), pages(published, old)]
-        with self.assertRaisesRegex(ReleaseError, "newer build"):
-            stage_release(REPO, candidate, baseline="0.1.0")
+        self.stage(pages(), pages(published, old), candidate=candidate, baseline="0.1.0", error="newer build")
         self.assertEqual(self.gh.call_count, 2)

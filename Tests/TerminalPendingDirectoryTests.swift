@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -125,8 +123,7 @@ extension TerminalWindowTests {
         let delegate = TerminalApplicationDelegate(
             launchPlan: plan, defaults: AppFixture.isolatedDefaults(),
             makeSession: sessions.make)
-        let app = AppFixture(unlaunched: delegate)
-        defer { app.close() }
+        let app = AppFixture(unlaunched: delegate).scoped()
         let project = URL(filePath: "/private/var")
         delegate.application(app.application, open: [project])
         app.finishLaunching()
@@ -136,9 +133,9 @@ extension TerminalWindowTests {
         try #require(original.isRunning && original.directory == nil)
         try #require(window.title == "var" && window.tab.toolTip == project.path)
         if split {
-            try app.press("d", keyCode: 2, in: window)
+            try app.press(.splitRight, in: window)
         } else {
-            try app.press("t", keyCode: 17, in: window)
+            try app.press(.newTab, in: window)
         }
         try #require(sessions.created.count == 2)
         #expect(sessions.created[1].launchPlan?.directory == project.path)
@@ -149,10 +146,9 @@ extension TerminalWindowTests {
     @Test
     func snapshotFollowsTheFirstConfirmedDirectoryAndLaterMovement() throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(
-            .login(shell: nil, homeDirectory: "/private/var"), makeSession: sessions.make)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (app, controller) = try AppFixture(
+            .login(shell: nil, homeDirectory: "/private/var"), makeSession: sessions.make
+        ).openController()
         let original = try #require(sessions.created.first)
         let workspace = TerminalWorkspaceRestoration(defaults: AppFixture.isolatedDefaults())
         func saved() -> [String?]? {

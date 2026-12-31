@@ -1,98 +1,48 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @discardableResult
-    func expectTitlebarBackground(_ theme: TerminalTheme, in window: NSWindow) throws -> NSView {
-        #expect(window.titlebarAppearsTransparent)
-        let content = try #require(window.contentView)
-        content.layoutSubtreeIfNeeded()
-        let height = content.bounds.maxY - content.safeAreaRect.maxY
-        try #require(height > 0)
-        let area = content.bounds.divided(atDistance: height, from: .maxYEdge).slice
-        let backing = try #require(content.subviews.first { $0.frame == area })
-        #expect(!backing.isHiddenOrHasHiddenAncestor)
-        #expect(!backing.isAccessibilityElement())
-        #expect(backing.hitTest(NSPoint(x: area.midX, y: area.midY)) == nil)
-        // AppKit can ask the backing to repaint a region extending into the split below it.
-        let pixels = try bitmap(width: 2, height: 2) {
-            window.effectiveAppearance.performAsCurrentDrawingAppearance {
-                NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 1)
-                backing.draw(backing.bounds.insetBy(dx: -1, dy: -1))
-                theme.backgroundColor.setFill()
-                NSRect(x: 1, y: 0, width: 1, height: 1).fill()
-            }
-        }
-        let expected = try #require(pixels.colorAt(x: 1, y: 0))
-        #expect(pixels.colorAt(x: 0, y: 0) == expected)
-        #expect(pixels.colorAt(x: 0, y: 1)?.alphaComponent == 0)
-        return backing
-    }
-
-    @Test func splitEdgeFollowsTheFocusedPaneAndCurrentTheme() throws {
-        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = try HostedCommandWindow(plan, makeSession: CompositionSessions().make)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
-        let left = controller.terminalView
-        let split = try #require(left.superview?.superview as? NSSplitView)
+    @Test(arguments: [SplitDirection.right, .below])
+    func splitDividerTracksFocus(direction: SplitDirection) throws {
+        let (app, controller, window) = try HostedCommandWindow(
+            themePlan, makeSession: CompositionSessions().make
+        ).openWindow()
+        let first = controller.terminalView
+        let split = try #require(first.superview?.superview as? NSSplitView)
         #expect(split.arrangedSubviews.count == 1)
-        try app.splitByShortcut(.right)
-        let right = controller.terminalView
-        try #require(right !== left && window.firstResponder === right)
-        #expect(split.arrangedSubviews.count == 2)
-        #expect(split.dividerThickness == 10)
-        let moonEdge = try dividerColor(split, leading: false)
+        try app.splitByShortcut(direction)
+        let second = controller.terminalView
+        try #require(second !== first && window.firstResponder === second)
+        try #require(split.isVertical == (direction == .right))
+        try #require(split.arrangedSubviews.count == 2)
+        try #require(split.dividerThickness == 10)
+        let edge = try dividerColor(split, leading: false)
         try app.focusOtherPane()
-        try #require(window.firstResponder === left)
-        #expect(try dividerColor(split, leading: true) == moonEdge)
-        controller.applyTheme(.mercuryMist)
-        #expect(try dividerColor(split, leading: true) != moonEdge)
-        #expect(left.frame == left.superview?.bounds.insetBy(dx: 14, dy: 11))
-        #expect(right.frame == right.superview?.bounds.insetBy(dx: 14, dy: 11))
-        try expectNativeDividerWidth(split)
+        try #require(window.firstResponder === first)
+        #expect(try dividerColor(split, leading: true) == edge)
+        if direction == .right {
+            controller.applyTheme(.mercuryMist)
+            #expect(try dividerColor(split, leading: true) != edge)
+            for view in [first, second] {
+                #expect(view.frame == view.superview?.bounds.insetBy(dx: 14, dy: 11))
+            }
+            try expectNativeDividerWidth(split)
+        }
     }
 
-    @Test
-    func stackedSplitAccentFollowsKeyboardFocus() throws {
-        let app = try HostedCommandWindow(
-            ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp"),
-            makeSession: CompositionSessions().make)
-        defer { app.close() }
-        let controller = app.controller
-        let split = try #require(controller.terminalView.superview?.superview as? NSSplitView)
-        try app.splitByShortcut(.below)
-        let top = try #require(split.arrangedSubviews.first)
-        let height = split.dividerThickness
-        let y = split.isFlipped ? top.frame.maxY : top.frame.minY - height
-        let divider = NSRect(x: 0, y: y, width: 4, height: height)
-        let topPixel = split.isFlipped ? Int(height) - 1 : 0
-        let bottomPixel = Int(height) - 1 - topPixel
-
-        let lower = try renderDivider(split, in: divider)
-        #expect(lower.colorAt(x: 2, y: bottomPixel)?.alphaComponent == 1)
-        #expect(lower.colorAt(x: 2, y: topPixel)?.alphaComponent == 0)
-        try app.focusOtherPane()
-        let upper = try renderDivider(split, in: divider)
-        #expect(upper.colorAt(x: 2, y: topPixel)?.alphaComponent == 1)
-        #expect(upper.colorAt(x: 2, y: bottomPixel)?.alphaComponent == 0)
-    }
-
-    @Test
-    func nativePresentationFollowsFocusAndRoutesOnlyRelevantSessionEvents() async throws {
+    func focusedThemeSplit() throws -> (TerminalWindow, CompositionSession, CompositionSession) {
         let sessions = CompositionSessions()
-        let plan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
-        let app = try HostedCommandWindow(plan, makeSession: sessions.make)
-        defer { app.close() }
-        let window = app.window
+        let app = try HostedCommandWindow(themePlan, makeSession: sessions.make).scoped()
         let left = try #require(sessions.created.first)
         try app.splitByShortcut(.right)
         try #require(sessions.created.count == 2)
         let right = try #require(sessions.created.last)
-        try #require(window.firstResponder === right.view)
+        try #require(app.window.firstResponder === right.view)
+        return (app.window, left, right)
+    }
+
+    @Test
+    func nativePresentationFollowsFocusAndRoutesOnlyRelevantSessionEvents() async throws {
+        let (window, left, right) = try focusedThemeSplit()
         try await expectSplitPresentation(in: window, left: left, right: right)
         try #require(window.makeFirstResponder(right.view))
         let split = try #require(right.view.superview?.superview as? NSSplitView)
@@ -165,28 +115,69 @@ extension TerminalWindowTests {
         #expect(right.minX - left.maxX == split.dividerThickness)
     }
 
-    func bitmap(width: Int, height: Int, draw: () -> Void) throws -> NSBitmapImageRep {
-        let pixels = try #require(
-            NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                bytesPerRow: 0, bitsPerPixel: 0))
-        let context = try #require(NSGraphicsContext(bitmapImageRep: pixels))
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = context
-        draw()
-        return pixels
-    }
-
     private func dividerColor(_ split: NSSplitView, leading: Bool) throws -> NSColor {
         let first = try #require(split.arrangedSubviews.first)
-        let rect = NSRect(x: first.frame.maxX, y: 0, width: 10, height: 4)
+        let vertical = split.isVertical
+        let y = split.isFlipped ? first.frame.maxY : first.frame.minY - 10
+        let rect =
+            vertical
+            ? NSRect(x: first.frame.maxX, y: 0, width: 10, height: 4)
+            : NSRect(x: 0, y: y, width: 4, height: 10)
         let pixels = try renderDivider(split, in: rect)
-        for x in 0..<10 {
-            let alpha = try #require(pixels.colorAt(x: x, y: 2)?.alphaComponent)
-            #expect(alpha == ((leading ? x < 3 : x >= 7) ? 1 : 0))
+        func pixel(_ offset: Int) throws -> NSColor {
+            let row = split.isFlipped ? 9 - offset : offset
+            return try #require(pixels.colorAt(x: vertical ? offset : 2, y: vertical ? 2 : row))
         }
-        return try #require(pixels.colorAt(x: leading ? 0 : 9, y: 2))
+        for offset in 0..<10 {
+            #expect(
+                try pixel(offset).alphaComponent == ((leading ? offset < 3 : offset >= 7) ? 1 : 0))
+        }
+        return try pixel(leading ? 0 : 9)
     }
+}
+
+private let themePlan = ShellLaunchPlan.login(shell: "/bin/sh", homeDirectory: "/private/tmp")
+
+extension NSWindow {
+    @discardableResult
+    func expectTitlebarBackground(_ theme: TerminalTheme) throws -> NSView {
+        #expect(titlebarAppearsTransparent)
+        let content = try #require(contentView)
+        content.layoutSubtreeIfNeeded()
+        let height = content.bounds.maxY - content.safeAreaRect.maxY
+        try #require(height > 0)
+        let area = content.bounds.divided(atDistance: height, from: .maxYEdge).slice
+        let backing = try #require(content.subviews.first { $0.frame == area })
+        #expect(!backing.isHiddenOrHasHiddenAncestor)
+        #expect(!backing.isAccessibilityElement())
+        #expect(backing.hitTest(NSPoint(x: area.midX, y: area.midY)) == nil)
+        // AppKit can ask the backing to repaint a region extending into the split below it.
+        let pixels = try bitmap(width: 2, height: 2) {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 1)
+                backing.draw(backing.bounds.insetBy(dx: -1, dy: -1))
+                theme.backgroundColor.setFill()
+                NSRect(x: 1, y: 0, width: 1, height: 1).fill()
+            }
+        }
+        let expected = try #require(pixels.colorAt(x: 1, y: 0))
+        #expect(pixels.colorAt(x: 0, y: 0) == expected)
+        #expect(pixels.colorAt(x: 0, y: 1)?.alphaComponent == 0)
+        return backing
+    }
+}
+
+@MainActor
+func bitmap(width: Int, height: Int, draw: () -> Void) throws -> NSBitmapImageRep {
+    let pixels = try #require(
+        NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+    let context = try #require(NSGraphicsContext(bitmapImageRep: pixels))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = context
+    draw()
+    return pixels
 }

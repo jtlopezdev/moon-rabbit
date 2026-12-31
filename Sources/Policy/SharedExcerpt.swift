@@ -52,16 +52,15 @@ struct SharedExcerpt {
         self.text = text
         // Use LF boundaries throughout, in the UTF-16 offsets used by NSTextView.
         var offsets = [0]
-        var width = 1
-        var nextWidthAt = 10
-        var margins = 4  // "1 | "
         for (index, unit) in text.utf16.enumerated() where unit == 10 {
             offsets.append(index + 1)
-            if offsets.count == nextWidthAt {
-                width += 1
-                nextWidthAt = offsets.count * 10
-            }
-            margins += width + 3
+        }
+        // Every line needs "1 | ". Charge an extra digit from each power of ten onward.
+        var margins = offsets.count * 4
+        var threshold = 10
+        while threshold <= offsets.count {
+            margins += offsets.count - threshold + 1
+            threshold *= 10
         }
         starts = offsets
         length = text.utf16.count

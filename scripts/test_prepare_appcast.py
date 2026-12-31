@@ -3,20 +3,16 @@
 
 import base64
 import hashlib
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from prepare_appcast import Asset, Release, ReleaseError, prepare_feed, verify_entry
+from script_fixture import ScriptCase
 
 
-class PrepareAppcastTests(unittest.TestCase):
+class PrepareAppcastTests(ScriptCase):
     def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = self.temporary()
         self.feed = self.root / "appcast.xml"
         self.repo = "fixture/moon-rabbit"
         dmg = self.root / "moon-rabbit-0.2.0-build-229-arm64-run-6-1.dmg"

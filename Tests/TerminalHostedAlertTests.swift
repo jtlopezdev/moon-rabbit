@@ -1,28 +1,20 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedCopyActivityDecisions() throws {
-        let board = NSPasteboard.withUniqueName()
-        let suite = UUID().uuidString
-        defer {
-            board.releaseGlobally()
-            UserDefaults.standard.removePersistentDomain(forName: suite)
-        }
         let activity = TerminalCopyActivity(
-            defaults: AppFixture.isolatedDefaults(suiteName: suite), pasteboard: board)
+            defaults: privateDefaults().defaults, pasteboard: privatePasteboard())
         activity.isPaused = false
         try exerciseCopyDecisions(activity)
     }
 
-    private func exerciseCopyDecisions(_ activity: TerminalCopyActivity) throws {
+    private func withAlerts(_ body: (NSWindow, HostedAlerts) throws -> Void) throws {
         let window = NSWindow(
             contentRect: TerminalWindow.defaultContentRect, styleMask: .titled,
             backing: .buffered, defer: false)
@@ -30,16 +22,21 @@ extension TerminalHostedAccessibilityTests {
         defer { window.close() }
         let owner = try PreparedWindow(window)
         defer { owner.host.close() }
-        let alerts = HostedAlerts(owner: owner)
-        activity.record(.writeAccepted)
-        for (paused, choice) in [(false, 1), (true, 0), (true, 1), (false, 0), (false, 2)] {
-            activity.present(in: window, using: alerts.capture)
-            let request = try alerts.take()
-            try checkCopyRequest(request, paused: paused)
-            try request.respond(at: choice)
-            #expect(activity.isPaused == (choice == 1 ? !paused : paused))
-            #expect(activity.count(.writeAccepted) == (choice == 2 ? 0 : 1))
-            #expect(!alerts.pending)
+        try body(window, HostedAlerts(owner: owner))
+    }
+
+    private func exerciseCopyDecisions(_ activity: TerminalCopyActivity) throws {
+        try withAlerts { window, alerts in
+            activity.record(.writeAccepted)
+            for (paused, choice) in [(false, 1), (true, 0), (true, 1), (false, 0), (false, 2)] {
+                activity.present(in: window, using: alerts.capture)
+                let request = try alerts.take()
+                try checkCopyRequest(request, paused: paused)
+                try request.respond(at: choice)
+                #expect(activity.isPaused == (choice == 1 ? !paused : paused))
+                #expect(activity.count(.writeAccepted) == (choice == 2 ? 0 : 1))
+                #expect(!alerts.pending)
+            }
         }
     }
 
@@ -55,11 +52,55 @@ extension TerminalHostedAccessibilityTests {
     }
 
     @Test
+    func hostedLateApprovalLeavesTheNextPromptPending() throws {
+        try withAlerts(checkLateApproval)
+        try withAlerts { window, host in
+            weak var owner: TerminalConsent?
+            var replies: [Bool] = []
+            do {
+                let consent = TerminalConsent()
+                owner = consent
+                consent.requestClipboard("Read?", button: "Allow", in: window, using: host.capture)
+                {
+                    replies.append($0)
+                }
+            }
+            #expect(owner == nil && replies.isEmpty)
+            try host.take().respond(at: 0)
+            #expect(replies == [false])
+        }
+    }
+
+    private func checkLateApproval(_ window: NSWindow, _ host: HostedAlerts) throws {
+        let consent = TerminalConsent()
+        var approvals = [Bool]()
+        for dismiss in [false, true] {
+            approvals.removeAll()
+            func request() throws -> PreparedWindow.AlertRequest {
+                consent.requestClipboard("Read?", button: "Allow", in: window, using: host.capture)
+                {
+                    approvals.append($0)
+                }
+                return try host.take()
+            }
+            let earlier = try request()
+            #expect(consent.hasPendingConsent && approvals.isEmpty)
+            if dismiss {
+                consent.dismissConsent()
+                #expect(!consent.hasPendingConsent && approvals.isEmpty)
+            }
+            let later = try request()
+            try earlier.respond(at: 0)
+            #expect(approvals == [false] && consent.hasPendingConsent)
+            try later.respond(at: 0)
+            #expect(approvals == [false, true] && !consent.hasPendingConsent)
+        }
+    }
+
+    @Test
     func hostedClipboardDenialsPreserveTheBoardAndShellInput() async throws {
-        let fixture = try HostedTerminal(setup: Self.clipboardScript)
-        defer { fixture.close() }
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let fixture = try HostedTerminal(setup: Self.clipboardScript).scoped()
+        let board = privatePasteboard()
         try #require(board.setString("dummy\n", forType: .string))
         let before = HostedPasteboardState(board)
         let session = try #require(fixture.left.terminal.fileSession)

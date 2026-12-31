@@ -21,23 +21,17 @@ extension EvidenceVisit {
         picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         guard let menu = picker.menu else { return picker }
         sourcePicker = picker
+        let items = MenuChoices<EvidenceDestination>(
+            menu: menu, target: self, action: #selector(choose(_:)))
         if let passage = displayed, passage.source?.command != nil {
-            add("Command and exit status", to: menu, action: .details(passage))
+            items.add("Command and exit status", .details(passage))
             menu.addItem(.separator())
         }
-        for choice in choices { add(choice.menuName, to: menu, action: .passage(choice)) }
+        for choice in choices { items.add(choice.menuName, .passage(choice)) }
         if !choices.isEmpty { menu.addItem(.separator()) }
-        for run in scope { add(run.name, to: menu, action: .source(run)) }
-        add(
-            EvidenceQuote.selection, to: menu,
-            action: .passage(EvidencePassage(selection: selection)))
+        for run in scope { items.add(run.name, .source(run)) }
+        items.add(EvidenceQuote.selection, .passage(EvidencePassage(selection: selection)))
         return picker
-    }
-
-    private func add(_ name: String, to menu: NSMenu, action: EvidenceDestination) {
-        let item = menu.addItem(withTitle: name, action: #selector(choose(_:)), keyEquivalent: "")
-        item.representedObject = action
-        item.target = self
     }
 
     @objc private func choose(_ item: NSMenuItem) {

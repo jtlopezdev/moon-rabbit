@@ -1,13 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import Testing
-
 @testable import MoonPrism
 
-private func page(_ columns: Int, _ rows: Int, limit: Int = 3, alternate: Bool = false) -> LivePage
-{
-    LivePage(columns: columns, rows: rows, historyLimit: limit, alternate: alternate)
+private func page(
+    _ columns: Int, _ rows: Int, limit: Int = 3, alternate: Bool = false, showing text: String = ""
+) -> LivePage {
+    var grid = LivePage(columns: columns, rows: rows, historyLimit: limit, alternate: alternate)
+    write(text, &grid)
+    return grid
 }
 
 private func write(_ text: String, _ page: inout LivePage, wrap: Bool = true, insert: Bool = false)
@@ -18,13 +19,12 @@ private func write(_ text: String, _ page: inout LivePage, wrap: Bool = true, in
 }
 
 private func letters(_ page: LivePage) -> [String] {
-    page.cells.map { $0.map(\.text).joined() }
+    page.cells(padded: true).map { $0.map(\.text).joined() }
 }
 
 @Test func alternateColumnsRemainIndependentOfTheViewport() {
     for text in ["ABCDEFG", "ABXYZZG"] {
-        var grid = page(6, 2, alternate: true)
-        write(String(text.prefix(6)), &grid)
+        var grid = page(6, 2, alternate: true, showing: String(text.prefix(6)))
         #expect(grid.pending)
         var edited = grid
         edited.resize(columns: 2, rows: 1)
@@ -47,8 +47,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func oneObservedGeometryCannotDiscardAWordThatFits() {
-    var grid = page(4, 1, limit: 0)
-    write("ABCD", &grid)
+    var grid = page(4, 1, limit: 0, showing: "ABCD")
     grid.save()
     grid.move(row: 0, column: 1)
     grid.resize(columns: 2, rows: 2)
@@ -64,11 +63,10 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func graphemesStayTogetherAcrossWrapsAndEdits() {
-    var grid = page(4, 2)
-    write("\u{301}e\u{301}👩‍💻", &grid)
+    var grid = page(4, 2, showing: "\u{301}e\u{301}👩‍💻")
     #expect(grid.column == 3)
     write("界", &grid)
-    #expect(grid.cells.map { $0.map(\.width) } == [[1, 2, 0, 1], [2, 0, 1, 1]])
+    #expect(grid.cells(padded: true).map { $0.map(\.width) } == [[1, 2, 0, 1], [2, 0, 1, 1]])
     #expect(Array(grid.export().utf8) == Array("e\u{301}👩‍💻界\n".utf8))
     grid.resize(columns: 3, rows: 2)
     #expect(grid.column == 2 && grid.row == 1)
@@ -77,23 +75,22 @@ private func letters(_ page: LivePage) -> [String] {
     #expect(grid.export() == "é👩‍💻界\n")
     grid.move(row: 0, column: 1)
     write("!", &grid)
-    #expect(grid.cells[0].map(\.width) == [1, 1])
+    #expect(grid.cells(padded: true)[0].map(\.width) == [1, 1])
     #expect(grid.export() == "é !界\n")
     grid.move(row: 1, column: 0)
     grid.eraseCells(1)
-    #expect(grid.cells[1] == [LiveCell(), LiveCell()])
+    #expect(grid.cells(padded: true)[1] == [LiveCell(), LiveCell()])
 }
 
 @Test func presentationSelectorsCanChangeCellWidth() {
-    var grid = page(3, 2)
-    write("AB❤", &grid)
+    var grid = page(3, 2, showing: "AB❤")
     #expect(grid.pending)
     write("\u{fe0f}", &grid)
     #expect(grid.export() == "AB❤️\n")
-    #expect(grid.cells[1].map(\.width) == [2, 0, 1])
+    #expect(grid.cells(padded: true)[1].map(\.width) == [2, 0, 1])
     grid.move(row: 0, column: 0)
     write("❤️", &grid, insert: true)
-    #expect(grid.cells[0].map(\.text) == ["❤️", "", "A"])
+    #expect(grid.cells(padded: true)[0].map(\.text) == ["❤️", "", "A"])
     grid.move(row: 0, column: 0)
     write("1234", &grid, wrap: false)
     #expect(!grid.pending && grid.column == 2)
@@ -101,10 +98,9 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func wideGlyphClippingCannotLeakHalves() {
-    var grid = page(4, 1, alternate: true)
-    write("A界B", &grid)
+    var grid = page(4, 1, alternate: true, showing: "A界B")
     grid.resize(columns: 2, rows: 1)
-    #expect(grid.cells[0].map(\.text) == ["A", ""])
+    #expect(grid.cells(padded: true)[0].map(\.text) == ["A", ""])
     grid.resize(columns: 4, rows: 1)
     #expect(grid.export() == "A界B\n")
     grid.move(row: 0, column: 0)
@@ -132,7 +128,7 @@ private func letters(_ page: LivePage) -> [String] {
     #expect(grid.export() == " W    \n")
     grid.resize(columns: 3, rows: 1)
     #expect(grid.export() == " W    \n")
-    #expect(grid.cells[0].allSatisfy { $0.style.concealed })
+    #expect(grid.cells(padded: true)[0].allSatisfy { $0.style.concealed })
 }
 
 @Test func liveMarginsKeepDeparturesOutOfHistory() {
@@ -161,8 +157,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func liveHistoryOrderingSurvivesWrapAndPartialReturn() {
-    var grid = page(2, 2, limit: 3)
-    write("AABBCCDDEEFFGG", &grid)
+    var grid = page(2, 2, limit: 3, showing: "AABBCCDDEEFFGG")
     #expect(grid.historyCount == 3 && grid.scrollCount == 5)
     let parent = grid
     grid.resize(columns: 2, rows: 3)
@@ -178,8 +173,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func liveGeometryUsesUnusedRowsBeforeEviction() {
-    var grid = page(6, 4)
-    write("ABCDEFG", &grid)
+    var grid = page(6, 4, showing: "ABCDEFG")
     grid.move(row: 1, column: 0)
     grid.lineFeed()
     write("Z", &grid)
@@ -199,8 +193,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func liveErasuresPreserveOnlyOutsideSpelling() {
-    var base = page(2, 3)
-    write("ABCDEF", &base)
+    var base = page(2, 3, showing: "ABCDEF")
     base.move(row: 1, column: 0)
     var grid = base
     grid.eraseLine(9)
@@ -221,8 +214,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func narrowingAcrossAnUnwrittenGapDoesNotArmAWrap() {
-    var grid = page(6, 2)
-    write("A", &grid)
+    var grid = page(6, 2, showing: "A")
     grid.move(row: 0, column: 2)
     grid.resize(columns: 2, rows: 2)
     write("B", &grid)
@@ -230,8 +222,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func overwritingOneWideHalfDoesNotExportTheOther() {
-    var grid = page(3, 1)
-    write("A界", &grid)
+    var grid = page(3, 1, showing: "A界")
     grid.move(row: 0, column: 1)
     write("B", &grid)
     #expect(grid.export() == "AB\n")
@@ -240,8 +231,7 @@ private func letters(_ page: LivePage) -> [String] {
 }
 
 @Test func wideWrapGapIsAbsentFromTheStoredRow() {
-    var grid = page(4, 2)
-    write("a界", &grid)
+    var grid = page(4, 2, showing: "a界")
     grid.resize(columns: 2, rows: 2)
     #expect(grid.lines.map { $0.cells.count } == [1, 2])
     #expect(grid.pending && grid.lastPrint?.column == 0 && grid.lastPrint?.row == 1)

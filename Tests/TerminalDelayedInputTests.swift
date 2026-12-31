@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -22,14 +19,11 @@ extension TerminalWindowTests {
     )
         async throws
     {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let home = try temporaryHome()
+        let board = privatePasteboard()
         try #require(board.setString("secret", forType: .string))
         let plan = delayedInputShell(in: home, kind: kind, replacing: replacing)
-        let app = delayedInputApp(plan, in: home, board: board)
-        defer { app.close() }
+        let app = delayedInputApp(plan, in: home, board: board).scoped()
         let reader = try DelayedInputReader(app: app, home: home)
         let target = try await reader.waitForShell("original-ready")
         let payload = try await reader.begin(kind)
@@ -41,23 +35,20 @@ extension TerminalWindowTests {
 
     @Test
     func returnDoesNotForwardAPromiseToTheNextCommand() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let home = try temporaryHome()
+        let board = privatePasteboard()
         try "PS1='input-ready> '".write(
             to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
         let plan = ShellLaunchPlan.login(shell: "/bin/zsh", homeDirectory: home.path)
             .enablingHistory(.bundled(), zshDirectory: nil)
-        let app = delayedInputApp(plan, in: home, board: board)
-        defer { app.close() }
+        let app = delayedInputApp(plan, in: home, board: board).scoped()
         let reader = try DelayedInputReader(app: app, home: home)
         let target = try await reader.waitForShell("input-ready>")
         reader.terminal.send(txt: "source ./reader")
         try await reader.waitForOutput("source ./reader")
         let payload = try await reader.begin(.promise)
 
-        try app.type("\r", keyCode: 36, in: reader.terminal)
+        try app.type(.enter, in: reader.terminal)
         try await reader.requireSameJob(target)
         try await reader.finish(payload, stale: true)
     }
@@ -179,8 +170,7 @@ private struct DelayedInputReader {
         #expect(beforeFreshKeys == expected)
         try #require(window.makeFirstResponder(terminal))
         let before = terminal.process.sendCount
-        try app.type("x", keyCode: 7, in: terminal)
-        try app.type("x", keyCode: 7, in: terminal)
+        try app.type(.x, .x, in: terminal)
         try await waitForBytes(beforeFreshKeys.count + 2)
         await drainTerminalCallbacks()
         let final = try Data(contentsOf: bytes)

@@ -127,7 +127,7 @@ extension TerminalSharingSidebar: NSMenuDelegate {
         else { return }
         for (index, pane) in owner.terminalPanes.enumerated() {
             let label = direction.panePositionLabel(isPrimary: index == 0)
-            let item = menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
+            let item = menu.addCommand(label)
             if pane === pairing.recipient?.pane {
                 item.state = .on
             } else if let target = TerminalDraftRecipient(pane: pane, position: label) {

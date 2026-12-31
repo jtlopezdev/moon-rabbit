@@ -4,6 +4,10 @@
 import AppKit
 import MoonPrism
 
+typealias PrismCell = LiveCell
+typealias PrismColor = LiveColor
+typealias PrismStyle = LiveStyle
+
 extension TerminalCopyActivity {
     func copySelection(
         from view: NSView, isOpen: () -> Bool, selection: () -> String?,
@@ -37,17 +41,14 @@ extension TerminalCopyActivity {
         guard let window = view.window, window.isKeyWindow, window.firstResponder === view,
             window.canPresentSheet
         else { return }
-        let alert = NSAlert()
         if outcome == .writeFailed {
-            alert.messageText = "Copy Failed"
-            alert.informativeText = "The clipboard may be empty. Try copying again."
+            NSAlert.explain(
+                "Copy Failed", "The clipboard may be empty. Try copying again.", in: window)
         } else {
-            alert.messageText = "Nothing Copied"
-            alert.informativeText =
-                "The selection has no text to copy. The clipboard is unchanged."
+            NSAlert.explain(
+                "Nothing Copied", "The selection has no text to copy. The clipboard is unchanged.",
+                in: window)
         }
-        alert.addButton(withTitle: "OK")
-        alert.beginSheet(for: window, escapeResponse: .alertFirstButtonReturn) { _ in }
     }
 }
 
@@ -62,35 +63,7 @@ extension ReadingCapture {
     }
 }
 
-extension PrismViewCell {
-    init(_ cell: LiveCell) {
-        let style = cell.style
-        let mask = cell.width == 2 ? "  " : " "
-        self.init(
-            text: style.concealed ? mask : cell.text, width: cell.width,
-            foreground: style.foreground.map(PrismViewColor.init),
-            background: style.background.map(PrismViewColor.init),
-            bold: style.bold, italic: style.italic, underline: style.underline,
-            inverse: style.inverse)
-        if !style.concealed, let destination = style.hyperlink {
-            hyperlink = destination
-            underline = true
-        }
-    }
-}
-
-extension PrismViewColor {
-    fileprivate init(_ color: LiveColor) {
-        switch color {
-        case .indexed(let index): self = .indexed(index)
-        case .rgb(let red, let green, let blue): self = .rgb(red, green, blue)
-        }
-    }
-}
-
-extension PrismSession: TerminalReadingSource {
-    var selectionIsActive: Bool { hasTextSelection }
-
+extension PrismSession {
     func captureReading(_ scope: TerminalReadingScope, byteLimit: Int) -> TerminalReadingCapture {
         guard !isClosed else { return .unavailable }
         if scope == .viewport {
@@ -106,7 +79,7 @@ extension PrismSession: TerminalReadingSource {
     }
 }
 
-extension PrismSession: TerminalEvidenceSource {
+extension PrismSession {
     /// Read only the selected span. A painted separator at a soft wrap is
     /// layout, while a hard line break is part of the client's literal text.
     func selectedReference() -> String? {

@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -11,30 +9,22 @@ extension TerminalWindowTests {
     @Test
     func newTabUsesTheMainTerminalWhileAUtilityWindowHasFocus() throws {
         let sessions = CompositionSessions(directory: "/private/var")
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
-        defer { app.close() }
-        let window = try #require(app.delegate.controllers.first?.window)
-        let panel = makeUtilityWindow()
-        defer { panel.close() }
+        let (app, _, window) = try AppFixture(.emptyScript, makeSession: sessions.make).openWindow()
+        let panel = makeUtilityWindow().scoped()
         show(panel, above: window, in: app)
 
-        try app.press("t", keyCode: 17, in: panel)
-        let tab = try #require(app.delegate.controllers.last?.window)
+        let tab = try #require(app.open(.newTab, in: panel).window)
         #expect(tab !== window && window.tabGroup?.selectedWindow === tab)
         #expect(sessions.created.last?.launchPlan?.directory == "/private/var")
     }
 
     @Test
     func closeShortcutClosesTheUtilityWindowWithoutClosingTheTerminal() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let panel = makeUtilityWindow()
-        defer { panel.close() }
+        let (app, controller, window) = try AppFixture(.waitingForInput).openWindow()
+        let panel = makeUtilityWindow().scoped()
         show(panel, above: window, in: app)
 
-        try app.press("w", keyCode: 13, in: panel)
+        try app.press(.close, in: panel)
         try await waitFor("the utility window to close") { !panel.isVisible }
         #expect(controller.window?.isVisible == true)
         #expect(controller.terminal.process.running)
@@ -57,14 +47,11 @@ extension TerminalWindowTests {
 
     @Test
     func textZoomUsesTheFrontmostTerminalWhenKeyAndMainWindowsAreNonterminal() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
+        let (app, first) = try AppFixture(.waitingForInput).openController()
         app.delegate.newWindow(nil)
         let front = try #require(app.delegate.controllers.last)
         try #require(front !== first)
-        let utility = makeUtilityWindow()
-        defer { utility.close() }
+        let utility = makeUtilityWindow().scoped()
         let frontWindow = try #require(front.window)
         let firstWindow = try #require(first.window)
         app.delegate.windowSelection = {
@@ -77,78 +64,45 @@ extension TerminalWindowTests {
         #expect(first.terminal.font.pointSize == 13)
     }
 
-    @Test(arguments: [false, true])
-    func paneCommandsStayDisabledUntilModalWorkFinishes(pendingClosePrompt: Bool) async throws {
+    @Test(arguments: PaneModal.allCases)
+    func paneCommandsStayDisabledUntilModalWorkFinishes(modal: PaneModal) async throws {
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(commandMenuShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(
+            commandMenuShell, closeConfirmation: presenter.confirmation
+        ).openWindow()
         let terminal = controller.terminal
-        try await waitFor("the command history fixture") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("history-ready")
+        try await terminal.expectVisibleLine("history-ready")
+        let items = try [
+            app.item("Increase Text Size", in: "View"),
+            app.item("Select Last Command Output", in: "View"),
+            app.item("Find…", in: "Find"), app.item("Close", in: "File"),
+        ]
+        try await withModal(modal, in: window, presenter: presenter) {
+            app.delegate.windowSelection = {
+                TerminalWindowSelection(key: window.attachedSheet, main: nil, ordered: [window])
+            }
+            try expectCommandsBlocked(items, in: app.application, terminal: terminal)
         }
-        let items = try paneCommandItems(in: app.application)
-        let modal = try presentPaneCommandModal(
-            in: window, presenter: presenter, pendingClosePrompt: pendingClosePrompt)
-        defer { if let modal, window.attachedSheet === modal { window.endSheet(modal) } }
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window.attachedSheet, main: nil, ordered: [window])
-        }
-
-        try expectCommandsBlocked(items, in: app.application, terminal: terminal)
-        try await dismissPaneCommandModal(modal, from: window, presenter: presenter)
         try expectCommandsAvailable(items, terminal: terminal)
     }
 
-    private var commandMenuShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            printf '\033]133;A\007prompt> \033]133;B\007command\n'
-            printf '\033]133;C\007command-output\n\033]133;D;0\007'
-            printf '\033]133;A\007history-ready\n'
-            IFS= read -r line
-            """#)
-    }
+    enum PaneModal: CaseIterable { case sheet, pendingQuit }
 
-    private func paneCommandItems(in application: NSApplication) throws -> [NSMenuItem] {
-        let menu = try #require(application.mainMenu)
-        let view = try #require(menu.item(withTitle: "View")?.submenu)
-        let edit = try #require(menu.item(withTitle: "Edit")?.submenu)
-        let file = try #require(menu.item(withTitle: "File")?.submenu)
-        let find = try #require(edit.item(withTitle: "Find")?.submenu)
-        return try [
-            #require(view.item(withTitle: "Increase Text Size")),
-            #require(view.item(withTitle: "Select Last Command Output")),
-            #require(find.item(withTitle: "Find…")),
-            #require(file.item(withTitle: "Close")),
-        ]
-    }
-
-    func presentPaneCommandModal(
-        in window: NSWindow, presenter: ClosePresenterFixture, pendingClosePrompt: Bool
-    ) throws -> NSWindow? {
-        if pendingClosePrompt {
+    func withModal(
+        _ modal: PaneModal, in window: NSWindow, presenter: ClosePresenterFixture,
+        check: () throws -> Void
+    ) async throws {
+        if modal == .pendingQuit {
             presenter.confirmation.ask(.quit(1), in: nil) { _ in }
             #expect(presenter.confirmation.pendingPrompt == .quit(1))
             #expect(window.attachedSheet == nil)
-            return nil
-        }
-        let alert = NSAlert()
-        alert.messageText = "Modal test"
-        alert.beginSheetModal(for: window, completionHandler: nil)
-        let sheet = try #require(window.attachedSheet)
-        return sheet
-    }
-
-    func dismissPaneCommandModal(
-        _ sheet: NSWindow?, from window: NSWindow, presenter: ClosePresenterFixture
-    ) async throws {
-        if let sheet {
-            window.endSheet(sheet)
-            try await waitFor("the sheet to close") { window.attachedSheet == nil }
-        } else {
+            try check()
             try presenter.takeReply()(false)
+        } else {
+            let sheet = try blockInput(in: window, message: "Modal test")
+            try check()
+            window.endSheet(sheet)
+            try await eventually(window.attachedSheet, equals: nil)
         }
     }
 
@@ -187,10 +141,8 @@ extension TerminalWindowTests {
     @Test(arguments: [true, false])
     func closeWithoutAKeyWindowRespectsTheFrontReader(hasMain: Bool) throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first)
-        let window = try #require(terminal.window)
+        let (app, terminal, window) = try AppFixture(.emptyScript, makeSession: sessions.make)
+            .openWindow()
         let reader = TerminalReadingWindow(
             text: "kept", log: TerminalRuntimeLog(defaults: AppFixture.isolatedDefaults()))
         app.delegate.readers.present(reader)
@@ -211,10 +163,8 @@ extension TerminalWindowTests {
     @Test
     func utilityAboveReaderDoesNotEnableCommandsOnAnotherTerminal() throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture(""), makeSession: sessions.make)
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first)
-        let window = try #require(terminal.window)
+        let (app, terminal, window) = try AppFixture(.emptyScript, makeSession: sessions.make)
+            .openWindow()
         let reader = TerminalReadingWindow(
             text: "kept", log: TerminalRuntimeLog(defaults: AppFixture.isolatedDefaults()))
         let utility = makeUtilityWindow()
@@ -232,3 +182,11 @@ extension TerminalWindowTests {
         #expect(app.delegate.activeController(in: focused) === terminal)
     }
 }
+
+private let commandMenuShell = shellFixture(
+    #"""
+    printf '\033]133;A\007prompt> \033]133;B\007command\n'
+    printf '\033]133;C\007command-output\n\033]133;D;0\007'
+    printf '\033]133;A\007history-ready\n'
+    IFS= read -r line
+    """#)

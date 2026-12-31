@@ -6,9 +6,8 @@ import AppKit
 /// Consent belongs to this pane and this recipient. A pending sheet never
 /// holds up parsing or automatic replies to independent terminal queries.
 @MainActor
-final class PrismClipboard {
+final class PrismClipboard: TerminalConsent {
     private weak var session: PrismSession?
-    private weak var sheet: NSWindow?
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
     private let present: TerminalAlertPresenter
 
@@ -24,9 +23,7 @@ final class PrismClipboard {
 
     func deactivate() {
         session = nil
-        guard let sheet else { return }
-        self.sheet = nil
-        sheet.sheetParent?.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        dismissConsent()
     }
 
     @discardableResult
@@ -108,19 +105,11 @@ final class PrismClipboard {
         approved: @escaping @MainActor (PrismSession) -> Void
     ) {
         guard let session, let window = session.terminal.window, isTargetWindow(window),
-            window.attachedSheet == nil, sheet == nil, session.targets.snapshot() === target
+            window.attachedSheet == nil, !hasPendingConsent, session.targets.snapshot() === target
         else { return }
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.addButton(withTitle: button).keyEquivalent = ""
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
-        let sheet = alert.window
-        self.sheet = sheet
-        present(alert, window, .alertSecondButtonReturn) {
-            [weak self, weak sheet, weak window] response in
-            guard let self, let sheet, self.sheet === sheet else { return }
-            self.sheet = nil
-            guard response == .alertFirstButtonReturn, let session = self.session,
+        requestClipboard(message, button: button, in: window, using: present) {
+            [weak self, weak window] accepted in
+            guard accepted, let session = self?.session,
                 let window, session.terminal.window === window, session.isRunning,
                 session.isActivePane?() == true, session.targets.snapshot() === target
             else { return }

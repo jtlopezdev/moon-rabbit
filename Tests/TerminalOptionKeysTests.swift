@@ -1,7 +1,5 @@
-import AppKit
 import Carbon.HIToolbox
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -9,8 +7,7 @@ extension TerminalWindowTests {
     @Test
     func optionMetaMenuWorksWithAnInjectedTerminalSession() throws {
         let sessions = CompositionSessions()
-        let app = try HostedCommandWindow(shellFixture(""), makeSession: sessions.make)
-        defer { app.close() }
+        let app = try HostedCommandWindow(.emptyScript, makeSession: sessions.make).scoped()
         let session = try #require(sessions.created.first)
         let before = try app.command("Option as Meta for Text", in: "View")
         #expect(before.enabled && before.state == .on)
@@ -20,32 +17,25 @@ extension TerminalWindowTests {
 
     @Test
     func optionKeysKeepMetaLayoutTextAndWordEditing() async throws {
-        let app = try HostedCommandWindow(optionFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (_, controller, window) = try HostedCommandWindow(optionFixture).openWindow()
         let terminal = controller.terminal
-        try await waitFor("raw PTY input") { optionTranscript(terminal).contains("option-ready") }
+        try await expectOutput("option-ready", in: terminal.transcript)
         try #require(window.firstResponder === terminal)
         #expect(terminal.optionAsMetaKey)
         #expect(terminal.optionAsMetaSide == .left)
         #expect(terminal.optionAsMetaKeyForFunctionalKeys)
 
         try sendOptionKeys(to: window)
-        try await waitFor("child received Option key bytes") {
-            optionTranscript(terminal).contains("bytes:")
-        }
-        #expect(optionTranscript(terminal).contains("bytes:1b62e288ab1b661b7f"))
+        try await expectOutput("bytes:", in: terminal.transcript)
+        #expect(terminal.transcript.contains("bytes:1b62e288ab1b661b7f"))
     }
 
     @Test(arguments: [false, true])
     func optionMetaShortcutTogglesWithoutSendingInput(kitty: Bool) async throws {
-        let app = AppFixture(optionShortcutFixture(kitty: kitty))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try AppFixture(optionShortcutFixture(kitty: kitty)).scoped()
+            .firstWindow()
         let terminal = controller.terminal
-        try await waitFor("raw PTY input") { optionTranscript(terminal).contains("option-ready") }
+        try await expectOutput("option-ready", in: terminal.transcript)
         try #require(window.firstResponder === terminal)
         #expect(terminal.keyboardModes.kittyFlags.rawValue == (kitty ? 31 : 0))
         #expect(terminal.optionAsMetaKey)
@@ -54,18 +44,13 @@ extension TerminalWindowTests {
         try sendOptionMetaShortcut(to: window)
         #expect(terminal.optionAsMetaKey)
         terminal.send(txt: "probe\n")
-        try await waitFor("child received the input probe") {
-            optionTranscript(terminal).contains(":done")
-        }
-        #expect(optionTranscript(terminal).contains("shortcut-bytes:70726f6265:done"))
+        try await expectOutput(":done", in: terminal.transcript)
+        #expect(terminal.transcript.contains("shortcut-bytes:70726f6265:done"))
     }
 
     @Test
     func optionMetaMenuTogglesAndTracksOnlyTheFocusedPane() throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         let left = controller.terminal
         try app.split(.right)
         let right = controller.terminal
@@ -87,54 +72,27 @@ extension TerminalWindowTests {
         ) { !left.optionAsMetaKey && !right.optionAsMetaKey }
     }
 
-    @Test
-    func optionMetaMenuRequiresTerminalKeyboardFocus() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+    @Test(arguments: [false, true])
+    func optionMetaRequiresUnobstructedTerminalFocus(sheet: Bool) async throws {
+        let (app, terminal) = try AppFixture(.waitingForInput).openTerminal()
         let window = try #require(terminal.window)
-        let item = try optionMetaMenuItem(in: app)
+        let item = try app.item("Option as Meta for Text", in: "View")
         let menu = try #require(item.menu)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
-        try #require(window.firstResponder !== terminal)
+        let modal = sheet ? try blockInput(in: window, message: "Modal test") : nil
+        if !sheet { try app.press(.find, in: window) }
+        try #require((window.firstResponder === terminal) == sheet)
         menu.update()
         #expect(!item.isEnabled && item.state == .off)
-        try sendOptionMetaShortcut(to: window)
+        try sendOptionMetaShortcut(to: modal ?? window)
         #expect(terminal.optionAsMetaKey)
-        try #require(window.makeFirstResponder(terminal))
+        if let modal {
+            window.endSheet(modal)
+            try await eventually(window.attachedSheet, equals: nil)
+        } else {
+            try #require(window.makeFirstResponder(terminal))
+        }
         menu.update()
         #expect(item.isEnabled && item.state == .on)
-    }
-
-    @Test
-    func optionMetaMenuDisablesWhileASheetBlocksThePane() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
-        let window = try #require(terminal.window)
-        let item = try optionMetaMenuItem(in: app)
-        let menu = try #require(item.menu)
-        let alert = NSAlert()
-        alert.messageText = "Modal test"
-        alert.beginSheetModal(for: window, completionHandler: nil)
-        let sheet = try #require(window.attachedSheet)
-        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
-
-        try #require(window.firstResponder === terminal)
-        menu.update()
-        #expect(!item.isEnabled && item.state == .off)
-        try sendOptionMetaShortcut(to: sheet)
-        #expect(terminal.optionAsMetaKey)
-
-        window.endSheet(sheet)
-        try await waitFor("the sheet to close") { window.attachedSheet == nil }
-        menu.update()
-        #expect(item.isEnabled && item.state == .on)
-    }
-
-    private func optionMetaMenuItem(in app: AppFixture) throws -> NSMenuItem {
-        let view = app.application.mainMenu?.item(withTitle: "View")?.submenu
-        return try #require(view?.item(withTitle: "Option as Meta for Text"))
     }
 
     private func optionShortcutFixture(kitty: Bool) -> ShellLaunchPlan {
@@ -164,16 +122,6 @@ extension TerminalWindowTests {
                 charactersIgnoringModifiers: "o", isARepeat: false, keyCode: UInt16(kVK_ANSI_O)))
     }
 
-    private var optionFixture: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty raw -echo || exit 1
-            printf 'option-ready\r\n'
-            bytes=$(/usr/bin/od -An -v -N 9 -tx1 | /usr/bin/tr -d '[:space:]')
-            printf 'bytes:%s\r\n' "$bytes"
-            """#)
-    }
-
     private var leftOption: NSEvent.ModifierFlags {
         [.option, NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELALTKEYMASK))]
     }
@@ -193,10 +141,6 @@ extension TerminalWindowTests {
             "\u{7F}", unmodified: "\u{7F}", keyCode: kVK_Delete, modifiers: rightOption, to: window)
     }
 
-    private func optionTranscript(_ terminal: LocalProcessTerminalView) -> String {
-        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
-    }
-
     private func sendOptionKey(
         _ characters: String, unmodified: String, keyCode: Int, modifiers: NSEvent.ModifierFlags,
         to window: NSWindow
@@ -210,3 +154,11 @@ extension TerminalWindowTests {
         window.sendEvent(event)
     }
 }
+
+private let optionFixture = shellFixture(
+    #"""
+    /bin/stty raw -echo || exit 1
+    printf 'option-ready\r\n'
+    bytes=$(/usr/bin/od -An -v -N 9 -tx1 | /usr/bin/tr -d '[:space:]')
+    printf 'bytes:%s\r\n' "$bytes"
+    """#)

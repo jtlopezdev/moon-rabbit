@@ -64,8 +64,8 @@ extension LivePage {
         index < historyCount ? retained[index] : lines[index - historyCount]
     }
 
-    var cells: [[LiveCell]] {
-        visibleRows.map { physicalRow(at: $0).visible(columns) }
+    func cells(padded: Bool) -> [[LiveCell]] {
+        visibleRows.map { physicalRow(at: $0).visible(columns, padded: padded) }
     }
 
     var viewportJoins: [Bool] {

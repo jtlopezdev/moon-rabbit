@@ -1,21 +1,13 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func reviewExplainsTheCheckedPasteLimitBeforeReadingTheThread() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        let (pair, draft) = try await codexDraft()
+        let editor = try draft.editQuestion()
         let review = try #require(draft.actions.buttons.first)
         let boundary = pair.trace
         editor.insertText("x", replacementRange: editor.selectedRange())
@@ -26,7 +18,7 @@ extension TerminalWindowTests {
         #expect(!review.isEnabled && review.toolTip == DraftInsertionIssue.overCheckLimit.message)
         #expect(draft.reader?.status.stringValue == DraftInsertionIssue.overCheckLimit.message)
         #expect(draft.actions.buttons.last?.isEnabled == true)
-        try pair.app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        try pair.app.type(.enter, in: editor)
         try #require(pair.window.firstResponder === editor && pair.panel?.approval == nil)
         try #require(pair.trace == boundary && pair.panel?.preflight == nil)
         editor.deleteBackward(nil)
@@ -36,10 +28,7 @@ extension TerminalWindowTests {
 
     @Test
     func aPendingOrFullReviewCanNeverSilentlyDiscardThePreviousCheck() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
+        let (pair, draft) = try await codexDraft()
         try await pair.paste(draft, "Again?")
         try await pair.refuseReview(draft, reason: .unsubmitted)
         try pair.press("Show Terminal")

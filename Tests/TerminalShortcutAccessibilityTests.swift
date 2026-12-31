@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -12,7 +10,7 @@ extension TerminalWindowTests {
     private func appMenus() throws -> (NSMenu, NSMenu) {
         // Inventory the app's menus before macOS adds Dictation and other system commands.
         let delegate = TerminalApplicationDelegate(
-            launchPlan: shellFixture(""), defaults: AppFixture.isolatedDefaults()
+            launchPlan: .emptyScript, defaults: AppFixture.isolatedDefaults()
         ) { SwiftTermSession(frame: $0) }
         delegate.installSecureKeyboard { _ in noErr }
         let main = delegate.makeMenu(windowMenu: delegate.makeWindowMenu())
@@ -40,8 +38,7 @@ extension TerminalWindowTests {
 
     @Test
     func installedMenuBarExposesItsTitles() throws {
-        let app = AppFixture(shellFixture("IFS= read -r command"))
-        defer { app.close() }
+        let app = AppFixture(shellFixture("IFS= read -r command")).scoped()
         let bar = try #require(app.application.mainMenu)
         // AppKit supplies the first heading when the menu is installed.
         let first = try #require(bar.items.first)
@@ -84,10 +81,8 @@ extension TerminalWindowTests {
 
     @Test
     func keyboardCanLeaveFindAndPickerWhenTheChildTracksThePointer() async throws {
-        let app = AppFixture(shellFixture(mouseTrackingPrompt))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(shellFixture(mouseTrackingPrompt))
+            .openWindow()
         let left = controller.terminal
         let right = try app.splitRight(in: controller)
         try await requireMouseTracking(in: [left, right])
@@ -97,9 +92,9 @@ extension TerminalWindowTests {
         try app.type("O", keyCode: UInt16(kVK_ANSI_O), in: right, modifiers: [.command, .shift])
         #expect(window.accessibilityFocusedUIElement as? NSView === left)
         try app.type("P", keyCode: UInt16(kVK_ANSI_P), in: left, modifiers: .shift)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: left)
+        try app.type(.enter, in: left)
         try app.type("O", keyCode: UInt16(kVK_ANSI_O), in: left, modifiers: [.command, .shift])
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: right)
+        try app.type(.enter, in: right)
         try await waitFor("the exact input received by each child") {
             left.visibleRowsText(0..<1) == ["received <P>"]
                 && right.visibleRowsText(0..<1) == ["received <ffxy>"]
@@ -107,9 +102,7 @@ extension TerminalWindowTests {
     }
 
     private func requireMouseTracking(in panes: [LocalProcessTerminalView]) async throws {
-        try await waitFor("both children to enable mouse tracking") {
-            panes.allSatisfy { $0.currentMouseMode == .buttonEventTracking }
-        }
+        try await eventually(panes.allSatisfy { $0.currentMouseMode == .buttonEventTracking })
         try #require(panes.allSatisfy { $0.allowMouseReporting })
     }
 
@@ -134,16 +127,16 @@ extension TerminalWindowTests {
         let editor = try #require(window.firstResponder as? NSTextView)
         let bar = try activeFindBar(in: terminal)
         #expect(findSearchField(in: bar)?.currentEditor() === editor)
-        try app.type("\u{1B}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         #expect(bar.isHidden)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
-        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: terminal)
+        try app.type(.x, in: terminal)
         try app.type("P", keyCode: UInt16(kVK_ANSI_P), in: terminal, modifiers: [.command, .shift])
         let controls = try await PanePickerControls.presented(in: app)
         try controls.key("\u{1B}", code: kVK_Escape, in: app)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
         try controls.expectDismissed()
-        try app.type("y", keyCode: UInt16(kVK_ANSI_Y), in: terminal)
+        try app.type(.y, in: terminal)
     }
 }

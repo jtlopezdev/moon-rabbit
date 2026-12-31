@@ -1,18 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func activityEnablesReadingAndSharingMenus() throws {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = privateDefaults().defaults
         for enabled in [false, true] {
             let delegate = TerminalApplicationDelegate(
                 launchPlan: shellFixture("exit 0"), defaults: defaults, makeSession: startupSession)
@@ -31,14 +27,10 @@ extension TerminalWindowTests {
             }
         }
     }
-}
 
-extension TerminalWindowTests {
     @Test
     func keptTextOutlivesOutputExitAndTheOriginalPane() async throws {
-        let fixture = ReadingFixture()
-        defer { fixture.close() }
-        let terminal = try await fixture.ready()
+        let (fixture, terminal) = try await ReadingFixture().start()
         let captured = fixture.board.changeCount
         let reader = try fixture.keep()
         #expect(reader.reading.textView.string == "visible 界")
@@ -64,9 +56,7 @@ extension TerminalWindowTests {
 
     @Test
     func keptTextOwnsFindWithoutTargetingTheLivePane() async throws {
-        let fixture = ReadingFixture()
-        defer { fixture.close() }
-        let terminal = try await fixture.ready()
+        let (fixture, terminal) = try await ReadingFixture().start()
         let before = fixture.app.findPasteboard.changeCount
         let reader = try fixture.keep()
         fixture.focus(reader)
@@ -90,9 +80,7 @@ extension TerminalWindowTests {
 
     @Test
     func viewportBoundIsExactAndAStaleRequestCannotFallThrough() async throws {
-        let fixture = ReadingFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await ReadingFixture().start()
         let count = "visible 界".utf8.count
         #expect(session.captureReading(.viewport, byteLimit: count) == .retained("visible 界"))
         #expect(session.captureReading(.viewport, byteLimit: count - 1) == .exceedsLimit)
@@ -115,7 +103,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-struct ReadingFixture {
+struct ReadingFixture: TestFixture {
     let suite = UUID().uuidString
     let defaults: UserDefaults
     let activity: TerminalCopyActivity
@@ -155,14 +143,15 @@ struct ReadingFixture {
         }
     }
 
+    func start() async throws -> (ReadingFixture, SwiftTermSession) {
+        (self, try await scoped().ready())
+    }
+
     func ready() async throws -> SwiftTermSession {
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try app.firstWindow()
         focus(window)
         let session = try #require(controller.focusedCommandSession as? SwiftTermSession)
-        try await waitFor("the fixture’s visible output") {
-            session.terminal.accessibilityValue() as? String == "visible 界"
-        }
+        try await eventually(session.terminal.accessibilityValue() as? String, equals: "visible 界")
         return session
     }
 
@@ -190,19 +179,14 @@ extension TerminalWindowTests {
         async throws
     {
         let sessions = CompositionSessions()
-        let app = AppFixture(shellFixture("exit 0"), makeSession: sessions.make)
-        defer { app.close() }
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppFixture(shellFixture("exit 0"), makeSession: sessions.make).scoped()
+        let defaults = privateDefaults().defaults
         let activity = TerminalCopyActivity(defaults: defaults)
         activity.isPaused = false
         app.delegate.copyActivity = activity
         let session = try #require(sessions.created.first)
         let window = try #require(session.view.window)
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        app.delegate.selectWindow(window)
         try await exerciseRefusals(scope, session: session, window: window, app: app)
         #expect(app.delegate.readers.windows.isEmpty)
         #expect(session.requestedLimits == [1_048_576, 1_048_576, 1_048_576])
@@ -231,17 +215,15 @@ extension TerminalWindowTests {
                 window, message: result == .exceedsLimit ? "exceeds 1 MiB" : missing)
         }
     }
+}
 
-    func dismissReadingWarning(_ window: NSWindow, message expected: String) async throws {
-        try await waitFor("the viewport warning to open") {
-            window.attachedSheet?.isVisible == true
-        }
-        let content = try #require(window.attachedSheet?.contentView)
-        let message = textValues(in: content).joined(separator: " ")
-        #expect(message.contains(expected))
-        let ok = try #require(alertButton("OK", in: content))
-        ok.performClick(nil)
-        try await waitFor("the viewport warning to close") { window.attachedSheet == nil }
-        await drainTerminalCallbacks()
-    }
+@MainActor
+func dismissReadingWarning(_ window: NSWindow, message expected: String) async throws {
+    try await eventually(window.attachedSheet?.isVisible, equals: true)
+    let content = try #require(window.attachedSheet?.contentView)
+    let message = textValues(in: content).joined(separator: " ")
+    #expect(message.contains(expected))
+    try #require(alertButton("OK", in: content)).performClick(nil)
+    try await waitFor("the viewport warning to close") { window.attachedSheet == nil }
+    await drainTerminalCallbacks()
 }

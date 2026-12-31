@@ -138,26 +138,14 @@ final class TerminalPanePicker: NSWindowController {
 
 extension TerminalPanePicker {
     private func makeContent() -> NSView {
-        search.placeholderString = "Search panes"
-        search.cell?.setAccessibilityLabel("Search panes")
+        search.labelSearch("Search panes")
         search.delegate = self
         feedback.isHidden = true
         let scroll = makeTableScrollView()
-        let stack = NSStackView(views: [search, scroll, feedback])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
-            search.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
-        ])
+        let stack = NSStackView.column(
+            [search, scroll, feedback], spacing: 8, filling: [search, scroll])
+        content.pinSubview(stack, sides: 12, top: 12, bottom: 12)
         return content
     }
 

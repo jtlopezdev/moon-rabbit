@@ -12,7 +12,7 @@ extension TerminalSelectionSharing {
         let tools = toolbar(reader)
         standaloneTools = tools
         splitTools.isHidden = true
-        let views = Style.column([
+        let views = NSStackView.column([
             choices, tools, splitTools, search, excerptView, composer(), footer(reader),
             promptRule, disclosure.header(), disclosure.scroll, bottomRule,
         ])
@@ -41,10 +41,7 @@ extension TerminalSelectionSharing {
     private func icon(_ name: String, label: String, action: Selector) -> NSButton {
         let button = NSButton(title: label, target: self, action: action)
         button.isBordered = false
-        button.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-        button.imagePosition = .imageOnly
-        button.setAccessibilityLabel(label)
-        button.toolTip = label
+        button.showSymbol(name, label: label)
         button.widthAnchor.constraint(equalToConstant: 22).isActive = true
         return button
     }
@@ -57,12 +54,7 @@ extension TerminalSelectionSharing {
         let close = icon("xmark", label: "Close Shared Selection", action: #selector(closeDraft))
         let wrap = reader.makeWrapButton()
         wrapButton = wrap
-        wrap.setAccessibilityLabel("Wrap lines")
-        wrap.toolTip = "Wrap lines"
-        wrap.image = NSImage(
-            systemSymbolName: "text.line.first.and.arrowtriangle.forward",
-            accessibilityDescription: nil)
-        wrap.imagePosition = .imageOnly
+        wrap.showSymbol("text.line.first.and.arrowtriangle.forward", label: "Wrap lines")
         wrap.setButtonType(.pushOnPushOff)
         wrap.isBordered = false
         let title = Style.label(label, size: 13, color: style.ink, weight: .semibold)
@@ -73,8 +65,7 @@ extension TerminalSelectionSharing {
 
     private func configureSearch(_ reader: TerminalReading) {
         let field = reader.searchField
-        field.placeholderString = "Find text or a reference"
-        field.cell?.setAccessibilityLabel("Find text or a reference")
+        field.labelSearch("Find text or a reference")
         search.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 4, right: 16)
         reader.useFindArrows()
         for view in [field, reader.previousButton, reader.nextButton] {
@@ -105,14 +96,7 @@ extension TerminalSelectionSharing {
             compact.isActive = true
         }
         body.heightAnchor.constraint(greaterThanOrEqualToConstant: 68).isActive = true
-        frame.translatesAutoresizingMaskIntoConstraints = false
-        body.addSubview(frame)
-        NSLayoutConstraint.activate([
-            frame.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 16),
-            frame.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -16),
-            frame.topAnchor.constraint(equalTo: body.topAnchor, constant: 5),
-            frame.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -3),
-        ])
+        body.pinSubview(frame, sides: 16, top: 5, bottom: 3)
         return body
     }
 }
@@ -128,17 +112,10 @@ extension TerminalSelectionSharing {
 
     private func composer() -> NSView {
         actionRule.heightAnchor.constraint(equalToConstant: 5).isActive = true
-        let fields = Style.column([question, actionRule, actions.makeRow(self)], spacing: 3)
+        let fields = NSStackView.column([question, actionRule, actions.makeRow(self)], spacing: 3)
         let container = NSView()
         composerView = container
-        fields.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(fields)
-        NSLayoutConstraint.activate([
-            fields.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 19),
-            fields.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -19),
-            fields.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
-            fields.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -2),
-        ])
+        container.pinSubview(fields, sides: 19, top: 10, bottom: 2)
         return container
     }
 
@@ -148,10 +125,7 @@ extension TerminalReading {
     func useFindArrows() {
         for button in [previousButton, nextButton] {
             let icon = button === previousButton ? "chevron.up" : "chevron.down"
-            button.setAccessibilityLabel(button.title)
-            button.toolTip = button.title
-            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-            button.imagePosition = .imageOnly
+            button.showSymbol(icon, label: button.title)
             button.controlSize = .small
         }
     }

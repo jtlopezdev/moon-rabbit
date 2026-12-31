@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -41,15 +39,12 @@ extension TerminalWindowTests {
         let probe = ShellProbe(makeSession: startupSession)
         defer { probe.session.close() }
         probe.session.launch(shellFixture("[ ! -e /dev/fd/\(fd) ] || exit 8; exit 19"))
-        try await probe.waitForEnd()
-        #expect(probe.endings == [.exited(19)])
+        try await probe.expectEnd(.exited(19))
     }
 
     @Test
     func prismCloseStopsTheUnwrittenTailOfAStalledPaste() async throws {
-        let probe = ShellProbe(makeSession: startupSession)
-        let session = try #require(probe.session as? PrismSession)
-        defer { session.close() }
+        let (probe, session) = try ShellProbe.prism()
         // Do not read until close. A prefix already in the kernel can still arrive.
         let script = #"""
             /bin/stty raw -echo min 0 time 1 || exit 1
@@ -62,27 +57,26 @@ extension TerminalWindowTests {
             printf ready
             while :; do /bin/sleep 0.01; done
             """#
-        session.launch(shellFixture(script))
-        try await waitFor("the stalled paste reader") { session.terminal.string.contains("ready") }
+        try await session.launch(
+            shellFixture(script), until: "ready", for: "the stalled paste reader")
         try #require(session.send([UInt8](repeating: 120, count: 131_072)))
         try #require(session.process.sendCount == 1 && !session.writer.isIdle)
         try #require(session.close() != nil)
-        try await probe.waitForEnd()
-        #expect(probe.endings == [.exited(19)])
+        try await probe.expectEnd(.exited(19))
     }
 
     @Test
     func prismCoalescesOnlyConsecutiveBellsAcrossReadBoundaries() async throws {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        defer { session.close() }
+        let session = PrismSession.child()
         var events = [String]()
         session.sound = {}
         session.onEvent = {
             if case .bell = $0 { events.append("bell") }
             if case .titleChanged(let title) = $0 { events.append(title) }
         }
-        session.launch(shellFixture("/bin/stty -echo; printf ready; IFS= read -r line"))
-        try await waitFor("a quiet child") { session.terminal.string.contains("ready") }
+        try await session.launch(
+            shellFixture("/bin/stty -echo; printf ready; IFS= read -r line"), until: "ready",
+            for: "a quiet child")
         // The first BEL after T terminates the title. The next one must ring.
         let stream = Array("A\u{7}\u{7}B\u{7}\u{1b}]2;T\u{7}\u{7}\u{7}".utf8)
         for split in 0...stream.count {

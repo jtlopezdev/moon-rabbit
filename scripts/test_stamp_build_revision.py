@@ -2,44 +2,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
-from pathlib import Path
-import shutil
-import subprocess
-from tempfile import TemporaryDirectory
-import unittest
 
-from git_fixture import git_fixture_environment
+from git_fixture import git, git_fixture_environment
+from script_fixture import ScriptCase, copy_scripts
 
 
-STAMPER = Path(__file__).with_name("stamp-build-revision")
-
-
-class StampBuildRevisionTests(unittest.TestCase):
+class StampBuildRevisionTests(ScriptCase):
     def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
+        self.directory = self.temporary()
         self.environment = git_fixture_environment()
-        self.directory = Path(directory.name)
         self.root = self.directory / "Source"
-        self.stamper = self.root / "scripts" / STAMPER.name
-        self.stamper.parent.mkdir(parents=True)
-        shutil.copyfile(STAMPER, self.stamper)
-        shutil.copyfile(STAMPER.with_name("swiftterm-integrity"), self.stamper.with_name("swiftterm-integrity"))
+        scripts = copy_scripts(self.root, "stamp-build-revision", "swiftterm-integrity")
+        self.stamper = scripts / "stamp-build-revision"
         self.output = self.directory / "Moon Rabbit.app/Contents/Resources/MoonRabbitBuildRevision.txt"
 
     def git(self, *args):
-        return subprocess.check_output(
-            ["git", "-C", self.root, *args], cwd=self.directory, env=self.environment, text=True, timeout=10,
-        ).strip()
+        return git(self.root, *args).strip()
 
     def commit(self):
         self.git("add", ".")
-        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
-                 "commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
+        self.git("commit", "--quiet", "--no-gpg-sign", "-m", "Fixture")
         return self.git("rev-parse", "HEAD")
 
     def stamp(self):
-        subprocess.run(["/bin/bash", self.stamper, self.output], env=self.environment, check=True, timeout=10)
+        self.command("/bin/bash", self.stamper, self.output, env=self.environment)
         return self.output.read_text(encoding="utf-8").rstrip("\n")
 
     def test_incremental_build_replaces_only_a_changed_stamp(self):
@@ -65,9 +51,7 @@ class StampBuildRevisionTests(unittest.TestCase):
 
     def test_source_archive_has_unknown_revision_even_inside_another_checkout(self):
         self.assertEqual(self.stamp(), "unknown")
-        subprocess.run(
-            ["git", "-C", self.directory, "init", "--quiet"], env=self.environment, check=True, timeout=10,
-        )
+        git(self.directory, "init", "--quiet")
         self.assertEqual(self.stamp(), "unknown")
 
     def test_checkout_without_a_commit_has_unknown_revision(self):

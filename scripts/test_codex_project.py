@@ -5,10 +5,10 @@ from io import BytesIO
 import json
 from pathlib import Path
 import runpy
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 from unittest.mock import Mock, patch
+
+from script_fixture import ScriptCase
 
 
 MODEL = runpy.run_path(str(Path(__file__).with_name("mock-codex-responses.py")))
@@ -32,11 +32,9 @@ def answer(choice="Stop", call_id="continue_test"):
     return {"type": "function_call_output", "call_id": call_id, "output": json.dumps(output)}
 
 
-class ProjectModelTests(unittest.TestCase):
+class ProjectModelTests(ScriptCase):
     def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = self.temporary()
         self.events = self.root / "events"
         self.events.touch()
         self.release = self.root / "release"

@@ -13,7 +13,7 @@ struct TerminalDraftApproval {
     let insert: @MainActor (String) -> Bool
     var submission: EvidenceSubmission?
 
-    func admit(to session: any TerminalSharedInsertion) -> DraftInsertionIssue? {
+    func admit(to session: any TerminalSession) -> DraftInsertionIssue? {
         guard let recipient, recipient.isCurrent, recipient.evidence?.isCurrent != false
         else { return .disconnected }
         let prompt = draft.prompt
@@ -27,7 +27,7 @@ extension TerminalDraftPanel {
         guard let reading = sidebar.current, let sharing = reading.sharing,
             !sharing.isComposing, !sharing.disclosure.showingQueued,
             sidebar.pairing?.canAct == true,
-            let session = target.pane?.session as? any TerminalSharedInsertion
+            let session = target.pane?.session
         else { return }
         let draft = sharing.snapshot
         if let issue = draft.sizeIssue { return reject(issue) }
@@ -44,7 +44,7 @@ extension TerminalDraftPanel {
 
     private func offerInsertion(
         _ draft: SharedDraft, in reader: TerminalReading, target: TerminalDraftRecipient,
-        session: any TerminalSharedInsertion, keyboard: Bool
+        session: any TerminalSession, keyboard: Bool
     ) {
         guard let insert = session.prepareSharedInsertion(), sidebar.current === reader,
             sidebar.recipient === target, target.isCurrent, reader.sharing?.matches(draft) == true,
@@ -119,7 +119,7 @@ extension TerminalDraftPanel {
         guard sender === insertButton, let action = approval else { return }
         approval = nil
         guard let target = action.recipient, target === sidebar.recipient,
-            let session = target.pane?.session as? any TerminalSharedInsertion,
+            let session = target.pane?.session,
             let reading = action.reading, reading === sidebar.current, reading.owner != nil,
             let sharing = reading.sharing, sharing.matches(action.draft),
             sidebar.pairing?.canAct == true

@@ -1,18 +1,14 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func hideShortcutHidesTheAppAndKeepsItsShell() async throws {
-        let app = AppFixture(shellFixture("printf 'ready\\n'; IFS= read -r line"))
+        let app = AppFixture(.prompt("'ready\\n'"))
         defer {
             app.application.unhide(nil)
             app.close()
         }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try app.firstWindow()
         try await waitFor("the shell to start") { controller.terminal.process.running }
 
         try app.press("h", keyCode: 4, in: window)
