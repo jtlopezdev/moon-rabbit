@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -77,9 +76,10 @@ extension TerminalWindowTests {
         try await eventually(terminals.allSatisfy { $0.transcript.contains("tab-shortcut-ready") })
         let group = try #require(window.tabGroup)
         group.insertWindow(window, at: 0)
-        second.window?.makeKeyAndOrderFront(nil)
-
-        try app.type("1", keyCode: UInt16(kVK_ANSI_1), in: second.terminal, modifiers: .command)
+        let active = try #require(second.window)
+        active.makeKeyAndOrderFront(nil)
+        try #require(active.firstResponder === second.terminal)
+        try app.press("1", keyCode: UInt16(kVK_ANSI_1), in: active)
         try await eventually(group.selectedWindow === window)
         try app.type(
             "1", keyCode: UInt16(kVK_ANSI_1), in: first.terminal, modifiers: .command,

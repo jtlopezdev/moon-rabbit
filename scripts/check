@@ -181,7 +181,7 @@ SWIFT
 
 check_host() {
     local frameworks="$1" path host=() flags
-    echo '==> Compile the app host without Moon Prism or SwiftTerm'
+    echo '==> Compile the app host without a terminal engine'
     while IFS= read -r -d '' path; do
         case "$path" in
             Sources/Prism/*|Sources/PTY/*) ;;
@@ -555,7 +555,6 @@ if [[ "$phase" == local ]]; then
 fi
 
 xcodebuild -version || fail "Select full Xcode for app builds."
-bash scripts/prepare-swiftterm
 
 derived_data="$results/DerivedData"
 products="$derived_data/Build/Products"
@@ -583,7 +582,7 @@ xcode_options=(
     CODE_SIGN_IDENTITY=-
     CODE_SIGN_STYLE=Manual
 )
-# Xcode also instruments the SwiftTerm generator. Its plugin sandbox can write to TMPDIR.
+# Keep raw profiles from instrumented tools out of the checkout.
 export LLVM_PROFILE_FILE="$profile_dir/%p.profraw"
 
 if "$run_debug"; then

@@ -15,12 +15,16 @@ final class PrismWriter: Sendable {
         init(count: Int) { self.count = count }
     }
 
+    private enum DraftFocus { case none, expecting, staged }
+
     private struct State {
         var pending = [UInt8]()
+        var focus: DraftFocus = .none
         var active: Submission?
         var draining = false
         var closed = false
         var isIdle: Bool { active == nil && pending.isEmpty && !draining }
+        var acceptsDraft: Bool { isIdle || focus == .staged }
 
         mutating func take() -> (Submission, [UInt8])? {
             guard active == nil, !pending.isEmpty else {
@@ -35,6 +39,7 @@ final class PrismWriter: Sendable {
 
         mutating func close() {
             closed = true
+            focus = .none
             active = nil
             pending = []
         }
@@ -46,6 +51,27 @@ final class PrismWriter: Sendable {
     private let state = Mutex(State())
 
     var isIdle: Bool { state.withLock { !$0.closed && $0.isIdle } }
+    var acceptsDraft: Bool { state.withLock { !$0.closed && $0.acceptsDraft } }
+
+    // Uncovering and focusing a pane can provoke cursor queries and focus
+    // reports. Stage automatic replies in order during this synchronous action
+    // only. Any user input ends the reservation. No lock is held across AppKit.
+    @MainActor
+    func withDraftFocus<T>(_ action: () -> T) -> T {
+        let reserved = state.withLock { value in
+            guard value.isIdle, !value.closed, value.focus == .none else { return false }
+            value.focus = .expecting
+            return true
+        }
+        guard reserved else { return action() }
+        let result = action()
+        let flush = state.withLock { value in
+            defer { value.focus = .none }
+            return value.focus == .staged
+        }
+        if flush { drain() }
+        return result
+    }
 
     init(
         limit: Int = PrismWriter.byteLimit, failed: @escaping @Sendable () -> Void,
@@ -57,12 +83,13 @@ final class PrismWriter: Sendable {
     }
 
     /// Reserve in the same turn as the decoder transition. Call drain after unlocking.
-    func admit(_ bytes: [UInt8], idleOnly: Bool = false) -> Bool {
+    func admit(_ bytes: [UInt8], idleOnly: Bool = false, automaticReply: Bool = false) -> Bool {
         state.withLock { value in
             // A share's foreground job could change while an earlier write stalls.
-            guard !idleOnly || value.isIdle else { return false }
+            guard !idleOnly || value.acceptsDraft else { return false }
             let available = limit - (value.active?.count ?? 0) - value.pending.count
             guard !value.closed, !bytes.isEmpty, bytes.count <= available else { return false }
+            value.focus = automaticReply && value.focus != .none ? .staged : .none
             value.pending.append(contentsOf: bytes)
             return true
         }
@@ -80,7 +107,9 @@ final class PrismWriter: Sendable {
     // responsible for the next write. An asynchronous one can take over.
     func drain() {
         let start = state.withLock { value in
-            guard !value.draining, value.active == nil, !value.pending.isEmpty else { return false }
+            guard !value.draining, value.active == nil, !value.pending.isEmpty,
+                value.focus != .staged
+            else { return false }
             value.draining = true
             return true
         }

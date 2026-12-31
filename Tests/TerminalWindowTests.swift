@@ -1,6 +1,3 @@
-import Metal
-import SwiftTerm
-
 @testable import MoonRabbit
 
 @MainActor
@@ -67,7 +64,7 @@ struct TerminalWindowTests {
         #expect(firstWindow.tabGroup?.selectedWindow === window)
         try await eventually(reportedSize("initial-size:", in: tab) != nil)
         let size = tab.terminal.terminalDimensions
-        #expect(tab.terminal.isUsingMetalRenderer == (MTLCreateSystemDefaultDevice() != nil))
+        #expect(tab.terminal.displayedRevision != nil)
         #expect(size.rows > 0 && size.cols > 0)
         #expect(reportedSize("initial-size:", in: tab) == "\(size.rows) \(size.cols)")
     }
@@ -79,10 +76,10 @@ struct TerminalWindowTests {
         defer { controller.closeSession() }
         try await expectOutput("waiting", in: controller.terminal.transcript)
         #expect(controller.terminal.process.running)
-        #expect(controller.terminal.isUsingMetalRenderer == (MTLCreateSystemDefaultDevice() != nil))
+        #expect(controller.terminal.onInput != nil)
         controller.window?.close()
         try await waitFor("child and renderer cleanup") {
-            !controller.terminal.process.running && !controller.terminal.isUsingMetalRenderer
+            !controller.terminal.process.running && controller.terminal.onInput == nil
         }
         controller.closeSession()
         controller.open(shellFixture("printf 'reopened\\n'"))
@@ -162,23 +159,31 @@ extension TerminalWindowTests {
         let (app, controller, window) = try AppFixture(findFixture(needle)).openWindow()
         let terminal = controller.terminal
         try await expectOutput("search-ready", in: controller.terminal.transcript)
-        let content = try #require(terminal.terminalContentSnapshot(region: .all))
-        #expect(content.liveTopRow > 2)
+        try #require(terminal.session.machine.historyCount > 2)
         try app.press(.find, in: window)
-        let bar = try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
+        let bar = try activeFindBar(in: terminal)
         #expect(!bar.isHidden)
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.selectAll(nil)
         try app.type(needle, keyCode: 12, in: editor)
-        #expect(terminal.getSelection() == needle)
-        let summary = terminal.searchMatchSummary(needle)
-        #expect(summary.total == 3)
-        #expect((1...3).contains(summary.index))
-
+        let row = try await selectedHistoryRow(in: terminal, needle: needle)
+        #expect(row == 0)
         try app.press("g", keyCode: 5, in: window)
-        #expect(terminal.searchMatchSummary(needle).index == summary.index % 3 + 1)
+        #expect(try await selectedHistoryRow(in: terminal, needle: needle) == (row + 1) % 3)
         try app.press("G", keyCode: 5, in: window, modifiers: [.command, .shift])
-        #expect(terminal.searchMatchSummary(needle).index == summary.index)
+        #expect(try await selectedHistoryRow(in: terminal, needle: needle) == row)
+    }
+
+    private func selectedHistoryRow(in terminal: PrismTerminalView, needle: String) async throws
+        -> Int
+    {
+        try await terminal.waitForFind()
+        try #require(terminal.selectedPlainText == needle)
+        let machine = terminal.session.machine
+        let top = machine.historyCount - machine.scrolledBack
+        let row = top + terminal.accessibilityInsertionPointLineNumber()
+        #expect((0..<3).contains(row))
+        return row
     }
 
     private func findFixture(_ needle: String) -> ShellLaunchPlan {

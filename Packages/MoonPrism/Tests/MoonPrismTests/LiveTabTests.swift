@@ -89,6 +89,49 @@ struct LiveTabTests {
     }
 
     @Test
+    func forwardTabsAndHTUseTheSameProgrammableStops() throws {
+        var child = try terminal(20, 2)
+        child.expectOutput("\(csi)2I\(csi)6n", effects: [reply(17)])
+        child.expectOutput("\r\(csi)I\(csi)g\r\t\(csi)6n", effects: [reply(17)])
+        child.expectOutput("\(csi)0g\r\(csi)0I\(csi)6n", effects: [reply(20)])
+        child.expectOutput("\(csi)3g\(csi)12G\u{1b}H\(csi)5G\u{1b}H\u{1b}H")
+        child.expectOutput("\r\t\(csi)6n\(csi)I\(csi)6n", effects: [reply(5), reply(12)])
+        child.expectOutput("\r\(csi)2I\(csi)6n\(csi)Z\(csi)6n", effects: [reply(12), reply(5)])
+        child.expectOutput("\(csi)65535I\(csi)6n", effects: [reply(20)])
+        child.expectOutput("\(csi)65535Z\(csi)6n", effects: [reply(1)], exports: "\n\n")
+    }
+
+    @Test
+    func tabStopsFollowTheSessionAcrossPagesAndWidthChanges() throws {
+        let parent = try terminal(20, 2, showing: "\(csi)3g\(csi)13G\u{1b}H\r")
+        var branch = parent
+        branch.expectOutput("\(csi)?1049h\t\(csi)6n", effects: [reply(13)])
+        branch.expectOutput("\(csi)5G\u{1b}H\(csi)?1049l")
+        #expect(branch.resize(try liveSize(7, 2)) == true)
+        branch.expectOutput("\t\(csi)6n\t\(csi)6n", effects: [reply(5), reply(7)])
+        #expect(branch.resize(parent.size) == true)
+        branch.expectOutput("\t\(csi)6n", effects: [reply(13)])
+        branch.expectOutput("\u{1b}c\t\(csi)6n", effects: [.reset, reply(9)])
+        let other = parent.replay([.output("\t\(csi)6n")])
+        #expect(other.effects == [[reply(13)]])
+    }
+
+    @Test
+    func changesKeepPendingWrapAndSplitAtTheFinalByte() throws {
+        let seed = try terminal(6, 2, showing: "abcdef")
+        let program = "\(csi)3g\u{1b}HX\r\(csi)I\(csi)6n"
+        let bytes = Array(program.utf8)
+        for cut in 0...bytes.count {
+            var branch = seed
+            let replies = branch.receive(bytes[..<cut]) + branch.receive(bytes[cut...])
+            #expect(replies == [reply(6, row: 2)])
+            #expect(branch.export() == "abcdefX\n")
+        }
+        var untouched = try terminal(20, 2, showing: "\t")
+        untouched.expectOutput("\(csi)?3g\(csi)2g\(csi)3\u{18}g\r\t\(csi)6n", effects: [reply(9)])
+    }
+
+    @Test
     func unsupportedOrCancelledSequencesDoNotTab() throws {
         var child = try terminal(20, 3, showing: "\t\t")
         for body in ["?Z", ">Z", "1:2Z", " Z", "65536Z"] {

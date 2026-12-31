@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -40,9 +38,7 @@ extension TerminalWindowTests {
             try await waitFor("\(theme.title) terminal colors to apply") {
                 appearanceMatches(appearance, in: controller, theme: theme)
             }
-            let palette = try #require(
-                controller.terminal.terminalContentSnapshot(region: .rows(0..<0))?.palette)
-            try #require(palette.count == 256)
+            let palette = (UInt8.min...UInt8.max).map { PrismColor.indexed($0).color }
             let background = TerminalContrast(
                 dark ? theme.palette.background.dark : theme.palette.background.light)
             rows.append(ansiContrastRow(for: palette, on: background, theme: theme, dark: dark))
@@ -51,16 +47,11 @@ extension TerminalWindowTests {
     }
 
     private func ansiContrastRow(
-        for palette: [SwiftTerm.Color], on background: TerminalContrast, theme: TerminalTheme,
+        for palette: [TerminalContrast], on background: TerminalContrast, theme: TerminalTheme,
         dark: Bool
     ) -> String {
         let appearance = dark ? "Dark" : "Light"
-        let ratios = palette.map { color in
-            TerminalContrast(
-                red: Double(color.red) / 65_535, green: Double(color.green) / 65_535,
-                blue: Double(color.blue) / 65_535
-            ).ratio(against: background)
-        }
+        let ratios = palette.map { $0.ratio(against: background) }
         let standardRatios = ratios.prefix(16)
         let standard = standardRatios.indices.filter {
             standardRatios[$0] < TerminalContrast.textMinimum

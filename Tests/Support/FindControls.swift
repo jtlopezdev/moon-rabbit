@@ -2,18 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     func enterFindQuery(
-        _ query: String, in terminal: LocalProcessTerminalView, app: AppFixture
+        _ query: String, in terminal: PrismTerminalView, app: AppFixture
     ) throws -> NSSearchField {
         let field = try openFindField(in: terminal, app: app)
         try replaceFindQuery(query, in: field)
         return field
     }
 
-    func openFindField(in terminal: LocalProcessTerminalView, app: AppFixture) throws
+    func openFindField(in terminal: PrismTerminalView, app: AppFixture) throws
         -> NSSearchField
     {
         let window = try #require(terminal.window)
@@ -25,7 +24,7 @@ extension TerminalWindowTests {
         return field
     }
 
-    func openFindField(in terminal: LocalProcessTerminalView, app: HostedCommandWindow) throws
+    func openFindField(in terminal: PrismTerminalView, app: HostedCommandWindow) throws
         -> NSSearchField
     {
         try app.openFind()
@@ -48,8 +47,8 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-func activeFindBar(in terminal: NSView) throws -> any TerminalFindBar {
-    try #require(terminal.subviews.compactMap { $0 as? any TerminalFindBar }.first)
+func activeFindBar(in terminal: NSView) throws -> TerminalFindControls {
+    try #require(terminal.subviews.compactMap { $0 as? TerminalFindControls }.first)
 }
 
 @MainActor

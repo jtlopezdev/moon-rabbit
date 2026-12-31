@@ -35,7 +35,7 @@ struct LiveWheelReplayTests {
     @Test(arguments: [true, false])
     func admissionDoesNotChangeTheRouteOrLoseAPendingDisable(_ admitted: Bool) throws {
         var session = try running()
-        session.read("\u{1b}[?1000;1006h\u{1b}[?1006")
+        session.read("\u{1b}[?1000;1006h\u{1b}[?1000")
         let disable = LiveObservation.output([108])
         let gesture = LiveObservation.wheel(lines: 1, column: 2, row: 1, admitted: admitted)
         let reported = session.replay([gesture, disable])

@@ -85,7 +85,7 @@ class CoverageCommandTests(ScriptCase):
         self.assertEqual(result.stderr, f"error: {WINDOW}: missing from coverage\n")
 
     def test_equivalent_checkout_paths_preserve_totals_and_exclude_dependencies(self):
-        dependency = fixture(self.root / ".build/SwiftTerm.swift")
+        dependency = fixture(self.root / ".build/Dependency.swift")
         unlisted = fixture(self.root / "Sources/Unlisted.swift")
         roots = ((self.root, self.root), (self.logical, self.logical),
                  (self.alias, self.alias), (self.root, self.alias))

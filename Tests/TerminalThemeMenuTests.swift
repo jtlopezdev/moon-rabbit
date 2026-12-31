@@ -1,35 +1,32 @@
 import QuartzCore
-import SwiftTerm
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test(arguments: [true, false])
-    func themeMenuOverProgramBackground(reversed: Bool) async throws {
-        let plan = reversed ? reversedBackgroundFixture : .waitingForInput
-        let (app, controller, window) = try HostedCommandWindow(plan).openWindow()
+    func themeMenuOverProgramBackground(reversed: Bool) throws {
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         let terminal = controller.terminal
+        let style = reversed ? "7" : "48;2;36;104;172"
+        terminal.feed(text: "\u{1b}[\(style)mM\u{1b}[0mD")
         let fixed = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
-        if !reversed { terminal.feed(text: "\u{1b}]11;#2468AC\u{7}") }
-        try await eventually(
-            window.backgroundColor.usingColorSpace(.sRGB),
-            equals: reversed
-                ? TerminalTheme.moonRabbit.foregroundColor.usingColorSpace(.sRGB) : fixed)
-        let backing = try window.expectTitlebarBackground(.moonRabbit)
-        let layer = reversed ? nil : try isolateTitlebar(backing, in: app)
-        try app.selectTheme(.mercuryMist)
-        if reversed {
-            try window.expectTitlebarBackground(.mercuryMist)
-            let foreground = TerminalTheme.mercuryMist.foregroundColor.usingColorSpace(.sRGB)
-            #expect(window.backgroundColor.usingColorSpace(.sRGB) == foreground)
-            let color = try #require(terminal.layer?.backgroundColor)
-            #expect(NSColor(cgColor: color)?.usingColorSpace(.sRGB) == foreground)
-            terminal.send(txt: "restore\n")
-            try await eventually(window.backgroundColor.usingColorSpace(.sRGB), equals: fixed)
-        } else {
-            #expect(window.backgroundColor.usingColorSpace(.sRGB) == fixed)
-            #expect(layer?.needsDisplay() == true)
+        func expectBacking(_ theme: TerminalTheme) throws {
+            let fill = try terminal.cellColor(.backgroundColor, at: 0)
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                let foreground = theme.foregroundColor.usingColorSpace(.sRGB)
+                #expect(fill == (reversed ? foreground : fixed))
+                #expect(
+                    window.backgroundColor.usingColorSpace(.sRGB)
+                        == theme.backgroundColor.usingColorSpace(.sRGB))
+            }
+            try terminal.expectDefaultColors(at: 1, theme: theme)
         }
+        try expectBacking(.moonRabbit)
+        let backing = try window.expectTitlebarBackground(.moonRabbit)
+        let layer = try isolateTitlebar(backing, in: app)
+        try app.selectTheme(.mercuryMist)
+        #expect(layer.needsDisplay())
+        try expectBacking(.mercuryMist)
         try window.expectTitlebarBackground(.mercuryMist)
     }
 
@@ -119,12 +116,13 @@ extension TerminalWindowTests {
         expectPalette(theme, in: app.controller.terminal)
     }
 
-    private func expectPalette(_ theme: TerminalTheme, in terminal: LocalProcessTerminalView) {
+    private func expectPalette(_ theme: TerminalTheme, in terminal: PrismTerminalView) {
         terminal.effectiveAppearance.performAsCurrentDrawingAppearance {
-            let background = terminal.nativeBackgroundColor.usingColorSpace(.sRGB)
-            let foreground = terminal.nativeForegroundColor.usingColorSpace(.sRGB)
+            let background = terminal.backgroundColor.usingColorSpace(.sRGB)
+            let selection = terminal.selectedTextAttributes[.backgroundColor] as? NSColor
             #expect(background == theme.backgroundColor.usingColorSpace(.sRGB))
-            #expect(foreground == theme.foregroundColor.usingColorSpace(.sRGB))
+            #expect(
+                selection?.usingColorSpace(.sRGB) == theme.foregroundColor.usingColorSpace(.sRGB))
         }
     }
 
@@ -178,14 +176,6 @@ extension TerminalWindowTests {
         menu.items.filter { $0.state == .on }.map(\.title)
     }
 }
-
-private let reversedBackgroundFixture = shellFixture(
-    #"""
-    printf '\033]11;#2468AC\007\033[?5h'
-    IFS= read -r line || exit
-    printf '\033[?5l'
-    IFS= read -r line
-    """#)
 
 extension HostedCommandWindow {
     fileprivate func themeMenu() throws -> NSMenu {

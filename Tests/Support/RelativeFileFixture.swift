@@ -1,22 +1,32 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import AppKitTesting
+
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
-    func clickRelativeLink(in terminal: LocalProcessTerminalView, window: NSWindow) throws {
-        let point = try relativeLinkPoint(in: terminal)
+    func clickTerminalLink(in terminal: PrismTerminalView, window: NSWindow, at index: Int = 2)
+        throws
+    {
+        let point = try linkPoint(in: terminal, at: index)
         terminal.mouseDown(with: try window.linkClick(.leftMouseDown, at: point))
-        try #require(window.attachedSheet == nil)
+        try #require(window.attachedSheet == nil && terminal.linkPress != nil)
         terminal.mouseUp(with: try window.linkClick(.leftMouseUp, at: point))
     }
 
-    func relativeLinkPoint(in terminal: LocalProcessTerminalView, row: Int = 0) throws -> NSPoint {
-        let cell = try #require(terminal.cellDimension)
+    func linkPoint(in terminal: PrismTerminalView, at index: Int = 2) throws -> NSPoint {
+        // An unrecognized press falls through to NSTextView's selection tracking loop.
+        try #require(terminal.session.links.link(at: index) != nil)
+        let layout = try #require(terminal.layoutManager)
+        let container = try #require(terminal.textContainer)
+        let glyph = layout.glyphIndexForCharacter(at: index)
+        let rect = layout.boundingRect(
+            forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+        try #require(!rect.isEmpty)
         let point = NSPoint(
-            x: cell.width * 2.5,
-            y: terminal.bounds.height - cell.height * (CGFloat(row) + 0.5))
+            x: terminal.textContainerOrigin.x + rect.midX,
+            y: terminal.textContainerOrigin.y + rect.midY)
         try #require(terminal.visibleRect.contains(point))
         return terminal.convert(point, to: nil)
     }
@@ -31,8 +41,8 @@ struct RelativeFileFixture {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
             UUID().uuidString, isDirectory: true)
         directory = folder.resolvingSymlinksInPath()
-        file = directory.appendingPathComponent("\(UUID().uuidString).swift")
-        displayedLink = "./\(file.lastPathComponent):12:4"
+        file = directory.appendingPathComponent("fixture.txt")
+        displayedLink = "./\(file.lastPathComponent)"
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("// local fixture\n".utf8).write(to: file)
     }
@@ -60,6 +70,42 @@ struct RelativeFileFixture {
     }
 
     func remove() { try? FileManager.default.removeItem(at: directory) }
+}
+
+@MainActor
+final class HostedFileLink {
+    let terminal: PrismTerminalView
+    private let owner: PreparedWindow
+    private var pending: Result<PreparedWindow.AlertRequest, Error>?
+    private(set) var opened = [URL]()
+
+    init(_ fixture: RelativeFileFixture) async throws {
+        let host = try HostedCommandWindow(fixture.plan).scoped()
+        terminal = host.controller.terminal
+        owner = host.prepared
+        let session = terminal.session
+        session.links = PrismLinks(session: session) { [weak self] alert, window, escape, reply in
+            guard let self else { return }
+            let label = alert.accessoryView as? TerminalTextLabel
+            #expect(label?.stringValue == fixture.file.path)
+            pending = Result {
+                try owner.captureAlert(
+                    alert, for: window, escapeResponse: escape, completion: reply)
+            }
+        }
+        session.links.open = { [weak self] in self?.opened.append($0) }
+        try await terminal.expectVisibleLine(fixture.displayedLink)
+    }
+
+    func request() throws -> PreparedWindow.AlertRequest {
+        let links = terminal.session.links
+        links.present(try #require(links.link(at: 2)), at: 2)
+        defer { pending = nil }
+        let result = try #require(pending)
+        let request = try result.get()
+        #expect(request.buttons.map(\.title) == ["Cancel", "Open File"])
+        return request
+    }
 }
 
 extension NSWindow {

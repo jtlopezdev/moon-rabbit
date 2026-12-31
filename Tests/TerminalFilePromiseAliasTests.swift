@@ -35,7 +35,7 @@ extension TerminalWindowTests {
         let app = AppFixture(aliasedPromiseShell)
         defer { app.close() }
         let terminal = try #require(
-            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
+            app.delegate.controllers.first?.terminal as? PrismTerminalView)
         let transcript = { terminal.transcript }
         try await waitFor("the aliased drop fixture") { transcript().contains("drop-ready") }
 
@@ -49,7 +49,7 @@ extension TerminalWindowTests {
     }
 
     private func receiveAliasedPromise(
-        _ fixture: AliasedPromiseDrop, in terminal: SystemAppearanceTerminalView
+        _ fixture: AliasedPromiseDrop, in terminal: PrismTerminalView
     ) async throws {
         let promised = DeferredScreenshotPromiseFixture()
         let unstaged = DeferredScreenshotPromiseFixture()

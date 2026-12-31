@@ -20,13 +20,11 @@ final class PrismSession: TerminalSession {
     lazy var clipboard = PrismClipboard(session: self)
     lazy var links = PrismLinks(session: self)
     private var login: TerminalLoginShell?
-    let process = TerminalProcess()
+    let process: TerminalProcess
     nonisolated let output = PrismOutput()
     lazy var writer = PrismWriter(
         failed: { [weak self] in
-            DispatchQueue.main.async {
-                if self?.isRunning == true { NSSound.beep() }
-            }
+            DispatchQueue.main.async { if self?.isRunning == true { NSSound.beep() } }
         }, submit: process.write)
     lazy var targets = TerminalInputTargets(foregroundJob: process.makeForegroundJobReader())
     lazy var notifications = TerminalNotificationReports { [weak self] message in
@@ -43,7 +41,11 @@ final class PrismSession: TerminalSession {
     var liveRevision: UInt64 { live.withLock { $0.revision } }
     let attention = PrismAttention()
 
-    init(frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment) {
+    init(
+        frame: NSRect, parentEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+        process: TerminalProcess = TerminalProcess()
+    ) {
+        self.process = process
         self.parentEnvironment = parentEnvironment
         terminal = PrismTerminalView(frame: frame)
         guard let size = LiveSize(columns: terminal.columns, rows: terminal.rows) else {
@@ -78,9 +80,7 @@ final class PrismSession: TerminalSession {
         render()
     }
 
-    func closeActivity() -> TerminalCloseActivity {
-        process.foregroundSample().closeActivity(login: login)
-    }
+    func closeActivity() -> TerminalCloseActivity { foregroundSample.closeActivity(login: login) }
 
     @discardableResult
     func close() -> TerminalChildReaped? {
@@ -113,7 +113,9 @@ final class PrismSession: TerminalSession {
         }
         guard live.withLock({ $0.machine.end(reason) }) else { return }
         outputDrainTimedOut = timedOut
+        let prior = machine
         machine = live.withLock { $0.machine }
+        terminal.prepareSelection(from: prior, to: machine)
         stopDelivery()
         render()
         switch reason {
@@ -124,8 +126,17 @@ final class PrismSession: TerminalSession {
 }
 
 extension PrismSession {
+    func setKeyboardFocus(_ focused: Bool) {
+        guard let admitted = live.withLock({ $0.focus(focused) }) else { return }
+        if admitted { writer.drain() } else { sound() }
+    }
+
     func admit(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
-        live.withLock { $0.input(input, bracketed: bracketed, idleOnly: idleOnly) }
+        let shown = terminal.displayedRevision
+        return live.withLock { state in
+            if case .promptClick = input, state.revision != shown { return false }
+            return state.input(input, bracketed: bracketed, idleOnly: idleOnly)
+        }
     }
 
     func resize(columns: Int, rows: Int) {
@@ -133,12 +144,15 @@ extension PrismSession {
         guard let size, size != machine.size else { return }
         terminal.liveFind?.cancel()
         let child = isRunning ? process : nil
-        let changed = live.withLock { state in
+        let prior = machine
+        let original = terminal.selectionForResize(in: prior.document)
+        let result = live.withLock { state -> PrismResize? in
             var request = size.window
-            guard child?.updateWindowSize(&request) != false else { return false }
-            return state.machine.resize(size)
+            guard child?.updateWindowSize(&request) != false else { return nil }
+            return state.resize(size, from: prior, preserving: original)
         }
-        if changed { render() }
+        guard let result else { return }
+        display(result.frame) { terminal.prepareResize(result, from: $0, original: original) }
     }
 
     func render(viewportMoved: Bool = false) {
@@ -148,7 +162,16 @@ extension PrismSession {
 
     private func present(_ frame: PrismFrame, viewportMoved: Bool) {
         if viewportMoved { terminal.selectedReferenceWatch = nil }
+        display(frame) { terminal.prepareSelection(from: $0, to: frame.machine) }
+    }
+
+    private func display(_ frame: PrismFrame, prepare: (PrismMachine) -> Void) {
+        // Selection notifications can synchronously close or repaint this pane.
+        let previous = terminal.displayedRevision
+        let prior = machine
         machine = frame.machine
+        prepare(prior)
+        guard !isClosed, previous == terminal.displayedRevision else { return }
         terminal.show(
             machine.viewportContent, cursor: machine.cursor,
             joins: machine.viewportJoins, revision: frame.revision)
@@ -160,21 +183,15 @@ extension PrismSession {
         render(viewportMoved: true)
     }
 
-    @discardableResult
-    func wheel(_ sample: PrismWheelSample) -> PrismWheelReceipt {
-        let receipt = live.withLock { $0.wheel(sample) }
-        switch receipt.step.action {
-        case .scroll:
-            terminal.liveFind?.cancel()
-            render(viewportMoved: true)
-        case .report where receipt.admitted:
-            terminal.liveFind?.cancel()
-            drainInput(key: nil)
-        case .report: sound()
-        case nil: break
-        }
-        return receipt
+    func admitWheel(_ sample: PrismWheelSample) -> PrismWheelReceipt {
+        live.withLock { $0.wheel(sample) }
     }
+
+    func admitMouse(_ sample: PrismMouseSample) -> PrismMouseAdmission {
+        live.withLock { $0.mouse(sample) }
+    }
+
+    func cancelMouse() { live.withLock { $0.cancelMouse() } }
 
     func clearScrollback() {
         terminal.liveFind?.cancel()
@@ -208,7 +225,7 @@ extension PrismSession {
 extension PrismSession {
     nonisolated func dataReceived(slice: ArraySlice<UInt8>) {
         output.receive(slice, consume: consume)
-        output.invalidate { [weak self] in self?.render() }
+        output.invalidate(pendingDraw())
     }
 
     private nonisolated func consume(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin)
@@ -227,22 +244,4 @@ extension PrismSession {
             }
         }
     }
-}
-
-extension LiveSize {
-    fileprivate var window: winsize {
-        winsize(ws_row: UInt16(rows), ws_col: UInt16(columns), ws_xpixel: 0, ws_ypixel: 0)
-    }
-}
-
-typealias PrismMachine = LiveSession
-typealias PrismFrame = (machine: PrismMachine, revision: UInt64)
-typealias PrismWheelSample = LiveWheelSample
-typealias PrismEffect = LiveEffect
-typealias PrismReport = LiveReport
-
-struct PrismWheelReceipt {
-    let step: LiveWheelStep
-    let admitted: Bool
-    var observation: LiveObservation { .trackpad(step.sample, admitted: admitted) }
 }

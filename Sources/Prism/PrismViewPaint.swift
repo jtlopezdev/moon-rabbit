@@ -135,7 +135,7 @@ struct PrismViewPaint {
         return (text.readable(on: backing), backing.prismColor)
     }
 
-    func text(_ lines: [[PrismCell]], breaks: inout [Int])
+    func text(_ lines: [[PrismCell]], breaks: inout [Int], stored: Bool = false)
         -> NSAttributedString
     {
         let output = NSMutableAttributedString()
@@ -146,13 +146,15 @@ struct PrismViewPaint {
                 breaks.append(output.length)
                 output.append(newline)
             }
-            append(line, to: output)
+            append(line, stored: stored, to: output)
         }
         return output
     }
 
-    private func append(_ line: [PrismCell], to output: NSMutableAttributedString) {
-        guard let end = line.lastIndex(where: \.hasInk) else { return }
+    private func append(_ line: [PrismCell], stored: Bool, to output: NSMutableAttributedString) {
+        // Normal-page prefixes already omit padding. A gap before a printed
+        // cell may now end a row, but it still belongs to the logical line.
+        guard let end = stored ? line.indices.last : line.lastIndex(where: \.hasInk) else { return }
         var current = line[0].style
         var run = ""
         for glyph in line[...end] where glyph.width > 0 {

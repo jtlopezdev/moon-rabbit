@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -10,38 +8,33 @@ extension TerminalWindowTests {
         let left = controller.terminal
         try app.split(.right)
         let right = controller.terminal
-        let preferred = NSScroller.preferredScrollerStyle
-        let other: NSScroller.Style = preferred == .overlay ? .legacy : .overlay
-
-        for terminal in [left, right] {
-            #expect(terminal.scrollerStyle == preferred)
-            terminal.scrollerStyle = other
+        let panes = [left, right]
+        let before = panes.map { $0.session.machine.size }
+        for terminal in panes {
             try await expectPTYSize(of: terminal, marker: "before")
         }
-        let previous = [left, right].map { $0.terminalDimensions.cols }
         notifyScrollerPreferenceChanged()
-        try await eventually(left.scrollerStyle == preferred && right.scrollerStyle == preferred)
-        for (terminal, columns) in zip([left, right], previous) {
-            let scroller = try #require(terminal.subviews.compactMap { $0 as? NSScroller }.first)
-            #expect(scroller.isHidden == (preferred == .overlay))
-            #expect(terminal.terminalDimensions.cols != columns)
+        await drainTerminalCallbacks()
+        for (terminal, size) in zip(panes, before) {
+            // The full rectangle belongs to the grid. A system scroller
+            // preference change must not steal any columns from its child.
+            #expect(terminal.enclosingScrollView == nil)
+            #expect(terminal.session.machine.size == size)
             try await expectPTYSize(of: terminal, marker: "after")
         }
     }
 
     @Test
     func closedSessionIgnoresScrollerPreferenceChanges() throws {
-        let controller = try HostedCommandWindow(.waitingForInput).scoped()
-            .controller
+        let controller = try HostedCommandWindow(.waitingForInput).scoped().controller
         let terminal = controller.terminal
-        let opposite: NSScroller.Style =
-            NSScroller.preferredScrollerStyle == .overlay ? .legacy : .overlay
-        terminal.scrollerStyle = opposite
-
+        let session = terminal.session
+        let size = session.machine.size
         controller.closeSession()
-        try #require(terminal.window != nil)
+        try #require(terminal.window != nil && session.isClosed)
         notifyScrollerPreferenceChanged()
-        #expect(terminal.scrollerStyle == opposite)
+        #expect(session.machine.size == size)
+        #expect(terminal.onResize == nil)
     }
 
     private var scrollerSizeScript: String {
@@ -55,7 +48,7 @@ extension TerminalWindowTests {
         """#
     }
 
-    private func expectPTYSize(of terminal: LocalProcessTerminalView, marker: String) async throws {
+    private func expectPTYSize(of terminal: PrismTerminalView, marker: String) async throws {
         let dimensions = terminal.terminalDimensions
         terminal.send(txt: "size\n")
         try await waitFor("the controlled child to report \(marker) dimensions") {
@@ -64,7 +57,7 @@ extension TerminalWindowTests {
         }
     }
 
-    private func notifyScrollerPreferenceChanged() {
+    func notifyScrollerPreferenceChanged() {
         NotificationCenter.default.post(
             name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }

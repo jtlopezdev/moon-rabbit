@@ -93,6 +93,24 @@ extension TerminalWindowTests {
     }
 
     @Test
+    func selectionMenuRechecksEndpointsAboveTheViewport() async throws {
+        let fixture = SelectionFixture().scoped()
+        let session = try await fixture.ready()
+        let view = session.terminal
+        session.resize(columns: 40, rows: 1)
+        view.selectAll(nil)
+        let projected = view.selectedRanges
+        let selection = try #require(view.historySelection)
+        let menu = try #require(TerminalSelectionMenu(fixture.app.delegate, for: view))
+        let item = try #require(menu.items().first)
+        try #require(menu.validateMenuItem(item))
+        view.selectHistory(from: PrismPosition(row: 1, offset: 0), to: selection.last)
+        try #require(view.selectedRanges == projected)
+        #expect(!menu.validateMenuItem(item))
+        try sendStaleSelectionCommand(item, in: fixture)
+    }
+
+    @Test
     func prismSelectionMenuOnlyRevealsAnOpenReference() async throws {
         let fixture = SelectionFixture().scoped()
         let session = try await fixture.ready()

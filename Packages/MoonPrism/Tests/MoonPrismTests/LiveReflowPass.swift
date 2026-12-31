@@ -12,7 +12,10 @@ func checkReflowPass(_ source: [LiveCell], against view: [[LiveCell]]) {
     }
     var layout = LivePageLayout(columns: 37, rows: 32, history: LivePageHistory(limit: 2))
     var projections = [Int]()
-    layout.append(checked, origin: .independent) { piece in
+    func take(_ range: Range<Int>) -> LiveRowGrid {
+        LiveRowGrid(cells: Array(checked[range]))
+    }
+    layout.append(checked.count, origin: .independent, take: take) { piece in
         // The next piece can overwrite an erroneous projection at a cut.
         for column in 0...source.count {
             let pending = column == source.count

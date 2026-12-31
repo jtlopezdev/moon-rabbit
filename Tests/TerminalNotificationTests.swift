@@ -1,4 +1,3 @@
-import SwiftTerm
 import UserNotifications
 
 @testable import MoonRabbit

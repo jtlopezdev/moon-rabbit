@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: ["Ask", "Ask About Selection…", "Share Selection…", "shortcut", "context"])
@@ -22,6 +21,19 @@ extension TerminalWindowTests {
             try split.checkUndisclosed()
             view.copy(nil)
             #expect(split.fixture.board.string(forType: .string) == "run A\nexit 0")
+        }
+    }
+
+    @Test
+    func sharingStillDetectsMultiplePassagesOutsideTheViewport() async throws {
+        try await withEvidenceSplit { split in
+            try await split.displayEvidence("run A\r\nexit 1\r\nrun B\r\nexit 0", until: "exit 0")
+            let view = split.source
+            view.selectedRanges = prismRanges(0..<5, 19..<25)
+            try #require(view.selectedPlainText == "run A\nexit 0")
+            split.human.resize(columns: 40, rows: 1)
+            try #require(view.selectedRanges.count == 1 && view.historySelections.count == 2)
+            try await split.checkPassageWarning("Share Selection…")
         }
     }
 

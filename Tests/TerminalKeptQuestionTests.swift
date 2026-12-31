@@ -26,6 +26,15 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func keepCannotLaunderSeparatePassages(originalGaps: Bool) async throws {
+        try await verifySeparatePassages(originalGaps: originalGaps, shrink: false)
+    }
+
+    @Test
+    func keptPassagesStaySeparateAfterMovingIntoHistory() async throws {
+        try await verifySeparatePassages(originalGaps: true, shrink: true)
+    }
+
+    private func verifySeparatePassages(originalGaps: Bool, shrink: Bool) async throws {
         try await withEvidenceSplit { split in
             let text = split.source
             let output = "run A\r\nexit 1\r\nPRIVATE_482\r\nrun B\r\nexit 0"
@@ -33,6 +42,10 @@ extension TerminalWindowTests {
             let ranges = [NSRange(location: 0, length: 5), NSRange(location: 31, length: 6)]
                 .map { NSValue(range: $0) }
             if originalGaps { text.setAccessibilitySelectedTextRanges(ranges) }
+            if shrink {
+                split.human.resize(columns: 40, rows: 1)
+                try #require(text.selectedRanges.count == 1 && text.historySelections.count == 2)
+            }
             let kept = try split.keepOutput(originalGaps ? "Keep Selection" : "Keep Visible Text")
             defer { kept.close() }
             let view = kept.reading.textView

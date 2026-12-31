@@ -27,9 +27,7 @@ class AgentSmokeBuildTests(ScriptCase):
         self.scripts = copy_scripts(self.root, SMOKE.name, "fixtures/codex-project.zsh")
         self.bin = self.root / "bin"
         self.arguments = self.root / "xcode-arguments.json"
-        self.prepared = self.root / "prepared"
         self.outputs = self.root / "outputs"
-        stub_tool(self.scripts / "prepare-swiftterm", 'touch "$TMPDIR/prepared"')
         fixture(self.scripts / "mock-codex-responses.py", MOCK_MODEL)
         fixture(self.scripts / "check_test_results.py", """\
 import json, os, pathlib, sys
@@ -92,18 +90,16 @@ pathlib.Path(os.environ["TMPDIR"], "verified.json").write_text(json.dumps(sys.ar
                          [f"-only-testing:{case}" for case in cases])
         return arguments
 
-    def test_local_smokes_require_desktop_opt_in_before_preparing_or_launching(self):
+    def test_local_smokes_require_desktop_opt_in_before_building_or_launching(self):
         del self.environment["MOON_RABBIT_ALLOW_DESKTOP"]
         for agent in ("codex", "claude", "opencode"):
             result = self.run_smoke(agent=agent)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", result.stderr)
-            self.assertFalse(self.prepared.exists())
             self.assertFalse(self.arguments.exists())
 
     def test_standalone_smoke_builds_and_keeps_the_existing_derived_data_override(self):
         arguments = self.assert_recorded_success(self.run_smoke())
-        self.assertTrue(self.prepared.is_file())
         self.assertIn("test", arguments)
         self.assertNotIn("-xctestrun", arguments)
         derived_data = arguments[arguments.index("-derivedDataPath") + 1]
@@ -112,7 +108,6 @@ pathlib.Path(os.environ["TMPDIR"], "verified.json").write_text(json.dumps(sys.ar
     def test_reuse_runs_the_retained_debug_spec_without_building(self):
         directory, spec, _, _ = self.retained_build()
         arguments = self.assert_recorded_success(self.run_smoke("--reuse-debug-build", directory))
-        self.assertFalse(self.prepared.exists())
         self.assertIn("test-without-building", arguments)
         self.assertNotIn("test", arguments)
         self.assertNotIn("-project", arguments)
@@ -161,10 +156,9 @@ pathlib.Path(os.environ["TMPDIR"], "verified.json").write_text(json.dumps(sys.ar
         self.assertTrue(self.arguments.is_file())
         self.assertFalse(self.outputs.exists())
 
-    def test_unknown_agent_is_rejected_before_preparation(self):
+    def test_unknown_agent_is_rejected_before_building(self):
         result = self.run_smoke(agent="unknown")
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertFalse(self.prepared.exists())
         self.assertFalse(self.arguments.exists())
 
     def test_missing_claude_binary_names_the_override(self):

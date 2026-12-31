@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -87,7 +85,7 @@ extension TerminalWindowTests {
         in app: AppFixture, controller: TerminalWindowController, badge: NSImageView
     ) async throws {
         let window = try #require(controller.window)
-        let left = try #require(controller.terminalPanes.first?.view as? LocalProcessTerminalView)
+        let left = try #require(controller.terminalPanes.first?.view as? PrismTerminalView)
         let right = controller.terminal
         try await right.sendLine("blocked", until: app.application.dockTile.badgeLabel == "2")
         try window.expectWaitingBadge("Needs Input · Both panes", count: "2", badge: badge)

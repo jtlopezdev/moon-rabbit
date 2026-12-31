@@ -1,5 +1,4 @@
 import Darwin
-import SwiftTerm
 import Synchronization
 
 @testable import MoonRabbit
@@ -18,23 +17,27 @@ extension TerminalWindowTests {
     func samplesForegroundForEachReportThatCanUseIt(
         report: String, state: ProgramStatus.State, expectedSamples: Int
     ) async throws {
-        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
-        defer {
-            terminal.terminate()
-            _ = terminal.updateUiClosed()
-        }
+        let session = PrismSession.child()
+        session.launch(.waitingForInput)
         let samples = Mutex(0)
-        let attention = TerminalProgramAttention(terminal: terminal) {
+        let job = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: .max)
+        let read: @Sendable () -> TerminalForegroundJob? = {
             samples.withLock { $0 += 1 }
-            return TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 11)
+            return job
         }
-        terminal.setHostEventReceiver(attention.receiver)
-        let script =
-            #"printf '\033]7501;%s\007\033]7501;%s\007sampled\n' "$1" "$1"; IFS= read -r finish"#
-        terminal.startProcess(executable: "/bin/sh", args: ["-c", script, "sh", report])
-        try await terminal.expectVisibleLine("sampled")
-        #expect(attention.programStatuses.map(\.state) == [state])
-        #expect(samples.withLock { $0 } == expectedSamples)
+        // Prism samples once per read. Check which reports use that sample by
+        // polling the expired group immediately, before the next read.
+        session.output.start(login: nil, read: read) { [weak session] in session?.deliver($0) }
+        var observed = 0
+        for _ in 0..<2 {
+            session.receive("\u{1b}]7501;\(report)\u{7}")
+            await drainTerminalCallbacks()
+            try #require(session.programStatuses.map(\.state) == [state])
+            _ = session.attention.poll()
+            if session.programStatuses.isEmpty { observed += 1 }
+        }
+        #expect(observed == expectedSamples)
+        #expect(samples.withLock { $0 } == 2)
     }
 
     @Test
@@ -49,34 +52,35 @@ extension TerminalWindowTests {
 
     @Test
     func clearsAJobThatExitsBeforeTheMainActorReceivesItsBlockedReport() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect).scoped()
+        let terminal = try #require(session.view as? PrismTerminalView)
         session.launch(
             ShellLaunchPlan(
                 executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
                 directory: "/private/tmp"))
-        try await eventually(terminal.terminalInputStateSnapshot()?.bracketedPasteMode == true)
+        try await eventually(session.bracketedPaste)
+        let recorder = TerminalEventRecorder(session)
         let shell = terminal.process.shellPid
         terminal.send(
-            txt: #"/bin/sh -c 'printf "\033]7501;state=blocked\007"; IFS= read -r line'"# + "\n")
+            txt:
+                #"/bin/sh -c 'printf "\033]7501;state=blocked\007reported:%s\n" yes; IFS= read -r line'"#
+                + "\n")
         try whileHoldingMainActor("the foreground child to report blocked") {
-            session.programStatuses.first?.state == .blocked
+            terminal.parsedText.contains("reported:yes")
         }
         terminal.send(txt: "finish\n")
         try whileHoldingMainActor("zsh to retake the foreground") {
             terminal.process.foregroundJob()?.group == shell
         }
-        try await eventually(!session.programStatuses.contains(where: \.needsInput))
+        try await eventually(recorder.events == [.attention(true), .attention(false)])
+        #expect(!session.programStatuses.contains { $0.needsInput })
     }
 
     @Test
     func lateCodexTitleDoesNotMarkAReplacementTurn() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
-        var deliveredTitle: String?
-        session.onEvent = { event in
-            if case .titleChanged(let title) = event { deliveredTitle = title }
-        }
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect).scoped()
+        let terminal = try #require(session.view as? PrismTerminalView)
+        let recorder = TerminalEventRecorder(session)
         let script = #"""
             IFS= read -r command || exit 1
             printf '\033]7501;state=working:app=codex\007\033]0;[ ! ] Action Required\007'
@@ -86,9 +90,14 @@ extension TerminalWindowTests {
         session.launch(shellFixture(script))
         terminal.send(txt: "start\n")
         try whileHoldingMainActor("the replacement Codex status to arrive") {
-            terminal.visibleLines.contains { $0.contains("replacement parsed") }
+            terminal.parsedText.contains("replacement parsed")
         }
-        try await eventually(deliveredTitle, equals: "[ ! ] Action Required")
+        try await eventually(
+            recorder.events.count == 3 && session.programStatuses.first?.state == .working)
+        #expect(
+            recorder.events == [
+                .title("[ ! ] Action Required"), .attention(true), .attention(false),
+            ])
         #expect(session.programStatuses.first?.needsInput == false)
     }
 
@@ -99,8 +108,8 @@ extension TerminalWindowTests {
         (#"\033]133;A\007"#, false),
         (#"\033]7501;state=blocked:id=child\007\033]7501;state=clear:id=child\007"#, true),
     ])
-    func pendingTitleRespectsProgramBoundaries(boundary: String, needsInput: Bool) throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
+    func pendingTitleRespectsProgramBoundaries(boundary: String, needsInput: Bool) async throws {
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect).scoped()
         let script = #"""
             printf '\033]0;[ ! ] Action Required\007'
             printf '%b' "$1"
@@ -111,7 +120,7 @@ extension TerminalWindowTests {
             ShellLaunchPlan(
                 executable: "/bin/sh", arguments: ["-c", script, "sh", boundary],
                 argumentZero: "sh", directory: "/private/tmp"))
-        try whileHoldingMainActor("the next turn's working report") {
+        try await waitFor("the next turn's working report") {
             session.programStatuses.first?.state == .working
         }
         #expect(session.programStatuses.first?.needsInput == needsInput)
@@ -121,9 +130,9 @@ extension TerminalWindowTests {
 
     @Test
     func departingForegroundJobCannotLeaveAttentionForTheNextJob() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         defer { session.close() }
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let terminal = try #require(session.view as? PrismTerminalView)
         var deliveredTitle: String?
         session.onEvent = { event in
             if case .titleChanged(let title) = event { deliveredTitle = title }
@@ -155,9 +164,9 @@ private let shellCapabilityFixture = shellFixture(
     [ "$TERM" = xterm-256color ] || exit 4
     [ "$COLORTERM" = truecolor ] || exit 5
     /bin/stty -echo -icanon min 0 time 20 || exit 6
-    # XTGETTCAP TN returns the terminal name as hexadecimal ASCII.
-    expected=$(printf '\033P1+r544E=787465726D2D323536636F6C6F72\033\\')
-    printf '\033P+q544E\033\\'
+    # Unsupported DCS must not leak into the following device attributes reply.
+    expected=$(printf '\033[?1;2c')
+    printf '\033P+q544E\033\\\033[c'
     actual=$(/bin/dd bs=1 count="${#expected}" 2>/dev/null)
     [ "$actual" = "$expected" ] || exit 7
     """#)

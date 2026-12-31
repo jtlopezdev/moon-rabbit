@@ -26,7 +26,7 @@ class PrismTests(ScriptCase):
             lambda change: check_manifest(manifest | change),
             {"toolsVersion": {"_version": "5.10.0"}},
             {"swiftLanguageVersions": ["5"]},
-            {"dependencies": [{"fileSystem": ["../SwiftTerm"]}]},
+            {"dependencies": [{"fileSystem": ["../OtherEngine"]}]},
             {"targets": manifest["targets"] + [{"name": "MoonRabbit", "type": "regular"}]},
             {"products": []},
         )

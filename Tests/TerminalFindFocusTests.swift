@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -30,7 +28,7 @@ extension TerminalWindowTests {
         for enabled in [true, false] {
             try chooseFindItem(option, in: field)
             try #require(field.currentEditor() === editor)
-            await drainTerminalCallbacks()
+            try await right.waitForFind()
             try #require(editor.window?.firstResponder === editor)
             #expect(app.controller.terminal === right && left.accessibilitySelectedText() == nil)
             try expectOptionResult(enabled ? nil : match, in: right)
@@ -40,7 +38,7 @@ extension TerminalWindowTests {
         try await checkPendingInput(left: left, right: right, app: app)
     }
 
-    private func expectOptionResult(_ match: String?, in pane: LocalProcessTerminalView) throws {
+    private func expectOptionResult(_ match: String?, in pane: PrismTerminalView) throws {
         let bar = try activeFindBar(in: pane)
         #expect(!bar.isHidden)
         #expect(pane.accessibilitySelectedText() == match)
@@ -51,7 +49,7 @@ extension TerminalWindowTests {
     private var optionInput: FindInput { FindInput(prompt: "REVIEW q$") }
 
     private func checkPendingInput(
-        left: LocalProcessTerminalView, right: LocalProcessTerminalView, app: HostedCommandWindow
+        left: PrismTerminalView, right: PrismTerminalView, app: HostedCommandWindow
     ) async throws {
         let window = try #require(right.window)
         #expect(window.accessibilityFocusedUIElement as? NSView === right)

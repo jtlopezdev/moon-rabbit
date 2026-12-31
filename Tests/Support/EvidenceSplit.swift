@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension PrismSession {
     func verifyRecordedInput(_ expected: Data, writes: Int, at file: URL) async throws {
@@ -68,6 +67,7 @@ extension TerminalWindowTests {
         let human = try #require(app.controller.activePane.session as? PrismSession)
         try app.split(.right, launching: rawInputReader(in: home, bracketed: true))
         let recipient = try #require(app.controller.activePane.session as? PrismSession)
+        try #require(human.terminal.clipboard.name != .general)
         try #require(
             recipient !== human && human.terminal.clipboard === recipient.terminal.clipboard)
         try await waitFor("two controlled PTYs") {

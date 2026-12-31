@@ -16,14 +16,25 @@ extension PrismSession {
     var view: NSView { terminal }
     var backgroundColor: NSColor { terminal.backgroundColor }
     var minimumViewportSize: CGSize { terminal.minimumViewportSize }
-    var hasTextSelection: Bool { terminal.selectedRanges.contains { $0.rangeValue.length > 0 } }
-    var supportsSemanticHistory: Bool { false }
+    var hasTextSelection: Bool { terminal.hasSelection }
+    var canUseSelectionForFind: Bool {
+        guard hasTextSelection else { return false }
+        // A physical separator at a soft wrap has no searchable text.
+        // Avoid extracting an entire scrollback selection to validate a menu.
+        if let span = terminal.historySelection {
+            if span.last.offset > 0 || span.first.row == span.last.row { return true }
+            return terminal.selectedPlainText?.isEmpty == false
+        }
+        return terminal.selectedRange().length > 1 || terminal.selectedPlainText?.isEmpty == false
+    }
+    var supportsSemanticHistory: Bool { !isClosed && machine.hasPrompt }
     var optionAsMetaKey: Bool {
         get { terminal.optionAsMetaKey }
         set { terminal.optionAsMetaKey = newValue }
     }
 
-    func foregroundActivity() -> TerminalForeground { process.foregroundSample().activity }
+    var foregroundSample: TerminalProcessGroup { process.foregroundSample() }
+    func foregroundActivity() -> TerminalForeground { foregroundSample.activity }
     func directorySample() -> ShellDirectorySample { process.directorySample() }
 
     func installAppearance(theme: TerminalTheme) { applyTheme(theme) }
@@ -39,10 +50,6 @@ extension PrismSession {
     }
 
     func find(_ sender: NSMenuItem) { terminal.performFindPanelAction(sender) }
-
-    func performHistoryAction(_ action: TerminalHistoryAction) {
-        if action == .returnToLive { scroll(by: .min) }
-    }
 
     func prepareFileInsertion() -> TerminalFileInsertion? { preparePaste() }
 
@@ -63,12 +70,16 @@ extension PrismSession {
             NSSound.beep()
             return false
         }
+        finishInput(input, acknowledge: true)
+        return true
+    }
+
+    func finishInput(_ input: PrismInput?, acknowledge: Bool) {
         terminal.liveFind?.cancel()
         targets.invalidate()
         drainInput(key: input)
-        attention.acknowledge()
+        if acknowledge { attention.acknowledge() }
         if isScrolledBack && !isClosed { render() }
-        return true
     }
 
     // A file drop can preserve the target for another promised file. A wheel
@@ -142,6 +153,10 @@ extension PrismSession {
         targets.invalidate()
         terminal.onInput = nil
         terminal.onPaste = nil
-        attention.stop()
+        if case .ended(.exited) = machine.phase {
+            attention.stop(keepingResult: true)
+        } else {
+            attention.stop()
+        }
     }
 }

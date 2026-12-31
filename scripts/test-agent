@@ -61,9 +61,7 @@ if [[ "${MOON_RABBIT_ALLOW_DESKTOP:-}" != 1 ]]; then
 fi
 
 debug_test_run=
-if [[ "$#" == 0 ]]; then
-    bash scripts/prepare-swiftterm
-else
+if [[ "$#" != 0 ]]; then
     [[ "$#" == 2 && "$1" == --reuse-debug-build && -n "$2" ]] || usage
     debug_test_run="$2/Build/Products/MoonRabbit-AgentSmoke.xctestrun"
     check_retained_build "$debug_test_run"

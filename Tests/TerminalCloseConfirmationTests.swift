@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -68,6 +66,7 @@ extension TerminalWindowTests {
         let original = controller.terminal
         if !focused { try await eventually(controller.requiresCloseConfirmation, equals: false) }
         let split = try app.splitRight(in: controller)
+        let (closed, kept) = focused ? (split.process, original) : (original.process, split)
         try await startForegroundJob(in: controller)
         if !focused { try #require(window.makeFirstResponder(original)) }
         try app.press(.close, in: window)
@@ -83,8 +82,7 @@ extension TerminalWindowTests {
             try presenter.takeReply()(true)
         }
         if !focused { #expect(presenter.prompts.isEmpty) }
-        let (closed, kept) = focused ? (split, original) : (original, split)
-        try await eventually(closed.process.running, equals: false)
+        try await eventually(closed.running, equals: false)
         #expect(window.isVisible && kept.process.running)
         #expect(controller.terminal === kept)
     }
@@ -120,7 +118,7 @@ extension TerminalWindowTests {
 
     private func addProtectedJob(
         in app: AppFixture, original: TerminalWindowController, split: Bool
-    ) async throws -> LocalProcessTerminalView {
+    ) async throws -> PrismTerminalView {
         if split {
             let pane = try app.splitRight(in: original)
             try await startForegroundJob(in: original)
@@ -134,13 +132,14 @@ extension TerminalWindowTests {
 
     private func closeBothPanes(
         _ window: NSWindow, in app: AppFixture, presenter: ClosePresenterFixture,
-        panes: [LocalProcessTerminalView]
+        panes: [PrismTerminalView]
     ) async throws {
         window.performClose(nil)
         #expect(presenter.prompts == [.quit(2), .closeTab])
-        #expect(window.isVisible && panes.allSatisfy { $0.process.running })
+        let processes = panes.map(\.process)
+        #expect(window.isVisible && processes.allSatisfy { $0.running })
         try presenter.takeReply()(true)
-        try await eventually(panes.allSatisfy { !$0.process.running }, equals: true)
+        try await eventually(processes.allSatisfy { !$0.running }, equals: true)
         #expect(app.delegate.controllers.isEmpty)
     }
 

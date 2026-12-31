@@ -3,7 +3,16 @@
 
 import AppKit
 
-extension PrismTerminalView {
+extension PrismTerminalView: TerminalHistorySelecting {
+    var selectedPassages: [TerminalSelectionSpan] {
+        guard selectionDrag != .cancelled else { return [] }
+        return historySelections.map {
+            TerminalSelectionSpan(
+                firstRow: $0.first.row, firstOffset: $0.first.offset,
+                lastRow: $0.last.row, lastOffset: $0.last.offset)
+        }
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         // NSTextView can select a word while preparing its menu. Only offer
         // sharing for an existing selection that the user actually clicked.
@@ -11,14 +20,15 @@ extension PrismTerminalView {
             let controller = window.windowController as? TerminalWindowController,
             let application = controller.draftPairing?.application
         else { return super.menu(for: event) }
-        let ranges = selectedRanges
-        let selected = clickedSelection(event, ranges: ranges)
+        let selection = selectionCoordinates
+        let selected = clickedSelection(event, ranges: selection.visible)
         var items = selected ? TerminalSelectionMenu(application, for: self)?.items() ?? [] : []
         if let item = TerminalDraftMenu.contextualItem(controller.draftPairing) {
             items.append(item)
         }
         let standard = super.menu(for: event)
-        guard !items.isEmpty, !selected || selectedRanges == ranges, window.firstResponder === self
+        guard !items.isEmpty, !selected || selectionCoordinates == selection,
+            window.firstResponder === self
         else {
             return standard
         }

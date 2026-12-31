@@ -71,24 +71,13 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             ("Sources", "import SwiftTerm"),
             ("Sources/PTY", "import class SwiftTerm.LocalProcess"),
             ("Sources/Prism", "#if DEBUG\nimport SwiftTerm\n#endif"),
-            ("Sources/SwiftTerm", "import enum SwiftTerm.LocalProcessLaunchDirectory"),
-            ("Sources/SwiftTerm", "import enum SwiftTerm.LocalProcessError"),
-            ("Sources/SwiftTerm/Nested", "import protocol SwiftTerm.LocalProcessDelegate"),
-            ("Sources/SwiftTerm", "import class SwiftTerm.LocalProcess"),
-            ("Sources", "import class SwiftTerm.LocalProcess"),
-            ("Sources/SwiftTerm", "import SwiftTerm"),
-            ("Sources/SwiftTerm", "import class SwiftTerm.Terminal"),
-            ("Sources/SwiftTerm", "import class SwiftTerm.LocalProcessTerminalView"),
-            ("Sources/SwiftTerm", "#if DEBUG\nimport class `SwiftTerm`.TerminalView\n#endif"),
-            ("Sources/SwiftTerm", "import struct SwiftTerm.LocalProcess"),
-            ("Sources/SwiftTerm", "import SwiftTerm.LocalProcess"),
-            ("Sources/SwiftTerm", "import class SwiftTerm.Nested.LocalProcess"),
-            ("Sources/SwiftTermHelpers", "internal import SwiftTerm"),
-            ("Sources/Other", "@preconcurrency import class SwiftTerm.TerminalView"),
+            ("Tests", "@testable import SwiftTerm"),
+            ("Tests/Support", "#if DEBUG\nimport class `SwiftTerm`.TerminalView\n#endif"),
+            ("UITests", "@preconcurrency import SwiftTerm"),
             ("Sources", "#if MOON_RABBIT_ACCESSIBILITY_TESTS\nimport MoonPrism\n#endif"),
-            ("Sources/SwiftTerm", "import struct MoonPrism.Reading"),
+            ("Sources/Other", "import struct MoonPrism.Reading"),
             ("Sources", "import `Sparkle`"),
-            ("Sources/SwiftTerm", "#if os(macOS)\nimport Sparkle\n#endif"),
+            ("Sources/Other", "#if os(macOS)\nimport Sparkle\n#endif"),
         ):
             self.check(declaration, rule="app_dependency_import", directory=directory)
 
@@ -97,8 +86,8 @@ func location(of rect: CGRect) -> CGPoint { rect.origin }
             self.check("import MoonPrism", directory="Sources/Prism", filename=name)
         self.check("import MoonPrism", directory="Tests")
         self.check("import Sparkle", directory="Sources", filename="TerminalUpdater.swift")
-        self.check("import SwiftTerm\nimport Sparkle", directory="Tests")
-        self.check("import SwiftTerm", directory="UITests")
+        self.check("import Sparkle", directory="Tests")
+        self.check("import XCTest", directory="UITests")
         self.check('import AppKit\nlet text = "import SwiftTerm"', directory="Sources")
 
     def test_moon_prism_adapters_require_the_full_relative_path(self):

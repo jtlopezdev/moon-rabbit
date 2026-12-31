@@ -52,7 +52,7 @@ extension TerminalApplicationDelegate {
 
     @objc func useSelectionForFind(_ item: NSMenuItem) {
         if let reader = focusedReader { return reader.find(item) }
-        guard let session = focusedCommandSession, session.hasTextSelection else { return }
+        guard let session = focusedCommandSession, session.canUseSelectionForFind else { return }
         guard let copyActivity else { return session.find(item) }
         copyActivity.runtime.measure(.useSelectionForFind) { (session.find(item), .dispatched) }
     }

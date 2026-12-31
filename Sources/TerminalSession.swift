@@ -28,6 +28,7 @@ protocol TerminalSession: AnyObject {
     var supportsSemanticHistory: Bool { get }
     var isScrolledBack: Bool { get }
     var hasTextSelection: Bool { get }
+    var canUseSelectionForFind: Bool { get }
     var optionAsMetaKey: Bool { get set }
     var isActivePane: (@MainActor () -> Bool)? { get set }
     var attentionEpisodes: [TerminalTabIndicator: UInt64] { get }
@@ -45,6 +46,7 @@ protocol TerminalSession: AnyObject {
     func zoomText(_ zoom: TerminalTextZoom)
     func performHistoryAction(_ action: TerminalHistoryAction)
     func launch(_ plan: ShellLaunchPlan)
+    func setKeyboardFocus(_ focused: Bool)
     // Each pane launches once. Natural exit leaves its contents available until close.
     @discardableResult func close() -> TerminalChildReaped?
     func directorySample() -> ShellDirectorySample
@@ -66,6 +68,7 @@ protocol TerminalSession: AnyObject {
 
     /// A non-shell foreground generation, independent of individual keystrokes.
     func watchDraftJob() -> (@MainActor () -> Bool)?
+    func withDraftFocus<T>(_ action: () -> T) -> T
     func draftIssue(for text: String) -> DraftInsertionIssue?
 
     /// Bind the menu action to the current recipient. Only an explicit user

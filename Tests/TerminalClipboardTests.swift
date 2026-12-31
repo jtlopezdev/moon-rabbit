@@ -1,5 +1,4 @@
 import AppKitTesting
-import SwiftTerm
 import Synchronization
 
 @testable import MoonRabbit
@@ -32,28 +31,24 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func clipboardReadUsesTheForegroundSnapshotFromPreparation() throws {
-        let pasteboard = privatePasteboard()
-        let terminal = SystemAppearanceTerminalView(frame: .zero)
-        defer { _ = terminal.updateUiClosed() }
-        let host = try AppKitHost(terminal)
-        defer { host.close() }
-        let window = try #require(terminal.window)
-        let original = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: getpid())
-        let foreground = Mutex(original)
-        let clipboard = TerminalClipboard(
-            terminal: terminal, pasteboard: pasteboard, isTargetWindow: { _ in true },
-            inputTargets: TerminalInputTargets { foreground.withLock { $0 } })
-        defer { clipboard.deactivate() }
-
-        let prepare = try #require(terminal.clipboardReadRequestHandler)
-        let deliver = try #require(prepare("p"))
-        foreground.withLock { $0 = TerminalForegroundJob(shellPID: 10, shellGroup: 10, group: 12) }
-        var replies: [Data?] = []
-        deliver { replies.append($0) }
-        #expect(replies == [nil])
-        #expect(window.attachedSheet == nil)
-        try host.checkIsolation()
+    func clipboardReadUsesTheForegroundSnapshotFromPreparation() async throws {
+        let board = privatePasteboard()
+        let app = try HostedCommandWindow(.prompt("'ready'")).scoped()
+        let terminal = app.controller.terminal
+        let session = terminal.session
+        terminal.clipboard = board
+        try await terminal.expectVisibleLine("ready")
+        let job = try #require(session.process.foregroundJob())
+        let origin = PrismOutput.Origin(job)
+        session.clipboard = PrismClipboard(session: session, isTargetWindow: { _ in true })
+        session.targets = TerminalInputTargets {
+            TerminalForegroundJob(shellPID: getpid(), shellGroup: getpgrp(), group: getpgrp())
+        }
+        let count = board.changeCount
+        session.clipboard.receive("p;?", origin: origin) { _ in Issue.record("Unexpected reply") }
+        #expect(board.changeCount == count)
+        #expect(app.window.attachedSheet == nil)
+        try app.prepared.host.checkIsolation()
     }
 
     @Test
@@ -65,13 +60,13 @@ extension TerminalWindowTests {
 
         try await cancelUnsafePastes(in: controller, window: window, app: app)
         try await window.awaitIndicator("Result Ready")
-        controller.terminal.pasteText("safe")
+        controller.terminal.session.paste("safe")
         try await waitFor("the sent paste to clear the result") { window.tab.accessoryView == nil }
         controller.terminal.send(txt: "\r")
         try await controller.waitForOutput("[received:safe]")
         #expect(!controller.terminal.transcript.contains("[received:discarded]"))
 
-        controller.terminal.pasteText("approved\n")
+        controller.terminal.session.paste("approved\n")
         let sheet = try #require(window.attachedSheet)
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         try await controller.waitForOutput("[received:approved]")
@@ -82,7 +77,7 @@ extension TerminalWindowTests {
         let shell = shellFixture("printf 'paste-ready\\n'; IFS= read -r finish")
         let (controller, window) = try AppFixture.clipboard(shell).scoped().firstWindow()
         try await controller.waitForOutput("paste-ready")
-        controller.terminal.pasteText("pending\n")
+        controller.terminal.session.paste("pending\n")
         try #require(window.attachedSheet != nil)
 
         controller.terminal.send(txt: "\n")
@@ -95,11 +90,11 @@ extension TerminalWindowTests {
     func pasteApprovalDoesNotSurviveATerminalModeChange() async throws {
         let (controller, window) = try AppFixture.clipboard(pasteFixture).scoped().firstWindow()
         try await controller.waitForOutput("paste-ready")
-        controller.terminal.pasteText("stale-approval\n")
+        controller.terminal.session.paste("stale-approval\n")
         let sheet = try #require(window.attachedSheet)
         controller.terminal.feed(text: "\u{1b}[?2004h")
         try await waitFor("bracketed paste") {
-            controller.terminal.terminalInputStateSnapshot()?.bracketedPasteMode == true
+            controller.terminal.session.bracketedPaste
         }
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         controller.terminal.send(txt: "continued\r")
@@ -111,7 +106,7 @@ extension TerminalWindowTests {
         in controller: TerminalWindowController, window: NSWindow, app: AppFixture
     ) async throws {
         for text in ["discarded\n", "discarded\r", "discarded\r\n"] {
-            controller.terminal.pasteText(text)
+            controller.terminal.session.paste(text)
             let sheet = try #require(window.attachedSheet)
             try app.sendEscape(to: sheet)
             try await waitFor("paste dialog closes") { window.attachedSheet == nil }

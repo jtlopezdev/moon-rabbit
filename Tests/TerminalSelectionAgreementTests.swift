@@ -1,20 +1,15 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     // The two samples reverse the relationship between occupied columns and UTF-16 length.
     @Test(arguments: [("界", 2), ("e\u{301}", 1)])
     func nativeSelectionAgreesWithAccessibleTextAndCopy(_ text: String, _ columns: Int) async throws
     {
-        let board = privatePasteboard()
-        let (app, controller) = try AppFixture(selectionFixture(text), board: board)
-            .openController()
-        let terminal = controller.terminal
-        let window = try #require(controller.window)
+        let (app, terminal, board) = try PrismDragFixture.launchWithMenu(selectionFixture(text))
+        let window = try #require(terminal.window)
         window.makeKeyAndOrderFront(nil)
-        try terminal.setUseMetal(false)
         try await eventually(terminal.visibleRowsText(2..<3), equals: ["ready"])
-        try #require(terminal.selectionPasteboard === board)
+        try #require(terminal.clipboard === board)
         try #require(board.setString("untouched", forType: .string))
         let previous = board.changeCount
         try terminal.checkSelection(text, columns: columns)
@@ -26,7 +21,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func selectionAfterExitKeepsTheResultReady(mouseReporting: Bool) async throws {
-        let mode = mouseReporting ? #"\033[?1003h"# : ""
+        let mode = mouseReporting ? #"\033[?1003h\033[?1006h"# : ""
         let script = #"printf '\#(mode)\033]7501;state=done\007xresult!\n'; exit 0"#
         let board = privatePasteboard()
         let (app, controller) = try AppFixture(shellFixture(script), board: board).openController()
@@ -37,15 +32,44 @@ extension TerminalWindowTests {
         }
         let episode = try #require(controller.activePane.attentionEpisodes[.resultReady])
         try #require(terminal.visibleRowsText(0..<1) == ["xresult!"])
-        try #require(terminal.currentMouseMode == (mouseReporting ? .anyEvent : .off))
-        try #require(terminal.selectionPasteboard === board)
-        try terminal.dragMiddle(6, cell: #require(terminal.cellDimension))
+        try #require(terminal.session.machine.phase == .ended(.exited(0)))
+        #expect(terminal.session.machine.wheelReport(lines: 1, column: 0, row: 0) == nil)
+        try #require(terminal.clipboard === board)
+        terminal.setAccessibilitySelectedTextRange(NSRange(location: 1, length: 6))
         #expect(controller.activePane.attentionEpisodes[.resultReady] == episode)
         #expect(terminal.accessibilitySelectedText() == "result")
         try app.expectFreshCopy("result", in: window, board: board)
         await drainTerminalCallbacks()
         #expect(controller.activePane.attentionEpisodes[.resultReady] == episode)
         #expect(window.subtitle == "Result Ready")
+    }
+
+    @Test
+    func exitedMouseReportingCannotInterceptANativeDrag() async throws {
+        let fixture = try PrismDragFixture().scoped()
+        let pane = fixture.view
+        let session = fixture.session
+        session.launch(
+            shellFixture(
+                #"""
+                /bin/stty -echo || exit 1
+                printf '\033[?1003;1006hxresult!'
+                IFS= read -r line || exit 2
+                printf '\033]7501;state=done\007'
+                """#))
+        try await pane.expectVisibleLine("xresult!")
+        try #require(session.machine.wheelReport(lines: 1, column: 0, row: 0) != nil)
+        pane.send(txt: "\n")
+        try await eventually(session.machine.phase == .ended(.exited(0)))
+        let episode = try #require(session.attentionEpisodes[.resultReady])
+        let sent = session.inputRevision
+        try pane.dragMiddle(6, cell: pane.selectionCellSize())
+        fixture.expectBoard()
+        #expect(pane.accessibilitySelectedText() == "result")
+        pane.copy(nil)
+        fixture.expectBoard("result", writes: 1)
+        #expect(session.inputRevision == sent)
+        #expect(session.attentionEpisodes[.resultReady] == episode)
     }
 
     private func selectionFixture(_ text: String) -> ShellLaunchPlan {
@@ -55,14 +79,14 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func heldEdgeSelectionKeepsVisibleHistoryAccessibleUntilCopy() async throws {
+    func scrollingDuringADragRetiresItAndNewSelectionCopiesVisibleHistory() async throws {
         let script = "/usr/bin/jot -w 'row %d 界' 200; printf 'ready'; IFS= read -r line"
-        let (app, pane, board) = try openCopyTerminal(script)
+        let (app, pane, board) = try PrismDragFixture.launchWithMenu(shellFixture(script))
         let window = try #require(pane.window)
-        try await eventually((pane.accessibilityValue() as? String)?.hasSuffix("ready") == true)
-        try #require(pane.selectionPasteboard === board)
+        try await eventually(pane.accessibleOutput?.hasSuffix("ready") == true)
+        try #require(pane.clipboard === board)
         let before = board.changeCount
-        let selected = try extendSelectionIntoHistory(in: pane, board: board)
+        let selected = try selectHistory(in: pane)
         #expect(try firstHistoryRow(in: pane) == selected.row)
         pane.expectSelectedHistory(selected.text)
         #expect(board.changeCount == before)
@@ -71,46 +95,32 @@ extension TerminalWindowTests {
         try await pane.expectSelectionStopped(selected, board: board)
     }
 
-    private func extendSelectionIntoHistory(
-        in pane: LocalProcessTerminalView, board: NSPasteboard
-    ) throws -> (row: Int, text: String) {
-        let cell = try #require(pane.cellDimension)
-        let start = NSPoint(x: 4.5 * cell.width, y: pane.bounds.maxY - 3.5 * cell.height)
-        let top = NSPoint(x: 0.5 * cell.width, y: pane.bounds.maxY - 0.5 * cell.height)
-        let anchor = try firstHistoryRow(in: pane) + 3
-        let before = board.changeCount
-        return try pane.dragSelection(from: start, to: top) {
-            let dragged = try firstHistoryRow(in: pane)
-            try #require(dragged > 2)
-            let first = try self.waitForSelectionScroll(in: pane, before: dragged, anchor: anchor)
-            let second = try self.waitForSelectionScroll(
-                in: pane, before: first.row, anchor: anchor)
-            #expect(board.changeCount == before)
-            return second
+    private func selectHistory(in pane: PrismTerminalView) throws -> (row: Int, text: String) {
+        let cell = try pane.selectionCellSize()
+        let first = try firstHistoryRow(in: pane)
+        let anchor = first + 3
+        let window = try #require(pane.window as? PrismTrackingWindow)
+        let top = NSPoint(x: 1, y: 0.5 * cell.height)
+        // Scrolling before release must retire the old drag. Never copy the
+        // same coordinates from a different set of rows.
+        let down = NSPoint(x: 4 * cell.width + 1, y: 3.5 * cell.height)
+        try window.drag(pane, from: down, to: top) { _ in
+            #expect(pane.selectedPlainText?.hasPrefix("row \(first) 界\n") == true)
+            pane.session.scroll(by: 3)
+            #expect(pane.accessibilitySelectedText() == nil)
         }
-    }
-
-    private func waitForSelectionScroll(
-        in pane: LocalProcessTerminalView, before first: Int, anchor: Int
-    ) throws -> (row: Int, text: String) {
-        let deadline = ContinuousClock.now + .seconds(3)
-        // No more pointer events. Only a tracking-mode timer can extend the selection.
-        while ContinuousClock.now < deadline {
-            RunLoop.current.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.01))
-            let index = try firstHistoryRow(in: pane)
-            if index < first {
-                let text = (index..<anchor).map { "row \($0) 界\n" }.joined() + "row "
-                pane.expectSelectedHistory(text)
-                return (index, text)
-            }
-        }
-        throw WaitFailure.timeout("selection autoscroll in event tracking mode")
+        #expect(pane.selectedPlainText == nil)
+        let row = try firstHistoryRow(in: pane)
+        try #require(row == first - 3)
+        let start = NSPoint(x: 4 * cell.width + 1, y: 6.5 * cell.height)
+        try pane.dragSelection(from: start, to: top)
+        return (row, (row..<anchor).map { "row \($0) 界\n" }.joined() + "row ")
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     fileprivate func checkSelection(_ text: String, columns: Int) throws {
-        let cell = try #require(cellDimension)
+        let cell = try selectionCellSize()
         let before = try selectionSamples(cell: cell)
         try dragMiddle(columns, cell: cell)
         let after = try selectionSamples(cell: cell)
@@ -120,20 +130,18 @@ extension LocalProcessTerminalView {
     }
 
     fileprivate func dragMiddle(_ cells: Int, cell: CGSize) throws {
-        let y = bounds.maxY - cell.height / 2
+        let y = cell.height / 2
         try dragSelection(
-            from: NSPoint(x: 1.5 * cell.width, y: y),
-            to: NSPoint(x: (CGFloat(cells) + 1.5) * cell.width, y: y))
+            from: NSPoint(x: cell.width + 1, y: y),
+            to: NSPoint(x: CGFloat(cells + 1) * cell.width - 1, y: y))
     }
 
     // Draw the first two rows at backing resolution. The second row marks four
     // alternating red and green cells independently of the accessibility API.
     fileprivate func selectionSamples(cell: CGSize) throws -> [NSColor] {
-        let state = try #require(captureFrameViewState())
-        _ = prepareFrame(viewState: state)
         let scale = try #require(window?.backingScaleFactor)
         let crop = NSRect(
-            x: 0, y: bounds.maxY - 2 * cell.height,
+            x: 0, y: 0,
             width: 4 * cell.width, height: 2 * cell.height)
         let pixels = try renderedTerminal(crop: crop, scale: scale)
         let width = pixels.pixelsWide / 4
@@ -157,10 +165,12 @@ extension LocalProcessTerminalView {
         let selected = try #require(accessibilitySelectedText())
         #expect(Array(selected.utf16) == Array(text.utf16))
         let rect = NSRect(
-            x: cell.width, y: bounds.maxY - cell.height,
+            x: cell.width, y: 0,
             width: CGFloat(columns) * cell.width, height: cell.height)
         let screen = window.convertToScreen(convert(rect, to: nil))
-        #expect(accessibilityFrame(for: expected) == screen)
+        let frame = accessibilityFrame(for: expected)
+        #expect(abs(frame.midX - screen.midX) < 1 && abs(frame.midY - screen.midY) < 1)
+        #expect(abs(frame.width - screen.width) < 1 && abs(frame.height - screen.height) < 1)
         let hits =
             [NSRange(location: 0, length: 1)]
             + Array(repeating: expected, count: columns)
@@ -177,24 +187,15 @@ extension LocalProcessTerminalView {
     ) async throws {
         let copied = board.changeCount
         await drainTerminalCallbacks()
-        try verifyStationaryHistory(selected)
         #expect(board.changeCount == copied)
         #expect(board.string(forType: .string) == selected.text)
-    }
-
-    fileprivate func verifyStationaryHistory(_ selected: (row: Int, text: String)) throws {
-        // Keep processing the same run-loop mode for two more 50 ms scroll intervals.
-        let deadline = ContinuousClock.now + .milliseconds(120)
-        while ContinuousClock.now < deadline {
-            RunLoop.current.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.01))
-        }
         #expect(try firstHistoryRow(in: self) == selected.row)
         expectSelectedHistory(selected.text)
     }
 
     fileprivate func expectSelectedHistory(_ text: String) {
         let range = NSRange(location: 0, length: text.utf16.count)
-        #expect(getSelection() == text)
+        #expect(selectedPlainText == text)
         #expect(accessibilitySelectedText() == text)
         #expect(accessibilitySelectedTextRange() == range)
         #expect(accessibilityString(for: range) == text)
@@ -213,7 +214,7 @@ extension AppFixture {
 }
 
 @MainActor
-private func firstHistoryRow(in pane: LocalProcessTerminalView) throws -> Int {
+private func firstHistoryRow(in pane: PrismTerminalView) throws -> Int {
     let row = try #require(pane.visibleRowsText(0..<1).first)
     let number = try #require(row.split(separator: " ").dropFirst().first)
     return try #require(Int(number))

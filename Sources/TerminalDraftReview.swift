@@ -37,9 +37,13 @@ extension TerminalDraftPanel {
             return
         }
         // TerminalWindow exposes a compact recipient before assigning focus.
-        guard window?.makeFirstResponder(session.view) == true else { return reject(.unfocused) }
-        if let issue = session.draftIssue(for: draft.prompt) { return reject(issue) }
-        offerInsertion(draft, in: reading, target: target, session: session, keyboard: keyboard)
+        session.withDraftFocus {
+            guard window?.makeFirstResponder(session.view) == true else {
+                return reject(.unfocused)
+            }
+            if let issue = session.draftIssue(for: draft.prompt) { return reject(issue) }
+            offerInsertion(draft, in: reading, target: target, session: session, keyboard: keyboard)
+        }
     }
 
     private func offerInsertion(
@@ -125,8 +129,11 @@ extension TerminalDraftPanel {
             sidebar.pairing?.canAct == true
         else { return reject(.unfocused) }
         // Keyboard navigation can put focus on this specific confirm button.
-        if window?.firstResponder === sender { window?.makeFirstResponder(session.view) }
-        if let issue = action.admit(to: session) { return reject(issue) }
+        let issue = session.withDraftFocus {
+            if window?.firstResponder === sender { window?.makeFirstResponder(session.view) }
+            return action.admit(to: session)
+        }
+        if let issue { return reject(issue) }
         sharing.recordQueued(
             action.draft,
             message: "Paste queued. Check and submit in \(target.position.lowercased()).",

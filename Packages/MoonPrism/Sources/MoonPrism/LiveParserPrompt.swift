@@ -5,26 +5,47 @@
 /// Unknown extensions are inert. A malformed known option invalidates the marker.
 struct LiveParserPrompt {
     let action: Substring
+    private(set) var identity: String?
+    private(set) var reportsClick = false
+    private(set) var movesByLine = false
+    private(set) var status: UInt8?
+    private(set) var hasStatusField = false
     private(set) var kind: Substring = "i"
 
     init?(_ text: String) {
         let fields = text.split(separator: ";", omittingEmptySubsequences: false)
         guard let first = fields.first, first.utf8.count == 1 else { return nil }
         action = first
+        if action == "D", fields.count > 1 { readStatus(fields[1]) }
         for field in fields.dropFirst() {
             guard let separator = field.firstIndex(of: "=") else { continue }
-            let value = field[field.index(after: separator)...]
-            guard accept(field[..<separator], value) else { return nil }
+            guard accept(field, separator: separator) else { return nil }
         }
     }
 
-    private mutating func accept(_ key: Substring, _ value: Substring) -> Bool {
+    private mutating func readStatus(_ raw: Substring) {
+        hasStatusField = true
+        if raw.utf8.allSatisfy({ (48...57).contains($0) }) { status = UInt8(raw) }
+    }
+
+    private mutating func accept(_ field: Substring, separator: Substring.Index) -> Bool {
+        let key = field[..<separator]
+        let value = field[field.index(after: separator)...]
+        if key == "aid" { identity = String(value) }
+        return validOption(key, value)
+    }
+
+    private mutating func validOption(_ key: Substring, _ value: Substring) -> Bool {
         switch key {
         case "k":
             kind = value
             return ["i", "s", "c", "r"].contains(value)
-        case "cl": return ["line", "m", "v", "w"].contains(value)
-        case "click_events": return ["0", "1", "2"].contains(value)
+        case "cl":
+            movesByLine = value == "line"
+            return ["line", "m", "v", "w"].contains(value)
+        case "click_events":
+            reportsClick = value == "1"
+            return ["0", "1", "2"].contains(value)
         case "special_key": return ["0", "1"].contains(value)
         default: return true
         }

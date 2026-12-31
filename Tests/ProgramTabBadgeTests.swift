@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -15,29 +13,32 @@ extension TerminalWindowTests {
 
     @Test
     func identicalCompletionAfterInputSurvivesCoalescedDelivery() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let controller = TerminalWindowController(session: session)
         let window = try #require(controller.window).scoped()
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let terminal = try #require(session.view as? PrismTerminalView)
         controller.open(ProgramBadgeFixture.shell)
         terminal.send(txt: "done\n")
         try await window.awaitIndicator("Result Ready")
 
+        let first = try #require(session.attentionEpisodes[.resultReady])
+        let recorder = TerminalEventRecorder(session)
         terminal.send(txt: "done-then-exit")
         #expect(session.programStatuses.first?.hasReadyResult == false)
         terminal.send(txt: "\n")
-        let resultIsVisible = {
-            terminal.visibleLines.contains { $0.hasPrefix("second result") }
+        try whileHoldingMainActor("the identical completion to finish parsing") {
+            terminal.parsedText.contains("second result")
         }
-        try whileHoldingMainActor(
-            "the identical completion to finish parsing", until: resultIsVisible)
-        #expect(session.programStatuses.first?.hasReadyResult == true)
-        #expect(terminal.programStatusRecords.isEmpty)
-        try await waitFor("completion and child exit to reach the window") {
+        #expect(recorder.results.isEmpty)
+        try await eventually(
             window.title == "Moon Rabbit — Shell exited"
-                && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
-        }
-        #expect(resultIsVisible())
+                && window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
+        try #require(recorder.results.count == 1)
+        #expect(
+            recorder.results.first != first
+                && recorder.results.first == session.attentionEpisodes[.resultReady])
+        #expect(session.programStatuses.first?.hasReadyResult == true)
+        #expect(terminal.string.contains("second result"))
     }
 
     @Test
@@ -70,7 +71,7 @@ extension TerminalWindowTests {
 
 extension AppFixture {
     fileprivate func verifyInputAcknowledgment(
-        in left: LocalProcessTerminalView, other right: LocalProcessTerminalView, window: NSWindow
+        in left: PrismTerminalView, other right: PrismTerminalView, window: NSWindow
     ) async throws {
         left.send(txt: "done\n")
         try await window.awaitIndicator("Result Ready")
@@ -87,7 +88,7 @@ extension AppFixture {
         try await ProgramBadgeFixture.awaitLine("a", in: left)
         left.send(txt: "done\n")
         try await window.awaitIndicator("Result Ready")
-        left.pasteText("accepted paste")
+        left.session.paste("accepted paste")
         try await eventually(window.tab.accessoryView, equals: nil)
         left.send(txt: "\n")
         try await ProgramBadgeFixture.awaitLine("accepted paste", in: left)
@@ -96,7 +97,7 @@ extension AppFixture {
 
 extension TerminalWindowController {
     fileprivate func verifyBlockedPriority(
-        left: LocalProcessTerminalView, right: LocalProcessTerminalView, window: NSWindow
+        left: PrismTerminalView, right: PrismTerminalView, window: NSWindow
     ) async throws {
         left.send(txt: "done\n")
         try await window.awaitIndicator("Result Ready")
@@ -114,10 +115,12 @@ extension TerminalWindowController {
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     fileprivate func verifyAcknowledgedRootPreservesBlockedChild(window: NSWindow) async throws {
         try await window.awaitIndicator("Needs Input · Right pane")
-        pasteText("answer")
+        try #require(window.makeFirstResponder(self))
+        session.paste("answer")
+        #expect(sessionStatuses.first(where: { $0.id.isEmpty })?.isAcknowledged == true)
         let child = try #require(sessionStatuses.first(where: { $0.id == "prompt" }))
         #expect(child.state == .blocked)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input · Right pane")
@@ -126,37 +129,27 @@ extension LocalProcessTerminalView {
     }
 
     fileprivate func verifyMouseAcknowledgment(window: NSWindow) async throws {
+        try #require(window.makeFirstResponder(self))
         send(txt: "mouse-done\n")
         try await waitFor("the program to enable mouse input and report its result") {
             sessionStatuses.first?.app == "fixture-mouse"
                 && window.tab.accessoryView?.accessibilityLabel() == "Result Ready"
         }
-        mouseMoved(with: try window.mouseEvent(.mouseMoved, in: self))
-        await withCheckedContinuation { continuation in
-            DispatchQueue.main.async { continuation.resume() }
-        }
+        let revision = session.inputRevision
+        mouseMoved(with: try mouseEvent(.mouseMoved, column: 2, row: 1))
+        await drainTerminalCallbacks()
+        #expect(session.inputRevision == revision)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Result Ready")
-        mouseDown(with: try window.mouseEvent(.leftMouseDown, in: self))
-        let rows = 0..<terminalDimensions.rows
-        try await waitFor("the child to report its mouse bytes") {
-            visibleRowsText(rows).contains { $0.hasPrefix("mouse=<") && $0.hasSuffix(">") }
-        }
-        let output = visibleRowsText(rows).joined(separator: "\n")
-        let packets = /mouse=<1b5b4d43([0-9a-f]{4})1b5b4d20\1>/
-        #expect(output.firstMatch(of: packets) != nil, "\(output)")
+        mouseDown(with: try mouseEvent(.leftMouseDown, column: 2, row: 1))
+        #expect(session.inputRevision == revision + 1)
+        try await expectVisibleLine("mouse=<1b5b4d4323221b5b4d202322>")
+        mouseUp(with: try mouseEvent(.leftMouseUp, column: 2, row: 1))
+        #expect(session.inputRevision == revision + 1)
         try await eventually(window.tab.accessoryView, equals: nil)
     }
 }
 
 extension NSWindow {
-    fileprivate func mouseEvent(_ type: NSEvent.EventType, in terminal: NSView) throws -> NSEvent {
-        try #require(
-            NSEvent.mouseEvent(
-                with: type, location: terminal.convert(NSPoint(x: 10, y: 10), to: nil),
-                modifierFlags: [], timestamp: 0, windowNumber: windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 0))
-    }
-
     func awaitVisibleBadge(_ label: String, shownIn window: NSWindow) async throws -> NSView {
         try await waitFor("the visible tab bar to show \(label)") {
             let badge = self.tab.accessoryView

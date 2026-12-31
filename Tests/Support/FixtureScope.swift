@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -109,8 +108,8 @@ extension AppFixture {
 
     func openSplit(at location: SourceLocation = #_sourceLocation) throws
         -> (
-            AppFixture, TerminalWindowController, NSWindow, LocalProcessTerminalView,
-            LocalProcessTerminalView
+            AppFixture, TerminalWindowController, NSWindow, PrismTerminalView,
+            PrismTerminalView
         )
     {
         let (_, controller, window) = try openWindow(sourceLocation: location)
@@ -127,7 +126,7 @@ extension AppFixture {
     }
 
     func openTerminal(sourceLocation: SourceLocation = #_sourceLocation) throws
-        -> (AppFixture, LocalProcessTerminalView)
+        -> (AppFixture, PrismTerminalView)
     {
         let (_, controller) = try openController(sourceLocation: sourceLocation)
         return (self, controller.terminal)

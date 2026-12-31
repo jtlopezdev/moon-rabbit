@@ -31,16 +31,19 @@ EXPORT_CASES = {
 # Both lists opt into the hidden host explicitly in optimized_tests.py.
 HIDDEN_WINDOW_TESTS = tuple(sorted(test.name for test in (*HIDDEN_ONLY, *OPTIMIZED) if test.hidden))
 WINDOW_METHODS = ["MoonRabbitTests/TerminalWindowTests/" + name for name in HIDDEN_WINDOW_TESTS]
+# The pure replay suite shares the app's exit-status policy. Keep its local
+# coverage alongside the corresponding hidden menu and keyboard actions.
+COMMAND_METHODS = [test.identifier for test in OPTIMIZED if test.suite == "TerminalCompletedCommandTests"]
 
 
 def selected_tests(enumeration):
     discovered = discovered_tests(enumeration)
     hosted = [name for name in discovered if name.startswith(HOSTED_SUITE + "/")]
     families = {name for name in SCENARIO_ROWS if name.startswith(HOSTED_SUITE + "/")}
-    missing = families.union(WINDOW_METHODS, EXPORT_CASES).difference(discovered)
+    missing = families.union(WINDOW_METHODS, COMMAND_METHODS, EXPORT_CASES).difference(discovered)
     if missing:
         raise ValueError(f"Missing hidden tests {sorted(missing)}")
-    return checked_tests(hosted + WINDOW_METHODS)
+    return checked_tests(hosted + WINDOW_METHODS + COMMAND_METHODS)
 
 
 def require_agent(info, identifier):

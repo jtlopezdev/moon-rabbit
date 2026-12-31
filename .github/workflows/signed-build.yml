@@ -309,7 +309,7 @@ jobs:
             echo '::error::The disk image must have a shortcut to Applications.'
             exit 1
           }
-          for entry in LICENSE SwiftTerm-LICENSE.txt LICENSES; do
+          for entry in LICENSE LICENSES/MoonPrism.txt LICENSES/Sparkle.txt; do
             [[ -e "$mount_point/Licenses and Notices/$entry" ]] || {
               echo "::error::The disk image is missing Licenses and Notices/$entry."
               exit 1

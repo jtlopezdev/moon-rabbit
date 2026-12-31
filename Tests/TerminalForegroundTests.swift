@@ -2,7 +2,6 @@ import Darwin
 import Dispatch
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -30,34 +29,24 @@ extension TerminalWindowTests {
 
     @Test
     func shellOwnershipSurvivesDescriptorDuplicationFailure() async throws {
-        let delegate = ForegroundProcessDelegate()
-        let process = LocalProcess(
-            delegate: delegate,
-            duplicatePrimary: { _ in
-                errno = EMFILE
-                return -1
-            })
-        defer { withExtendedLifetime(delegate) { process.terminate() } }
-        try process.startProcessChecked(
-            executable: "/bin/sh", args: ["-c", "IFS= read -r finish"],
-            currentDirectory: "/private/tmp"
-        ).get()
-        let readForeground = process.makeForegroundProcessReader()
-        try await waitFor("the shell to own its foreground") {
-            guard let sample = readForeground() else { return false }
-            return sample.foregroundGroup == sample.shellGroup
-        }
+        // The native reader samples the protected original descriptor, so it
+        // can be created even before a PTY exists to duplicate.
+        let session = PrismSession.child()
+        let readForeground = session.process.makeForegroundJobReader()
+        #expect(readForeground() == nil)
+        try await session.launch(.prompt("ready"), until: "ready", for: "shell ownership")
         let sample = try #require(readForeground())
-        let job = TerminalForegroundJob(
-            shellPID: sample.shellPID, shellGroup: sample.shellGroup, group: sample.foregroundGroup)
-        #expect(process.foregroundJob() == job)
-        #expect(job.isShell)
+        #expect(sample == session.process.foregroundJob())
+        #expect(sample.isShell)
+        session.close()
+        try await waitFor("reap the shell") { session.process.shellPid == 0 }
+        #expect(readForeground() == nil)
     }
 
     @Test
     func drainingShellStillRequiresCloseConfirmation() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect).scoped()
+        let terminal = try #require(session.view as? PrismTerminalView)
         let plan = shellFixture("/bin/stty -echo && printf 'ready\\n'; IFS= read -r finish")
         let pane = TerminalPane(session: session)
         pane.prepare(plan)
@@ -73,24 +62,24 @@ extension TerminalWindowTests {
     }
 
     private func withDrainingShell(
-        _ plan: ShellLaunchPlan, in session: SwiftTermSession,
-        terminal: LocalProcessTerminalView, verify: () -> Void
+        _ plan: ShellLaunchPlan, in session: PrismSession,
+        terminal: PrismTerminalView, verify: () -> Void
     ) async throws {
         let entered = DispatchSemaphore(value: 0)
         let finished = DispatchSemaphore(value: 0)
-        terminal.process.drainTimeout = 8
-        terminal.setProcessOutputHandler {
-            entered.signal()
-            _ = finished.wait(timeout: .now() + 8)
-        }
-        defer {
-            terminal.setProcessOutputHandler(nil)
-            finished.signal()
-        }
-        session.launch(plan)
+        defer { finished.signal() }
+        let started = terminal.process.start(
+            plan, environment: ShellEnvironment.entries(inheriting: [:]),
+            size: winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0),
+            receive: { _ in
+                entered.signal()
+                _ = finished.wait(timeout: .now() + 8)
+            }, finish: { _ in })
+        try #require(started)
         try await waitFor("the PTY output to reach the callback") { wasSignaled(entered) }
         #expect(session.foregroundActivity() == .shell)
-        try await terminal.sendLine("finish", until: terminal.process.shellPid == 0)
+        terminal.process.write([13]) { _ in }
+        try await eventually(terminal.process.shellPid == 0)
         try #require(terminal.process.running)
         verify()
     }
@@ -98,10 +87,4 @@ extension TerminalWindowTests {
     private func wasSignaled(_ semaphore: DispatchSemaphore) -> Bool {
         semaphore.wait(timeout: .now()) == .success
     }
-}
-
-private final class ForegroundProcessDelegate: LocalProcessDelegate {
-    func processTerminated(_ source: LocalProcess, exitCode: Int32?) {}
-    func dataReceived(slice: ArraySlice<UInt8>) {}
-    func getWindowSize() -> winsize { winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0) }
 }

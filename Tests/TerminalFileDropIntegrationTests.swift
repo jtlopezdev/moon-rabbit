@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalFileDropTests {
@@ -108,7 +106,7 @@ extension TerminalWindowTests {
     func promisedScreenshotStaysAvailableUntilTheChildExits() async throws {
         let app = AppFixture(promiseDropShell).scoped()
         let terminal = try #require(
-            app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
+            app.delegate.controllers.first?.terminal as? PrismTerminalView)
         let file = try await receiveScreenshotAndWaitForCleanup(in: terminal)
         terminal.send(txt: "\r")
         try await expectOutput("[promise-result:", in: terminal.transcript)
@@ -117,7 +115,7 @@ extension TerminalWindowTests {
         try await eventually(!FileManager.default.fileExists(atPath: file.path))
     }
 
-    private func receiveScreenshotAndWaitForCleanup(in terminal: SystemAppearanceTerminalView)
+    private func receiveScreenshotAndWaitForCleanup(in terminal: PrismTerminalView)
         async throws -> URL
     {
         try await expectOutput("drop-ready", in: terminal.transcript)
@@ -141,12 +139,12 @@ extension TerminalWindowTests {
     @Test
     func closingTheSessionDiscardsAPendingPromisedScreenshot() async throws {
         let (_, controller) = try AppFixture(promiseDropShell).openController()
-        let terminal = try #require(controller.terminal as? SystemAppearanceTerminalView)
+        let terminal = controller.terminal
         try await expectOutput("drop-ready", in: terminal.transcript)
         let promise = DeferredScreenshotPromiseFixture()
         weak var target: TerminalInputTarget?
         do {
-            let original = try #require(terminal.inputTargets.snapshot())
+            let original = try #require(terminal.session.targets.snapshot())
             try #require(terminal.receivePromisedFiles([promise]))
             target = original
         }
@@ -172,7 +170,7 @@ extension TerminalWindowTests {
         return file
     }
 
-    private func waitForDropEcho(_ filename: String, in terminal: LocalProcessTerminalView)
+    private func waitForDropEcho(_ filename: String, in terminal: PrismTerminalView)
         async throws
     {
         try await eventually(terminal.transcript.split(separator: "\n").joined().contains(filename))

@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -67,7 +65,7 @@ extension TerminalWindowTests {
     }
 
     private func expectStackedPanes(
-        top: LocalProcessTerminalView, bottom: LocalProcessTerminalView, in window: NSWindow
+        top: PrismTerminalView, bottom: PrismTerminalView, in window: NSWindow
     ) throws {
         let split = try #require(top.superview?.superview as? NSSplitView)
         #expect(split.arrangedSubviews.count == 2 && !split.isVertical)
@@ -79,7 +77,7 @@ extension TerminalWindowTests {
     }
 
     private func resizeDividerBetween(
-        top: LocalProcessTerminalView, and bottom: LocalProcessTerminalView
+        top: PrismTerminalView, and bottom: PrismTerminalView
     ) async throws {
         let topGrid = top.terminalDimensions
         let bottomGrid = bottom.terminalDimensions
@@ -122,13 +120,14 @@ extension AppFixture {
     }
 
     fileprivate func closePane(
-        _ closing: LocalProcessTerminalView, leaving survivor: LocalProcessTerminalView,
-        grid: TerminalDimensions, in window: NSWindow
+        _ closing: PrismTerminalView, leaving survivor: PrismTerminalView,
+        grid: (cols: Int, rows: Int), in window: NSWindow
     ) async throws {
         #expect(window.firstResponder === closing)
         let survivorPID = survivor.process.shellPid
+        let closingProcess = closing.process
         try press(.close, in: window)
-        try await eventually(!closing.process.running && survivor.terminalDimensions == grid)
+        try await eventually(!closingProcess.running && survivor.terminalDimensions == grid)
         #expect(window.firstResponder === survivor)
         #expect(window.accessibilityFocusedUIElement as? NSView === survivor)
         #expect(survivor.process.shellPid == survivorPID)

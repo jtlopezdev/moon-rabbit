@@ -1,6 +1,5 @@
 import AppKitTesting
 import Darwin
-import SwiftTerm
 import Synchronization
 
 @testable import MoonRabbit
@@ -38,14 +37,15 @@ extension TerminalWindowTests {
     func timedOutSplitStopsTakingInputAndClosesWithCommandW() async throws {
         let input = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: input) }
-        let app = AppFixture(shutdownShell(recording: input))
+        let gate = DispatchGroup()
+        gate.enter()
+        var notified = false
+        defer { if !notified { gate.leave() } }
+        let app = gatedSplit(recording: input, gate: gate)
         defer { app.close() }
         let (controller, window) = try app.firstWindow()
         let first = controller.terminal
         let held = try app.splitRight(in: controller)
-        // Allow for the quit wait and both fresh-shell waits even on a slow test host.
-        held.process.killEscalationDelay = 20
-        defer { if held.process.running { releaseChild(held) } }
         try await waitFor("both shells to ignore TERM") {
             [first, held].allSatisfy(shellReady) && !controller.requiresCloseConfirmation
         }
@@ -56,10 +56,20 @@ extension TerminalWindowTests {
         #expect(controller.terminalPanes.map(\.session.isClosed) == [true, true])
         try checkClosedSplit(in: app, controller: controller)
         try await openFreshShellAndDismissSplit(in: app, split: window)
-        releaseChild(held)
+        notified = true
+        gate.leave()
         try await waitFor("held child to be reaped") { kill(pid, 0) == -1 && errno == ESRCH }
-        let lines = try String(contentsOf: input, encoding: .utf8)
-        #expect(lines == "n\nfinish\n")
+        #expect(try String(contentsOf: input, encoding: .utf8) == "n\n")
+    }
+
+    private func gatedSplit(recording input: URL, gate: DispatchGroup) -> AppFixture {
+        var count = 0
+        return AppFixture(shutdownShell(recording: input)) { frame in
+            count += 1
+            guard count == 2 else { return startupSession(frame) }
+            let process = TerminalProcess { gate.notify(queue: .global(), execute: $0) }
+            return PrismSession(frame: frame, process: process)
+        }
     }
 
     private func shutdownShell(recording input: URL) -> ShellLaunchPlan {
@@ -77,13 +87,8 @@ extension TerminalWindowTests {
             """#)
     }
 
-    private func shellReady(_ terminal: LocalProcessTerminalView) -> Bool {
+    private func shellReady(_ terminal: PrismTerminalView) -> Bool {
         terminal.visibleLines.contains("ready")
-    }
-
-    private func releaseChild(_ terminal: LocalProcessTerminalView) {
-        // Bypass the detached view so the test can end the held process in order.
-        terminal.process.send(data: Array("finish\n".utf8)[...])
     }
 
     private func checkClosedSplit(in app: AppFixture, controller: TerminalWindowController) throws {

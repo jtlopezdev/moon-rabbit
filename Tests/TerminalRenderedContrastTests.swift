@@ -1,5 +1,4 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases)
@@ -46,69 +45,71 @@ extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases, [false, true])
     func terminalRendersStyledTextAtMinimumContrast(_ theme: TerminalTheme, dark: Bool) async throws
     {
-        // Keep native geometry for accessibility without presenting a window for each sample.
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window)
-        defer {
-            controller.window?.close()
-            #expect(controller.activePane.session.isClosed)
-        }
-        window.contentView?.layoutSubtreeIfNeeded()
-        controller.activePane.session.launch(shellFixture(contrastShell))
+        let (_, controller, window) = try HostedCommandWindow(shellFixture(contrastShell))
+            .openWindow()
         let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
         window.appearance = appearance
         controller.applyTheme(theme)
         let terminal = controller.terminal
-        try terminal.setUseMetal(false)
-        terminal.font = .monospacedSystemFont(ofSize: 28, weight: .heavy)
+        terminal.applyFont(.monospacedSystemFont(ofSize: 28, weight: .heavy))
         try await waitFor("the styled terminal text to appear") {
-            (terminal.accessibilityValue() as? String)?.contains("contrast-ready") == true
+            terminal.accessibilityValue()?.contains("contrast-ready") == true
                 && appearanceMatches(appearance, in: controller, theme: theme)
         }
-        #expect(!window.isVisible)
+        try #require(!window.isVisible && window.firstResponder === terminal)
         try expectContrast(in: terminal, theme: theme, dark: dark)
     }
 
     private func expectContrast(
-        in terminal: LocalProcessTerminalView, theme: TerminalTheme, dark: Bool
+        in terminal: PrismTerminalView, theme: TerminalTheme, dark: Bool
     ) throws {
         let styles = ["ANSI", "indexed", "truecolor", "dim", "inverse", "default", "selection"]
         let selected = styles.count - 1
-        terminal.setSelectionRange(
-            start: Position(col: 0, row: selected), end: Position(col: 2, row: selected))
+        let row = terminal.accessibilityRange(forLine: selected)
+        terminal.setAccessibilitySelectedTextRange(NSRange(location: row.location, length: 2))
         try #require(terminal.accessibilitySelectedText() == " M")
-        // Use the normal frame preparation path without waiting for a visible display link.
-        let viewState = try #require(terminal.captureFrameViewState())
-        _ = terminal.prepareFrame(viewState: viewState)
-        let metal = try terminal.resolvedMetalRuns(viewState: viewState, rows: styles.count)
-        let selection = try contrastColor(#require(metal[selected].selectionBackground))
         let pixels = try styles.indices.map { try terminal.renderedContrast(line: $0) }
         for (line, style) in styles.enumerated() {
             let sample = "\(theme.title), \(dark ? "dark" : "light"), \(style)"
-            #expect(pixels[line].ratio >= TerminalContrast.textMinimum, "Core Graphics: \(sample)")
-            let run = metal[line]
-            let foreground = try contrastColor(run.foreground)
-            let background = try line == selected ? selection : contrastColor(run.background)
-            #expect(
-                foreground.ratio(against: background) >= TerminalContrast.textMinimum,
-                "Metal: \(sample)")
+            #expect(pixels[line].ratio >= TerminalContrast.textMinimum, "Rendered: \(sample)")
+            let colors = try terminal.styledContrast(line: line, selected: line == selected)
+            #expect(colors >= TerminalContrast.textMinimum, "Text attributes: \(sample)")
         }
-        try expectIndicators(
-            in: viewState, selection: selection, fill: pixels[selected].background,
-            adjacent: pixels[selected - 1].background)
+        let mark = pixels[selected].background
+        let adjacent = pixels[selected - 1].background
+        let indicator = mark.ratio(against: adjacent)
+        #expect(indicator >= TerminalContrast.nonTextMinimum, "Selection \(mark) over \(adjacent)")
+        try terminal.expectCursorContrast()
     }
 
-    private func expectIndicators(
-        in viewState: FrameViewState, selection: TerminalContrast, fill: TerminalContrast,
-        adjacent: TerminalContrast
-    ) throws {
-        let background = try contrastColor(viewState.effectiveBackgroundColor.nativeColor)
-        let caret = try contrastColor(viewState.caretColor.nativeColor)
-        let text = try contrastColor(viewState.caretTextColor.nativeColor)
-        #expect(fill.ratio(against: adjacent) >= TerminalContrast.nonTextMinimum, "Core Graphics")
-        #expect(selection.ratio(against: background) >= TerminalContrast.nonTextMinimum, "Metal")
-        #expect(caret.ratio(against: background) >= TerminalContrast.nonTextMinimum)
-        #expect(text.ratio(against: caret) >= TerminalContrast.textMinimum)
+    @Test(arguments: [false, true])
+    func selectionKeepsProgramColorsAfterFocusLeaves(dark: Bool) async throws {
+        let (_, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
+        let view = controller.terminal
+        let activity = TerminalCopyActivity(
+            defaults: privateDefaults().defaults, pasteboard: privatePasteboard())
+        view.recordCopy(with: activity)
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        window.appearance = appearance
+        view.applyFont(.monospacedSystemFont(ofSize: 28, weight: .heavy))
+        try await eventually(appearanceMatches(appearance, in: controller))
+        // Match the RGB values of AppKit's inactive fills, but keep them as ordinary cells.
+        let gray = dark ? 70 : 220
+        view.feed(text: "\u{1b}[48;2;\(gray);\(gray);\(gray)m M\u{1b}[0m\r\n M\r\n")
+        let old = try view.renderedContrast(line: 0)
+        #expect(abs(old.background.red * 255 - Double(gray)) < 1)
+        let source = view.attributedString().attributedSubstring(from: NSRange(0..<2))
+        view.select(0..<2)
+        try #require(window.makeFirstResponder(nil) && window.firstResponder !== view)
+        let selected = try view.renderedContrast(line: 0)
+        let adjacent = try view.renderedContrast(line: 1).background
+        #expect(selected.background.ratio(against: adjacent) >= TerminalContrast.nonTextMinimum)
+        #expect(selected.ratio >= TerminalContrast.textMinimum)
+        #expect(view.selectedPlainText == " M")
+        #expect(view.accessibilityAttributedString(for: NSRange(0..<2)) == source)
+        view.select(0..<0)
+        let new = try view.renderedContrast(line: 0)
+        #expect(new.ratio == old.ratio && new.background.ratio(against: old.background) == 1)
     }
 
     private var contrastShell: String {
@@ -118,45 +119,45 @@ extension TerminalWindowTests {
         printf '\033[38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
         printf '\033[2;38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
         printf '\033[7;38;2;110;112;115;48;2;110;111;115m M\033[0m\n'
-        printf ' M\n M\ncontrast-ready'
+        printf ' M\n M\ncontrast-ready\n'
         IFS= read -r line
         """#
     }
 }
 
-extension LocalProcessTerminalView {
-    fileprivate func resolvedMetalRuns(viewState: FrameViewState, rows: Int) throws
-        -> [PlainRunStyle]
-    {
-        let builder = SnapshotTextBuilder()
-        var runs: [PlainRunStyle] = []
-        withSnapshotForDrawing(viewState: viewState) { snapshot, context in
-            runs = (snapshot.yDisp..<(snapshot.yDisp + rows)).compactMap { row in
-                guard let line = snapshot.row(atAbsolute: row),
-                    let plain = builder.plainRow(row: line, absoluteRow: row, context: context),
-                    plain.codes.dropFirst().first == UInt8(ascii: "M")
-                else { return nil }
-                return plain.runs.first { $0.start <= 1 && $0.end > 1 }?.style
-            }
-        }
-        try #require(runs.count == rows)
-        return runs
-    }
-
+extension PrismTerminalView {
     func renderedTerminal(crop: NSRect, scale: CGFloat = 1) throws -> NSBitmapImageRep {
-        let backing = try #require(layer?.backgroundColor)
         let width = Int((crop.width * scale).rounded())
         let height = Int((crop.height * scale).rounded())
-        return try bitmap(width: width, height: height) {
-            let context = NSGraphicsContext.current?.cgContext
-            context?.scaleBy(x: scale, y: scale)
-            context?.translateBy(x: -crop.minX, y: -crop.minY)
-            draw(crop)
-            // SwiftTerm clears the draw region. Composite the view's layer behind it.
-            context?.setBlendMode(.destinationOver)
-            context?.setFillColor(backing)
-            context?.fill(crop)
-        }
+        let pixels = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+        pixels.size = crop.size
+        cacheDisplay(in: crop, to: pixels)
+        return pixels
+    }
+
+    fileprivate func styledContrast(line: Int, selected: Bool) throws -> Double {
+        let range = accessibilityRange(forLine: line)
+        let text = try #require(accessibilityAttributedString(for: range))
+        let attributes =
+            selected ? selectedTextAttributes : text.attributes(at: 1, effectiveRange: nil)
+        let ink = try #require(attributes[.foregroundColor] as? NSColor)
+        let fill = try #require(attributes[.backgroundColor] as? NSColor)
+        let highlight = try contrastColor(resolvedColor(fill))
+        return try contrastColor(resolvedColor(ink)).ratio(against: highlight)
+    }
+
+    fileprivate func expectCursorContrast() throws {
+        let rect = cursorRect
+        try #require(rect.minX == 0 && rect.minY > 0)
+        let crop = rect.union(rect.offsetBy(dx: 4, dy: 0)).integral
+        let pixels = try renderedTerminal(crop: crop)
+        let caret = try contrastColor(#require(pixels.colorAt(x: 1, y: pixels.pixelsHigh / 2)))
+        let fill = try contrastColor(#require(pixels.colorAt(x: 5, y: pixels.pixelsHigh / 2)))
+        #expect(caret.ratio(against: fill) >= TerminalContrast.nonTextMinimum)
     }
 
     fileprivate func renderedContrast(line: Int) throws -> (
@@ -223,16 +224,4 @@ func contrastColor(_ pixel: NSColor) throws -> TerminalContrast {
     return TerminalContrast(
         red: Double(color.redComponent), green: Double(color.greenComponent),
         blue: Double(color.blueComponent))
-}
-
-@MainActor
-private func contrastColor(_ color: PlainColor) throws -> TerminalContrast {
-    switch color {
-    case .rgb(let value):
-        return TerminalContrast(
-            red: Double(value & 255) / 255, green: Double((value >> 8) & 255) / 255,
-            blue: Double((value >> 16) & 255) / 255)
-    case .color(let native):
-        return try contrastColor(native)
-    }
 }

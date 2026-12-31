@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalThemeTests {
@@ -62,15 +60,16 @@ extension TerminalThemeTests {
 }
 
 extension TerminalWindowTests {
-    @Test(arguments: [10, 11])
-    func programColorSurvivesThemeAndAppearanceChangesUntilReset(_ command: Int) async throws {
+    @Test(arguments: [true, false])
+    func programColorSurvivesThemeAndAppearanceChanges(foreground: Bool) async throws {
         let light = try #require(NSAppearance(named: .aqua))
         let dark = try #require(NSAppearance(named: .darkAqua))
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window).scoped()
-        controller.open(paletteFixture(command))
-        let custom = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
-        let foreground = command == 10
+        let (_, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
+        let terminal = controller.terminal
+        // These two colors have enough contrast for the requested ink to stay unadjusted.
+        let fixed = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 1)
+        let code = foreground ? "38;2;36;104;172;107" : "97;48;2;36;104;172"
+        terminal.feed(text: "\u{1b}[\(code)mM\u{1b}[0mD")
         let transitions: [(TerminalTheme, NSAppearance)] = [
             (.moonRabbit, light), (.marsAfterglow, light), (.marsAfterglow, dark),
             (.venusRibbon, dark),
@@ -78,47 +77,33 @@ extension TerminalWindowTests {
         for (theme, appearance) in transitions {
             window.appearance = appearance
             controller.applyTheme(theme)
-            try await waitFor("the shell override in \(theme) and \(appearance.name)") {
-                appearanceMatches(
-                    appearance, in: controller, theme: theme, foreground: foreground ? custom : nil,
-                    background: foreground ? nil : custom)
-            }
+            try await eventually(appearanceMatches(appearance, in: controller, theme: theme))
+            let key: NSAttributedString.Key = foreground ? .foregroundColor : .backgroundColor
+            #expect(try terminal.cellColor(key, at: 0) == fixed)
+            try terminal.expectDefaultColors(at: 1, theme: theme)
         }
-        controller.terminal.send(txt: "reset\n")
-        try await eventually(appearanceMatches(dark, in: controller, theme: .venusRibbon))
-    }
-
-    private func paletteFixture(_ command: Int) -> ShellLaunchPlan {
-        let script = #"""
-            printf '\033]%s;#2468AC\007' "$1"
-            IFS= read -r line || exit
-            printf '\033]%s\007' "$2"
-            IFS= read -r line
-            """#
-        return ShellLaunchPlan(
-            executable: "/bin/sh",
-            arguments: ["-c", script, "sh", "\(command)", "\(command + 100)"],
-            argumentZero: "sh", directory: "/private/tmp")
     }
 
     @Test
     func themeChangesAndDynamicColorResetsPreserveIndexedAndTruecolorOutput() async throws {
-        let controller = TerminalWindowController()
-        let window = try #require(controller.window).scoped()
+        let (_, controller, _) = try HostedCommandWindow(indexedColorFixture).openWindow()
         let terminal = controller.terminal
-        var expected = try #require(terminal.terminalContentSnapshot(region: .rows(0..<0))).palette
-        try #require(expected.count == 256)
-        expected[1] = Color(red8: 0x12, green8: 0x34, blue8: 0x56)
-        controller.open(indexedColorFixture)
-        try await waitFor("the indexed and truecolor sample") { window.title == "palette-ready" }
+        try await terminal.expectVisibleLine("IT")
         controller.applyTheme(.jupiterClover)
-        try await terminal.sendLine("reset", until: window.title == "palette-reset")
-        let content = try #require(terminal.terminalContentSnapshot(region: .rows(0..<1)))
-        #expect(content.palette == expected)
-        let row = try #require(content.rows.first)
-        #expect(row.text == "IT")
-        #expect(row.cells[0].attribute.fg == .ansi256(code: 1))
-        #expect(row.cells[1].attribute.fg == .trueColor(red: 1, green: 2, blue: 3))
+        try await terminal.sendLine("reset", until: terminal.visibleLines.contains("reset-done"))
+        let row = try #require(terminal.session.machine.viewportContent.first)
+        try #require(row.count >= 2)
+        #expect(row[0].style.foreground == .indexed(1))
+        #expect(row[1].style.foreground == .rgb(1, 2, 3))
+        #expect(terminal.visibleLines.first == "IT")
+        let paint = try PrismViewPaint(
+            font: #require(terminal.font), theme: .jupiterClover,
+            dark: terminal.effectiveAppearance.usesDarkPalette)
+        for index in 0...1 {
+            let expected = paint.colors(for: row[index].style)
+            #expect(try terminal.cellColor(.foregroundColor, at: index) == expected.text)
+            #expect(try terminal.cellColor(.backgroundColor, at: index) == expected.backing)
+        }
     }
 
     @Test
@@ -130,55 +115,75 @@ extension TerminalWindowTests {
         let app = AppFixture(.waitingForInput)
         defer { app.close() }
         let (first, window) = try app.firstWindow()
-        let initial = try #require(first.terminal.terminalContentSnapshot(region: .rows(0..<0)))
-            .palette
-        try #require(initial.count == 256)
-        #expect(initial[196] == Color(red8: 255, green8: 0, blue8: 0))
+        let sample = "\u{1b}[48;5;196mM\u{1b}[0m"
+        first.terminal.feed(text: sample)
+        let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        #expect(try first.terminal.cellColor(.backgroundColor, at: 0) == red)
         NSApplication.shared.appearance = dark
         try await eventually(appearanceMatches(dark, in: first))
         let second = try app.open(.newTab, in: window)
         try #require(first !== second)
-        #expect(first.terminal.minimumContrastRatio >= CGFloat(TerminalContrast.textMinimum))
-        #expect(second.terminal.minimumContrastRatio == first.terminal.minimumContrastRatio)
-        #expect(first.terminal.terminalContentSnapshot(region: .rows(0..<0))?.palette == initial)
-        #expect(second.terminal.terminalContentSnapshot(region: .rows(0..<0))?.palette == initial)
+        second.terminal.feed(text: sample)
+        for terminal in [first.terminal, second.terminal] {
+            let fill = try terminal.cellColor(.backgroundColor, at: 0)
+            let ink = try terminal.cellColor(.foregroundColor, at: 0)
+            #expect(fill == red)
+            #expect(
+                try contrastColor(ink).ratio(against: contrastColor(fill))
+                    >= TerminalContrast.textMinimum)
+        }
     }
 
     func appearanceMatches(
         _ appearance: NSAppearance, in controller: TerminalWindowController,
-        theme: TerminalTheme = .moonRabbit, foreground: NSColor? = nil, background: NSColor? = nil
+        theme: TerminalTheme = .moonRabbit
     ) -> Bool {
         guard let window = controller.window,
-            let layerColor = controller.terminal.layer?.backgroundColor,
-            let backing = NSColor(cgColor: layerColor)
+            controller.terminal.effectiveAppearance.usesDarkPalette == appearance.usesDarkPalette
         else { return false }
         var matches = false
         appearance.performAsCurrentDrawingAppearance {
-            let foreground = foreground ?? theme.foregroundColor
-            let background = background ?? theme.backgroundColor
+            let expected = theme.backgroundColor.usingColorSpace(.sRGB)
             matches =
-                matchesColor(controller.terminal.nativeForegroundColor, foreground)
-                && matchesColor(controller.terminal.nativeBackgroundColor, background)
-                && matchesColor(window.backgroundColor, background)
-                && matchesColor(backing, background)
+                controller.terminal.backgroundColor.usingColorSpace(.sRGB) == expected
+                && window.backgroundColor.usingColorSpace(.sRGB) == expected
         }
         return matches
     }
+}
 
-    private func matchesColor(_ actual: NSColor, _ expected: NSColor) -> Bool {
-        guard let actual = actual.usingColorSpace(.sRGB)?.cgColor.components,
-            let expected = expected.usingColorSpace(.sRGB)?.cgColor.components
-        else { return false }
-        return zip(actual, expected).allSatisfy { abs($0 - $1) < 0.001 }
+extension PrismTerminalView {
+    func cellColor(_ key: NSAttributedString.Key, at index: Int) throws -> NSColor {
+        let text = attributedString()
+        try #require((0..<text.length).contains(index))
+        let color = try #require(text.attribute(key, at: index, effectiveRange: nil) as? NSColor)
+        return try resolvedColor(color)
+    }
+
+    func resolvedColor(_ color: NSColor) throws -> NSColor {
+        var result: NSColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            result = color.usingColorSpace(.sRGB)
+        }
+        return try #require(result)
+    }
+
+    func expectDefaultColors(at index: Int, theme: TerminalTheme) throws {
+        let ink = try cellColor(.foregroundColor, at: index)
+        let fill = try cellColor(.backgroundColor, at: index)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            #expect(ink == theme.foregroundColor.usingColorSpace(.sRGB))
+            #expect(fill == theme.backgroundColor.usingColorSpace(.sRGB))
+        }
     }
 }
 
 private let indexedColorFixture = shellFixture(
     #"""
+    stty -echo || exit
     printf '\033]4;1;#123456\007\033[31mI\033[38;2;1;2;3mT\033[0m\n'
-    printf '\033]0;palette-ready\007'
     IFS= read -r line || exit
     printf '\033]10;#2468AC\007\033]11;#123456\007\033]110\007\033]111\007'
-    printf '\033]0;palette-reset\007'
+    printf 'reset-done\n'
     IFS= read -r line
     """#)

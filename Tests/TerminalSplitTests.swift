@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -43,8 +42,9 @@ extension TerminalWindowTests {
         try await right.expectSplitGrid(marker: "right")
         try await left.resizeSplitWindow(window, right: right)
 
+        let closingProcess = right.process
         try app.press(.close, in: window)
-        try await eventually(!right.process.running && left.terminalDimensions == fullGrid)
+        try await eventually(!closingProcess.running && left.terminalDimensions == fullGrid)
         try controller.expectSurvivingPane(left: left, in: window)
         #expect(attachment.window === window && !attachment.wasDetached)
         #expect(window.frame == frame)
@@ -57,7 +57,7 @@ extension TerminalWindowTests {
         var sessionCount = 0
         let (app, controller, window) = try AppFixture(splitFixture) { frame in
             sessionCount += 1
-            return SwiftTermSession(frame: frame)
+            return PrismSession(frame: frame)
         }.openWindow()
         let right = try await app.openRightPane(controller: controller, in: window)
         let event = try #require(
@@ -83,8 +83,8 @@ extension TerminalWindowTests {
         try await app.typeRepeatedKeyAndExpectReply(
             "l", keyCode: UInt16(kVK_ANSI_L), in: left)
         try app.press("=", keyCode: UInt16(kVK_ANSI_Equal), in: window)
-        #expect(left.font.pointSize == 14)
-        #expect(right.font.pointSize == 13)
+        #expect(left.font?.pointSize == 14)
+        #expect(right.font?.pointSize == 13)
         try await left.expectSplitGrid(marker: "zoomed")
 
         try app.press(.focusOtherPane, in: window)
@@ -94,8 +94,8 @@ extension TerminalWindowTests {
         #expect(!left.transcript.contains("reply:rr:"))
         #expect(!right.transcript.contains("reply:ll:"))
         try app.press("-", keyCode: UInt16(kVK_ANSI_Minus), in: window)
-        #expect(left.font.pointSize == 14)
-        #expect(right.font.pointSize == 12)
+        #expect(left.font?.pointSize == 14)
+        #expect(right.font?.pointSize == 12)
         try await right.expectSplitGrid(marker: "zoomed")
     }
 }
@@ -125,7 +125,7 @@ let splitFixture = shellFixture(
 
 extension AppFixture {
     fileprivate func openRightPane(controller: TerminalWindowController, in window: NSWindow)
-        async throws -> LocalProcessTerminalView
+        async throws -> PrismTerminalView
     {
         let left = controller.terminal
         try await left.expectSplitChildReady()
@@ -144,7 +144,7 @@ extension AppFixture {
     }
 
     fileprivate func typeRepeatedKeyAndExpectReply(
-        _ key: String, keyCode: UInt16, in terminal: LocalProcessTerminalView
+        _ key: String, keyCode: UInt16, in terminal: PrismTerminalView
     ) async throws {
         try type(key, keyCode: keyCode, in: terminal)
         try type(key, keyCode: keyCode, in: terminal)
@@ -153,8 +153,8 @@ extension AppFixture {
     }
 }
 
-extension LocalProcessTerminalView {
-    fileprivate func resizeSplitWindow(_ window: NSWindow, right: LocalProcessTerminalView)
+extension PrismTerminalView {
+    fileprivate func resizeSplitWindow(_ window: NSWindow, right: PrismTerminalView)
         async throws
     {
         let originalFrame = window.frame
@@ -193,8 +193,7 @@ extension LocalProcessTerminalView {
 }
 
 extension TerminalWindowController {
-    fileprivate func expectSurvivingPane(left: LocalProcessTerminalView, in window: NSWindow) throws
-    {
+    fileprivate func expectSurvivingPane(left: PrismTerminalView, in window: NSWindow) throws {
         try #require(paneViews.count == 1)
         #expect(paneViews.first === left)
         #expect(terminal === left)

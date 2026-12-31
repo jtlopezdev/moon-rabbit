@@ -1,5 +1,4 @@
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 enum ExportQuitDecision: CaseIterable {
     case unchanged, cancelReplacement, approveReplacement
@@ -79,7 +78,7 @@ extension TerminalWindowTests {
         controller.terminal.send(txt: "work\n")
         try whileHoldingMainActor("a new job to take the terminal") {
             session.foregroundActivity() == .job
-                && agentSmokeTranscript(controller).contains("close-ready")
+                && controller.terminal.parsedText.contains("close-ready")
         }
     }
 
@@ -117,7 +116,7 @@ extension TerminalWindowTests {
         if decision == .cancelReplacement { try await verifyCancelledJob(job, in: terminal) }
     }
 
-    private func replaceExportJob(in terminal: LocalProcessTerminalView) throws {
+    private func replaceExportJob(in terminal: PrismTerminalView) throws {
         // The export may be on disk, but its completion stays queued until both handoffs finish.
         let first = try #require(terminal.process.foregroundJob())
         try #require(!first.isShell)
@@ -131,13 +130,13 @@ extension TerminalWindowTests {
                 return false
             }
             // A group can become foreground before its child has finished exec.
-            let rows = terminal.visibleLines
+            let rows = terminal.parsedText.split(separator: "\n")
             return rows.filter { $0.contains("close-ready") }.count == 2
         }
     }
 
     private func verifyCancelledJob(
-        _ job: TerminalForegroundJob, in terminal: LocalProcessTerminalView
+        _ job: TerminalForegroundJob, in terminal: PrismTerminalView
     ) async throws {
         try #require(terminal.process.foregroundJob() == job)
         terminal.send(txt: "finish\n")

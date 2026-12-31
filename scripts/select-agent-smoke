@@ -13,7 +13,7 @@ elif git diff --quiet HEAD^1 HEAD -- \
     Sources/ Packages/MoonPrism/Package.swift Packages/MoonPrism/Sources/ \
     Resources/ShellIntegration/ MoonRabbit.xcodeproj/ Config/ Makefile \
     scripts/check scripts/optimized_tests.py scripts/partition_tests.py \
-    scripts/prepare-swiftterm scripts/swiftterm-integrity scripts/stamp-build-revision \
+    scripts/git-environment scripts/stamp-build-revision \
     scripts/test-agent scripts/select-agent-smoke scripts/agent_fixture.py \
     scripts/fixtures/codex-project.zsh scripts/test_codex_project.py scripts/shared_evidence.py \
     scripts/check_test_results.py scripts/mock-codex-responses.py scripts/mock-claude-responses.py \

@@ -17,14 +17,31 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
     var startIndex: Int { 0 }
     var endIndex: Int { count }
 
+    // A pure viewport scroll shares the directory. No need to visit the
+    // entire retained selection on each frame. Both buffers stay live.
+    func sharesStorage(with other: Self) -> Bool {
+        guard count == other.count, oldest == other.oldest, limit == other.limit else {
+            return false
+        }
+        return pages.withUnsafeBufferPointer { current in
+            other.pages.withUnsafeBufferPointer { current.baseAddress == $0.baseAddress }
+        }
+    }
+
     private func slot(_ position: Int) -> Int {
         let tail = limit - oldest
         return position < tail ? oldest + position : position - tail
     }
 
     subscript(position: Int) -> Row {
-        let index = slot(position)
-        return pages[index / Self.pageSize][index % Self.pageSize]
+        get {
+            let index = slot(position)
+            return pages[index / Self.pageSize][index % Self.pageSize]
+        }
+        set {
+            let index = slot(position)
+            pages[index / Self.pageSize][index % Self.pageSize] = newValue
+        }
     }
 
     mutating func append(_ row: Row) {
@@ -43,6 +60,20 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
         } else {
             count += 1
         }
+    }
+
+    // A contiguous prefix has the same slots at either limit. Only an
+    // already wrapped ring needs to be linearized to change its modulus.
+    func withLimit(_ limit: Int) -> Self {
+        var result = Self(limit: limit)
+        guard count > 0 else { return result }
+        if oldest == 0 && count <= limit {
+            result.pages = pages
+            result.count = count
+        } else {
+            for row in suffix(limit) { result.append(row) }
+        }
+        return result
     }
 
     mutating func takeNewest(_ amount: Int, replacingWith blank: Row) -> [Row] {

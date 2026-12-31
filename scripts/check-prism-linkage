@@ -17,8 +17,7 @@ if [[ "$configuration" == Debug || "$configuration" == Accessibility ]] &&
     xcrun otool -L "$executable" | tail -n +2 >> "$log"
 fi
 
-# Inspect the app, excluding its test bundle. Even the legacy PTY belongs
-# only to comparison fixtures. Check definitions as well as loaded libraries.
+# Check definitions as well as loaded libraries so a static dependency cannot slip through.
 xcrun nm -jU "$executable" | xcrun swift-demangle --compact | LC_ALL=C awk '
     /(^|[^[:alnum:]_.])MoonRabbit\./ && !host { host = 1; print }
     /(^|[^[:alnum:]_.])MoonRabbit\.(SwiftTermSession|SystemAppearanceTerminalView)([^[:alnum:]_]|$)/ && !legacy {

@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -23,11 +21,12 @@ extension TerminalWindowTests {
         try await expectFontShellsReady([original, split])
         let pids = [original.process.shellPid, split.process.shellPid]
         try selectTerminalFont("Menlo", in: app)
-        #expect(original.font.fontName == "Menlo-Regular" && split.font.fontName == "Menlo-Regular")
-        #expect(original.font.pointSize == 14 && split.font.pointSize == 13)
+        #expect(
+            original.font?.fontName == "Menlo-Regular" && split.font?.fontName == "Menlo-Regular")
+        #expect(original.font?.pointSize == 14 && split.font?.pointSize == 13)
         #expect([original.process.shellPid, split.process.shellPid] == pids)
         try app.press("=", keyCode: 24, in: window)
-        #expect(split.font.fontName == "Menlo-Regular" && split.font.pointSize == 14)
+        #expect(split.font?.fontName == "Menlo-Regular" && split.font?.pointSize == 14)
         try expectSelectedTerminalFont("Menlo", in: app)
     }
 
@@ -43,14 +42,14 @@ extension TerminalWindowTests {
         try await expectFontShellsReady(terminals)
         // These fonts have different cell widths at 30 points on standard and Retina displays.
         for terminal in terminals {
-            terminal.font = terminal.font.withSize(30)
+            terminal.applyFont(try #require(terminal.font).withSize(30))
             try await expectChildGrid(terminal, marker: "before")
         }
         let grids = terminals.map(\.terminalDimensions)
         let menu = try terminalFontMenu(in: app.root)
         let item = try #require(menu.item(withTitle: "Menlo"))
         try app.prepared.menuItem(item, in: app.root, target: app.delegate.fontMenu).activate {
-            terminals.allSatisfy { $0.font.fontName == "Menlo-Regular" }
+            terminals.allSatisfy { $0.font?.fontName == "Menlo-Regular" }
         }
         #expect(window.frame == frame)
         #expect(original.terminalDimensions != grids[0])
@@ -92,7 +91,7 @@ extension TerminalWindowTests {
         defaults.set(invalidFamily, forKey: "terminalFontFamily")
         let app = try HostedCommandWindow(fontSelectionShell, defaults: defaults).scoped()
         let expected = TerminalFontPreference.systemFont.fontName
-        #expect(app.controller.terminal.font.fontName == expected)
+        #expect(app.controller.terminal.font?.fontName == expected)
         let menu = try terminalFontMenu(in: app.root)
         #expect(menu.items.filter { $0.state == .on }.map(\.title) == ["System Monospace"])
         #expect(menu.item(withTitle: invalidFamily) == nil)
@@ -100,14 +99,14 @@ extension TerminalWindowTests {
         item.representedObject = TerminalFontChoice(family: invalidFamily)
         try app.prepared.menuItem(item, in: app.root, target: app.delegate.fontMenu).activate {
             defaults.string(forKey: "terminalFontFamily") == invalidFamily
-                && app.controller.terminal.font.fontName == expected
+                && app.controller.terminal.font?.fontName == expected
         }
     }
 
     private func expectAllTerminalFonts(in app: AppFixture, named: String, count: Int) {
         let views = app.delegate.controllers.flatMap(\.paneViews)
-        let terminals = views.compactMap { $0 as? LocalProcessTerminalView }
-        #expect(terminals.map(\.font.fontName) == Array(repeating: named, count: count))
+        let terminals = views.compactMap { $0 as? PrismTerminalView }
+        #expect(terminals.compactMap { $0.font?.fontName } == Array(repeating: named, count: count))
     }
 
     func selectTerminalFont(_ title: String, in app: AppFixture) throws {
@@ -132,7 +131,7 @@ extension TerminalWindowTests {
         return menu
     }
 
-    private func expectFontShellsReady(_ terminals: [LocalProcessTerminalView]) async throws {
+    private func expectFontShellsReady(_ terminals: [PrismTerminalView]) async throws {
         try await waitFor("the font fixture shells to start") {
             terminals.allSatisfy { terminal in
                 terminal.transcript.contains(
@@ -151,14 +150,14 @@ extension TerminalWindowTests {
         #expect(tab !== first)
 
         try app.press("+", keyCode: 24, in: window, modifiers: [.command, .shift])
-        #expect(tab.terminal.font.pointSize == 14)
+        #expect(tab.terminal.font?.pointSize == 14)
         try app.press("=", keyCode: 24, in: window)
-        #expect(tab.terminal.font.pointSize == 15)
+        #expect(tab.terminal.font?.pointSize == 15)
         try app.press("-", keyCode: 27, in: window)
-        #expect(tab.terminal.font.pointSize == 14)
-        #expect(first.terminal.font.pointSize == 13)
+        #expect(tab.terminal.font?.pointSize == 14)
+        #expect(first.terminal.font?.pointSize == 13)
         try app.press("0", keyCode: 29, in: window)
-        #expect(tab.terminal.font.pointSize == 13)
+        #expect(tab.terminal.font?.pointSize == 13)
     }
 
     @Test
@@ -187,18 +186,18 @@ extension TerminalWindowTests {
     }
 
     func doubleTextSize(
-        in window: NSWindow, app: AppFixture, terminal: LocalProcessTerminalView
+        in window: NSWindow, app: AppFixture, terminal: PrismTerminalView
     )
         throws
     {
-        let startingSize = terminal.font.pointSize
+        let startingSize = try #require(terminal.font).pointSize
         for _ in 0..<Int(startingSize) {
             try app.press("=", keyCode: 24, in: window)
         }
-        #expect(terminal.font.pointSize == startingSize * 2)
+        #expect(terminal.font?.pointSize == startingSize * 2)
     }
 
-    func expectChildGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws {
+    func expectChildGrid(_ terminal: PrismTerminalView, marker: String) async throws {
         let size = terminal.terminalDimensions
         terminal.send(txt: "\(marker)\n")
         try await expectOutput("\(marker):\(size.rows) \(size.cols)", in: terminal.transcript)

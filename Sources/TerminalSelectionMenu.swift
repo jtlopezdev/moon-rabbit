@@ -3,6 +3,37 @@
 
 import AppKit
 
+// A viewport can project several disjoint passages onto one TextKit range,
+// or two different history selections onto the very same highlight.
+struct TerminalSelectionCoordinates: Equatable {
+    let visible: [NSValue]
+    let history: [TerminalSelectionSpan]
+
+    var count: Int { history.isEmpty ? visible.count : history.count }
+    var hasSelection: Bool {
+        !history.isEmpty || visible.contains { $0.rangeValue.length > 0 }
+    }
+}
+
+struct TerminalSelectionSpan: Equatable {
+    let firstRow: Int
+    let firstOffset: Int
+    let lastRow: Int
+    let lastOffset: Int
+}
+
+@MainActor
+protocol TerminalHistorySelecting {
+    var selectedPassages: [TerminalSelectionSpan] { get }
+}
+
+extension NSTextView {
+    var selectionCoordinates: TerminalSelectionCoordinates {
+        let history = (self as? any TerminalHistorySelecting)?.selectedPassages ?? []
+        return TerminalSelectionCoordinates(visible: selectedRanges, history: history)
+    }
+}
+
 /// Menu items own their dispatch target. Keep only the original coordinates
 /// and watch so that a stale action cannot use another pane's selection.
 @MainActor
@@ -11,7 +42,7 @@ final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     private weak var view: NSTextView?
     private let reference: TerminalCitation?
     private let evidence: TerminalSelectionEvidence
-    private let ranges: [NSValue]
+    private let selection: TerminalSelectionCoordinates
 
     init?(_ application: TerminalApplicationDelegate, for view: NSTextView) {
         guard let session = application.readingSource?.session,
@@ -20,7 +51,7 @@ final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
         self.application = application
         self.view = view
         self.evidence = evidence
-        ranges = view.selectedRanges
+        selection = view.selectionCoordinates
         reference = TerminalCitation(in: application, view: view)
     }
 
@@ -42,7 +73,7 @@ final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let application, let view, application.readingSource?.session.view === view,
-            view.selectedRanges == ranges
+            view.selectionCoordinates == selection
         else { return false }
         if item.action == #selector(reveal(_:)) {
             // An established address can survive a spinner update. Capturing

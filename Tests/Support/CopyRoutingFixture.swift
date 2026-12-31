@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -43,7 +42,7 @@ struct CopyMenu {
         #expect(window.attachedSheet == nil)
     }
 
-    func switchFocusAfterValidation(from current: NSView, to terminal: LocalProcessTerminalView)
+    func switchFocusAfterValidation(from current: NSView, to terminal: PrismTerminalView)
         throws
     {
         try validate(for: current)
@@ -57,7 +56,7 @@ struct CopyMenu {
         let action = try #require(item.action)
         let target = NSApp.target(forAction: action, to: nil, from: item) as? NSResponder
         try #require(target === view)
-        if let terminal = view as? LocalProcessTerminalView {
+        if let terminal = view as? PrismTerminalView {
             try #require(controller.terminal === terminal)
             #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
         }
@@ -86,18 +85,19 @@ struct CopyRoutingFixture {
 
     init(_ plan: ShellLaunchPlan = live) {
         (suite, defaults) = privateDefaults()
-        activity = TerminalCopyActivity(defaults: defaults)
+        activity = TerminalCopyActivity(defaults: defaults, pasteboard: left)
         activity.isPaused = false
         var next = left
         app = AppFixture(plan, defaults: defaults) { [right, activity] frame in
-            let session = SwiftTermSession(frame: frame, clipboardPasteboard: next)
+            let session = PrismSession(frame: frame)
+            session.terminal.recordCopy(with: activity)
+            session.terminal.clipboard = next
             next = right
-            session.terminal.copyActivity = activity
             return session
         }.scoped()
     }
 
-    func selectOutput(in terminal: LocalProcessTerminalView, board: NSPasteboard) async throws
+    func selectOutput(in terminal: PrismTerminalView, board: NSPasteboard) async throws
         -> String
     {
         let text = "pane-\(terminal.process.shellPid)"
@@ -106,15 +106,14 @@ struct CopyRoutingFixture {
         return text
     }
 
-    func select(_ text: String, in terminal: LocalProcessTerminalView, board: NSPasteboard)
+    func select(_ text: String, in terminal: PrismTerminalView, board: NSPasteboard)
         throws
     {
-        try #require(terminal.selectionPasteboard === board)
+        try #require(terminal.clipboard === board)
         try #require(board.setString("sentinel", forType: .string))
         let before = board.changeCount
-        terminal.setSelectionRange(
-            start: Position(col: 0, row: 0), end: Position(col: text.count, row: 0))
-        try #require(terminal.getSelection() == text)
+        terminal.select(0..<text.utf16.count)
+        try #require(terminal.selectedPlainText == text)
         expectUntouched(board, since: before)
     }
 
@@ -135,7 +134,7 @@ struct CopyRoutingFixture {
         }
     }
 
-    func checkInput(in terminals: [LocalProcessTerminalView]) async throws {
+    func checkInput(in terminals: [PrismTerminalView]) async throws {
         // With raw input even a stray Control-C becomes part of the child's first line.
         for terminal in terminals { terminal.send(txt: "marker\n") }
         try await eventually(terminals.allSatisfy { $0.visibleRowsText(1..<2) == ["only marker"] })

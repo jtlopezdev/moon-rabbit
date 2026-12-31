@@ -3,7 +3,7 @@
 ## Product decisions
 
 - Build Moon Rabbit as a fast terminal for macOS that works well with minimal configuration. Prefer a macOS convention or a well-chosen default. Before adding a preference, identify the user need that a single default leaves unmet.
-- Moon Prism owns terminal semantics, screen state, reflow, scrollback and replies for every pane. AppKit owns the native view, rendering, input, focus, windows, tabs and menus. Keep SwiftTerm confined to the local process and PTY boundary. Keep the engine free of platform and I/O dependencies.
+- Moon Prism owns terminal semantics, screen state, reflow, scrollback and replies for every pane. AppKit owns the native view, rendering, input, focus, windows, tabs and menus. The native macOS PTY owns the local process and byte transport. Keep the engine free of platform and I/O dependencies.
 
 ## Architecture decisions
 

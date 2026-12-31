@@ -19,7 +19,7 @@ extension LivePage {
         _ scalar: Unicode.Scalar, concealed: Bool, wrap: Bool, insert: Bool
     ) -> Bool {
         guard let last = lastPrint else { return false }
-        var cell = lines[last.row].cells[last.column]
+        var cell = lines[last.row][last.column]
         guard LiveGlyph.joins(scalar, to: cell.text) else { return false }
         cell.text.unicodeScalars.append(scalar)
         // The display and reader can only mask a complete grapheme.
@@ -36,17 +36,38 @@ extension LivePage {
         return true
     }
 
-    private mutating func put(_ cell: LiveCell, wrap: Bool, insert: Bool) {
-        if wrap && (pending || column + cell.width > columns) {
+    // Each printable ASCII byte occupies one column. Only the last glyph of
+    // a row segment can combine with later input or leave a wrap pending.
+    mutating func printASCII(_ bytes: ArraySlice<UInt8>, style: LiveStyle) {
+        var remaining = bytes
+        while !remaining.isEmpty {
+            wrapIfNeeded(width: 1)
+            let segment = remaining.prefix(columns - column)
+            lines[row].putASCII(segment, at: column, style: style)
+            let next = column + segment.count
+            didPrint(lastColumn: next - 1, next: next, wrap: true)
+            remaining.removeFirst(segment.count)
+        }
+    }
+
+    private mutating func wrapIfNeeded(width: Int) {
+        if pending || column + width > columns {
             advance(joined: true)
             column = 0
         }
+    }
+
+    private mutating func put(_ cell: LiveCell, wrap: Bool, insert: Bool) {
+        if wrap { wrapIfNeeded(width: cell.width) }
         column = min(column, columns - cell.width)
         if insert { editCells(cell.width) }
         lines[row].put(cell, at: column)
-        lastPrint = Cursor(row: row, column: column, pending: false)
+        didPrint(lastColumn: column, next: column + cell.width, wrap: wrap)
+    }
+
+    private mutating func didPrint(lastColumn: Int, next: Int, wrap: Bool) {
+        lastPrint = Cursor(row: row, column: lastColumn, pending: false)
         occupy(row)
-        let next = column + cell.width
         column = min(columns - 1, next)
         pending = wrap && next == columns
     }
@@ -54,6 +75,7 @@ extension LivePage {
     mutating func editCells(_ count: Int) {
         let remaining = columns - column
         let delta = min(remaining, max(-remaining, count))
+        lines[row].shiftAnchors(by: delta, from: column, columns: columns)
         lines[row].shift(delta, at: column, columns: columns)
         breakAfter(row)
     }
@@ -69,10 +91,10 @@ extension LivePage {
         switch mode {
         case 0: lines[row].erase(column..<Int.max)
         case 1: lines[row].erase(0..<(column + 1))
-        case 2: lines[row].cells = []
+        case 2: lines[row] = LiveRowGrid()
         default: return
         }
-        if lines[row].cells.isEmpty { lines[row].origin = .independent }
+        if lines[row].isEmpty { lines[row].origin = .independent }
         breakAfter(row)
     }
 

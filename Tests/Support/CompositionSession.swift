@@ -49,6 +49,7 @@ final class CompositionSession: TerminalSession {
     private(set) var historyActions: [TerminalHistoryAction] = []
     var isScrolledBack = false
     var hasTextSelection = false
+    var canUseSelectionForFind: Bool { hasTextSelection }
     var latestProgramStatuses: [ProgramStatus] = [] {
         didSet { episodes = episodes.observing(latestProgramStatuses) }
     }
@@ -81,6 +82,7 @@ final class CompositionSession: TerminalSession {
     }
 
     func installAppearance(theme: TerminalTheme) {}
+    func setKeyboardFocus(_ focused: Bool) {}
     func applyTheme(_ theme: TerminalTheme) {}
     func changeBackground(to color: NSColor) {
         backgroundColor = color
@@ -140,13 +142,14 @@ private final class CompositionTerminalView: NSView {
     override var acceptsFirstResponder: Bool { true }
 }
 
-// The composition and SwiftTerm fixtures have no live reference or draft job.
+// Composition fixtures have no live reference or draft job.
 // Keep these defaults in the test bundle so the app must supply every operation.
 extension TerminalSession {
     func selectionEvidence() -> TerminalSelectionEvidence? { nil }
     func selectedReference() -> String? { nil }
     func watchSelectedReference() -> @MainActor (Bool) -> Bool { { _ in false } }
     func watchDraftJob() -> (@MainActor () -> Bool)? { nil }
+    func withDraftFocus<T>(_ action: () -> T) -> T { action() }
     func draftIssue(for text: String) -> DraftInsertionIssue? { .disconnected }
     func prepareSharedInsertion() -> (@MainActor (String) -> Bool)? { nil }
 }

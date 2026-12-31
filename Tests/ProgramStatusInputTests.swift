@@ -1,12 +1,11 @@
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func forwardsEachF8PressAndReleaseWithoutAcknowledgingOnRelease() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let (app, controller, window) = try AppFixture(
             functionKeyFixture, makeSession: { _ in session }
         ).openWindow()
@@ -16,14 +15,16 @@ extension TerminalWindowTests {
         try app.type(key, keyCode: UInt16(kVK_F8), in: terminal, modifiers: .function)
         terminal.feed(text: "\u{1B}]7501;state=done\u{7}")
         try await window.awaitIndicator("Result Ready")
+        let beforeRelease = session.inputRevision
         try app.type(
             key, keyCode: UInt16(kVK_F8), in: terminal, modifiers: .function, eventType: .keyUp)
+        #expect(session.inputRevision == beforeRelease)
         #expect(session.programStatuses.first?.hasReadyResult == true)
         try app.type(key, keyCode: UInt16(kVK_F8), in: terminal, modifiers: .function)
         try await waitFor("the press to clear the result badge") { window.tab.accessoryView == nil }
         try app.type(.enter, in: controller.terminal)
         try await expectOutput("keys=<", in: terminal.transcript)
-        #expect(terminal.transcript.contains("keys=<1b5b31397e1b5b31393b313a337e1b5b31397e>"))
+        #expect(terminal.transcript.contains("keys=<1b5b31397e1b5b31397e>"))
     }
 }
 

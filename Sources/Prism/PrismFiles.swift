@@ -59,8 +59,9 @@ extension PrismTerminalView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        liveFind?.cancel()
         linkPress = nil
+        if beginMouse(.left, with: event) { return }
+        liveFind?.cancel()
         if event.modifierFlags.contains(.command), let session = fileSession {
             let point = convert(event.locationInWindow, from: nil)
             if let index = linkIndex(at: point) {
@@ -77,11 +78,13 @@ extension PrismTerminalView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if dragMouse(.left, with: event) { return }
         guard linkPress != nil else { return super.mouseDragged(with: event) }
         linkPress?.dragged = true
     }
 
     override func mouseUp(with event: NSEvent) {
+        if endMouse(.left, with: event) { return }
         guard let press = linkPress else { return super.mouseUp(with: event) }
         linkPress = nil
         guard !press.dragged, event.modifierFlags.contains(.command), let session = fileSession,

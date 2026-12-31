@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -15,8 +13,8 @@ extension TerminalWindowTests {
         let (tab, window) = try AppFixture(workspaceShell, defaults: defaults).scoped()
             .firstWindow()
         try #require(tab.paneViews.count == 2)
-        let first = try #require(tab.paneViews.first as? LocalProcessTerminalView)
-        let second = try #require(tab.paneViews.last as? LocalProcessTerminalView)
+        let first = try #require(tab.paneViews.first as? PrismTerminalView)
+        let second = try #require(tab.paneViews.last as? PrismTerminalView)
         let split = try #require(first.superview?.superview as? NSSplitView)
         #expect(split.isVertical == !below)
         try expectRestoredDivider(in: split, saved: saved.geometry)
@@ -57,7 +55,7 @@ extension TerminalWindowTests {
     @Test(arguments: [SplitDirection.right, .below], [0.001, 0.999])
     func nearCollapsedRestoredSplitsFitAVisibleTerminalGridAndFind(
         direction: SplitDirection, fraction: Double
-    ) throws {
+    ) async throws {
         let defaults = try savedWorkspace(
             .split(
                 direction, "/private/var", "/private/etc", secondary: fraction > 0.5,
@@ -67,11 +65,11 @@ extension TerminalWindowTests {
         let terminal = tab.terminal
         try #require(terminal === tab.paneViews[fraction < 0.5 ? 0 : 1])
         let split = try #require(terminal.superview?.superview as? NSSplitView)
-        let gridSize = terminal.getOptimalFrameSize().size
+        let gridSize = terminal.minimumViewportSize
         #expect(
             terminal.bounds.width >= gridSize.width && terminal.bounds.height >= gridSize.height)
         #expect(abs(try splitGeometry(in: split).fraction - fraction) < 0.20)
-        try expectFindAtLimit(in: terminal, app: app)
+        try await expectFindAtLimit(in: terminal, app: app)
     }
 
     private func seedSplitWorkspaceTabs(in defaults: UserDefaults) {
@@ -97,7 +95,7 @@ extension TerminalWindowTests {
         let tab = try #require(window.windowController as? TerminalWindowController)
         try #require(tab.paneViews.count == 2)
         #expect(window.firstResponder === tab.paneViews[focused])
-        let terminals = tab.paneViews.compactMap { $0 as? LocalProcessTerminalView }
+        let terminals = tab.paneViews.compactMap { $0 as? PrismTerminalView }
         try #require(terminals.count == 2)
         let split = try #require(terminals.first?.superview?.superview as? NSSplitView)
         let geometry = try splitGeometry(in: split)
@@ -140,7 +138,7 @@ extension TerminalWindowTests {
         return (ids, geometry)
     }
 
-    private func moveWorkspaceDivider(in window: NSWindow, first: LocalProcessTerminalView) throws
+    private func moveWorkspaceDivider(in window: NSWindow, first: PrismTerminalView) throws
         -> SplitGeometry
     {
         let savedSize = NSSize(width: window.frame.width + 100, height: window.frame.height + 100)
@@ -173,7 +171,7 @@ extension TerminalWindowTests {
         #expect(abs(restored.fraction - saved.fraction) < 0.01)
     }
 
-    private func expectInitialGrid(in terminal: LocalProcessTerminalView) async throws {
+    private func expectInitialGrid(in terminal: PrismTerminalView) async throws {
         let grid = terminal.terminalDimensions
         try await expectOutput("initial-grid:\(grid.rows) \(grid.cols)\n", in: terminal.transcript)
     }

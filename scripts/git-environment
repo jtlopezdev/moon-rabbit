@@ -1,0 +1,11 @@
+# Copyright (c) 2026 James Lopez
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Git hooks and other callers can export repository-local paths. Use each checkout's own
+# index and objects, and resolve the commit even when a local replacement ref exists.
+clear_git_overrides() {
+    local variables name
+    variables=$(git rev-parse --local-env-vars)
+    while IFS= read -r name; do unset "$name"; done <<< "$variables"
+    export GIT_NO_REPLACE_OBJECTS=1
+}

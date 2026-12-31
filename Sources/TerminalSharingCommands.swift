@@ -56,7 +56,7 @@ extension TerminalApplicationDelegate {
         else { return }
         // Copy joins separate selections with a newline. Numbering that result
         // would make lines from different runs appear consecutive.
-        if let view = source.session.view as? NSTextView, view.selectedRanges.count > 1 {
+        if let view = source.session.view as? NSTextView, view.selectionCoordinates.count > 1 {
             return explainSeparatePassages(in: source.window)
         }
         let capture = source.session.captureReading(.selection, byteLimit: 1_048_576)

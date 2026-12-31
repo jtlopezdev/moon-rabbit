@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -175,11 +173,12 @@ extension TerminalWindowTests {
             ShellLaunchPlan(
                 executable: executable, arguments: ["-c", "exit 127"], argumentZero: "sh",
                 directory: "/private/tmp"))
-        try await eventually(window.title, equals: "Moon Rabbit — Shell exited (status 127)")
+        let result = executable == "/bin/sh" ? "exited (status 127)" : "launch failed"
+        try await eventually(window.title, equals: "Moon Rabbit — Shell \(result)")
         #expect(window.isVisible)
         controller.open(statusFixture)
         #expect(!controller.terminal.process.running)
-        #expect(window.title == "Moon Rabbit — Shell exited (status 127)")
+        #expect(window.title == "Moon Rabbit — Shell \(result)")
     }
 }
 

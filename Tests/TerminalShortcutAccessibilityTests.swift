@@ -4,14 +4,13 @@
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     private func appMenus() throws -> (NSMenu, NSMenu) {
         // Inventory the app's menus before macOS adds Dictation and other system commands.
         let delegate = TerminalApplicationDelegate(
             launchPlan: .emptyScript, defaults: AppFixture.isolatedDefaults()
-        ) { SwiftTermSession(frame: $0) }
+        ) { PrismSession(frame: $0) }
         delegate.installSecureKeyboard { _ in noErr }
         let main = delegate.makeMenu(windowMenu: delegate.makeWindowMenu())
         let view = try #require(main.item(withTitle: "View")?.submenu)
@@ -89,11 +88,13 @@ extension TerminalWindowTests {
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: right)
         try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: right)
         try await dismissSearches(in: window, app: app, terminal: right)
-        try app.type("O", keyCode: UInt16(kVK_ANSI_O), in: right, modifiers: [.command, .shift])
+        try #require(window.firstResponder === right)
+        try app.press(.focusOtherPane, in: window)
         #expect(window.accessibilityFocusedUIElement as? NSView === left)
         try app.type("P", keyCode: UInt16(kVK_ANSI_P), in: left, modifiers: .shift)
         try app.type(.enter, in: left)
-        try app.type("O", keyCode: UInt16(kVK_ANSI_O), in: left, modifiers: [.command, .shift])
+        try #require(window.firstResponder === left)
+        try app.press(.focusOtherPane, in: window)
         try app.type(.enter, in: right)
         try await waitFor("the exact input received by each child") {
             left.visibleRowsText(0..<1) == ["received <P>"]
@@ -101,9 +102,12 @@ extension TerminalWindowTests {
         }
     }
 
-    private func requireMouseTracking(in panes: [LocalProcessTerminalView]) async throws {
-        try await eventually(panes.allSatisfy { $0.currentMouseMode == .buttonEventTracking })
-        try #require(panes.allSatisfy { $0.allowMouseReporting })
+    private func requireMouseTracking(in panes: [PrismTerminalView]) async throws {
+        try await eventually(
+            panes.allSatisfy {
+                $0.session.machine.wheelReport(lines: 1, column: 0, row: 0)
+                    == Array("\u{1b}[<64;1;1M".utf8)
+            })
     }
 
     private var mouseTrackingPrompt: String {
@@ -121,9 +125,10 @@ extension TerminalWindowTests {
     }
 
     private func dismissSearches(
-        in window: NSWindow, app: AppFixture, terminal: LocalProcessTerminalView
+        in window: NSWindow, app: AppFixture, terminal: PrismTerminalView
     ) async throws {
-        try app.type("f", keyCode: UInt16(kVK_ANSI_F), in: terminal, modifiers: .command)
+        try #require(window.firstResponder === terminal)
+        try app.press(.find, in: window)
         let editor = try #require(window.firstResponder as? NSTextView)
         let bar = try activeFindBar(in: terminal)
         #expect(findSearchField(in: bar)?.currentEditor() === editor)
@@ -131,8 +136,7 @@ extension TerminalWindowTests {
         #expect(bar.isHidden)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
         try app.type(.x, in: terminal)
-        try app.type("P", keyCode: UInt16(kVK_ANSI_P), in: terminal, modifiers: [.command, .shift])
-        let controls = try await PanePickerControls.presented(in: app)
+        let controls = try await PanePickerControls.open(in: app, from: window)
         try controls.key("\u{1B}", code: kVK_Escape, in: app)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)

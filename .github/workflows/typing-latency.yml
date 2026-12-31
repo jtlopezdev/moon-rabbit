@@ -16,7 +16,6 @@ on:
       - 'Sources/PTY/**'
       - 'Packages/MoonPrism/Package.swift'
       - 'Packages/MoonPrism/Sources/**'
-      - 'Config/SwiftTerm*'
 
 permissions:
   contents: read
@@ -70,7 +69,10 @@ jobs:
             (
               cd "$revision"
               echo "- $revision: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
-              bash scripts/prepare-swiftterm
+              # Older baselines require their checkout's package setup before Xcode can open the project.
+              if [[ "$revision" == base && -f ci_scripts/ci_post_clone.sh ]]; then
+                CI_PRIMARY_REPOSITORY_PATH="$PWD" bash ci_scripts/ci_post_clone.sh
+              fi
               xcodebuild -project MoonRabbit.xcodeproj -scheme MoonRabbit -configuration Release \
                 -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/$revision" \
                 -clonedSourcePackagesDirPath "$PWD/.build/SourcePackages" -disableAutomaticPackageResolution \

@@ -1,6 +1,12 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+typealias PrismFrame = (machine: PrismMachine, revision: UInt64)
+
+enum PrismMouseAdmission {
+    case local, ignored, refused, admitted
+}
+
 /// Every input, resize and output step has one linearization point. No call
 /// to AppKit, waiting for space or submission to the PTY inside this lock.
 struct PrismState {
@@ -53,6 +59,24 @@ struct PrismState {
         return PrismWheelReceipt(step: step, admitted: admitted)
     }
 
+    mutating func cancelMouse() { continuation.cancelMouse() }
+
+    // Inspect and commit on one continuation. A refused press must not acquire
+    // a button and even a refused release must retire its drag.
+    mutating func mouse(_ sample: PrismMouseSample) -> PrismMouseAdmission {
+        switch continuation.mouseAction(sample) {
+        case .local: return .local
+        case .ignored: return .ignored
+        case .report(let bytes):
+            let admitted =
+                sample.action == .move
+                ? writer?.admit(bytes) == true
+                : input(.bytes(bytes), bracketed: nil, idleOnly: false)
+            continuation.applyMouse(sample, admitted: admitted)
+            return admitted ? .admitted : .refused
+        }
+    }
+
     mutating func input(_ input: PrismInput, bracketed: Bool?, idleOnly: Bool) -> Bool {
         if let bracketed, bracketed != machine.bracketedPaste { return false }
         guard !idleOnly || machine.scrolledBack == 0 else { return false }
@@ -62,6 +86,12 @@ struct PrismState {
         inBellBurst = false
         _ = machine.input(bytes)
         return true
+    }
+
+    // Automatic replies affect neither the reading position nor a pending Find.
+    mutating func focus(_ focused: Bool) -> Bool? {
+        guard case .reply(let bytes) = continuation.focus(focused) else { return nil }
+        return writer?.admit(bytes, automaticReply: true) == true
     }
 
     mutating func receive(_ bytes: ArraySlice<UInt8>, origin: PrismOutput.Origin) -> [PrismRecord] {
@@ -85,7 +115,7 @@ struct PrismState {
     private mutating func record(_ effect: PrismEffect, origin: PrismOutput.Origin) -> PrismRecord?
     {
         if case .reply(let bytes) = effect {
-            return writer?.admit(bytes) == true ? nil : .event(.refused)
+            return writer?.admit(bytes, automaticReply: true) == true ? nil : .event(.refused)
         }
         if case .bell = effect {
             guard !inBellBurst else { return nil }

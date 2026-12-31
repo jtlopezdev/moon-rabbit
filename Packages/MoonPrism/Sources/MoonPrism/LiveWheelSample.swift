@@ -19,18 +19,23 @@ public struct LiveWheelSample: Equatable, Sendable {
     public let unitsPerLine: Int
     public let phase: Phase
     public let target: Target
+    public let modifiers: LiveKey.Modifiers
 
-    public init(lines: Int, column: Int, row: Int) {
+    public init(lines: Int, column: Int, row: Int, modifiers: LiveKey.Modifiers = []) {
         self.init(
             delta: lines, unitsPerLine: 1, phase: .unphased,
-            target: .cell(column: column, row: row))
+            target: .cell(column: column, row: row), modifiers: modifiers)
     }
 
-    public init(delta: Int, unitsPerLine: Int, phase: Phase, target: Target) {
+    public init(
+        delta: Int, unitsPerLine: Int, phase: Phase, target: Target,
+        modifiers: LiveKey.Modifiers = []
+    ) {
         self.delta = delta
         self.unitsPerLine = unitsPerLine
         self.phase = phase
         self.target = target
+        self.modifiers = modifiers
     }
 }
 
@@ -63,7 +68,8 @@ extension LiveSession {
         let lines = wheel.consume(sample)
         guard lines != 0 else { return nil }
         if case .cell(let column, let row) = sample.target,
-            let bytes = wheelReport(lines: lines, column: column, row: row)
+            let bytes = wheelReport(
+                lines: lines, column: column, row: row, modifiers: sample.modifiers)
         {
             return .report(bytes)
         }

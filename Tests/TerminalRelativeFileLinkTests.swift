@@ -1,7 +1,6 @@
 import Carbon.HIToolbox
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -67,8 +66,9 @@ extension TerminalWindowTests {
 
     private func confirmationOnly(_ plan: ShellLaunchPlan) -> AppFixture {
         AppFixture(plan) { frame in
-            SwiftTermSession(
-                frame: frame, openRelativeFile: { _, _ in Issue.record("Unexpected file open") })
+            let session = PrismSession(frame: frame)
+            session.links.open = { _ in Issue.record("Unexpected file open") }
+            return session
         }
     }
 
@@ -82,11 +82,10 @@ extension TerminalWindowTests {
         defer { fixture.remove() }
         if action == .close || action == .changeDirectory { try fixture.prepareAnotherDirectory() }
         var opened: [URL] = []
-        let app = AppFixture(fixture.plan) { frame in
-            SwiftTermSession(frame: frame, openRelativeFile: { _, url in opened.append(url) })
-        }
+        let app = AppFixture(fixture.plan)
         defer { app.close() }
         let (controller, window) = try app.firstWindow()
+        controller.terminal.session.links.open = { opened.append($0) }
         let sheet = try await relativeFileSheet(
             for: fixture, in: controller, immediate: action == .approve || action == .cancel)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
@@ -123,7 +122,7 @@ extension TerminalWindowTests {
         let fixture = try RelativeFileFixture()
         defer { fixture.remove() }
         try FileManager.default.removeItem(at: fixture.file)
-        let app = AppFixture(fixture.plan)
+        let app = confirmationOnly(fixture.plan)
         defer { app.close() }
         let controller = try #require(app.delegate.controllers.first)
         let sheet = try await relativeFileSheet(for: fixture, in: controller)
@@ -135,13 +134,12 @@ extension TerminalWindowTests {
     private func relativeFileSheet(
         for fixture: RelativeFileFixture, in controller: TerminalWindowController,
         immediate: Bool = false
-    )
-        async throws -> NSWindow
-    {
+    ) async throws -> NSWindow {
         let window = try #require(controller.window)
         let terminal = controller.terminal
         try await eventually(terminal.visibleRowsText(0..<1), equals: [fixture.displayedLink])
-        try clickRelativeLink(in: terminal, window: window)
+        try #require(terminal.session.links.link(at: 2) == .path(fixture.displayedLink))
+        try clickTerminalLink(in: terminal, window: window)
         if !immediate { try await eventually(window.attachedSheet?.isVisible, equals: true) }
         return try #require(window.attachedSheet)
     }
@@ -149,96 +147,80 @@ extension TerminalWindowTests {
 
 extension TerminalWindowTests {
     @Test
-    func ordinaryLinksKeepTheDefaultRoute() {
-        let terminal = LocalProcessTerminalView(frame: .zero)
-        var directoryReads = 0
-        let directory: () -> String? = {
-            directoryReads += 1
-            return "/private/tmp"
-        }
-        let absolute = TerminalLinkRequest(
-            link: "/tmp/relative.swift:12", params: [:], isExplicit: false)
-        let explicit = TerminalLinkRequest(
-            link: "./relative.swift:12", params: [:], isExplicit: true)
-        let url = TerminalLinkRequest(link: "https://example.com", params: [:], isExplicit: false)
-        for request in [absolute, explicit, url] {
-            #expect(
-                terminal.unreportedRelativeFileCandidate(for: request, directory: directory) == nil)
-        }
-        #expect(directoryReads == 0)
+    func ordinaryLinksKeepTheDefaultRoute() throws {
+        let session = PrismSession.child()
+        session.launch(.waitingForInput)
+        let view = session.terminal
+        let path = "/tmp/relative.swift:12"
+        let address = "https://example.com/terminal"
+        let url = try #require(URL(string: address))
+        view.feed(text: path + " \u{1b}]8;;./relative.swift:12\u{7}label\u{1b}]8;;\u{7} " + address)
+        let label = path.utf16.count + 1
+        #expect(session.links.link(at: 1) == .path(path))
+        #expect(session.links.link(at: label) == nil)
+        #expect(session.links.link(at: label + 6) == .visible(url))
     }
 
     @Test
-    func directoryReportsNeverFallBackToALocalDirectory() {
-        let terminal = LocalProcessTerminalView(frame: .zero)
-        let request = TerminalLinkRequest(
-            link: "./relative.swift:12", params: [:], isExplicit: false)
-        let reports: [(String, TerminalRelativeFileCandidate?)] = [
-            ("/private/tmp", nil), ("invalid", .unavailable),
-            ("file://localhost/private/tmp", nil), ("file:relative", .unavailable),
-            ("file://remote.example.com/private/tmp", nil),
-            ("file://remote.example.com", .unavailable),
-            ("kitty-shell-cwd://localhost/private/tmp", nil),
-            ("https://localhost/private/tmp", .unavailable),
+    func directoryReportsNeverFallBackToALocalDirectory() async throws {
+        let fixture = try RelativeFileFixture()
+        defer { fixture.remove() }
+        try fixture.prepareAnotherDirectory()
+        let host = try await HostedFileLink(fixture)
+        let other = fixture.directory.appendingPathComponent("another-folder")
+        let reports = [
+            "/private/tmp", "invalid", "file://localhost\(other.path)", "file:relative",
+            "file://remote.example.com/private/tmp", "file://remote.example.com",
+            "kitty-shell-cwd://localhost/private/tmp", "https://localhost/private/tmp",
         ]
-        for (report, expected) in reports {
-            terminal.feed(text: "\u{1B}]7;\(report)\u{7}")
-            let candidate = terminal.unreportedRelativeFileCandidate(for: request) {
-                Issue.record("Unexpected local directory lookup for \(report)")
-                return "/private/tmp"
-            }
-            #expect(candidate == expected, "\(report)")
+        // Only the foreground shell's folder is trusted. None of these
+        // reports may turn a relative path into an automatic open.
+        for report in reports {
+            host.terminal.feed(text: "\u{1B}]7;\(report)\u{7}")
+            try host.request().respond(at: 0)
+            #expect(host.opened.isEmpty, "\(report)")
         }
     }
 
     @Test(arguments: [true, false])
-    func finalFileCheckCannotSubstituteAnotherTarget(matches: Bool) {
-        let confirmed = URL(fileURLWithPath: "/private/tmp/confirmed.txt")
-        let checked = matches ? confirmed : URL(fileURLWithPath: "/private/tmp/different.txt")
-        var opened: [URL] = []
-        let policy = TerminalLinkPolicy(
-            check: { link, approve in
-                #expect(link == confirmed.absoluteString)
-                approve(checked)
-            },
-            open: { opened.append($0) },
-            isAllowed: { $0 == confirmed.absoluteString })
-        let request = TerminalLinkRequest(
-            link: "./confirmed.txt", params: [:], isExplicit: false, policy: policy)
-
-        request.openConfirmedFile(confirmed)
-        #expect(opened == (matches ? [confirmed] : []))
+    func finalFileCheckCannotSubstituteAnotherTarget(matches: Bool) async throws {
+        let fixture = try RelativeFileFixture()
+        defer { fixture.remove() }
+        let other = fixture.directory.appendingPathComponent("different.txt")
+        try Data("other".utf8).write(to: other)
+        let host = try await HostedFileLink(fixture)
+        let session = host.terminal.session
+        let request = try host.request()
+        try #require(host.opened.isEmpty)
+        let target = try #require(session.targets.snapshot())
+        if !matches {
+            host.terminal.feed(text: "\u{1b}[H\u{1b}[2K./different.txt")
+            try #require(session.links.link(at: 2) == .path("./different.txt"))
+        }
+        try #require(session.targets.snapshot() === target)
+        try request.respond(at: 1)
+        #expect(host.opened == (matches ? [fixture.file] : []))
     }
 
     @Test
     func delayedDefaultOpenCannotFallBackAfterTheDirectoryReportIsCleared() async throws {
         let fixture = try RelativeFileFixture()
         defer { fixture.remove() }
-        let terminal = CapturingLinkView(frame: .zero)
-        terminal.requiresReportedDirectoryForRelativeFileLinks = true
+        try fixture.prepareAnotherDirectory()
+        let host = try await HostedFileLink(fixture)
+        let terminal = host.terminal
         terminal.feed(text: "\u{1B}]7;file://localhost\(fixture.directory.path)\u{7}")
-        var opened: [URL] = []
-        terminal.activateLink(fixture.displayedLink, params: [:], isExplicit: false) { _, _, _ in
-            Issue.record("An invalidated link should be discarded quietly")
-        } open: {
-            opened.append($0)
-        }
-        let request = try #require(terminal.request)
-        request.openDefault()
-        #expect(opened == [fixture.file])
+        try host.request().respond(at: 1)
+        try #require(host.opened == [fixture.file])
 
+        let request = try host.request()
+        let target = try #require(terminal.session.targets.snapshot())
+        // Change directories without invalidating consent by typing in the view.
+        terminal.process.write(Array("change\n".utf8)) { _ in }
+        try await terminal.expectVisibleLine("folder-changed")
         terminal.feed(text: "\u{1B}]7;\u{7}")
-        request.openDefault()
-        await drainTerminalCallbacks()
-        #expect(opened == [fixture.file])
-    }
-}
-
-@MainActor
-private final class CapturingLinkView: LocalProcessTerminalView {
-    var request: TerminalLinkRequest?
-
-    override func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
-        self.request = request
+        try #require(terminal.session.targets.snapshot() === target)
+        try request.respond(at: 1)
+        #expect(host.opened == [fixture.file])
     }
 }

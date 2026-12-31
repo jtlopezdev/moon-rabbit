@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -18,44 +17,46 @@ extension TerminalWindowTests {
         let first = controller.terminal
         let second = try app.splitRight(in: controller)
         try await eventually([first, second].allSatisfy { self.showsTail(in: $0) })
-        first.scroll(toPosition: 0)
-        let sent = [first.process.sendCount, second.process.sendCount]
+        first.session.scroll(by: .max)
+        let sent = [first.session.inputRevision, second.session.inputRevision]
         try revealTailAfterFind(in: second, app: app)
         #expect(first.visibleRowsText(0..<1) == ["archive-marker"])
         try Data().write(to: fixture.gate)
         try await waitFor("new output to be visible without typing") {
             self.showsTail("new-live-tail", in: second)
-                && first.getBufferAsData().contains(Data("new-live-tail".utf8))
+                && first.session.scrollbackExportData().contains(Data("new-live-tail".utf8))
         }
         #expect(first.visibleRowsText(0..<1) == ["archive-marker"])
-        #expect([first.process.sendCount, second.process.sendCount] == sent)
+        #expect([first.session.inputRevision, second.session.inputRevision] == sent)
     }
 
-    private func showsTail(_ line: String = "live-tail", in pane: LocalProcessTerminalView) -> Bool
-    {
+    private func showsTail(_ line: String = "live-tail", in pane: PrismTerminalView) -> Bool {
         pane.visibleLines.contains(line)
     }
 
-    private func revealTailAfterFind(in pane: LocalProcessTerminalView, app: AppFixture) throws {
-        let before = pane.getBufferAsData()
+    private func revealTailAfterFind(in pane: PrismTerminalView, app: AppFixture) throws {
+        let before = pane.session.scrollbackExportData()
         let field = try enterFindQuery("archive-marker", in: pane, app: app)
         let editor = try #require(field.currentEditor() as? NSTextView)
-        try #require(pane.scrollPosition < 1)
+        try #require(pane.session.isScrolledBack)
         let item = try app.returnItem()
         try app.expectReturnBlocked(item)
         try app.type(.escape, in: editor)
         try #require(pane.visibleRowsText(0..<1) == ["archive-marker"])
-        try #require(pane.getSelection() == "archive-marker")
+        try #require(pane.selectedPlainText == "archive-marker")
+
         let menu = try #require(item.menu)
         menu.update()
         try #require(item.isEnabled && item.isAccessibilityEnabled())
         menu.performActionForItem(at: menu.index(of: item))
         #expect(pane.window?.firstResponder === pane)
-        #expect(showsTail(in: pane) && pane.scrollPosition == 1)
-        #expect(pane.getSelection() == "archive-marker")
-        #expect(pane.getBufferAsData() == before)
+        #expect(showsTail(in: pane) && !pane.session.isScrolledBack)
+        #expect(
+            pane.session.captureReading(.selection, byteLimit: 32) == .retained("archive-marker"))
+        #expect(pane.selectedPlainText == "archive-marker")
+        #expect(pane.session.scrollbackExportData() == before)
         try app.expectReturnBlocked(item)
-        #expect(pane.scrollPosition == 1)
+        #expect(!pane.session.isScrolledBack)
     }
 
     @Test
@@ -70,19 +71,19 @@ extension TerminalWindowTests {
         let pane = try #require(app.delegate.controllers.first?.terminal)
         app.selectMenuSource(window)
         try await waitFor("scrollable history") { self.showsTail(in: pane) }
-        pane.scroll(toPosition: 0)
+        pane.session.scroll(by: .max)
         let item = try app.returnItem()
         try #require(item.isEnabled)
         try app.checkUtilityWindowBlocksReturn(from: window, item: item)
-        #expect(pane.scrollPosition == 0)
+        #expect(pane.session.machine.scrolledBack == pane.session.machine.historyCount)
         try Data("alternate".utf8).write(to: fixture.gate, options: .atomic)
         try await eventually(pane.visibleRowsText(0..<1), equals: ["alternate marker"])
-        let sent = pane.process.sendCount
-        let following = pane.withTerminal { !$0.userScrolling }
+        let sent = pane.session.inputRevision
+        let following = !pane.session.isScrolledBack
         try app.expectReturnBlocked(item)
-        #expect(pane.withTerminal { !$0.userScrolling } == following)
+        #expect(!pane.session.isScrolledBack == following)
         #expect(pane.visibleRowsText(0..<1) == ["alternate marker"])
-        #expect(pane.process.sendCount == sent)
+        #expect(pane.session.inputRevision == sent)
     }
 
     @Test
@@ -90,13 +91,14 @@ extension TerminalWindowTests {
         let (app, terminal) = try AppFixture(promptHistory).openTerminal()
         app.selectMenuSource(try #require(terminal.window))
         try await terminal.waitForPromptHistory()
-        try await terminal.sendLine("exit", until: !terminal.process.running)
-        terminal.scroll(toPosition: 0)
+        try await terminal.sendLine(
+            "exit", until: terminal.session.machine.phase == .ended(.exited(0)))
+        terminal.session.scroll(by: .max)
         let item = try app.returnItem()
         try #require(item.isEnabled)
         try app.performHistoryItem(item.title)
         #expect(showsTail("history-ready", in: terminal))
-        #expect(terminal.canScroll)
+        #expect(terminal.session.hasScrollableHistory)
     }
 }
 

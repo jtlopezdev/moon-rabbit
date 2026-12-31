@@ -17,7 +17,7 @@ extension TerminalWindowTests {
     func inputReader(
         in home: URL? = nil, bracketed: Bool = false,
         make: (ShellLaunchPlan) -> AppFixture = { AppFixture($0) }
-    ) async throws -> (AppFixture, SystemAppearanceTerminalView, URL) {
+    ) async throws -> (AppFixture, PrismTerminalView, URL) {
         let home = try home ?? temporaryHome()
         let app = make(rawInputReader(in: home, bracketed: bracketed)).scoped()
         return (
@@ -26,8 +26,8 @@ extension TerminalWindowTests {
         )
     }
 
-    func readyInputReader(in view: NSView?) async throws -> SystemAppearanceTerminalView {
-        let terminal = try #require(view as? SystemAppearanceTerminalView)
+    func readyInputReader(in view: NSView?) async throws -> PrismTerminalView {
+        let terminal = try #require(view as? PrismTerminalView)
         try await eventually(terminal.visibleRowsText(0..<8).contains("input-ready"))
         return terminal
     }

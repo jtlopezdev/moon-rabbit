@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import SwiftTerm
 
 @testable import MoonRabbit
 
@@ -22,8 +21,6 @@ extension TerminalWindowTests {
         try await expectOutput("option-ready", in: terminal.transcript)
         try #require(window.firstResponder === terminal)
         #expect(terminal.optionAsMetaKey)
-        #expect(terminal.optionAsMetaSide == .left)
-        #expect(terminal.optionAsMetaKeyForFunctionalKeys)
 
         try sendOptionKeys(to: window)
         try await expectOutput("bytes:", in: terminal.transcript)
@@ -37,12 +34,13 @@ extension TerminalWindowTests {
         let terminal = controller.terminal
         try await expectOutput("option-ready", in: terminal.transcript)
         try #require(window.firstResponder === terminal)
-        #expect(terminal.keyboardModes.kittyFlags.rawValue == (kitty ? 31 : 0))
+        let revision = terminal.session.inputRevision
         #expect(terminal.optionAsMetaKey)
         try sendOptionMetaShortcut(to: window)
         #expect(!terminal.optionAsMetaKey)
         try sendOptionMetaShortcut(to: window)
         #expect(terminal.optionAsMetaKey)
+        #expect(terminal.session.inputRevision == revision)
         terminal.send(txt: "probe\n")
         try await expectOutput(":done", in: terminal.transcript)
         #expect(terminal.transcript.contains("shortcut-bytes:70726f6265:done"))
@@ -109,9 +107,11 @@ extension TerminalWindowTests {
     }
 
     private func sendOptionMetaShortcut(to window: NSWindow) throws {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            window.sendEvent(try optionMetaEvent(type, in: window))
-        }
+        // Give the installed menu first refusal, including the layout's composed character.
+        let down = try optionMetaEvent(.keyDown, in: window)
+        let menu = try #require(NSApp.mainMenu)
+        if !menu.performKeyEquivalent(with: down) { window.sendEvent(down) }
+        window.sendEvent(try optionMetaEvent(.keyUp, in: window))
     }
 
     private func optionMetaEvent(_ type: NSEvent.EventType, in window: NSWindow) throws -> NSEvent {

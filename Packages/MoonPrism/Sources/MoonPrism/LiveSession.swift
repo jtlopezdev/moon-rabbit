@@ -3,11 +3,14 @@
 
 /// Physical PTY geometry. Both pages must be able to fit a double-width glyph.
 public struct LiveSize: Sendable, Equatable {
+    static let maximumColumns = 1_000
     public let columns: Int
     public let rows: Int
 
     public init?(columns: Int, rows: Int) {
-        guard (2...1_000).contains(columns), (1...500).contains(rows) else { return nil }
+        guard (2...Self.maximumColumns).contains(columns), (1...500).contains(rows) else {
+            return nil
+        }
         self.columns = columns
         self.rows = rows
     }
@@ -54,6 +57,7 @@ public struct LiveSession: Sendable {
     public private(set) var size: LiveSize
     private var parser = LiveParser()
     private var terminal: LiveTerminal
+    private var focused = true
     var wheel = LiveWheelAccumulator()
 
     public init(size: LiveSize, historyLimit: Int = 2_000) {
@@ -69,6 +73,11 @@ public struct LiveSession: Sendable {
     public var applicationCursor: Bool { terminal.applicationCursor }
     public var bracketedPaste: Bool { terminal.bracketedPaste }
 
+    public var hasPrompt: Bool { terminal.history.hasStarted && terminal.page.containsPrompt }
+
+    /// Surviving prompts in command order, independent of cursor movement.
+    public var commands: [LiveCommandLocation] { terminal.page.commandLocations() }
+
     public var cursor: (row: Int, column: Int)? {
         guard scrolledBack == 0, terminal.showCursor, phase == .running else { return nil }
         return (terminal.page.row, terminal.page.column)
@@ -79,6 +88,9 @@ public struct LiveSession: Sendable {
     /// Same rows as viewport(), omitting padding after each stored prefix.
     /// Columns beyond that prefix have the default style, including at the cursor.
     public var viewportContent: [[LiveCell]] { terminal.page.cells(padded: false) }
+
+    /// A read-only snapshot of the current page, including scrollback.
+    public var document: LiveDocument { LiveDocument(page: terminal.page) }
 
     public var viewportJoins: [Bool] { terminal.page.viewportJoins }
 
@@ -141,6 +153,16 @@ public struct LiveSession: Sendable {
         input(bytes, admitted: true)
     }
 
+    /// Sessions start focused. Supply the actual host focus even before launch
+    /// or while reporting is off. Only a change with mode 1004 set sends a reply.
+    public mutating func focus(_ focused: Bool) -> LiveEffect? {
+        guard self.focused != focused else { return nil }
+        self.focused = focused
+        if !focused { cancelMouse() }
+        guard phase == .running, terminal.focusReporting else { return nil }
+        return .reply(Array((focused ? "\u{1b}[I" : "\u{1b}[O").utf8))
+    }
+
     mutating func input(_ bytes: [UInt8], admitted: Bool) -> LiveEffect? {
         guard phase == .running, !bytes.isEmpty else { return nil }
         if admitted { terminal.page.followOutput() }
@@ -150,8 +172,10 @@ public struct LiveSession: Sendable {
     public mutating func receive(_ bytes: ArraySlice<UInt8>) -> [LiveEffect] {
         guard phase == .running else { return [] }
         var effects = [LiveEffect]()
-        for byte in bytes {
-            for token in parser.accept(byte) {
+        var remaining = bytes
+        while !remaining.isEmpty {
+            if remaining.count > 1, parser.isGround, terminal.consumeText(&remaining) { continue }
+            for token in parser.accept(remaining.removeFirst()) {
                 if let effect = terminal.apply(token) { effects.append(effect) }
             }
         }
@@ -166,21 +190,11 @@ public struct LiveSession: Sendable {
         return true
     }
 
-    /// Propose SGR wheel presses at a zero-based cell. Otherwise the host
-    /// scrolls locally. Bound a single gesture even for extreme host deltas.
-    public func wheelReport(lines: Int, column: Int, row: Int) -> [UInt8]? {
-        guard phase == .running, scrolledBack == 0, lines != 0,
-            terminal.mouseTracking, terminal.sgrMouse
-        else { return nil }
-        let x = min(max(0, column), columns - 1) + 1
-        let y = min(max(0, row), rows - 1) + 1
-        let press = "\u{1b}[<\(lines > 0 ? 64 : 65);\(x);\(y)M"
-        return Array(String(repeating: press, count: Int(min(lines.magnitude, 500))).utf8)
-    }
-
     public mutating func scroll(by lines: Int) {
         guard phase != .closed else { return }
+        let before = scrolledBack
         terminal.page.scrollViewport(by: lines)
+        if before != scrolledBack { cancelMouse() }
     }
 
     public mutating func clearHistory() {
@@ -199,5 +213,18 @@ public struct LiveSession: Sendable {
         guard phase != .closed else { return false }
         phase = .closed
         return true
+    }
+}
+
+extension LiveSession {
+    var mouse: LiveMouse {
+        _read { yield terminal.mouse }
+        _modify { yield &terminal.mouse }
+    }
+
+    func promptClick(column: Int, row: Int) -> [UInt8] {
+        guard phase == .running else { return [] }
+        return terminal.history.click(
+            in: terminal.page, column: column, row: row, applicationCursor: applicationCursor)
     }
 }

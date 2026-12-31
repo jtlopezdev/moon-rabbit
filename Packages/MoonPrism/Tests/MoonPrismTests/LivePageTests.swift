@@ -233,6 +233,6 @@ private func letters(_ page: LivePage) -> [String] {
 @Test func wideWrapGapIsAbsentFromTheStoredRow() {
     var grid = page(4, 2, showing: "a界")
     grid.resize(columns: 2, rows: 2)
-    #expect(grid.lines.map { $0.cells.count } == [1, 2])
+    #expect(grid.lines.map(\.count) == [1, 2])
     #expect(grid.pending && grid.lastPrint?.column == 0 && grid.lastPrint?.row == 1)
 }

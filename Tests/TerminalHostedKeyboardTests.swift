@@ -87,8 +87,12 @@ struct TerminalHostedAccessibilityTests {
         try fixture.openFind().typePrintableASCII("archive")
         try fixture.dismissFind()
         try await fixture.waitForOutput("archive marker")
+        let view = fixture.controller.terminal
+        try #require(view.selectedPlainText == "archive")
         fixture.controller.paneCommandSession?.performHistoryAction(.returnToLive)
         try await fixture.waitForOutput("live-tail")
+        #expect(view.selectedPlainText == "archive")
+        #expect(view.accessibilitySelectedText() == "archive")
         try await fixture.submit("after", to: fixture.left, expecting: ["after"])
     }
 }
@@ -101,17 +105,22 @@ struct HostedTerminal {
     let controller: TerminalWindowController
     let window: TerminalWindow
     let left: HostedPane
+    private let clipboard = privatePasteboard()
     let find = privatePasteboard()
     let plan: ShellLaunchPlan
 
-    init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
-        plan = shellFixture(
+    private static func shell(setup: String) -> ShellLaunchPlan {
+        shellFixture(
             """
             /bin/stty -echo || exit 1
             printf 'latest line\\n'
             \(setup)
             while IFS= read -r command; do printf 'fixture received %s\\n' "$command"; done
             """)
+    }
+
+    init(setup: String = "", sharing delegate: TerminalApplicationDelegate? = nil) throws {
+        plan = Self.shell(setup: setup)
         application =
             delegate
             ?? TerminalApplicationDelegate(
@@ -120,12 +129,14 @@ struct HostedTerminal {
         controller = application.makeTerminalTab(nil)
         window = try controller.scopedWindow()
         let session = try #require(controller.activePane.session as? PrismSession)
+        session.terminal.clipboard = clipboard
         prepared = try PreparedWindow(window).scoped()
         application.windowSelection = { [window] in
             TerminalWindowSelection(key: window, main: window, ordered: [])
         }
-        let element = try #require(
-            try prepared.host.byRole(.textArea, name: "Terminal").all().first)
+        // Keep the original element after a split adds a second Terminal match.
+        let panes = try prepared.host.byRole(.textArea, name: "Terminal").all()
+        let element = try #require(panes.first)
         // The terminal takes keys but is a read-only NSTextView, so Element.focus() refuses it.
         try #require(window.makeFirstResponder(session.terminal))
         left = HostedPane(element: element, terminal: session.terminal)
@@ -136,6 +147,7 @@ struct HostedTerminal {
     func split() async throws -> HostedPane {
         controller.split(.right, plan: plan) { frame in
             let session = PrismSession(frame: frame)
+            session.terminal.clipboard = clipboard
             session.terminal.findPasteboard = find
             return session
         }

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -31,31 +30,26 @@ extension TerminalWindowTests {
 
     @Test
     func legacyBellCoalescesABurstWithoutFlashing() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect).scoped()
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
+        let session = PrismSession.child()
+        let terminal = session.terminal
         let recorder = TerminalEventRecorder(session)
-        terminal.processDelegate = recorder
         terminal.wantsLayer = true
-        try #require(terminal.bellStyle.playsSound && !terminal.bellStyle.flashes)
-        terminal.feed(text: "ready")
-        await drainTerminalCallbacks()
-        #expect(recorder.bells.isEmpty)
+        try await session.launch(.prompt("ready"), until: "ready", for: "the first paint")
+        #expect(recorder.bells == 0)
         try expectNoFlash(in: terminal)
-
-        terminal.feed(text: String(repeating: "\u{7}", count: 64) + ">")
-        #expect(recorder.bells.isEmpty)
+        // Split the burst over reads and across a delivery turn.
+        session.receive(String(repeating: "\u{7}", count: 32))
+        #expect(recorder.bells == 0)
         try expectNoFlash(in: terminal)
-        terminal.eventQueue.drain()
-        #expect(recorder.bells == [.sound])
+        try await eventually(recorder.bells == 1)
+        session.receive(String(repeating: "\u{7}", count: 32) + ">")
+        try await terminal.expectVisibleLine("ready>")
+        #expect(recorder.bells == 1)
         try expectNoFlash(in: terminal)
-        await drainTerminalCallbacks()
-        #expect(recorder.bells == [.sound])
-        try expectNoFlash(in: terminal)
-        #expect(terminal.visibleRowsText(0..<1) == ["ready>"])
-        #expect(terminal.accessibilityValue() as? String == "ready>")
+        #expect(terminal.accessibilityValue()?.hasPrefix("ready>") == true)
     }
 
-    private func expectNoFlash(in terminal: LocalProcessTerminalView) throws {
+    private func expectNoFlash(in terminal: PrismTerminalView) throws {
         let layer = try #require(terminal.layer)
         #expect(layer.sublayers?.contains { $0.animation(forKey: "visualBell") != nil } != true)
     }

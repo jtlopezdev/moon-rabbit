@@ -4,9 +4,10 @@
 struct LiveInteractionTests {
 
     @Test(arguments: [1000, 1002, 1003])
-    func wheelRequiresBothTrackingAndSGR(_ tracking: Int) throws {
+    func wheelUsesTheTrackingModesCurrentEncoding(_ tracking: Int) throws {
         var child = try terminal(10, 2, showing: "\u{1b}[?\(tracking)h")
-        #expect(child.wheelReport(lines: 1, column: 0, row: 0) == nil)
+        let legacy: [UInt8] = [27, 91, 77, 96, 33, 33]
+        #expect(child.wheelReport(lines: 1, column: 0, row: 0) == legacy)
         child.read("\u{1b}[?100")
         child.read("6h")
         let down = child.wheelReport(lines: -2, column: 9, row: 1)
@@ -15,7 +16,7 @@ struct LiveInteractionTests {
         child.read("\u{1b}[?\(tracking)l")
         #expect(child.wheelReport(lines: 1, column: 0, row: 0) == nil)
         child.read("\u{1b}[?\(tracking)h\u{1b}[?1006l")
-        #expect(child.wheelReport(lines: 1, column: 0, row: 0) == nil)
+        #expect(child.wheelReport(lines: 1, column: 0, row: 0) == legacy)
     }
 
     @Test

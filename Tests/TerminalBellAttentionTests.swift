@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -67,8 +65,6 @@ extension TerminalWindowTests {
         let badge = try #require(window.tab.accessoryView)
         #expect(attention.dockRequests == 1)
 
-        // SwiftTerm has a 100 ms debounce before delivering another BEL.
-        try await Task.sleep(for: .milliseconds(150))
         try await controller.terminal.sendLine("ring", until: bells.count == 2)
         #expect(attention.dockRequests == 1 && window.tab.accessoryView === badge)
         attention.isActive = true
@@ -89,8 +85,8 @@ extension TerminalWindowTests {
         let original = app.controller.terminal
         try app.split(.right)
         let split = app.controller.terminal
-        try #require(original.selectionPasteboard.name != .general)
-        try #require(split.selectionPasteboard === original.selectionPasteboard)
+        try #require(original.clipboard.name != .general)
+        try #require(split.clipboard === original.clipboard)
         let first = try #require(app.controller.terminalPanes.first)
         let second = try #require(app.controller.terminalPanes.last)
         original.send(txt: "ring\n")
@@ -133,8 +129,8 @@ extension TerminalWindowTests {
     }
 
     private func visualBellSession(_ frame: NSRect) -> any TerminalSession {
-        let session = SwiftTermSession(frame: frame)
-        session.terminal.bellStyle = .visual
+        let session = PrismSession(frame: frame)
+        session.sound = {}
         return session
     }
 

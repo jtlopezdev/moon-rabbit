@@ -2,19 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKitTesting
-import SwiftTerm
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func pollingAnExitedJobPreservesTheNextJobsActionTitle() async throws {
-        let session = SwiftTermSession(frame: TerminalWindow.defaultContentRect)
-        let terminal = try #require(session.view as? LocalProcessTerminalView)
-        let host = try AppKitHost(terminal).scoped()
-        defer { session.close() }
-        try host.byRole(.textArea).exactlyOne().focus()
-        session.launch(questionHandoff)
+        let fixture = try HostedPrism(plan: questionHandoff)
+        let host = try fixture.host
+        let terminal = fixture.terminal
+        let session = terminal.session
         try await eventually(session.programStatuses.first?.state, equals: .blocked)
         let first = try #require(session.attentionEpisodes[.needsInput])
         let next = try advanceToActionTitle(terminal, host: host)
@@ -31,7 +28,7 @@ extension TerminalWindowTests {
         try host.checkIsolation()
     }
 
-    private func advanceToActionTitle(_ terminal: LocalProcessTerminalView, host: AppKitHost)
+    private func advanceToActionTitle(_ terminal: PrismTerminalView, host: AppKitHost)
         throws -> TerminalForegroundJob
     {
         let previous = try #require(terminal.process.foregroundJob())
@@ -39,7 +36,7 @@ extension TerminalWindowTests {
         try host.pressKey(.return)
         // Let the parser observe the next title before the main actor can poll for job exit.
         try whileHoldingMainActor("the second job's marker after its title") {
-            terminal.visibleLines.contains("title-parsed")
+            terminal.parsedText.contains("title-parsed")
         }
         let next = try #require(terminal.process.foregroundJob())
         try #require(!next.isShell && previous.group != next.group)

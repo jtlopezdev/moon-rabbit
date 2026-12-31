@@ -1,5 +1,3 @@
-import SwiftTerm
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -38,8 +36,8 @@ extension TerminalWindowTests {
         split.send(txt: "history\n")
         try await sibling.waitForTranscript("other-pane-marker")
         try await split.waitForTranscript("snapshot-ready")
-        try #require(split.transcript.contains("concealed-兔"))
-        #expect(split.canScroll)
+        try requireConcealed("concealed-兔", in: split)
+        #expect(split.session.hasScrollableHistory)
 
         let chooser = try app.chooseExportDestination(on: split)
         split.send(txt: "late\n")
@@ -50,6 +48,14 @@ extension TerminalWindowTests {
         #expect(!text.contains("late-output-marker"))
         #expect(text.contains("\n" + String(repeating: " ", count: 13) + "after-concealed\n"))
         #expect(text.contains("log-" + String(repeating: "x", count: 120)))
+    }
+
+    private func requireConcealed(_ text: String, in pane: PrismTerminalView) throws {
+        let cells = pane.session.machine.viewportContent.flatMap { $0 }.filter {
+            $0.style.concealed
+        }
+        try #require(cells.map(\.text).joined() == text)
+        #expect(!pane.transcript.contains(text))
     }
 
     @Test
@@ -78,7 +84,7 @@ extension TerminalWindowTests {
         try await terminal.waitForTranscript("continued")
         let expected = "12345678901234567890  sidebar\ncontinued"
         try #require(terminal.transcript.contains(expected))
-        let text = String(decoding: terminal.scrollbackExportData(), as: UTF8.self)
+        let text = String(decoding: terminal.session.scrollbackExportData(), as: UTF8.self)
         #expect(text.contains(expected))
     }
 
@@ -189,14 +195,13 @@ let scrollbackExportShell = shellFixture(
             late) printf 'late-output-marker\n' ;;
             alternate) printf '\033[?1049h\033[Halternate-screen-marker\n' ;;
             margins)
-                printf '\033[1;23Hsidebar\033[?69h\033[1;20s\033[1;1H12345678901234567890continued' ;;
+                printf '\033[1;3r\033[1;23Hsidebar\033[1;1H12345678901234567890\033[2;1Hcontinued' ;;
         esac
     done
     """#)
 
 extension AppFixture {
-    func chooseExportDestination(on view: LocalProcessTerminalView) throws -> ExportDestinationProbe
-    {
+    func chooseExportDestination(on view: PrismTerminalView) throws -> ExportDestinationProbe {
         let window = try #require(view.window)
         let chooser = ExportDestinationProbe()
         delegate.scrollbackExports.chooseDestination = chooser.choose
@@ -219,7 +224,7 @@ extension AppFixture {
     }
 }
 
-extension LocalProcessTerminalView {
+extension PrismTerminalView {
     func waitForTranscript(_ marker: String) async throws {
         try await expectOutput(marker, in: transcript)
     }

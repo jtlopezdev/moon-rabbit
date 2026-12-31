@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
-import SwiftTerm
 import UserNotifications
 
 @testable import MoonRabbit
@@ -71,7 +70,7 @@ extension TerminalWindowTests {
             #expect(!controller.terminal.process.running)
             #expect(!FileManager.default.fileExists(atPath: folders.record.path))
             #expect(window.tab.toolTip == window.title)
-            #expect(agentSmokeTranscript(controller).localizedCaseInsensitiveContains("folder"))
+            #expect(!controller.activePane.session.canLaunch)
         }
     }
 
@@ -109,7 +108,7 @@ extension TerminalWindowTests {
         ) { frame in
             // The app validated the URL or restored folder before requesting its session.
             folders.removeProjectIfPresent()
-            return SwiftTermSession(frame: frame, parentEnvironment: ["HOME": folders.root.path])
+            return PrismSession(frame: frame, parentEnvironment: ["HOME": folders.root.path])
         }
         let app = AppFixture(unlaunched: delegate)
         if !restoring { delegate.application(app.application, open: [folders.project]) }

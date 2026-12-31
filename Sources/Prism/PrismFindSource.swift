@@ -101,6 +101,29 @@ struct PrismFindPosition: Sendable {
         rows = Array(document.viewport(scroll: hit.scroll))
     }
 
+    func resized(
+        from old: PrismMachine, to new: PrismMachine,
+        before: [PrismHistorySelection], after: [PrismHistorySelection]
+    ) -> Self? {
+        guard before.count == 1, after.count == 1, old.alternate == new.alternate else {
+            return nil
+        }
+        let original = PrismFindDocument(viewportOf: old)
+        guard matchesViewport(original),
+            let source = original.ranges(of: before[0], in: old.document.viewport),
+            source.physical == hit.selection
+        else { return nil }
+        let resized = PrismFindDocument(viewportOf: new)
+        guard let target = resized.ranges(of: after[0], in: new.document.viewport),
+            target.logical.length == source.logical.length
+        else { return nil }
+        // A regex can match one scalar inside the selected grapheme.
+        var match = hit.occurrence
+        match.location += target.logical.location - source.logical.location
+        let moved = PrismFindDocument.Hit(scroll: 0, selection: target.physical, occurrence: match)
+        return Self(moved, in: resized, text: text, settings: settings)
+    }
+
     // A hit in older history starts at the top of its destination viewport.
     // Reuse its local offsets only if the entire viewport and the surviving
     // search prefix are still present, including their line boundaries.
@@ -120,13 +143,17 @@ struct PrismFindPosition: Sendable {
         -> NSRange?
     {
         guard self.text.utf8.elementsEqual(text.utf8), self.settings == settings,
-            alternate == document.alternate
+            matchesViewport(document)
         else { return nil }
-        let unchanged = rows.elementsEqual(document.viewport()) { lhs, rhs in
+        return hit.occurrence
+    }
+
+    private func matchesViewport(_ document: PrismFindDocument) -> Bool {
+        guard alternate == document.alternate else { return false }
+        return rows.elementsEqual(document.viewport()) { lhs, rhs in
             lhs.joined == rhs.joined && lhs.unused == rhs.unused && lhs.startsWide == rhs.startsWide
                 && lhs.text.utf8.elementsEqual(rhs.text.utf8)
         }
-        return unchanged ? hit.occurrence : nil
     }
 }
 

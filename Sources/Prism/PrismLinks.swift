@@ -8,9 +8,13 @@ import UniformTypeIdentifiers
 final class PrismLinks: TerminalLinkPresenter {
     typealias RowClip = (start: Bool, end: Bool)
     private(set) weak var session: PrismSession?
+    private let presentAlert: TerminalAlertPresenter
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    init(session: PrismSession) { self.session = session }
+    init(session: PrismSession, present: @escaping TerminalAlertPresenter = presentTerminalAlert) {
+        self.session = session
+        presentAlert = present
+    }
 
     private func focused(in window: NSWindow) -> Bool {
         guard let session, session.isRunning, session.isActivePane?() != false else { return false }
@@ -26,7 +30,7 @@ final class PrismLinks: TerminalLinkPresenter {
             return
         }
         let url = destination(link)
-        presentConsent(confirmation(for: url), in: window) {
+        presentConsent(confirmation(for: url), in: window, using: presentAlert) {
             [weak self, weak window] response in
             guard let self, let window, let url, response == .alertSecondButtonReturn,
                 focused(in: window), session?.targets.snapshot() === target,
