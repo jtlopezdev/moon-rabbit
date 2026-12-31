@@ -3,27 +3,16 @@
 
 import AppKit
 
-// A viewport can project several disjoint passages onto one TextKit range,
-// or two different history selections onto the very same highlight.
-struct TerminalSelectionCoordinates: Equatable {
-    let visible: [NSValue]
-    let history: [PrismHistorySelection]
-
-    var count: Int { history.isEmpty ? visible.count : history.count }
-    var hasSelection: Bool {
-        !history.isEmpty || visible.contains { $0.rangeValue.length > 0 }
+extension PrismTerminalView: TerminalHistorySelecting {
+    var selectedPassages: [TerminalSelectionSpan] {
+        guard selectionDrag != .cancelled else { return [] }
+        return historySelections.map {
+            TerminalSelectionSpan(
+                firstRow: $0.first.row, firstOffset: $0.first.offset,
+                lastRow: $0.last.row, lastOffset: $0.last.offset)
+        }
     }
-}
 
-extension NSTextView {
-    var selectionCoordinates: TerminalSelectionCoordinates {
-        let terminal = self as? PrismTerminalView
-        let history = terminal?.selectionDrag == .cancelled ? [] : terminal?.historySelections ?? []
-        return TerminalSelectionCoordinates(visible: selectedRanges, history: history)
-    }
-}
-
-extension PrismTerminalView {
     override func menu(for event: NSEvent) -> NSMenu? {
         // NSTextView can select a word while preparing its menu. Only offer
         // sharing for an existing selection that the user actually clicked.

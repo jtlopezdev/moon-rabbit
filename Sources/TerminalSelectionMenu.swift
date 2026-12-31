@@ -3,6 +3,37 @@
 
 import AppKit
 
+// A viewport can project several disjoint passages onto one TextKit range,
+// or two different history selections onto the very same highlight.
+struct TerminalSelectionCoordinates: Equatable {
+    let visible: [NSValue]
+    let history: [TerminalSelectionSpan]
+
+    var count: Int { history.isEmpty ? visible.count : history.count }
+    var hasSelection: Bool {
+        !history.isEmpty || visible.contains { $0.rangeValue.length > 0 }
+    }
+}
+
+struct TerminalSelectionSpan: Equatable {
+    let firstRow: Int
+    let firstOffset: Int
+    let lastRow: Int
+    let lastOffset: Int
+}
+
+@MainActor
+protocol TerminalHistorySelecting {
+    var selectedPassages: [TerminalSelectionSpan] { get }
+}
+
+extension NSTextView {
+    var selectionCoordinates: TerminalSelectionCoordinates {
+        let history = (self as? any TerminalHistorySelecting)?.selectedPassages ?? []
+        return TerminalSelectionCoordinates(visible: selectedRanges, history: history)
+    }
+}
+
 /// Menu items own their dispatch target. Keep only the original coordinates
 /// and watch so that a stale action cannot use another pane's selection.
 @MainActor
