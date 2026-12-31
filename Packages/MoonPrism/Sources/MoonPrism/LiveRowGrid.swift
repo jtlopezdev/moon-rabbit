@@ -11,6 +11,8 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         case independent, wrapped, detached
     }
 
+    // Partial edits keep the flag. A false positive costs one width lookup.
+    private var mayContainWide: Bool
     var origin: Origin
     var joined: Bool { origin == .wrapped }
     var anchors = [LiveCommandAnchor]()
@@ -19,7 +21,16 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
 
     init(origin: Origin = .independent, cells: [LiveCell] = []) {
         self.origin = origin
+        mayContainWide = !cells.isEmpty
         head = LiveCellRun(cells)
+    }
+
+    // If the whole allocation fits, any slice of it fits too. Check the
+    // exact width for larger backings and rows built from two buffers.
+    func fitsWithoutReflow(_ columns: Int) -> Bool {
+        if joined { return false }
+        if tail == nil, head.storage.count <= columns { return true }
+        return count <= columns
     }
 
     var startIndex: Int { 0 }
@@ -42,15 +53,13 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
 
     // A wide glyph clipped by the alternate page's right edge contributes
     // neither half. Preserve a visible trailing continuation for the reader.
-    private func visiblePrefix(_ columns: Int) -> Slice<Self> {
-        let clipped = self.count > columns && self[columns].width == 0
-        return prefix(clipped ? columns - 1 : columns)
+    func visiblePrefix(_ columns: Int) -> Slice<Self> {
+        prefix(count > columns ? cut(at: columns) : columns)
     }
 
     func visible(_ columns: Int, padded: Bool = true) -> [LiveCell] {
-        if tail == nil, count == head.storage.count,
-            count == columns || (!padded && count < columns)
-        {
+        let fits = count == columns || (!padded && count < columns)
+        if fits, tail == nil, count == head.storage.count {
             return head.storage
         }
         var view = Array(visiblePrefix(columns))
@@ -58,19 +67,16 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         return view
     }
 
-    func reading(_ columns: Int) -> ReadingRow {
-        let sample = visiblePrefix(columns).map { cell -> ReadingCell in
-            if cell.text.isEmpty { return .blank }
-            if cell.style.concealed { return .concealed(wide: cell.width == 2) }
-            return .text(cell.text, wide: cell.width == 2)
-        }
-        return ReadingRow(cells: sample, continuesPrevious: joined)
+    // The caller supplies a boundary strictly inside the row.
+    func cut(at end: Int) -> Int {
+        mayContainWide && self[end].width == 0 ? end - 1 : end
     }
 }
 
 extension LiveRowGrid {
     mutating func put(_ cell: LiveCell, at index: Int) {
         makeEditable()
+        if cell.width == 2 { mayContainWide = true }
         let end = index + cell.width
         breakWide(at: index)
         breakWide(at: end)
@@ -158,24 +164,7 @@ extension LiveRowGrid {
         head.storage[index] = LiveCell()
     }
 
-    func append(to output: inout String) {
-        output += projected(count)
-    }
-
-    func textRow(_ columns: Int) -> LiveTextRow {
-        var visible = visiblePrefix(columns)
-        if self.count > columns {
-            // Offscreen ink can leave unwritten cells at the visible edge.
-            // Keep printed spaces, masks and visible wide continuations.
-            while let cell = visible.last, cell.width == 1 && cell.text.isEmpty {
-                visible.removeLast()
-            }
-        }
-        let text = projected(visible.count)
-        return (text, columns - visible.count, joined, visible.first?.width == 2)
-    }
-
-    private func projected(_ length: Int) -> String {
+    func projected(_ length: Int) -> String {
         var bytes = [UInt8]()
         bytes.reserveCapacity(length)
         head.project(length, into: &bytes)
@@ -190,6 +179,7 @@ extension LiveRowGrid {
 extension LiveRowGrid {
     func portion(_ range: Range<Int>) -> Self {
         var part = Self()
+        part.mayContainWide = mayContainWide
         let cut = head.count
         if let tail, range.lowerBound >= cut {
             part.head = tail.portion((range.lowerBound - cut)..<(range.upperBound - cut))
@@ -202,6 +192,7 @@ extension LiveRowGrid {
 
     mutating func append(_ part: Self) {
         guard !part.isEmpty else { return }
+        if part.mayContainWide { mayContainWide = true }
         if isEmpty {
             head = part.head
             tail = part.tail

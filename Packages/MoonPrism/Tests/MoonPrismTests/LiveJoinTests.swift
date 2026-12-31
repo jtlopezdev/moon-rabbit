@@ -114,6 +114,10 @@ struct LiveJoinTests {
         }
     }
 
+}
+
+// Storage identity governs rebasing even when visible text is unchanged.
+extension LiveJoinTests {
     @Test
     func matchingHeadsNeverHideDifferentTails() throws {
         let base = try terminal(4, 2, history: 8, showing: "abcd")
@@ -126,6 +130,14 @@ struct LiveJoinTests {
         }
         let first = try joined("efgh")
         let other = try joined("ijkl")
+        let twin = try joined("efgh")
+        let point = LivePosition(row: 0, offset: 4)
+        let span = try #require(first.document.selection(from: point, to: .init(row: 0, offset: 8)))
+        #expect(!first.sharesViewportRows(0..<1, with: twin))
+        #expect(twin.document.rebased(span, from: first.document) == nil)
+        var scrolled = first
+        scrolled.scroll(by: .min)
+        #expect(scrolled.document.rebased(span, from: first.document) == span)
         #expect(first.sharesViewportRows(0..<1, with: first))
         #expect(!first.sharesViewportRows(0..<1, with: other))
         #expect(first.visible == ["abcdefgh", "X"])
@@ -137,11 +149,22 @@ struct LiveJoinTests {
         var session = try terminal(4, 1, history: 6, showing: "abcdefgh\r\nX")
         try #require(session.resize(try liveSize(8, 1)))
         let before = session
-        try #require(session.resize(try liveSize(8, 2)))
+        let start = LivePosition(row: 0, offset: 3)
+        var spans = [
+            try #require(before.document.selection(from: start, to: .init(row: 0, offset: 6)))
+        ]
+        try #require(session.resize(try liveSize(8, 2), preserving: &spans))
+        let span = try #require(spans.first)
+        let live = session.document
+        #expect(live.text(for: span) == "def")
         let first = LiveRowGrid(cells: session.viewportContent[0])
         let second = LiveRowGrid(cells: session.viewportContent[0])
         #expect(first.sharesLayout(with: second))
         #expect(session.visible == ["abcdefgh", "X"])
+        #expect(session.document.rebased(span, from: live) == span)
+        session.expectOutput("\u{1b}[1;5He")
+        #expect(session.visible == ["abcdefgh", "X"])
+        #expect(session.document.rebased(span, from: live) == nil)
         session.expectOutput("\u{1b}[1;4H!?")
         #expect(session.visible == ["abc!?fgh", "X"])
         #expect(before.export() == "abcdefgh\nX\n")

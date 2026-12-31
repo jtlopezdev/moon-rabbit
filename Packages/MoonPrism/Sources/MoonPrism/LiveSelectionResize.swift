@@ -32,8 +32,12 @@ extension LiveDocument {
         page.physicalRow(at: row).textRow(page.columns).text.utf16.count
     }
 
+    // A deep selection can cross the whole history. Read the wrap flag
+    // directly so the walk does not copy each row and its cell buffers.
     fileprivate func continues(_ row: Int) -> Bool {
-        rows.contains(row) && row > 0 && page.physicalRow(at: row).joined
+        guard row > 0, row < rows.upperBound else { return false }
+        if row < page.historyCount { return page.retained[row].joined }
+        return page.lines[row - page.historyCount].joined
     }
 
     // Height moves rows across the viewport boundary. Only eviction changes
