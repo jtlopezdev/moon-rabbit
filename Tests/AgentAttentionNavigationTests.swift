@@ -105,7 +105,8 @@ extension TerminalWindowTests {
         start.makeKeyAndOrderFront(nil)
         try app.press(.jumpToAgent, in: start)
         #expect(app.application.orderedWindows.first === destination)
-        #expect(host.tab.accessoryView != nil && host.attachedSheet === sheet)
+        #expect(host.tab.accessoryView?.accessibilityLabel() == "Needs Input")
+        #expect(host.attachedSheet === sheet)
         if sibling { #expect(group?.selectedWindow === host) }
     }
 }
@@ -133,7 +134,12 @@ extension AppFixture {
         let destination = try #require(target.window)
         if sibling { delegate.newWindow(nil) }
         let start = sibling ? try #require(delegate.controllers.last?.window) : initial
-        try await eventually((excluded + [target]).allSatisfy(\.needsInput))
+        // The parser publishes the episode before AppKit installs its tab badge.
+        let waiting = excluded + [target]
+        try await waitFor("all destinations waiting and the sheet host's badge installed") {
+            waiting.allSatisfy(\.needsInput)
+                && host.tab.accessoryView?.accessibilityLabel() == "Needs Input"
+        }
         return (host, group, start, destination)
     }
 
