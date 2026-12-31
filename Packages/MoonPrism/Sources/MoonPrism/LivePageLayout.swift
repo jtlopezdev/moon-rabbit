@@ -109,7 +109,7 @@ struct LivePageLayout {
     }
 
     mutating func finish() {
-        line.compact()
+        line.compact(after: output)
         output.append(line)
     }
 
@@ -123,17 +123,30 @@ struct LivePageLayout {
 
 extension LivePageLayout {
     // Most retained rows carry no position to project. Take independent
-    // slices directly, or add a whole continuation to the open row. Leave
-    // a continuation crossing a cut to the general layout below.
+    // slices directly, or add a continuation to the open row.
     private mutating func appendHistory(_ source: LiveRowGrid) -> Bool {
         if source.joined {
-            guard total > 0, source.count <= columns - line.count else { return false }
+            guard total > 0 else { return false }
+            let room = columns - line.count
+            if source.count > room { return continueHistory(source, room: room) }
             line.append(source)
         } else if source.count <= columns {
             begin(source)
         } else {
             splitHistory(source)
         }
+        return true
+    }
+
+    // A continuation no wider than the destination crosses at most one
+    // cut. Decide the boundary before slicing so a wide glyph stays intact.
+    private mutating func continueHistory(_ source: LiveRowGrid, room: Int) -> Bool {
+        guard source.count <= columns else { return false }
+        let cut = room == 0 ? 0 : source.cut(at: room)
+        if cut > 0 { line.append(source.portion(0..<cut)) }
+        var suffix = source.portion(cut..<source.count)
+        suffix.origin = .wrapped
+        begin(suffix)
         return true
     }
 
@@ -146,9 +159,9 @@ extension LivePageLayout {
             let cut = source.cut(at: start + columns)
             var next = source.portion(start..<cut)
             next.origin = start == 0 ? source.origin : .wrapped
-            next.compact()
+            next.compact(after: output)
             if start == 0 && total > 0 {
-                line.compact()
+                line.compact(after: output)
                 output.append(line, next)
             } else {
                 output.append(next)

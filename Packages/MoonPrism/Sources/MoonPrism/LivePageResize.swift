@@ -3,8 +3,9 @@
 
 extension LivePage {
     mutating func resize(columns: Int, rows: Int) {
-        guard columns != self.columns || rows != self.rows else { return }
-        if alternate || columns == self.columns {
+        let changedWidth = columns != self.columns
+        guard changedWidth || rows != self.rows else { return }
+        if alternate || !changedWidth {
             resizePhysical(columns: columns, rows: rows)
         } else {
             reflow(columns: columns, rows: rows)
@@ -13,6 +14,7 @@ extension LivePage {
         self.columns = columns
         top = 0
         bottom = rows - 1
+        resizeHistoryView(reflow: changedWidth)
     }
 
     private mutating func resizePhysical(columns: Int, rows: Int) {

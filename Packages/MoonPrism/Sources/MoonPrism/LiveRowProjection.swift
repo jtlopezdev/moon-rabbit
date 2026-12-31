@@ -2,6 +2,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
 extension LiveRowGrid {
+    // A wide glyph clipped by the alternate page's right edge contributes
+    // neither half. Preserve a visible trailing continuation for the reader.
+    func visiblePrefix(_ columns: Int) -> Slice<Self> {
+        prefix(count > columns ? cut(at: columns) : columns)
+    }
+
+    func visible(_ columns: Int, padded: Bool = true) -> [LiveCell] {
+        let fits = count == columns || (!padded && count < columns)
+        if fits { return storedCells() }
+        var view = Array(visiblePrefix(columns))
+        if padded { view += repeatElement(LiveCell(), count: columns - view.count) }
+        return view
+    }
+
     func reading(_ columns: Int) -> ReadingRow {
         let sample = visiblePrefix(columns).map { cell -> ReadingCell in
             if cell.text.isEmpty { return .blank }
@@ -26,5 +40,22 @@ extension LiveRowGrid {
         }
         let text = projected(visible.count)
         return (text, columns - visible.count, joined, visible.first?.width == 2)
+    }
+}
+
+extension LivePage {
+    func textRows() -> [LiveTextRow] {
+        (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
+    }
+
+    func export() -> String {
+        var result = ""
+        for index in 0..<(historyCount + rows) {
+            let line = physicalRow(at: index)
+            if index > 0 && !line.joined { result.append("\n") }
+            line.append(to: &result)
+        }
+        if !result.isEmpty { result.append("\n") }
+        return result
     }
 }
