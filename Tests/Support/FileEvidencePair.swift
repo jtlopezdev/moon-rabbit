@@ -36,8 +36,13 @@ final class FileEvidencePair: EvidenceScenario {
     func paste() async throws -> Data {
         if panel?.expanded == false { try press("Show Draft") }
         let prompt = draft.prompt
+        let priorCount = client.preparations.count
         try press("Review Draft")
-        try await eventually(self.panel?.insertButton != nil)
+        // AppKit can retain the detached button from the previous review.
+        let pending = try #require(panel?.preflight)
+        await pending.value
+        try #require(panel?.insertButton?.window === split.window)
+        try #require(client.preparations.count == priorCount + 1)
         let approved = Data(prompt.utf8)
         try #require(client.preparations.last == approved)
         try await verifyInput()
