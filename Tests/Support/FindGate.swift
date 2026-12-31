@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -80,5 +78,18 @@ final class FindGate {
     func restore(_ view: PrismTerminalView) {
         gate.proceed.signal()
         view.findSource = sample
+    }
+}
+
+extension PrismTerminalView {
+    func whileFinding<Result>(
+        _ start: @autoclosure () throws -> Result,
+        perform: (FindGate, Result) async throws -> Void
+    ) async throws {
+        let gate = FindGate(self)
+        defer { gate.restore(self) }
+        let result = try start()
+        try await gate.entered()
+        try await perform(gate, result)
     }
 }

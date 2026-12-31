@@ -44,27 +44,16 @@ check_retained_build() {
 
 agent="${1:-}"
 case "$agent" in
-    codex)
-        name=Codex
-        binary="${MOON_RABBIT_CODEX_BIN:-codex}"
-        binary_override=MOON_RABBIT_CODEX_BIN
-        derived_override="${MOON_RABBIT_CODEX_TEST_DERIVED_DATA:-}"
-        ;;
-    claude)
-        name=Claude
-        binary="${MOON_RABBIT_CLAUDE_BIN:-claude}"
-        binary_override=MOON_RABBIT_CLAUDE_BIN
-        derived_override="${MOON_RABBIT_CLAUDE_TEST_DERIVED_DATA:-}"
-        ;;
-    opencode)
-        name=OpenCode
-        binary="${MOON_RABBIT_OPENCODE_BIN:-opencode}"
-        binary_override=MOON_RABBIT_OPENCODE_BIN
-        derived_override="${MOON_RABBIT_OPENCODE_TEST_DERIVED_DATA:-}"
-        ;;
+    codex) name=Codex; agent_variable=CODEX ;;
+    claude) name=Claude; agent_variable=CLAUDE ;;
+    opencode) name=OpenCode; agent_variable=OPENCODE ;;
     *) usage ;;
 esac
 shift
+binary_override="MOON_RABBIT_${agent_variable}_BIN"
+derived_variable="MOON_RABBIT_${agent_variable}_TEST_DERIVED_DATA"
+binary="${!binary_override:-$agent}"
+derived_override="${!derived_variable:-}"
 
 if [[ "${MOON_RABBIT_ALLOW_DESKTOP:-}" != 1 ]]; then
     printf 'error: Agent smokes take over the desktop. Use CI or explicitly set MOON_RABBIT_ALLOW_DESKTOP=1.\n' >&2
@@ -200,7 +189,10 @@ profile += f"""(deny file-read-data (subpath {quote(str(pathlib.Path.home().reso
 pathlib.Path(scratch, "agent.sb").write_text(profile, encoding="utf-8")
 PY
 
-launch_arguments=(/usr/bin/env -i TERM=xterm-256color PATH=/usr/bin:/bin "TMPDIR=$scratch/tmp")
+launch_arguments=(
+    /usr/bin/env -i TERM=xterm-256color PATH=/usr/bin:/bin "TMPDIR=$scratch/tmp"
+    "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home" LANG=en_US.UTF-8
+)
 sandbox=(/usr/bin/sandbox-exec -f "$scratch/agent.sb" "$binary_path")
 launcher="$scratch/launch-$agent"
 
@@ -218,6 +210,18 @@ PY
     chmod +x "$path"
 }
 
+write_pinned_launcher() {
+    local product="$1" version="$2" expected="$3" actual
+    shift 3
+    launch_arguments+=("${sandbox[@]}")
+    actual="$(cd "$scratch/workspace" && "${launch_arguments[@]}" --version)"
+    if [[ "$actual" != "$expected" ]]; then
+        printf 'error: Expected native %s %s, found %s.\n' "$product" "$version" "$actual" >&2
+        exit 1
+    fi
+    write_launcher "$launcher" "$@"
+}
+
 codex_launcher() {
     local path="$1" workspace="$2" config="$3" route="$4"
     shift 4
@@ -225,8 +229,7 @@ codex_launcher() {
     provider+="base_url=\"http://127.0.0.1:$port$route/v1\",wire_api=\"responses\","
     provider+='experimental_bearer_token="moon-rabbit-test",requires_openai_auth=false,'
     provider+='supports_websockets=false}'
-    write_launcher "$path" "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home" LANG=en_US.UTF-8 \
-        "CODEX_HOME=$config" "${sandbox[@]}" --no-daemon "$@" -m gpt-5.4 -a never -s read-only \
+    write_launcher "$path" "CODEX_HOME=$config" "${sandbox[@]}" --no-daemon "$@" -m gpt-5.4 -a never -s read-only \
         -c 'model_provider="moon_rabbit_smoke"' -c "$provider" \
         -c check_for_update_on_startup=false \
         -c 'cli_auth_credentials_store="ephemeral"' -c 'history.persistence="none"' \
@@ -248,46 +251,27 @@ if [[ "$agent" == codex ]]; then
     test_identifiers+=("MoonRabbitTests/TerminalWindowTests/realCodexProjectWorkflowInLoginZsh()")
 elif [[ "$agent" == claude ]]; then
     launch_arguments+=(
-        COLORTERM=truecolor LANG=en_US.UTF-8
-        "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home"
+        COLORTERM=truecolor
         "CLAUDE_CONFIG_DIR=$scratch/claude" "CLAUDE_CODE_TMPDIR=$scratch/tmp"
         "ANTHROPIC_BASE_URL=http://127.0.0.1:$port" ANTHROPIC_AUTH_TOKEN=moon-rabbit-test
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
-        "${sandbox[@]}"
     )
     pinned_version=2.1.337
-    actual_version="$(cd "$scratch/workspace" && "${launch_arguments[@]}" --version)"
-    if [[ "$actual_version" != "$pinned_version (Claude Code)" ]]; then
-        printf 'error: Expected native Claude Code %s, found %s.\n' "$pinned_version" "$actual_version" >&2
-        exit 1
-    fi
-    launch_arguments+=(
-        --model claude-sonnet-4-6 --setting-sources "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
+    write_pinned_launcher "Claude Code" "$pinned_version" "$pinned_version (Claude Code)" \
+        --model claude-sonnet-4-6 --setting-sources "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
         --tools AskUserQuestion
-    )
 else
     launch_arguments+=(
-        COLORTERM=truecolor LANG=en_US.UTF-8
-        "HOME=$scratch/home" "CFFIXED_USER_HOME=$scratch/home"
+        COLORTERM=truecolor
         "XDG_CONFIG_HOME=$scratch/opencode/config" "XDG_DATA_HOME=$scratch/opencode/data"
         "XDG_CACHE_HOME=$scratch/opencode/cache" "XDG_STATE_HOME=$scratch/opencode/state"
         MOON_RABBIT_FIXTURE_API_KEY=moon-rabbit-test
         OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_LSP=1
-        "${sandbox[@]}"
     )
     pinned_version=2.4.6
-    actual_version="$(cd "$scratch/workspace" && "${launch_arguments[@]}" --version)"
-    if [[ "$actual_version" != "opencode v$pinned_version" ]]; then
-        printf 'error: Expected native OpenCode %s, found %s.\n' "$pinned_version" "$actual_version" >&2
-        exit 1
-    fi
-    launch_arguments+=(--standalone)
-fi
-if [[ "$agent" != codex ]]; then
-    write_launcher "$launcher"
+    write_pinned_launcher OpenCode "$pinned_version" "opencode v$pinned_version" --standalone
 fi
 
-agent_variable="$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]')"
 export "TEST_RUNNER_MOON_RABBIT_${agent_variable}_SMOKE_LAUNCHER=$launcher"
 export "TEST_RUNNER_MOON_RABBIT_${agent_variable}_SMOKE_DIRECTORY=$scratch/workspace"
 profile_dir="$scratch/profiles"

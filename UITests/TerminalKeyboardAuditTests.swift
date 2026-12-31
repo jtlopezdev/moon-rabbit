@@ -5,184 +5,109 @@ import AppKit
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
-    private func returnToLive(in app: XCUIApplication) throws {
-        let search = openFind(in: app)
-        app.typeKey("a", modifierFlags: .command)
-        app.typeText("archive")
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
-        expectTerminalOutput("archive marker", in: app)
-
-        let view = app.menuBars.menuBarItems["View"]
-        view.click()
-        view.menuItems["Return to Live"].click()
-        expectTerminalOutput("latest line", in: app)
-        app.typeText("resumed\n")
-        expectTerminalOutput("fixture received resumed", in: app)
-        try expectReplies(["after find", "surviving pane", "resumed"], in: app.textViews.element)
-    }
-
-    private var scrollbackScript: String {
-        #"""
-        /bin/stty -echo || exit 1
-        printf '\033]0;Accessibility fixture\007archive marker\n'
-        /usr/bin/jot 140
-        printf 'latest line\n'
-        while IFS= read -r command; do printf 'fixture received %s\n' "$command"; done
-        """#
-    }
-
-    @MainActor
     func testFindSwitchCloseAndReturnToLive() throws {
-        let app = try launchFixture(script: scrollbackScript)
-        expectTerminalOutput("latest line", in: app)
-        splitWindow(app)
+        let app = try launchFixture(script: scrollbackScript).output("latest line")
+        app.splitWindow()
         let left = app.textViews.element(boundBy: 0)
         let right = app.textViews.element(boundBy: 1)
         XCTAssertLessThan(left.frame.maxX, right.frame.minX)
         try replaceUnmatchedQuery(in: app, beside: left)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.searchFields["Find in Terminal"].waitForNonExistence(timeout: 5))
-        app.typeText("after find\n")
-        expectTerminalOutput("fixture received after find", in: app)
-        try expectReplies(["after find"], in: right)
-        try expectReplies([], in: left)
+        app.press(.escape).gone(app.searchFields["Find in Terminal"])
+        try app.submit("after find").verify(replies: ["after find"], from: right)
+        try app.verify(replies: [], from: left)
 
         // Flush any partial input that leaked to the other shell during Find.
-        app.typeKey("o", modifierFlags: [.command, .shift])
-        app.typeText("left\n")
-        expectTerminalOutput("fixture received left", in: app)
-        try expectReplies(["left"], in: left)
-        try expectReplies(["after find"], in: right)
+        try app.focusOtherPane().submit("left").verify(replies: ["left"], from: left)
+        try app.verify(replies: ["after find"], from: right)
 
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(right.waitForNonExistence(timeout: 5))
-        app.typeText("surviving pane\n")
-        expectTerminalOutput("fixture received surviving pane", in: app)
-        try expectReplies(["after find", "surviving pane"], in: app.textViews.element)
-        try returnToLive(in: app)
+        app.close().gone(right)
+        try app.submit("surviving pane").verify(replies: ["after find", "surviving pane"])
+
+        let search = app.openFind()
+        app.selectAll().type("archive").press(.escape).gone(search).output("archive marker")
+
+        app.menuBars.menuBarItems["View"].choose("Return to Live")
+        app.output("latest line")
+        try app.submit("resumed").verify(replies: ["after find", "surviving pane", "resumed"])
     }
 
-    @MainActor
     private func replaceUnmatchedQuery(in app: XCUIApplication, beside left: XCUIElement) throws {
         let name = try XCTUnwrap(app.launchEnvironment["MOON_RABBIT_AUDIT_FIND"])
         let board = NSPasteboard(name: NSPasteboard.Name(name))
-        let search = openFind(in: app)
+        let search = app.openFind()
         XCTAssertLessThan(left.frame.maxX, search.frame.minX)
-        app.typeText("zzzz")
-        XCTAssertEqual(search.value as? String, "zzzz")
-        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
-        app.typeKey("a", modifierFlags: .command)
-        app.typeKey(.return, modifierFlags: [])
+        app.type("zzzz").expectValue(search, "zzzz").staticTexts["No matches"].appeared()
+        app.selectAll().press(.return)
         XCTAssertTrue(app.staticTexts["No matches"].exists)
-        app.typeText("oo")
-        XCTAssertEqual(search.value as? String, "oo")
+        app.type("oo").expectValue(search, "oo")
         XCTAssertEqual(board.string(forType: .string), "oo")
     }
 
-    @MainActor
     func testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement() throws {
         let app = try launchBlockedTerminal()
-        app.typeKey("t", modifierFlags: .command)
-        let tabs = app.tabGroups.firstMatch.tabs
+        let tabs = app.newTab().tabGroups.firstMatch.tabs
         let first = tabs.element(boundBy: 0)
-        let badge = first.images["Needs Input"]
-        XCTAssertTrue(badge.waitForExistence(timeout: 5))
-        app.typeText("other\n")
-        expectTerminalOutput("fixture received other", in: app)
+        let badge = first.images["Needs Input"].appeared()
+        app.submit("other")
         XCTAssertEqual((first.value as? NSNumber)?.boolValue, false)
 
-        app.typeKey("u", modifierFlags: [.command, .shift])
-        expectTerminalOutput("input requested", in: app)
+        app.jumpToNextNeedsInput().output("input requested")
         XCTAssertEqual((first.value as? NSNumber)?.boolValue, true)
-        acknowledgeRequest(in: app, badge: badge)
+
+        XCTAssertTrue(badge.exists)
+        app.type("idle").output("idle")
+        XCTAssertTrue(badge.exists)
+        app.press(.return).output("input acknowledged").gone(badge)
         XCTAssertEqual(tabs.count, 2)
         XCTAssertEqual((first.value as? NSNumber)?.boolValue, true)
         XCTAssertEqual(first.images.count, 0)
-        expectCenteredTitle("Accessibility fixture", in: app)
-        app.typeText("reply\n")
-        expectTerminalOutput("fixture received reply", in: app)
-        try expectReplies(["reply"], in: app.textViews.element)
+        app.expectCenteredTitle("Accessibility fixture")
+        try app.submit("reply").verify(replies: ["reply"])
         try verifyOtherTab(in: app)
     }
 
-    @MainActor
-    private func acknowledgeRequest(in app: XCUIApplication, badge: XCUIElement) {
-        XCTAssertTrue(badge.exists)
-        app.typeText("idle")
-        expectTerminalOutput("idle", in: app)
-        XCTAssertTrue(badge.exists)
-        app.typeKey(.return, modifierFlags: [])
-        expectTerminalOutput("input acknowledged", in: app)
-        XCTAssertTrue(badge.waitForNonExistence(timeout: 5))
-    }
-
-    @MainActor
     private func verifyOtherTab(in app: XCUIApplication) throws {
-        app.typeKey("2", modifierFlags: .command)
-        expectTerminalOutput("fixture received other", in: app)
-        let pane = app.textViews.element
+        let pane = app.press("2", .command).output("fixture received other").textViews.element
         let output = try XCTUnwrap(pane.value as? String)
         XCTAssertFalse(output.contains("input acknowledged") || output.contains("idle"))
-        try expectReplies(["other"], in: pane)
+        try app.verify(replies: ["other"], from: pane)
     }
 
-    @MainActor
     func testEscapeAndReleaseOutsideClosePreserveWaitingInput() throws {
-        let app = try launchTerminalWithPartialInput()
-        app.typeKey("w", modifierFlags: .command)
+        let app = try launchBlockedTerminal()
+        app.type("cancel").output("cancel")
+        app.expectCenteredTitle("Accessibility fixture – Needs Input")
+        app.close()
         let sheet = try closeConfirmation(in: app)
-        app.typeKey(.escape, modifierFlags: [])
+        app.press(.escape)
         try expectCancelledClose(of: sheet, in: app)
-        app.typeText("led\n")
-        expectTerminalOutput("fixture received cancelled", in: app)
-        try expectReplies(["cancelled"], in: app.textViews.element)
+        try app.submit("led", expecting: "cancelled").verify(replies: ["cancelled"])
 
         // A distinct reply prevents the first cancellation from satisfying the next wait.
-        app.typeText("preser")
-        expectTerminalOutput("preser", in: app)
+        app.type("preser").output("preser")
         try releaseOutsideClose(in: app)
-        app.typeText("ved\n")
-        expectTerminalOutput("fixture received preserved", in: app)
-        try expectReplies(["cancelled", "preserved"], in: app.textViews.element)
+        try app.submit("ved", expecting: "preserved").verify(replies: ["cancelled", "preserved"])
     }
 
-    @MainActor
     private func releaseOutsideClose(in app: XCUIApplication) throws {
         let close = app.windows.firstMatch.buttons[XCUIIdentifierCloseWindow]
-        let middle = CGVector(dx: 0.5, dy: 0.5)
         XCTAssertTrue(close.isHittable || close.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        close.coordinate(withNormalizedOffset: middle).click(
-            forDuration: 0.2,
-            thenDragTo: app.textViews.element.coordinate(withNormalizedOffset: middle))
+        close.centerPoint.click(forDuration: 0.2, thenDragTo: app.textViews.element.centerPoint)
         XCTAssertFalse(app.sheets.firstMatch.exists)
-        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
+        app.expectCenteredTitle("Accessibility fixture – Needs Input")
 
         close.click()
         let sheet = try closeConfirmation(in: app)
         let confirm = sheet.buttons["Close"]
         let cancel = sheet.buttons["Cancel"]
-        confirm.coordinate(withNormalizedOffset: middle).click(
-            forDuration: 0.2, thenDragTo: cancel.coordinate(withNormalizedOffset: middle))
+        confirm.centerPoint.click(forDuration: 0.2, thenDragTo: cancel.centerPoint)
         XCTAssertTrue(sheet.exists && cancel.isHittable)
         cancel.click()
         try expectCancelledClose(of: sheet, in: app)
     }
 
-    @MainActor
-    private func launchTerminalWithPartialInput() throws -> XCUIApplication {
-        let app = try launchBlockedTerminal()
-        app.typeText("cancel")
-        expectTerminalOutput("cancel", in: app)
-        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
-        return app
-    }
-
-    @MainActor
     private func closeConfirmation(in app: XCUIApplication) throws -> XCUIElement {
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let sheet = app.sheets.firstMatch.appeared()
         XCTAssertTrue(sheet.staticTexts["Close this terminal?"].exists)
         let detail = "A command may still be running in this session."
         XCTAssertTrue(sheet.staticTexts[detail].exists)
@@ -192,19 +117,17 @@ extension TerminalAccessibilityAuditTests {
         return sheet
     }
 
-    @MainActor
     private func expectCancelledClose(of sheet: XCUIElement, in app: XCUIApplication) throws {
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
+        app.gone(sheet)
+        app.expectCenteredTitle("Accessibility fixture – Needs Input")
         try audit(app)
     }
-
-    @MainActor
-    func expectReplies(_ commands: [String], in pane: XCUIElement) throws {
-        let text = try XCTUnwrap(pane.value as? String)
-        let responses = text.components(separatedBy: "\n").filter {
-            $0.hasPrefix("fixture received ")
-        }
-        XCTAssertEqual(responses, commands.map { "fixture received " + $0 })
-    }
 }
+
+private let scrollbackScript = #"""
+    /bin/stty -echo || exit 1
+    printf '\033]0;Accessibility fixture\007archive marker\n'
+    /usr/bin/jot 140
+    printf 'latest line\n'
+    while IFS= read -r command; do printf 'fixture received %s\n' "$command"; done
+    """#

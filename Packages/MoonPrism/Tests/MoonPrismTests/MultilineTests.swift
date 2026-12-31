@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 private let blank = Array("   ".utf8)
 
 @Test func lineFeedKeepsTheColumnAndScrollsOnlyAtTheBottom() throws {
@@ -24,7 +21,7 @@ private let blank = Array("   ".utf8)
 
 @Test func defaultRightMarginStillOverwrites() throws {
     let screen = try Screen(rows: [blank, blank])
-    let printed = try screen.feed(Array("abcd".utf8), from: screen.stream())
+    let printed = try screen.feed("abcd", from: screen.stream())
     #expect(printed.state.board.rows == [Array("abd".utf8), blank])
     #expect(printed.state.column == 2)
 }
@@ -33,20 +30,20 @@ private let blank = Array("   ".utf8)
     let screen = try Screen(rows: [blank, blank])
     let start = try screen.stream(column: 2, wrap: .delayed)
     #expect(!start.wrapPending)
-    let prefix = try screen.feed(Array("x\u{1b}[".utf8), from: start)
+    let prefix = try screen.feed("x\u{1b}[", from: start)
     #expect(prefix.state.wrapPending)
     #expect(prefix.state.row == 0)
     #expect(prefix.state.column == 2)
     let paused = try screen.feed([], from: prefix.state)
-    let queried = try screen.feed(Array("6n".utf8), from: paused.state)
-    #expect(queried.events == [.reply(Array("\u{1b}[1;3R".utf8))])
+    let queried = try screen.feed("6n", from: paused.state)
+    #expect(queried.events == [.cursor(1, 3)])
     #expect(queried.state.wrapPending)
     let next = try screen.feed([89], from: queried.state)
     #expect(next.state.board.rows == [Array("  x".utf8), Array("Y  ".utf8)])
     #expect(!next.state.wrapPending)
 
     // The same cursor on the same board can have a different next write.
-    let reset = try screen.feed(Array("1;3H".utf8), from: prefix.state)
+    let reset = try screen.feed("1;3H", from: prefix.state)
     #expect(reset.state.board == queried.state.board)
     #expect(reset.state.row == queried.state.row)
     #expect(reset.state.column == queried.state.column)
@@ -70,11 +67,11 @@ private let blank = Array("   ".utf8)
         return
     }
 
-    let progress = try screen.feed(Array(":1".utf8), from: output.state)
+    let progress = try screen.feed(":1", from: output.state)
     #expect(progress.state.board.rows == [Array("a.c".utf8), Array(":1 ".utf8)])
     let moved = try progress.state.board.watch(row: 0, columns: 0..<3)
     #expect(watch.follow(to: moved.at, via: progress.edits) == .live(moved))
-    let done = try screen.feed(Array("\r\nok".utf8), from: progress.state)
+    let done = try screen.feed("\r\nok", from: progress.state)
     let loss = try #require(done.edits.first)
     #expect(loss.operation == .deleteTopRow)
     #expect(loss.to.depth == 9)
@@ -91,7 +88,7 @@ private let blank = Array("   ".utf8)
         ("\r", 0, 0), ("\n", 1, 2), ("\r\n", 1, 0), ("\u{1b}[1;3H", 0, 2),
         ("\u{1b}[2K", 0, 2), ("\u{1b}[P", 0, 2), ("\u{1b}[M", 0, 2),
     ] {
-        let step = try screen.feed(Array(action.utf8), from: full.state)
+        let step = try screen.feed(action, from: full.state)
         #expect(!step.state.wrapPending)
         let printed = try screen.feed([89], from: step.state)
         #expect(printed.edits.map(\.operation) == [.put(row: row, column: column, byte: 89)])
@@ -119,7 +116,7 @@ private let blank = Array("   ".utf8)
 
 @Test func everyPartitionOfAOneCellStreamPreservesScrollAndReplyOrder() throws {
     let raw = Array(" \u{1b}[6n \u{1b}[6n\n".utf8)
-    let reply = StreamEvent.reply(Array("\u{1b}[1;1R".utf8))
+    let reply = StreamEvent.cursor(1, 1)
     let put = ScreenOperation.put(row: 0, column: 0, byte: 32)
     let screen = try Screen(rows: [[32]])
     let start = try screen.stream(wrap: .delayed)
@@ -140,7 +137,7 @@ private let blank = Array("   ".utf8)
     let screen = try Screen(rows: [[32], [32], [97]])
     let start = try screen.stream(row: 2, wrap: .delayed)
     let watch = try start.board.watch(row: 2, columns: 0..<1)
-    let step = try screen.feed(Array("\n\nab".utf8), from: start)
+    let step = try screen.feed("\n\nab", from: start)
     let edits = step.edits
     try #require(
         edits.map(\.operation) == [

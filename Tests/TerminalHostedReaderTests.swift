@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
@@ -11,13 +9,11 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedSharedSelectionAtMinimumSize() throws {
         let excerpt = SharedExcerpt(id: "MR12345678", text: "first\nsecond")
-        let reader = KeptTextFixture(sharing: excerpt.text)
-        defer { reader.close() }
+        let reader = KeptTextFixture(sharing: excerpt.text).scoped()
         let board = reader.board
         try #require(board.setString("sentinel", forType: .string))
         let before = HostedPasteboardState(board)
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let host = try AppKitHost(window: reader.window).scoped()
         try host.resize(to: reader.window.contentMinSize)
         try enterSharedQuestion(in: host)
         #expect(HostedPasteboardState(board) == before)
@@ -54,10 +50,8 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedSharedSelectionReportsCopyFailure() throws {
         let excerpt = SharedExcerpt(id: "MR12345678", text: "first")
-        let reader = KeptTextFixture(sharing: excerpt.text, rejectCopy: true)
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture(sharing: excerpt.text, rejectCopy: true).scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         try host.resize(to: reader.window.contentMinSize)
         try host.button("Copy for Agent").press(requiringCenterHit: true)
         let failure = "Copy failed. Check the clipboard."
@@ -74,8 +68,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedKeptSelectionWrap() throws {
-        let reader = KeptTextFixture("314159", title: "Kept Selection")
-        defer { reader.close() }
+        let reader = KeptTextFixture("314159", title: "Kept Selection").scoped()
         let panel = try PreparedWindow(reader.window)
         defer { panel.host.close() }
         let board = reader.board
@@ -95,10 +88,8 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedKeptSearchAndCopy() throws {
         let value = "review 🐇 target 314159"
-        let reader = KeptTextFixture(value)
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture(value).scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         let text = try host.textArea("Kept visible text")
         let before = HostedPasteboardState(reader.board)
         try findKeptMatch(reader, in: host, text: text)
@@ -141,8 +132,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedFindFeedbackInNarrowSplit() async throws {
-        let fixture = try HostedTerminal()
-        defer { fixture.close() }
+        let fixture = try HostedTerminal().scoped()
         let right = try await fixture.split()
         try fixture.host.resize(to: NSSize(width: 260, height: 450))
         let field = try fixture.openFind()

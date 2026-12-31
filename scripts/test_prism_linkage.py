@@ -4,13 +4,14 @@
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
-import unittest
+
+from script_fixture import ScriptCase, NONZERO
 
 
 CHECK = Path(__file__).with_name("check-prism-linkage")
 
 
-class PrismLinkageTests(unittest.TestCase):
+class PrismLinkageTests(ScriptCase):
     @classmethod
     def setUpClass(cls):
         scratch = TemporaryDirectory()
@@ -51,41 +52,26 @@ class PrismLinkageTests(unittest.TestCase):
         compile_swift("Stub.swift", "Moon Rabbit.debug.dylib", "-o", "Moon Rabbit")
         (cls.root / "regular.debug.dylib").symlink_to("Moon Rabbit.debug.dylib")
 
-    def inspect(self, name, config):
-        return subprocess.run(
-            ["bash", CHECK.resolve(), name, config, "inspection.log"], cwd=self.root,
-            text=True, capture_output=True, timeout=30,
-        )
+    def inspect(self, names, configurations, error=None):
+        for name in names:
+            for config in configurations:
+                with self.subTest(name=name, config=config):
+                    self.command("bash", CHECK.resolve(), name, config, "inspection.log", cwd=self.root,
+                                 status=NONZERO if error else 0, error=error, timeout=30)
 
     def test_every_app_must_link_prism(self):
-        for name in ("regular", "static", "dynamic"):
-            for config in ("Debug", "Accessibility", "Release"):
-                with self.subTest(name=name, config=config):
-                    result = self.inspect(name, config)
-                    expected = name != "regular"
-                    self.assertEqual(result.returncode == 0, expected, result.stderr)
-                    if not expected:
-                        self.assertIn("Moon Prism linkage", result.stderr)
+        configs = ("Debug", "Accessibility", "Release")
+        self.inspect(["regular"], configs, "Moon Prism linkage")
+        self.inspect(["static", "dynamic"], configs)
 
     def test_unoptimized_builds_follow_the_linked_debug_dylib(self):
-        for config in ("Debug", "Accessibility"):
-            result = self.inspect("Moon Rabbit", config)
-            self.assertEqual(result.returncode, 0, result.stderr)
+        self.inspect(["Moon Rabbit"], ["Debug", "Accessibility"])
 
     def test_app_with_both_engines_fails(self):
-        for name in ("SwiftTermSession", "SystemAppearanceTerminalView"):
-            result = self.inspect(name, "Release")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("legacy SwiftTerm adapter", result.stderr)
+        self.inspect(["SwiftTermSession", "SystemAppearanceTerminalView"], ["Release"], "legacy SwiftTerm adapter")
 
     def test_even_the_old_transport_must_stay_in_the_test_bundle(self):
-        for name in ("linked", "loaded"):
-            with self.subTest(name=name):
-                result = self.inspect(name, "Release")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("SwiftTerm linkage", result.stderr)
+        self.inspect(["linked", "loaded"], ["Release"], "SwiftTerm linkage")
 
     def test_missing_host_symbols_cannot_pass_as_release(self):
-        result = self.inspect("Prism.o", "Release")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No defined Moon Rabbit symbols", result.stderr)
+        self.inspect(["Prism.o"], ["Release"], "No defined Moon Rabbit symbols")

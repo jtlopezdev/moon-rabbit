@@ -1,13 +1,10 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func exportsToTheSameDestinationKeepTheLastAcceptedSnapshot() async throws {
         let directory = try makeExportDirectory()
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = AppFixture(.waitingForInput)
         defer {
             app.close()
             try? FileManager.default.removeItem(at: directory)
@@ -29,16 +26,15 @@ extension TerminalWindowTests {
     @Test
     func quitWaitsForAcceptedExportsAfterTheLastWindowCloses() async throws {
         let directory = try makeExportDirectory()
-        let app = AppFixture(shellFixture("IFS= read -r line"))
+        let app = AppFixture(.waitingForInput)
         defer {
             app.close()
             try? FileManager.default.removeItem(at: directory)
         }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try app.firstWindow()
         let destinations = ["first.txt", "second.txt"].map { directory.appending(path: $0) }
         for destination in destinations {
-            try chooseExportDestination(on: controller.terminal, in: app).select(destination)
+            try app.chooseExportDestination(on: controller.terminal).select(destination)
         }
         window.close()
         #expect(app.delegate.controllers.isEmpty)
@@ -56,7 +52,7 @@ extension TerminalWindowTests {
         }
         let controller = try #require(app.delegate.controllers.first)
         try await prepareQuitSession(controller, protected: protectedSession)
-        let chooser = try chooseExportDestination(on: controller.terminal, in: app)
+        let chooser = try app.chooseExportDestination(on: controller.terminal)
         let window = try #require(controller.window)
         try chooser.select(directory.appending(path: "missing/transcript.txt"))
         var replies: [Bool] = []
@@ -73,8 +69,7 @@ extension TerminalWindowTests {
         async throws
     {
         if protected {
-            controller.terminal.send(txt: "blocked\n")
-            try await waitFor("the session to need input") { controller.needsInput }
+            try await controller.terminal.sendLine("blocked", until: controller.needsInput)
         } else {
             try await waitFor("the idle shell to establish its foreground group") {
                 controller.terminal.process.running && !controller.requiresCloseConfirmation

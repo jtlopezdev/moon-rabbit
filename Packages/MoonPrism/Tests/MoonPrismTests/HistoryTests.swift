@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 /// Keep origin tags instead of matching text. Even writing the same byte
 /// removes a tag. This oracle has no concept of a watch or edit path.
 private struct Origins {

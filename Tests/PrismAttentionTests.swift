@@ -3,7 +3,6 @@
 
 import Foundation
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 

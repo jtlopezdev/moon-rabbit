@@ -1,15 +1,13 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import unittest
 from xml.etree import ElementTree
 
 from check_moon_prism import check_manifest, check_target_sources, coverage_summary, verify_runs
+from script_fixture import ScriptCase, fixture
 
 
-class PrismTests(unittest.TestCase):
+class PrismTests(ScriptCase):
     def test_requires_an_independent_swift_6_library_before_resolution(self):
         manifest = {
             "name": "MoonPrism", "toolsVersion": {"_version": "6.0.0"},
@@ -43,31 +41,28 @@ class PrismTests(unittest.TestCase):
                 check_manifest(manifest)
 
     def test_swiftpm_must_compile_each_file_in_the_target_checked_for_its_directory(self):
-        with TemporaryDirectory() as directory:
-            package = Path(directory)
-            for name in ("Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/Screen.swift",
-                         "Tests/MoonPrismTests/Scenarios/Interaction.swift"):
-                path = package / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch()
-            library = {"name": "MoonPrism", "path": "Sources", "sources": ["MoonPrism/Screen.swift"]}
-            tests = {"name": "MoonPrismTests", "path": "Tests/MoonPrismTests",
-                     "sources": ["Scenarios/Interaction.swift", "Screen.swift"]}
-            check_target_sources(package, {"targets": [tests, library]})
+        package = self.temporary()
+        for name in ("Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/Screen.swift",
+                     "Tests/MoonPrismTests/Scenarios/Interaction.swift"):
+            fixture(package / name)
+        library = {"name": "MoonPrism", "path": "Sources", "sources": ["MoonPrism/Screen.swift"]}
+        tests = {"name": "MoonPrismTests", "path": "Tests/MoonPrismTests",
+                 "sources": ["Scenarios/Interaction.swift", "Screen.swift"]}
+        check_target_sources(package, {"targets": [tests, library]})
 
-            # Both builds can agree when SwiftPM omits a whole test file.
-            with self.assertRaisesRegex(ValueError, "Tests/MoonPrismTests/Scenarios/Interaction.swift"):
-                check_target_sources(package, {"targets": [library, tests | {"sources": ["Screen.swift"]}]})
+        # Both builds can agree when SwiftPM omits a whole test file.
+        with self.assertRaisesRegex(ValueError, "Tests/MoonPrismTests/Scenarios/Interaction.swift"):
+            check_target_sources(package, {"targets": [library, tests | {"sources": ["Screen.swift"]}]})
 
-            # A library file under Tests would escape the library's coverage threshold.
-            misplaced = library | {
-                "path": ".", "sources": ["Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/Screen.swift"],
-            }
-            reduced = tests | {"sources": ["Scenarios/Interaction.swift"]}
-            with self.assertRaisesRegex(ValueError, "MoonPrism includes.*Tests/MoonPrismTests/Screen.swift"):
-                check_target_sources(package, {"targets": [misplaced, reduced]})
-            with self.assertRaisesRegex(ValueError, "MoonPrismTests target"):
-                check_target_sources(package, {"targets": [library]})
+        # A library file under Tests would escape the library's coverage threshold.
+        misplaced = library | {
+            "path": ".", "sources": ["Sources/MoonPrism/Screen.swift", "Tests/MoonPrismTests/Screen.swift"],
+        }
+        reduced = tests | {"sources": ["Scenarios/Interaction.swift"]}
+        with self.assertRaisesRegex(ValueError, "MoonPrism includes.*Tests/MoonPrismTests/Screen.swift"):
+            check_target_sources(package, {"targets": [misplaced, reduced]})
+        with self.assertRaisesRegex(ValueError, "MoonPrismTests target"):
+            check_target_sources(package, {"targets": [library]})
 
     def test_optimized_run_must_exercise_the_same_nonempty_suite_in_any_order(self):
         def run(*names):
@@ -87,32 +82,27 @@ class PrismTests(unittest.TestCase):
             verify_runs(run(), run())
 
     def test_prism_coverage_uses_only_the_isolated_library_and_requires_every_source(self):
-        with TemporaryDirectory() as directory:
-            package = Path(directory).resolve()
-            source = package / "Sources/MoonPrism"
-            source.mkdir(parents=True)
-            screen = source / "Screen.swift"
-            screen.touch()
-            other = source / "Follow.swift"
-            other.touch()
-            test = package / "Tests.swift"
-            test.touch()
+        package = self.temporary().resolve()
+        source = package / "Sources/MoonPrism"
+        screen = fixture(source / "Screen.swift")
+        other = fixture(source / "Follow.swift")
+        test = fixture(package / "Tests.swift")
 
-            def entry(path, covered, count=100):
-                return {"filename": str(path), "summary": {"lines": {"count": count, "covered": covered}}}
+        def entry(path, covered, count=100):
+            return {"filename": str(path), "summary": {"lines": {"count": count, "covered": covered}}}
 
-            def summary(*files):
-                return coverage_summary(package, {"data": [{"files": files}]})
+        def summary(*files):
+            return coverage_summary(package, {"data": [{"files": files}]})
 
-            self.assertEqual(summary(entry(screen, 90), entry(other, 100), entry(test, 0)),
-                             "95.00% (190/200 lines)")
-            for error, entries in (
-                ("missing from coverage", [entry(screen, 100), entry(test, 100)]),
-                ("requires 90%", [entry(screen, 89), entry(other, 1000, 1000)]),
-                ("requires 95%", [entry(screen, 90), entry(other, 99), entry(test, 1000, 1000)]),
-                ("Duplicate", [entry(screen, 100), entry(screen, 100), entry(other, 100)]),
-                ("No executable lines", [entry(screen, 0, 0), entry(other, 0, 0)]),
-                ("integers", [entry(screen, True), entry(other, 100)]),
-            ):
-                with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
-                    summary(*entries)
+        self.assertEqual(summary(entry(screen, 90), entry(other, 100), entry(test, 0)),
+                         "95.00% (190/200 lines)")
+        for error, entries in (
+            ("missing from coverage", [entry(screen, 100), entry(test, 100)]),
+            ("requires 90%", [entry(screen, 89), entry(other, 1000, 1000)]),
+            ("requires 95%", [entry(screen, 90), entry(other, 99), entry(test, 1000, 1000)]),
+            ("Duplicate", [entry(screen, 100), entry(screen, 100), entry(other, 100)]),
+            ("No executable lines", [entry(screen, 0, 0), entry(other, 0, 0)]),
+            ("integers", [entry(screen, True), entry(other, 100)]),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                summary(*entries)

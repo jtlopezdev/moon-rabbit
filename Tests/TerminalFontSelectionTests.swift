@@ -1,14 +1,11 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func fontMenuDelegateDoesNotRewriteAnUnrelatedMenu() throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
+        let app = try HostedCommandWindow(.waitingForInput).scoped()
         let fontMenu = try terminalFontMenu(in: app.root)
         let unrelated = NSMenu(title: "Unrelated")
         unrelated.addItem(withTitle: "Original", action: nil, keyEquivalent: "")
@@ -19,10 +16,7 @@ extension TerminalWindowTests {
 
     @Test
     func changingTheTerminalFontKeepsBothSplitShellsAliveAndPreservesTheirZoom() async throws {
-        let app = AppFixture(fontSelectionShell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(fontSelectionShell).openWindow()
         let original = controller.terminal
         try app.press("=", keyCode: 24, in: window)
         let split = try app.splitRight(in: controller)
@@ -39,8 +33,7 @@ extension TerminalWindowTests {
 
     @Test
     func selectingAFontUpdatesBothRunningPTYGridsWithinTheSameWindow() async throws {
-        let app = try HostedCommandWindow(fontSelectionShell)
-        defer { app.close() }
+        let app = try HostedCommandWindow(fontSelectionShell).scoped()
         let window = app.window
         let original = app.controller.terminal
         try app.split(.right)
@@ -82,10 +75,9 @@ extension TerminalWindowTests {
             in: defaults)
         let reopened = AppFixture(fontSelectionShell, defaults: defaults)
         defer { reopened.close() }
-        let tab = try #require(reopened.delegate.controllers.first)
-        let window = try #require(tab.window)
+        let (tab, window) = try reopened.firstWindow()
         try #require(tab.paneViews.count == 2)
-        try reopened.press("t", keyCode: 17, in: window)
+        try reopened.press(.newTab, in: window)
         try #require(reopened.delegate.controllers.count == 2)
         expectAllTerminalFonts(in: reopened, named: "Menlo-Regular", count: 3)
         try selectTerminalFont("System Monospace", in: reopened)
@@ -98,8 +90,7 @@ extension TerminalWindowTests {
     func invalidSavedFontsFallbackAndCannotBeSelected(invalidFamily: String) throws {
         let defaults = AppFixture.isolatedDefaults()
         defaults.set(invalidFamily, forKey: "terminalFontFamily")
-        let app = try HostedCommandWindow(fontSelectionShell, defaults: defaults)
-        defer { app.close() }
+        let app = try HostedCommandWindow(fontSelectionShell, defaults: defaults).scoped()
         let expected = TerminalFontPreference.systemFont.fontName
         #expect(app.controller.terminal.font.fontName == expected)
         let menu = try terminalFontMenu(in: app.root)
@@ -120,9 +111,7 @@ extension TerminalWindowTests {
     }
 
     func selectTerminalFont(_ title: String, in app: AppFixture) throws {
-        let menu = try terminalFontMenu(in: app)
-        let item = try #require(menu.item(withTitle: title))
-        menu.performActionForItem(at: menu.index(of: item))
+        try terminalFontMenu(in: app).choose(title)
     }
 
     private func expectSelectedTerminalFont(_ title: String, in app: AppFixture) throws {
@@ -146,15 +135,76 @@ extension TerminalWindowTests {
     private func expectFontShellsReady(_ terminals: [LocalProcessTerminalView]) async throws {
         try await waitFor("the font fixture shells to start") {
             terminals.allSatisfy { terminal in
-                String(decoding: terminal.getBufferAsData(), as: UTF8.self).contains(
+                terminal.transcript.contains(
                     "font-shell-ready")
             }
         }
     }
+}
 
-    private var fontSelectionShell: ShellLaunchPlan {
-        shellFixture(
-            #"printf 'font-shell-ready\n'; while IFS= read -r marker; do printf '%s:' "$marker"; /bin/stty size; done"#
-        )
+extension TerminalWindowTests {
+    @Test
+    func textZoomShortcutsAffectOnlyTheActiveTab() throws {
+        let (app, first, firstWindow) = try AppFixture(.waitingForInput).openWindow()
+        let tab = try app.open(.newTab, in: firstWindow)
+        let window = try #require(tab.window)
+        #expect(tab !== first)
+
+        try app.press("+", keyCode: 24, in: window, modifiers: [.command, .shift])
+        #expect(tab.terminal.font.pointSize == 14)
+        try app.press("=", keyCode: 24, in: window)
+        #expect(tab.terminal.font.pointSize == 15)
+        try app.press("-", keyCode: 27, in: window)
+        #expect(tab.terminal.font.pointSize == 14)
+        #expect(first.terminal.font.pointSize == 13)
+        try app.press("0", keyCode: 29, in: window)
+        #expect(tab.terminal.font.pointSize == 13)
+    }
+
+    @Test
+    func textZoomResizesTheRunningShellWithoutChangingTheWindowFrame() async throws {
+        let plan = shellFixture(
+            #"""
+            printf 'zoom-ready\n'
+            while IFS= read -r marker; do printf '%s:' "$marker"; /bin/stty size; done
+            """#)
+        let (app, controller, window) = try AppFixture(plan).openWindow()
+        let terminal = controller.terminal
+        let frame = window.frame
+        try await expectOutput("zoom-ready", in: terminal.transcript)
+        let initial = terminal.terminalDimensions
+        try await expectChildGrid(terminal, marker: "initial")
+
+        try doubleTextSize(in: window, app: app, terminal: terminal)
+        let enlarged = terminal.terminalDimensions
+        #expect(enlarged.cols < initial.cols)
+        try await expectChildGrid(terminal, marker: "enlarged")
+        try app.press("0", keyCode: 29, in: window)
+        #expect(terminal.terminalDimensions == initial)
+        try await expectChildGrid(terminal, marker: "restored")
+        #expect(window.frame == frame)
+        #expect(terminal.transcript.contains("zoom-ready"))
+    }
+
+    func doubleTextSize(
+        in window: NSWindow, app: AppFixture, terminal: LocalProcessTerminalView
+    )
+        throws
+    {
+        let startingSize = terminal.font.pointSize
+        for _ in 0..<Int(startingSize) {
+            try app.press("=", keyCode: 24, in: window)
+        }
+        #expect(terminal.font.pointSize == startingSize * 2)
+    }
+
+    func expectChildGrid(_ terminal: LocalProcessTerminalView, marker: String) async throws {
+        let size = terminal.terminalDimensions
+        terminal.send(txt: "\(marker)\n")
+        try await expectOutput("\(marker):\(size.rows) \(size.cols)", in: terminal.transcript)
     }
 }
+
+private let fontSelectionShell = shellFixture(
+    #"printf 'font-shell-ready\n'; while IFS= read -r marker; do printf '%s:' "$marker"; /bin/stty size; done"#
+)

@@ -21,13 +21,10 @@ struct TerminalTabTitleTests {
         let title = TerminalTabTitle.shellEnded(end)
         #expect(title.label == "Moon Rabbit — " + label)
         #expect(title.toolTip == "Moon Rabbit — " + label)
-        #expect(title.titlebarSubtitle(hasCustomTitle: true, attention: "") == label)
-        #expect(
-            title.titlebarSubtitle(hasCustomTitle: false, attention: "Result Ready")
-                == "Result Ready")
-        #expect(
-            title.titlebarSubtitle(hasCustomTitle: true, attention: "Result Ready")
-                == "Result Ready – " + label)
+        expectPolicy(
+            title.titlebarSubtitle(hasCustomTitle:attention:),
+            ((true, ""), label), ((false, "Result Ready"), "Result Ready"),
+            ((true, "Result Ready"), "Result Ready – " + label))
     }
 
     @Test(
@@ -40,12 +37,8 @@ struct TerminalTabTitleTests {
             ("project", "/Users/jamie", nil),
             (nil, "/Users/jamie", nil),
         ] as [(String?, String, String?)])
-    func abbreviatesOnlyFoldersInsideHome(
-        _ example: (directory: String?, home: String, expected: String?)
-    ) {
-        #expect(
-            TerminalTabTitle.folderLabel(directory: example.directory, homeDirectory: example.home)
-                == example.expected)
+    func abbreviatesOnlyFoldersInsideHome(directory: String?, home: String, expected: String?) {
+        #expect(TerminalTabTitle.folderLabel(directory: directory, homeDirectory: home) == expected)
     }
 
     @Test(arguments: [
@@ -59,11 +52,10 @@ struct TerminalTabTitleTests {
         ("relative/path", "/Users/jamie", "fish"),
     ])
     func labelsAbsoluteDirectoriesOrFallsBackToTheShell(
-        _ example: (directory: String?, homeDirectory: String, expected: String)
+        directory: String?, home: String, expected: String
     ) {
         #expect(
-            TerminalTabTitle.label(
-                directory: example.directory, homeDirectory: example.homeDirectory,
-                shellName: "fish") == example.expected)
+            TerminalTabTitle.label(directory: directory, homeDirectory: home, shellName: "fish")
+                == expected)
     }
 }

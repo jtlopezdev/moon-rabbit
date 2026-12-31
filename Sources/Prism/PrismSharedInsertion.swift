@@ -3,7 +3,7 @@
 
 import AppKit
 
-extension PrismSession: TerminalSharedInsertion {
+extension PrismSession {
     func watchDraftJob() -> (@MainActor () -> Bool)? {
         guard isRunning, let job = process.foregroundJob(), !job.isShell,
             let origin = output.generation(for: job), origin.isCurrent

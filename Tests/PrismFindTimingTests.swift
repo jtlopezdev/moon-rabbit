@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -95,7 +92,7 @@ final class LiveFindStudy {
         session.scroll(by: -session.machine.scrolledBack)
         let view = session.terminal
         view.setSelectedRange(NSRange(location: 0, length: 0))
-        let bar = view.subviews.compactMap { $0 as? TerminalFindControls }.first
+        let bar = view.findBar
         bar?.showFeedback(.clear)
     }
 
@@ -106,7 +103,7 @@ final class LiveFindStudy {
     }
 
     private var refused: Bool {
-        let bar = session.terminal.subviews.compactMap { $0 as? TerminalFindControls }.first
+        let bar = session.terminal.findBar
         guard let bar, !bar.isHidden else { return false }
         let stacks = bar.subviews.compactMap { $0 as? NSStackView }
         return stacks.flatMap(\.views).contains {
@@ -116,9 +113,7 @@ final class LiveFindStudy {
 
     func checkReplies(_ count: Int) async throws {
         expected.append(contentsOf: String(repeating: "\u{1b}[0n", count: count).utf8)
-        try await waitFor("protocol replies") {
-            try Data(contentsOf: self.bytes).count >= self.expected.count
-        }
+        try await eventually(try Data(contentsOf: self.bytes).count >= self.expected.count)
         try #require(try Data(contentsOf: bytes) == expected)
     }
 

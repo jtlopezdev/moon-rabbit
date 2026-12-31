@@ -1,80 +1,45 @@
-import AppKit
-import SwiftTerm
-import Testing
-
 @testable import MoonRabbit
+@testable import SwiftTerm
 
 extension TerminalWindowTests {
-    @Test(arguments: [false, true])
-    func nativePasteConfirmsCarriageReturnOnlyInOrdinaryMode(bracketed: Bool) async throws {
-        let pasteboard = NSPasteboard.withUniqueName()
-        defer { pasteboard.releaseGlobally() }
-        try #require(pasteboard.setString("alpha\rbeta", forType: .string))
-        let app = AppFixture(nativePasteFixture(bracketed: bracketed)) { frame in
-            SwiftTermSession(
-                frame: frame, clipboardPasteboard: pasteboard, isClipboardTarget: { _ in true })
-        }
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let terminal = controller.terminal
-        window.makeKeyAndOrderFront(nil)
-        try await expectPasteOutput("native-paste-ready", in: terminal)
-        try #require(terminal.terminalInputStateSnapshot()?.bracketedPasteMode == bracketed)
-
-        try pasteThroughMenu(in: window, app: app)
-        if !bracketed {
-            try await answerClipboardPrompt(.paste, allow: true, in: window)
-        }
-        #expect(window.attachedSheet == nil)
-        try await expectOnlyOnePaste(in: terminal)
+    enum PasteMode: CaseIterable {
+        case ordinary, bracketed, hostApproval
     }
 
-    @Test
-    func nativePasteUsesTheHostsAdditionalApprovalAndConsumesItsReplyOnce() async throws {
-        let pasteboard = NSPasteboard.withUniqueName()
-        defer { pasteboard.releaseGlobally() }
-        try #require(pasteboard.setString("alpha\rbeta", forType: .string))
-        let app = AppFixture(nativePasteFixture(bracketed: true)) { frame in
-            SwiftTermSession(frame: frame, clipboardPasteboard: pasteboard)
-        }
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+    @Test(arguments: PasteMode.allCases)
+    func nativePasteRequiresOneApprovalWhenNeeded(mode: PasteMode) async throws {
+        let board = privatePasteboard()
+        try #require(board.setString("alpha\rbeta", forType: .string))
+        let plan = nativePasteFixture(bracketed: mode != .ordinary)
+        let fixture =
+            mode == .hostApproval ? AppFixture(plan, board: board) : .clipboard(plan, board: board)
+        let (app, controller, window) = try fixture.openWindow()
         let terminal = controller.terminal
-        try await expectPasteOutput("native-paste-ready", in: terminal)
+        if mode != .hostApproval { window.makeKeyAndOrderFront(nil) }
+        try await terminal.expectVisibleLine("native-paste-ready")
+        try #require(
+            terminal.terminalInputStateSnapshot()?.bracketedPasteMode == (mode != .ordinary))
         var requests = 0
+        if mode == .hostApproval { approveTwice(in: terminal) { requests += 1 } }
+        try app.pasteThroughMenu(in: window)
+        if mode == .ordinary { try await answerClipboardPrompt(.paste, allow: true, in: window) }
+        #expect(requests == (mode == .hostApproval ? 1 : 0))
+        #expect(window.attachedSheet == nil)
+        try await terminal.expectVisibleLine("native-paste-matched")
+        terminal.send(txt: "!")
+        try await terminal.expectVisibleLine("native-paste-once")
+    }
+
+    private func approveTwice(in terminal: TerminalView, onRequest: @escaping () -> Void) {
         terminal.textPasteApproval = (
             requirements: { _ in (bracketed: true, unbracketed: false) },
             confirm: { text, reply in
                 #expect(text == "alpha\rbeta")
-                requests += 1
+                onRequest()
                 reply(true)
                 reply(true)
             }
         )
-
-        try pasteThroughMenu(in: window, app: app)
-        #expect(requests == 1)
-        try await expectOnlyOnePaste(in: terminal)
-    }
-
-    private func expectOnlyOnePaste(in terminal: LocalProcessTerminalView) async throws {
-        try await expectPasteOutput("native-paste-matched", in: terminal)
-        terminal.send(txt: "!")
-        try await expectPasteOutput("native-paste-once", in: terminal)
-    }
-
-    func pasteThroughMenu(in window: NSWindow, app: AppFixture) throws {
-        let edit = try #require(app.application.mainMenu?.item(withTitle: "Edit")?.submenu)
-        let paste = try #require(edit.item(withTitle: "Paste"))
-        #expect(paste.keyEquivalent == "v" && paste.keyEquivalentModifierMask == .command)
-        let action = try #require(paste.action)
-        let responder = try #require(window.firstResponder)
-        let controller = try #require(window.windowController as? TerminalWindowController)
-        try #require(responder === controller.terminalView)
-        // Use the pane's responder when the test host is in the background.
-        try #require(app.application.sendAction(action, to: responder, from: paste))
     }
 
     private func nativePasteFixture(bracketed: Bool) -> ShellLaunchPlan {
@@ -95,11 +60,95 @@ extension TerminalWindowTests {
             """#)
     }
 
-    private func expectPasteOutput(_ marker: String, in terminal: LocalProcessTerminalView)
-        async throws
-    {
-        try await waitFor(marker) {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains(marker)
+    enum InputRoute {
+        case pasteTwice, bracketedTwice, drop, approve
+    }
+
+    @Test(arguments: [
+        (InputRoute.pasteTwice, "one", "oneone\r\r", 4),
+        (
+            .bracketedTwice, "one\ntwo",
+            "\u{1b}[200~one\ntwo\u{1b}[201~\u{1b}[200~one\ntwo\u{1b}[201~\r\r", 4
+        ),
+        (.drop, "/bin/ls", "'/bin/ls'\r", 2),
+        (.approve, "one\rtwo", "one\rtwo\r", 2),
+    ])
+    func nativeInputPrecedesImmediateReturn(
+        route: InputRoute, input: String, expected: String, sends: Int
+    ) async throws {
+        let board = privatePasteboard()
+        if route == .drop {
+            try #require(board.writeObjects([URL(fileURLWithPath: input) as NSURL]))
+        } else {
+            try #require(board.setString(input, forType: .string))
         }
+        let bracketed = route == .bracketedTwice
+        let (app, pane, bytes) = try await inputReader(bracketed: bracketed) { plan in
+            switch route {
+            case .drop: AppFixture(plan)
+            case .approve: .clipboard(plan, board: board)
+            case .pasteTwice, .bracketedTwice: AppFixture(plan, board: board)
+            }
+        }
+        try #require(pane.terminalInputStateSnapshot()?.bracketedPasteMode == bracketed)
+        let before = pane.process.sendCount
+        try app.insertAndReturn(route, in: pane, board: board)
+        if route != .approve { #expect(pane.process.sendCount == before + sends) }
+        try await verifyPastedBytes(Data(expected.utf8), at: bytes)
+        #expect(pane.process.sendCount == before + sends)
+    }
+}
+
+extension AppFixture {
+    func pasteThroughMenu(in window: NSWindow) throws {
+        let paste = try item("Paste", in: "Edit")
+        #expect(paste.keyEquivalent == "v" && paste.keyEquivalentModifierMask == .command)
+        let action = try #require(paste.action)
+        let responder = try #require(window.firstResponder)
+        let controller = try #require(window.windowController as? TerminalWindowController)
+        try #require(responder === controller.terminalView)
+        // Use the pane's responder when the test host is in the background.
+        try #require(application.sendAction(action, to: responder, from: paste))
+    }
+
+    fileprivate func insertAndReturn(
+        _ route: TerminalWindowTests.InputRoute, in pane: SystemAppearanceTerminalView,
+        board: NSPasteboard
+    ) throws {
+        let window = try #require(pane.window)
+        switch route {
+        case .drop:
+            try #require(pane.performDragOperation(FileDropDraggingInfo(board)))
+            try type(.enter, in: pane)
+        case .approve:
+            let before = pane.process.sendCount
+            try sendReturnOnApproval(in: pane)
+            try pasteThroughMenu(in: window)
+            let content = try #require(window.attachedSheet?.contentView)
+            let button = try #require(alertButton("Paste", in: content))
+            #expect(pane.process.sendCount == before)
+            button.performClick(nil)
+        case .pasteTwice, .bracketedTwice:
+            try pasteThroughMenu(in: window)
+            try pasteThroughMenu(in: window)
+            try type(.enter, .enter, in: pane)
+        }
+    }
+
+    fileprivate func sendReturnOnApproval(in terminal: TerminalView) throws {
+        let window = try #require(terminal.window)
+        let event = try keyEvent("\r", keyCode: 36, in: window, modifiers: [])
+        let host = try #require(terminal.textPasteApproval)
+        terminal.textPasteApproval = (
+            requirements: host.requirements,
+            confirm: { [weak window] text, reply in
+                host.confirm(text) { approved in
+                    #expect(approved)
+                    reply(approved)
+                    // A later turn could let a queued paste overtake this key.
+                    window?.sendEvent(event)
+                }
+            }
+        )
     }
 }

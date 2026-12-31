@@ -79,19 +79,6 @@ final class SharedPromptText: NSTextView {
     }
 }
 
-// Retain a literal query in this window, independent of the system Find panel.
-final class KeptSearchCell: NSSearchFieldCell {
-    private lazy var editor: NSTextView = {
-        let editor = NSTextView()
-        editor.isFieldEditor = true
-        editor.enabledTextCheckingTypes = 0
-        editor.usesFindPanel = false
-        return editor
-    }()
-
-    override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
-}
-
 extension TerminalReading {
     func keptLayout(_ scroll: NSScrollView) -> NSView {
         let view = NSView()
@@ -114,5 +101,22 @@ extension TerminalReading {
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         return view
+    }
+}
+
+extension NSTextView {
+    // The question preview and retained output both wrap plain text.
+    // Their literal contents must never reach AppKit's text checker or Find panel.
+    func configureReading(fontSize: CGFloat, inset: NSSize) {
+        isRichText = false
+        isEditable = false
+        isSelectable = true
+        enabledTextCheckingTypes = 0
+        usesFindPanel = false
+        font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        textContainerInset = inset
+        autoresizingMask = .width
+        isVerticallyResizable = true
+        textContainer?.widthTracksTextView = true
     }
 }

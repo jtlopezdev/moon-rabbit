@@ -1,17 +1,12 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func sharingExpandedPreviewTracksEditsInADockedDraft() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let host = try #require(session.view.window as? TerminalWindow)
         let report = ProcessInfo.processInfo.environment["MOON_RABBIT_MEASURE_PREVIEW"] == "1"
         for count in [3, 1_000, 10_000] {
@@ -52,9 +47,8 @@ private struct DockedPreview {
             .shared(draft), log: fixture.activity.runtime, pasteboard: fixture.board)
         fixture.app.delegate.readers.present(reader, beside: host)
         content = try #require(host.contentView)
-        let button = try #require(alertButton("Exact prompt", in: content))
-        button.performClick(nil)
-        text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        try #require(alertButton("Exact prompt", in: content)).performClick(nil)
+        text = try draft.promptView()
         try #require(text.window === host && !text.isHiddenOrHasHiddenAncestor)
         content.layoutSubtreeIfNeeded()
     }

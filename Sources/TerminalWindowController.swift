@@ -3,8 +3,6 @@
 
 import AppKit
 
-typealias TerminalSessionFactory = @MainActor (NSRect) -> any TerminalSession
-
 @MainActor
 final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     var draftPairing: TerminalDraftPairing?
@@ -29,13 +27,15 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private var paneActionWindow: NSWindow? {
         closeConfirmation.pendingPrompt == nil && window?.attachedSheet == nil ? window : nil
     }
-    var canPerformPaneCommands: Bool { paneActionWindow != nil && !activePane.session.isClosed }
-    var focusedCommandSession: (any TerminalSession)? {
-        guard canPerformPaneCommands, window?.firstResponder === terminalView else { return nil }
+    var paneCommandSession: (any TerminalSession)? {
+        guard paneActionWindow != nil, !activePane.session.isClosed else { return nil }
         return activePane.session
     }
+    var focusedCommandSession: (any TerminalSession)? {
+        window?.firstResponder === terminalView ? paneCommandSession : nil
+    }
     var canCloseFocusedPane: Bool { paneActionWindow != nil }
-    var canSplit: Bool { panes.count == 1 && canPerformPaneCommands }
+    var canSplit: Bool { panes.count == 1 && paneCommandSession != nil }
     var canFocusOtherPane: Bool { paneActionWindow != nil && openSibling(of: activePane) != nil }
 
     init(
@@ -105,21 +105,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         layout(focusing: focused, dividerFraction: split?.configuration.dividerFraction)
         primary.session.launch(plan)
         if let secondary, let split { secondary.session.launch(split.configuration.launchPlan) }
-    }
-
-    func findInTerminal(_ sender: NSMenuItem) {
-        guard canPerformPaneCommands else { return }
-        activePane.session.find(sender)
-    }
-
-    func zoomText(_ zoom: TerminalTextZoom) {
-        guard canPerformPaneCommands else { return }
-        activePane.session.zoomText(zoom)
-    }
-
-    func performHistoryAction(_ action: TerminalHistoryAction) {
-        guard canPerformPaneCommands else { return }
-        activePane.session.performHistoryAction(action)
     }
 
     func windowWillClose(_ notification: Notification) {

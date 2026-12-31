@@ -1,19 +1,16 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, FixtureScope())
 struct TerminalHostedAccessibilityTests {
     @Test
     func hostedSwitchAndClosePanes() async throws {
-        let fixture = try HostedTerminal()
-        defer { fixture.close() }
+        let fixture = try HostedTerminal().scoped()
         let host = fixture.host
         try await fixture.waitForOutput("latest line")
         try await fixture.submit("left pane", to: fixture.left, expecting: ["left pane"])
@@ -33,8 +30,7 @@ struct TerminalHostedAccessibilityTests {
 
     @Test
     func hostedFindDismissalRestoresTheOriginalSplitPane() async throws {
-        let fixture = try HostedTerminal()
-        defer { fixture.close() }
+        let fixture = try HostedTerminal().scoped()
         let right = try await fixture.split()
         let host = fixture.host
         let field = try fixture.openFind()
@@ -67,14 +63,9 @@ struct TerminalHostedAccessibilityTests {
             width=${size##* }
             printf '%0*d\#(suffix)\n' "$((width - 2))" 0
             """#
-        let fixture = try HostedTerminal(setup: setup)
-        defer { fixture.close() }
-        let suite = UUID().uuidString
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        let activity = TerminalCopyActivity(
-            defaults: AppFixture.isolatedDefaults(suiteName: suite), pasteboard: board)
+        let fixture = try HostedTerminal(setup: setup).scoped()
+        let board = privatePasteboard()
+        let activity = TerminalCopyActivity(defaults: privateDefaults().defaults, pasteboard: board)
         activity.isPaused = false
         fixture.left.terminal.recordCopy(with: activity)
         try await fixture.waitForOutput(literal ? "C A" : "CA")
@@ -90,21 +81,20 @@ struct TerminalHostedAccessibilityTests {
     @Test
     func hostedReturnToLiveAfterDismissingFind() async throws {
         let fixture = try HostedTerminal(
-            setup: "printf 'archive marker\\n'; /usr/bin/jot 140; echo live-tail")
-        defer { fixture.close() }
+            setup: "printf 'archive marker\\n'; /usr/bin/jot 140; echo live-tail"
+        ).scoped()
         try await fixture.waitForOutput("live-tail")
-        let field = try fixture.openFind()
-        try field.typePrintableASCII("archive")
+        try fixture.openFind().typePrintableASCII("archive")
         try fixture.dismissFind()
         try await fixture.waitForOutput("archive marker")
-        fixture.controller.performHistoryAction(.returnToLive)
+        fixture.controller.paneCommandSession?.performHistoryAction(.returnToLive)
         try await fixture.waitForOutput("live-tail")
         try await fixture.submit("after", to: fixture.left, expecting: ["after"])
     }
 }
 
 @MainActor
-struct HostedTerminal {
+struct HostedTerminal: TestFixture {
     let application: TerminalApplicationDelegate
     let prepared: PreparedWindow
     var host: AppKitHost { prepared.host }

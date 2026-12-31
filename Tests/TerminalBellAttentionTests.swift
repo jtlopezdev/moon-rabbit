@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -16,49 +14,62 @@ extension TerminalWindowTests {
     @Test
     func aBellMarksAnUnselectedNativeTabUntilItIsViewed() async throws {
         let attention = BellAttentionProbe()
-        let app = bellAttentionApp(attention)
-        defer { app.close() }
-        let source = try #require(app.delegate.controllers.first)
-        let window = try #require(source.window)
+        let (app, source, window) = try bellAttentionApp(attention).openWindow()
         let terminal = source.terminal
         attention.keyTab = window
-        try await waitFor("the terminal bell fixture to be ready") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("bell-ready")
-        }
-        try app.press("t", keyCode: 17, in: window)
-        let other = try #require(app.delegate.controllers.last?.window)
+        try await terminal.expectVisibleLine("bell-ready")
+        let other = try #require(app.open(.newTab, in: window).window)
         let group = try #require(window.tabGroup)
         try await waitFor("the other native tab to be selected") { group.selectedWindow === other }
 
         terminal.send(txt: "ring\n")
-        try await waitFor("the hidden tab to mark its unread bell") {
-            window.tab.accessoryView?.accessibilityLabel() == "Bell Rang"
-        }
+        try await eventually(window.tab.accessoryView?.accessibilityLabel(), equals: "Bell Rang")
         #expect(other.tab.accessoryView == nil)
         #expect(attention.dockRequests == 0)
         try await app.selectOtherNativeTab(window)
         try await waitFor("the viewed tab to clear its bell") { window.tab.accessoryView == nil }
     }
 
-    @Test
-    func aRepeatedUnreadBellOnlyRequestsDockAttentionOnce() async throws {
+    enum BellEvent: CaseIterable {
+        case viewed, repeated, exit
+    }
+
+    @Test(arguments: BellEvent.allCases)
+    func bellIndicationWhileViewingAndAfterExit(event: BellEvent) async throws {
         let attention = BellAttentionProbe()
-        attention.isActive = false
-        let app = try hostedBellApp(attention)
-        defer { app.close() }
-        let controller = app.controller
+        attention.isActive = event == .viewed
+        let (app, controller, window) = try hostedBellApp(attention).openWindow()
         let pane = try #require(controller.terminalPanes.first)
+        if event == .viewed { attention.keyTab = window }
+        if event == .exit {
+            try await controller.terminal.sendLine(
+                "exit-ring", until: pane.hasUnreadBell && !pane.session.isRunning)
+            #expect(window.tab.accessoryView?.accessibilityLabel() == "Bell Rang")
+            window.close()
+        } else {
+            let bells = DeliveryRecorder(pane.session)
+            try await controller.terminal.sendLine("ring", until: bells.count == 1)
+            if event == .repeated {
+                try await repeatUnreadBell(bells, in: app, attention: attention)
+            } else {
+                #expect(attention.dockRequests == 0)
+            }
+        }
+        #expect(!pane.hasUnreadBell && window.tab.accessoryView == nil)
+    }
+
+    private func repeatUnreadBell(
+        _ bells: DeliveryRecorder, in app: HostedCommandWindow, attention: BellAttentionProbe
+    ) async throws {
+        let controller = app.controller
         let window = app.window
-        let bells = DeliveryRecorder(pane.session)
-        controller.terminal.send(txt: "ring\n")
-        try await waitFor("the first background bell") { bells.count == 1 }
+        let pane = try #require(controller.terminalPanes.first)
         let badge = try #require(window.tab.accessoryView)
         #expect(attention.dockRequests == 1)
 
         // SwiftTerm has a 100 ms debounce before delivering another BEL.
         try await Task.sleep(for: .milliseconds(150))
-        controller.terminal.send(txt: "ring\n")
-        try await waitFor("the second background bell to reach the app") { bells.count == 2 }
+        try await controller.terminal.sendLine("ring", until: bells.count == 2)
         #expect(attention.dockRequests == 1 && window.tab.accessoryView === badge)
         attention.isActive = true
         app.delegate.applicationDidBecomeActive(
@@ -67,15 +78,13 @@ extension TerminalWindowTests {
         attention.keyTab = window
         app.delegate.applicationDidBecomeActive(
             Notification(name: NSApplication.didBecomeActiveNotification))
-        #expect(!pane.hasUnreadBell && window.tab.accessoryView == nil)
     }
 
     @Test
     func focusingOneSplitPaneClearsOnlyItsOwnUnreadBell() async throws {
         let attention = BellAttentionProbe()
         attention.isActive = false
-        let app = try hostedBellApp(attention)
-        defer { app.close() }
+        let app = try hostedBellApp(attention).scoped()
         let window = app.window
         let original = app.controller.terminal
         try app.split(.right)
@@ -85,10 +94,7 @@ extension TerminalWindowTests {
         let first = try #require(app.controller.terminalPanes.first)
         let second = try #require(app.controller.terminalPanes.last)
         original.send(txt: "ring\n")
-        split.send(txt: "ring\n")
-        try await waitFor("both panes to record their own bell") {
-            first.hasUnreadBell && second.hasUnreadBell
-        }
+        try await split.sendLine("ring", until: first.hasUnreadBell && second.hasUnreadBell)
         #expect(attention.dockRequests == 2)
         attention.isActive = true
         attention.keyTab = window
@@ -100,45 +106,9 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func closingABellPaneClearsItsIndicatorAfterTheChildExits() async throws {
-        let attention = BellAttentionProbe()
-        attention.isActive = false
-        let app = try hostedBellApp(attention)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
-        let pane = try #require(controller.terminalPanes.first)
-        controller.terminal.send(txt: "exit-ring\n")
-        try await waitFor("the bell from a shell that has exited") {
-            pane.hasUnreadBell && !pane.session.isRunning
-        }
-        #expect(window.tab.accessoryView?.accessibilityLabel() == "Bell Rang")
-        window.close()
-        #expect(!pane.hasUnreadBell && window.tab.accessoryView == nil)
-    }
-
-    @Test
-    func foregroundBellIsDeliveredWithoutMarkingTheViewedPane() async throws {
-        let attention = BellAttentionProbe()
-        let app = try hostedBellApp(attention)
-        defer { app.close() }
-        let controller = app.controller
-        let pane = try #require(controller.terminalPanes.first)
-        let window = app.window
-        attention.keyTab = window
-        let bells = DeliveryRecorder(pane.session)
-        controller.terminal.send(txt: "ring\n")
-        try await waitFor("the focused terminal to receive the bell") { bells.count == 1 }
-        #expect(window.tab.accessoryView == nil && attention.dockRequests == 0)
-    }
-
-    @Test
     func aProgramBadgeTakesPrecedenceWithoutConsumingAnUnreadBell() async throws {
         let attention = BellAttentionProbe()
-        let app = bellAttentionApp(attention)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try bellAttentionApp(attention).openWindow()
         let original = controller.terminal
         attention.keyTab = window
         let split = try app.splitRight(in: controller)
@@ -149,21 +119,17 @@ extension TerminalWindowTests {
         original.send(txt: "clear\n")
         try await expectBadge("Bell Rang", in: window)
         #expect(attention.dockRequests == 0)
-        try await waitFor("the split's shell to own its terminal before closing") {
-            controller.activePane.session.foregroundActivity() == .shell
-        }
+        try await eventually(controller.activePane.session.foregroundActivity(), equals: .shell)
         try #require(controller.terminal === split)
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Bell Rang")
-        try app.press("w", keyCode: 13, in: window)
+        try app.press(.close, in: window)
         #expect(app.delegate.pendingClosePrompt == nil)
         #expect(controller.terminalPanes.count == 1 && controller.terminal === original)
         #expect(window.tab.accessoryView == nil)
     }
 
     private func expectBadge(_ label: String, in window: NSWindow) async throws {
-        try await waitFor("the native tab to show \(label)") {
-            window.tab.accessoryView?.accessibilityLabel() == label
-        }
+        try await eventually(window.tab.accessoryView?.accessibilityLabel(), equals: label)
     }
 
     private func visualBellSession(_ frame: NSRect) -> any TerminalSession {
@@ -185,22 +151,6 @@ extension TerminalWindowTests {
         let app = AppFixture(unlaunched: delegate)
         app.finishLaunching()
         return app
-    }
-
-    private var bellAttentionShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            printf 'bell-ready\n'
-            while IFS= read -r command; do
-                case "$command" in
-                    ring) printf '\007bell-delivered\n' ;;
-                    blocked) printf '\033]7501;state=blocked\007\rblocked-delivered\n' ;;
-                    clear) printf '\033]7501;state=clear\007\rclear-delivered\n' ;;
-                    exit-ring) printf '\007final-bell\n'; exit 0 ;;
-                esac
-            done
-            """#)
     }
 }
 
@@ -230,3 +180,17 @@ private final class DeliveryRecorder {
         }
     }
 }
+
+private let bellAttentionShell = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    printf 'bell-ready\n'
+    while IFS= read -r command; do
+        case "$command" in
+            ring) printf '\007bell-delivered\n' ;;
+            blocked) printf '\033]7501;state=blocked\007\rblocked-delivered\n' ;;
+            clear) printf '\033]7501;state=clear\007\rclear-delivered\n' ;;
+            exit-ring) printf '\007final-bell\n'; exit 0 ;;
+        esac
+    done
+    """#)

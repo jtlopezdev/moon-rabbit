@@ -9,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from partition_tests import SCENARIO_ROWS
+
 
 # Dedicated smoke commands require a recorded pass with their local fixtures.
 CODEX_SMOKE_TEST = "MoonRabbitTests/TerminalWindowTests/realCodexQuestionLifecycleInZsh()"
@@ -49,7 +51,8 @@ def read_report(result_bundle):
 def verify_batch(expected, report, *, allow_agent_smoke_skips=False):
     pending = set(expected)
     issues = []
-    for test, outcome, _ in test_outcomes(report["testNodes"]):
+    for test, node in test_cases(report["testNodes"]):
+        outcome = node["result"]
         if test not in pending:
             issues.append(f"{test}: unexpected or duplicate test result")
             continue
@@ -58,6 +61,12 @@ def verify_batch(expected, report, *, allow_agent_smoke_skips=False):
             continue
         if outcome != "Passed":
             issues.append(f"{test}: {outcome}")
+        if test in SCENARIO_ROWS:
+            rows = [child for child in node.get("children", []) if child["nodeType"] == "Arguments"]
+            passed = {row["name"] for row in rows if row["result"] == "Passed"}
+            count = SCENARIO_ROWS[test]
+            if len(rows) != count or len(passed) != count:
+                issues.append(f"{test}: expected {count} distinct passing cases, got {len(passed)} of {len(rows)}")
     return issues + [f"{test}: missing from the test result" for test in sorted(pending)]
 
 

@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -11,12 +9,12 @@ extension TerminalWindowTests {
         let previousAppearance = NSApplication.shared.appearance
         defer { NSApplication.shared.appearance = previousAppearance }
         NSApplication.shared.appearance = appearance
-        let app = AppFixture(shellFixture("printf 'ready\\n'; IFS= read -r line"))
+        let app = AppFixture(.prompt("'ready\\n'"))
         defer { app.close() }
         let first = try #require(app.delegate.controllers.first?.window)
-        let tab = try openChromeTab(from: first, in: app)
+        let tab = try app.open(.newTab, in: first)
         #expect(appearanceMatches(appearance, in: tab))
-        try await waitFor("the new tab's shell output") { hasOutput("ready", in: tab) }
+        try await expectOutput("ready", in: tab.terminal.transcript)
         #expect(appearanceMatches(appearance, in: tab))
     }
 
@@ -25,21 +23,20 @@ extension TerminalWindowTests {
         let light = try #require(NSAppearance(named: .aqua))
         let dark = try #require(NSAppearance(named: .darkAqua))
         let controller = TerminalWindowController()
-        let window = try #require(controller.window)
-        defer { window.close() }
+        let window = try #require(controller.window).scoped()
         window.appearance = light
         controller.open(appearanceFixture())
-        try await waitFor("the shell to query and subscribe to the appearance") {
-            hasOutput("initial:2", in: controller)
-        }
+        try await expectOutput("initial:2", in: controller.terminal.transcript)
         let pid = controller.terminal.process.shellPid
         window.appearance = dark
         try await waitFor("the running session to switch to dark appearance") {
-            appearanceMatches(dark, in: controller) && hasOutput("dark:1", in: controller)
+            appearanceMatches(dark, in: controller)
+                && controller.terminal.transcript.contains("dark:1")
         }
         window.appearance = light
         try await waitFor("the running session to switch back to light appearance") {
-            appearanceMatches(light, in: controller) && hasOutput("light:2", in: controller)
+            appearanceMatches(light, in: controller)
+                && controller.terminal.transcript.contains("light:2")
         }
         #expect(controller.terminal.process.running)
         #expect(controller.terminal.process.shellPid == pid)
@@ -47,87 +44,71 @@ extension TerminalWindowTests {
 
     @Test
     func terminalBackgroundChangesLeaveTheTitlebarBackedAndGridUnobscured() async throws {
-        let app = AppFixture(
+        let (controller, window) = try AppFixture(
             shellFixture(
                 #"""
                 printf 'ready\n'
                 IFS= read -r line
                 printf '\033]11;#2468AC\007'
                 IFS= read -r line
-                """#))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+                """#)
+        ).scoped().firstWindow()
         #expect(window.styleMask.contains(.fullSizeContentView))
         #expect(window.toolbar == nil)
         #expect(window.titlebarSeparatorStyle == .none)
-        try expectBackedTitlebarAndUnobscuredGrid(controller)
+        try controller.expectBackedTitlebarAndUnobscuredGrid()
         let original = window.backgroundColor
-        #expect(backgroundMatches(controller))
-        try await waitFor("chrome fixture shell prompt") {
-            hasOutput("ready", in: controller)
-        }
+        #expect(controller.backgroundMatches())
+        try await expectOutput("ready", in: controller.terminal.transcript)
         controller.terminal.send(txt: "recolor\n")
-        try await waitFor("chrome following the new terminal background") {
-            window.backgroundColor != original && backgroundMatches(controller)
-        }
-        try expectBackedTitlebarAndUnobscuredGrid(controller)
+        try await eventually(window.backgroundColor != original && controller.backgroundMatches())
+        try controller.expectBackedTitlebarAndUnobscuredGrid()
     }
 
     @Test
     func nativeTabsAppearBelowTheTitlebarAndResizeWithTheWindow() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first?.window)
+        let (app, _, first) = try AppFixture(.waitingForInput).openWindow()
         #expect(first.tabGroup?.isTabBarVisible != true)
-        try expectCenteredWindowTitle("tmp", in: first)
-        let secondController = try openChromeTab(from: first, in: app)
+        try first.expectCenteredWindowTitle("tmp")
+        let secondController = try app.open(.newTab, in: first)
         let second = try #require(secondController.window)
         try await waitFor("the native tab row to appear") {
-            second.tabGroup?.isTabBarVisible == true && nativeTabRow(in: second) != nil
+            second.tabGroup?.isTabBarVisible == true && second.nativeTabRow() != nil
         }
         #expect(second.tab.title == "tmp")
         #expect(second.tab.toolTip == "/private/tmp")
-        let initialWidth = try expectNativeTabRow(in: second)
-        try expectBackedTitlebarAndUnobscuredGrid(secondController)
+        let initialWidth = try second.expectNativeTabRow()
+        try secondController.expectBackedTitlebarAndUnobscuredGrid()
         second.setContentSize(NSSize(width: 340, height: 400))
         try await waitFor("the native tab row to resize with the window") {
-            (nativeTabRow(in: second)?.view.frame.width ?? initialWidth) < initialWidth
+            (second.nativeTabRow()?.view.frame.width ?? initialWidth) < initialWidth
         }
-        _ = try expectNativeTabRow(in: second)
-        try expectBackedTitlebarAndUnobscuredGrid(secondController)
-        try await closeChromeTab(secondController, in: app)
-        try await waitFor("the native tab row to close with the second tab") {
-            first.tabGroup?.isTabBarVisible != true
-        }
-        try expectTitlebarBackground(.moonRabbit, in: first)
+        _ = try second.expectNativeTabRow()
+        try secondController.expectBackedTitlebarAndUnobscuredGrid()
+        try await app.closeChromeTab(secondController)
+        try await eventually(first.tabGroup?.isTabBarVisible != true)
+        try first.expectTitlebarBackground(.moonRabbit)
     }
 
     @Test
     func nativeTabMembershipChangesWithoutResizingTheWindowWidth() async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first?.window)
+        let (app, _, first) = try AppFixture(.waitingForInput).openWindow()
         let standardStyle = first.styleMask.subtracting(.fullSizeContentView)
         let contentSize = NSWindow.contentRect(forFrameRect: first.frame, styleMask: standardStyle)
             .size
         #expect(contentSize == NSSize(width: 720, height: 450))
-        let secondController = try openChromeTab(from: first, in: app)
+        let secondController = try app.open(.newTab, in: first)
         let second = try #require(secondController.window)
         let group = try #require(second.tabGroup)
         let windowWidth = second.frame.width
-        let thirdController = try openChromeTab(from: second, in: app)
+        let thirdController = try app.open(.newTab, in: second)
         let third = try #require(thirdController.window)
-        try await waitFor("the third tab to join the group") {
-            group.windows.count == 3 && group.selectedWindow === third
-        }
+        try await eventually(group.windows.count == 3 && group.selectedWindow === third)
         #expect(third.tabGroup === group)
         #expect(third.frame.width == windowWidth)
 
-        try await closeChromeTab(thirdController, in: app)
-        try await waitFor("two native tabs to remain after closing the third") {
-            group.windows.count == 2 && group.isTabBarVisible
-        }
+        try await app.closeChromeTab(thirdController)
+        try await eventually(group.windows.count == 2 && group.isTabBarVisible)
         #expect(group.selectedWindow?.frame.width == windowWidth)
     }
 
@@ -143,87 +124,75 @@ extension TerminalWindowTests {
             IFS= read -r line
             """#)
     }
+}
 
-    private func hasOutput(_ value: String, in controller: TerminalWindowController) -> Bool {
-        String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self).contains(value)
-    }
-
-    private func backgroundMatches(_ controller: TerminalWindowController) -> Bool {
-        guard let layerColor = controller.terminal.layer?.backgroundColor else { return false }
+extension TerminalWindowController {
+    fileprivate func backgroundMatches() -> Bool {
+        guard let layerColor = terminal.layer?.backgroundColor else { return false }
         return NSColor(cgColor: layerColor)?.usingColorSpace(.sRGB)
-            == controller.window?.backgroundColor.usingColorSpace(.sRGB)
+            == window?.backgroundColor.usingColorSpace(.sRGB)
     }
 
-    private func expectBackedTitlebarAndUnobscuredGrid(_ controller: TerminalWindowController)
-        throws
-    {
-        let window = try #require(controller.window)
-        try expectTitlebarBackground(.moonRabbit, in: window)
+    fileprivate func expectBackedTitlebarAndUnobscuredGrid() throws {
+        let window = try #require(self.window)
+        try window.expectTitlebarBackground(.moonRabbit)
         let content = try #require(window.contentView)
         content.layoutSubtreeIfNeeded()
-        let terminalFrame = controller.terminal.convert(controller.terminal.bounds, to: content)
+        let terminalFrame = terminal.convert(terminal.bounds, to: content)
         #expect(terminalFrame == content.safeAreaRect.insetBy(dx: 14, dy: 11))
-        let grid = controller.terminal.convert(controller.terminal.bounds, to: nil)
+        let grid = terminal.convert(terminal.bounds, to: nil)
         #expect(grid.maxY <= window.contentLayoutRect.maxY)
         #expect(terminalFrame.maxY < content.bounds.maxY)
     }
+}
 
-    private func expectNativeTabRow(in window: NSWindow) throws -> CGFloat {
-        let accessory = try #require(nativeTabRow(in: window))
-        #expect(accessory.view.window === window)
-        let zoom = try #require(window.standardWindowButton(.zoomButton))
+extension NSWindow {
+    fileprivate func expectNativeTabRow() throws -> CGFloat {
+        let accessory = try #require(nativeTabRow())
+        #expect(accessory.view.window === self)
+        let zoom = try #require(standardWindowButton(.zoomButton))
         let controls = zoom.convert(zoom.bounds, to: nil)
         let tabs = accessory.view.convert(accessory.view.bounds, to: nil)
         #expect(tabs.midY < controls.midY)
-        try expectCenteredWindowTitle(window.title, in: window)
+        try expectCenteredWindowTitle(title)
         return tabs.width
     }
 
     func expectCenteredWindowTitle(
-        _ title: String, in window: NSWindow,
-        truncating lineBreakMode: NSLineBreakMode = .byTruncatingTail
+        _ title: String, truncating lineBreakMode: NSLineBreakMode = .byTruncatingTail
     ) throws {
-        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        contentView?.superview?.layoutSubtreeIfNeeded()
         let accessory = try #require(
-            window.titlebarAccessoryViewControllers.first { $0.layoutAttribute == .top })
+            titlebarAccessoryViewControllers.first { $0.layoutAttribute == .top })
         let label = try #require(accessory.view.subviews.first as? NSTextField)
-        #expect(window.titleVisibility == .hidden)
-        #expect(label.window === window)
+        #expect(titleVisibility == .hidden)
+        #expect(label.window === self)
         #expect(!label.visibleRect.isEmpty)
         #expect(label.accessibilityValue() == title)
         #expect(label.textColor == NSColor.textColor)
         #expect(label.alignment == .center)
         #expect(label.lineBreakMode == lineBreakMode)
         let frame = label.convert(label.bounds, to: nil)
-        #expect(abs(frame.midX - window.frame.width / 2) <= 0.5)
+        #expect(abs(frame.midX - self.frame.width / 2) <= 0.5)
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            let control = try #require(window.standardWindowButton(button))
+            let control = try #require(standardWindowButton(button))
             #expect(!frame.intersects(control.convert(control.bounds, to: nil)))
         }
     }
 
-    private func openChromeTab(from window: NSWindow, in app: AppFixture) throws
-        -> TerminalWindowController
-    {
-        let previousCount = app.delegate.controllers.count
-        try app.press("t", keyCode: 17, in: window)
-        try #require(app.delegate.controllers.count == previousCount + 1)
-        return try #require(app.delegate.controllers.last)
+    fileprivate func nativeTabRow() -> NSTitlebarAccessoryViewController? {
+        titlebarAccessoryViewControllers.first { $0.layoutAttribute == .bottom }
     }
+}
 
-    private func closeChromeTab(_ controller: TerminalWindowController, in app: AppFixture)
-        async throws
-    {
+extension AppFixture {
+    fileprivate func closeChromeTab(_ controller: TerminalWindowController) async throws {
         let window = try #require(controller.window)
         try await waitFor("the selected tab to have its shell in the foreground") {
             window.tabGroup?.selectedWindow === window
                 && controller.activePane.session.foregroundActivity() == .shell
         }
         window.performClose(nil)
-        try #require(app.delegate.pendingClosePrompt == nil)
-    }
-
-    private func nativeTabRow(in window: NSWindow) -> NSTitlebarAccessoryViewController? {
-        window.titlebarAccessoryViewControllers.first { $0.layoutAttribute == .bottom }
+        try #require(delegate.pendingClosePrompt == nil)
     }
 }

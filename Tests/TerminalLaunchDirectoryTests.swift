@@ -1,72 +1,45 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
+import Foundation
 import SwiftTerm
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func backgroundAgentNamesTheRestoredHomeBeforeTheFirstPoll() async throws {
+    @Test(arguments: [true, false])
+    func restoredHomeBeforeFirstPoll(background: Bool) async throws {
         let folders = try LaunchFolders()
         defer { try? FileManager.default.removeItem(at: folders.root) }
-        let question = #"printf '\033]7501;state=blocked\007'; IFS= read -r line"#
+        let ready = "echo recorded; IFS= read -r line"
+        let question = #"; printf '\033]7501;state=blocked\007'; IFS= read -r line"#
         let app = try launchAfterPlanning(
-            folders, restoring: true, visible: false,
-            then: "echo recorded; IFS= read -r line; " + question)
+            folders, restoring: true, visible: !background,
+            then: ready + (background ? question : ""))
         defer { app.close() }
         let probe = NotificationProbe()
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        if background { probe.install(in: app) }
+        let (controller, window) = try app.firstWindow()
         try await expectHomeLaunch(in: controller, folders: folders, count: 1)
-        controller.terminal.send(txt: "ask\n")
-        try await waitFor("a background request for input") { !probe.posted.isEmpty }
-        await drainTerminalCallbacks()
-        #expect(probe.posted.map(\.content.title) == ["Needs Input"])
-        #expect(probe.posted.map(\.content.body) == ["home"])
-        #expect(window.tab.toolTip == folders.home.path)
-        #expect(window.title == "home")
-    }
-
-    @Test(arguments: [false, true])
-    func aVanishedExplicitFolderOrUnusableRestoreHomeFailsVisibly(restoring: Bool) async throws {
-        let folders = try LaunchFolders()
-        defer { try? FileManager.default.removeItem(at: folders.root) }
-        if restoring { try FileManager.default.removeItem(at: folders.home) }
-        let app = try launchAfterPlanning(folders, restoring: restoring, then: "exit 127")
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await waitFor("a launch failure or an unexpected shell exit") {
-            window.title.hasPrefix("Moon Rabbit — Shell")
+        if background {
+            try await controller.terminal.sendLine("ask", until: !probe.posted.isEmpty)
+            await drainTerminalCallbacks()
+            #expect(probe.posted.map(\.content.title) == ["Needs Input"])
+            #expect(probe.posted.map(\.content.body) == ["home"])
+        } else {
+            controller.refreshVisibleDirectoryTitle()
         }
-        await drainTerminalCallbacks()
-        #expect(!controller.terminal.process.running)
-        #expect(!FileManager.default.fileExists(atPath: folders.record.path))
-        #expect(window.title == "Moon Rabbit — Shell launch failed")
-        #expect(window.tab.toolTip == window.title)
-        #expect(agentSmokeTranscript(controller).localizedCaseInsensitiveContains("folder"))
+        #expect(window.title == "home" && window.tab.toolTip == folders.home.path)
+        if !background {
+            try await checkHomeSplit(in: app, controller: controller, folders: folders)
+        }
     }
 
-    @Test
-    func aVanishedRestoredProjectStartsAtHomeAndTheSplitFollows() async throws {
-        let folders = try LaunchFolders()
-        defer { try? FileManager.default.removeItem(at: folders.root) }
-        let app = try launchAfterPlanning(
-            folders, restoring: true, then: "echo recorded; IFS= read -r line")
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await expectHomeLaunch(in: controller, folders: folders, count: 1)
-        controller.refreshVisibleDirectoryTitle()
-        #expect(window.title == folders.home.lastPathComponent)
-        #expect(window.tab.toolTip == folders.home.path)
+    private func checkHomeSplit(
+        in app: AppFixture, controller: TerminalWindowController, folders: LaunchFolders
+    ) async throws {
         #expect(try launchSnapshot(app).directories == [folders.home.path])
-
         let original = controller.terminal
         _ = try app.splitRight(in: controller)
         try await expectHomeLaunch(in: controller, folders: folders, count: 2)
@@ -76,22 +49,30 @@ extension TerminalWindowTests {
         #expect(snapshot.splits?[0]?.directory == folders.home.path)
     }
 
-    @Test
-    func restoredHomeSurvivesAnImmediateExit127BeforeTheFirstPoll() async throws {
+    @Test(arguments: [
+        (false, true, "launch failed"), (true, false, "launch failed"),
+        (true, true, "exited (status 127)"),
+    ])
+    func vanishedLaunchDirectory(restoring: Bool, home: Bool, expected: String) async throws {
         let folders = try LaunchFolders()
         defer { try? FileManager.default.removeItem(at: folders.root) }
-        let app = try launchAfterPlanning(folders, restoring: true, then: "exit 127")
+        if !home { try FileManager.default.removeItem(at: folders.home) }
+        let app = try launchAfterPlanning(folders, restoring: restoring, then: "exit 127")
         defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        try await waitFor("the fast child's exit or a launch error") {
-            window.title.hasPrefix("Moon Rabbit — Shell")
-        }
+        let (controller, window) = try app.firstWindow()
+        try await eventually(window.title.hasPrefix("Moon Rabbit — Shell"))
         await drainTerminalCallbacks()
-        #expect(window.title == "Moon Rabbit — Shell exited (status 127)")
-        #expect(try folders.launches == folders.home.path + "\n")
-        #expect(controller.activePane.localFolderLabel(homeDirectory: folders.home.path) == "~")
-        #expect(try launchSnapshot(app).directories == [folders.home.path])
+        #expect(window.title == "Moon Rabbit — Shell \(expected)")
+        if restoring && home {
+            #expect(try folders.launches == folders.home.path + "\n")
+            #expect(controller.activePane.localFolderLabel(homeDirectory: folders.home.path) == "~")
+            #expect(try launchSnapshot(app).directories == [folders.home.path])
+        } else {
+            #expect(!controller.terminal.process.running)
+            #expect(!FileManager.default.fileExists(atPath: folders.record.path))
+            #expect(window.tab.toolTip == window.title)
+            #expect(agentSmokeTranscript(controller).localizedCaseInsensitiveContains("folder"))
+        }
     }
 
     private func expectHomeLaunch(
@@ -118,12 +99,9 @@ extension TerminalWindowTests {
     )
         throws -> AppFixture
     {
-        let defaults = AppFixture.isolatedDefaults()
-        if restoring {
-            let group = TerminalWorkspaceSnapshot.Group(
-                directories: [folders.project.path], selectedTab: 0)
-            try seedWorkspace(.init(groups: [group]), in: defaults)
-        }
+        let defaults =
+            try restoring
+            ? savedWorkspace(.tabs([folders.project.path])) : AppFixture.isolatedDefaults()
         let script = #"pwd -P >> "$HOME/launches" || exit 1; "# + command
         let plan = shellFixture(script).startingIn(folders.home.path)
         let delegate = TerminalApplicationDelegate(
@@ -160,5 +138,54 @@ private struct LaunchFolders {
         } catch {
             Issue.record(error)
         }
+    }
+}
+
+struct LoginAccountTests {
+    @Test
+    func buildsALoginPlanForTheCurrentAccount() {
+        let plan = startupLaunchPlan()
+        #expect(plan.directory == FileManager.default.homeDirectoryForCurrentUser.path)
+        #expect(FileManager.default.isExecutableFile(atPath: plan.executable))
+        #expect(plan.argumentZero == "-\(URL(filePath: plan.executable).lastPathComponent)")
+    }
+
+    @Test
+    func acceptsAnExecutableLoginShell() {
+        let plan = LoginAccount.launchPlan(shell: "/bin/sh", homeDirectory: "/home")
+        #expect(plan.executable == "/bin/sh")
+        #expect(plan.argumentZero == "-sh")
+        #expect(plan.directory == "/home")
+    }
+
+    @Test
+    func acceptsASymlinkToAnExecutableLoginShell() throws {
+        let fileManager = FileManager.default
+        let link = fileManager.temporaryDirectory.appending(path: "shell link=\(UUID())")
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: URL(filePath: "/bin/sh"))
+        defer { try? fileManager.removeItem(at: link) }
+
+        let plan = LoginAccount.launchPlan(shell: link.path, homeDirectory: "/home")
+        #expect(plan.executable == link.path)
+        #expect(plan.environment["SHELL"] == link.path)
+        #expect(plan.argumentZero == "-\(link.lastPathComponent)")
+    }
+
+    @Test(
+        arguments: [nil, "sh", "/bin", "/bin/sh/moon-rabbit-missing-shell", "/bin/sh\0suffix"]
+            as [String?])
+    func usesTheSystemShellWhenTheConfiguredPathIsUnavailable(shell: String?) {
+        let plan = LoginAccount.launchPlan(shell: shell, homeDirectory: "/home")
+        #expect(plan == ShellLaunchPlan.login(shell: nil, homeDirectory: "/home"))
+    }
+
+    @Test
+    func rejectsANonExecutableFile() throws {
+        let fileManager = FileManager.default
+        let file = fileManager.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: file, options: .withoutOverwriting)
+        defer { try? fileManager.removeItem(at: file) }
+        let plan = LoginAccount.launchPlan(shell: file.path, homeDirectory: "/home")
+        #expect(plan.executable == "/bin/zsh")
     }
 }

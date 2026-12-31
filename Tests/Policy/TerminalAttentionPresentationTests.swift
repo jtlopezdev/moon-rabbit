@@ -20,29 +20,28 @@ struct TerminalAttentionPresentationTests {
 
     @Test
     func detachedPaneUsesOnlyItsOwnDirectoryOrTheTerminalFallback() {
-        let detached = TerminalAttentionPresentation.detached
-        #expect(detached.notificationBody(directory: "/private/repos/Project") == "Project")
-        #expect(detached.notificationBody(directory: nil) == "Terminal")
-        #expect(detached.notificationBody(directory: "/private/repos/\n") == "Terminal")
+        expectPolicy(
+            TerminalAttentionPresentation.detached.notificationBody,
+            ("/private/repos/Project", "Project"), (nil, "Terminal"),
+            ("/private/repos/\n", "Terminal"))
     }
 
     @Test
     func notificationSourceIsSingleLineAndBounded() {
-        let unusable = TerminalAttentionPresentation(customTitle: "\n\u{202E}", splitPosition: nil)
-        #expect(unusable.notificationBody(directory: "/private/repos/Project") == "Project")
         let longName = String(repeating: "界", count: 64)
-        let long = TerminalAttentionPresentation(
-            customTitle: longName + "beyond the limit", splitPosition: nil)
-        #expect(long.notificationBody(directory: "/elsewhere") == longName)
-        let multiline = TerminalAttentionPresentation(
-            customTitle: "Review\n\u{2028}Me", splitPosition: nil)
-        #expect(multiline.notificationBody(directory: nil) == "Review  Me")
+        func source(_ title: String, _ directory: String?) -> String {
+            TerminalAttentionPresentation(customTitle: title, splitPosition: nil)
+                .notificationBody(directory: directory)
+        }
+        expectPolicy(
+            source,
+            (("\n\u{202E}", "/private/repos/Project"), "Project"),
+            ((longName + "beyond the limit", "/elsewhere"), longName),
+            (("Review\n\u{2028}Me", nil), "Review  Me"))
     }
 
     @Test
     func dockBadgeShowsOnlyNonzeroCounts() {
-        #expect(TerminalAttentionPresentation.dockBadgeLabel(blockedPaneCount: 0) == nil)
-        #expect(TerminalAttentionPresentation.dockBadgeLabel(blockedPaneCount: 1) == "1")
-        #expect(TerminalAttentionPresentation.dockBadgeLabel(blockedPaneCount: 12) == "12")
+        expectPolicy(TerminalAttentionPresentation.dockBadgeLabel, (0, nil), (1, "1"), (12, "12"))
     }
 }

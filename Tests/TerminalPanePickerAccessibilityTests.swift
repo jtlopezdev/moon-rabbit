@@ -1,10 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -13,9 +11,7 @@ private let noMatchingPanes = "No matching panes"
 extension TerminalWindowTests {
     @Test
     func panePickerAnnouncesEachFailureOnceWithoutMovingFocus() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let window = try #require(app.delegate.controllers.first?.window)
+        let (app, _, window) = try AppFixture(ProgramBadgeFixture.shell).openWindow()
         let recorder = AnnouncementRecorder()
         var requestsAtReveal: [Int] = []
         app.delegate.panePicker = recordingPicker(recorder) {
@@ -44,14 +40,12 @@ extension TerminalWindowTests {
     func clearingATitleCannotBrieflyMatchTheOldTitleAndNewFolder() async throws {
         // Only the title event should sample the folder between cd and the picker update.
         let polling = TerminalDirectoryTitlePolling(isUnoccluded: { _ in false })
-        let app = AppFixture(directoryTitleFixture, directoryTitlePolling: polling)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(
+            directoryTitleFixture, directoryTitlePolling: polling
+        ).openWindow()
         let recorder = AnnouncementRecorder()
         app.delegate.panePicker = recordingPicker(recorder) { Issue.record("Unexpected reveal") }
-        controller.terminal.send(txt: "title\n")
-        try await waitFor("the explicit title") { window.tab.title == "Logs" }
+        try await controller.terminal.sendLine("title", until: window.tab.title == "Logs")
         let picker = try await PanePickerControls.open(in: app, from: window)
         defer { picker.dismiss() }
         picker.enterQuery("Logs var")
@@ -63,11 +57,9 @@ extension TerminalWindowTests {
         recorder.expectMessages([noMatchingPanes], in: picker.panel)
         #expect(picker.table.numberOfRows == 0 && picker.hasVisibleText(noMatchingPanes))
         #expect(picker.panel.firstResponder === picker.editor)
-        controller.terminal.send(txt: "title\n")
-        try await waitFor("a real match") { picker.table.numberOfRows == 1 }
+        try await controller.terminal.sendLine("title", until: picker.table.numberOfRows == 1)
         recorder.expectMessages([noMatchingPanes], in: picker.panel)
-        controller.terminal.send(txt: "clear\n")
-        try await waitFor("the match to disappear") { picker.table.numberOfRows == 0 }
+        try await controller.terminal.sendLine("clear", until: picker.table.numberOfRows == 0)
         recorder.expectMessages([noMatchingPanes, noMatchingPanes], in: picker.panel)
     }
 
@@ -109,14 +101,9 @@ extension TerminalWindowTests {
 
     @Test
     func pickerRowsDistinguishMatchingTitlesWithoutOpeningOnFocus() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let origin = try #require(controller.window)
-        let left = controller.terminal
-        let right = try app.splitRight(in: controller)
-        left.send(txt: "blocked\n")
-        try await waitFor("the left pane to need input") { controller.needsInput }
+        let (app, controller, origin, left, right) = try AppFixture(ProgramBadgeFixture.shell)
+            .openSplit()
+        try await left.sendLine("blocked", until: controller.needsInput)
         controller.terminalWindow?.setCustomTabTitle("Review")
         let picker = try await PanePickerControls.open(in: app, from: origin)
         defer { picker.dismiss() }

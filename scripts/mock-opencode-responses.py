@@ -3,12 +3,9 @@
 
 """Loopback Chat Completions fixture for the pinned OpenCode smoke test."""
 
-import argparse
-from http.server import BaseHTTPRequestHandler
 import json
-from pathlib import Path
-from socketserver import ThreadingTCPServer
-import time
+
+from agent_fixture import QuestionHandler, wait_for_question_release
 
 
 PROMPT = "Ask the fixture color question."
@@ -72,52 +69,16 @@ def stream_response(model, response, reason):
     return ("".join(events) + "data: [DONE]\n\n").encode()
 
 
-def wait_for_question_release(gate):
-    deadline = time.monotonic() + 15
-    while not gate.is_file():
-        if time.monotonic() >= deadline:
-            raise ValueError("The test did not release the background question")
-        time.sleep(0.02)
+class CompletionHandler(QuestionHandler):
+    def accepts(self, path):
+        return path == "/v1/chat/completions"
 
-
-class CompletionHandler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        if self.path != "/v1/chat/completions":
-            self.send_error(404)
-            return
-        if self.headers.get("Authorization") != "Bearer moon-rabbit-test":
-            self.send_error(401, "A fixture token is required")
-            return
-        try:
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1024 * 1024:
-                raise ValueError("Missing or oversized body")
-            request = json.loads(self.rfile.read(size))
-            response, reason = choose_response(request["messages"], request.get("tools", []))
-            if reason == "tool_calls":
-                wait_for_question_release(self.server.question_gate)
-            body = stream_response(request["model"], response, reason)
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
-            self.send_error(400, str(error))
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("port_file", type=Path)
-    args = parser.parse_args()
-    print("Starting the OpenCode Chat Completions fixture on loopback", flush=True)
-    with ThreadingTCPServer(("127.0.0.1", 0), CompletionHandler) as server:
-        server.daemon_threads = True
-        server.question_gate = args.port_file.parent / "workspace" / "release-question"
-        args.port_file.write_text(f"{server.server_address[1]}\n", encoding="ascii")
-        server.serve_forever()
+    def response_body(self, request):
+        response, reason = choose_response(request["messages"], request.get("tools", []))
+        if reason == "tool_calls":
+            wait_for_question_release(self.server.question_gate)
+        return stream_response(request["model"], response, reason)
 
 
 if __name__ == "__main__":
-    main()
+    CompletionHandler.serve("OpenCode Chat Completions", __doc__)

@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -12,50 +10,37 @@ extension TerminalWindowTests {
     func findTakesTwoStepsThroughOneCellWithoutSplittingTheAccessibleSelection() async throws {
         let accent = "e\u{301}"
         let line = accent + "x"
-        let app = try HostedCommandWindow(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
-        defer { app.close() }
+        let app = try HostedCommandWindow(.prompt("'%s' '\(line)'")).scoped()
         let (pane, field) = try await openRegexSearch(for: line, app: app)
         try replaceFindQuery(".", in: field)
         let editor = try #require(field.currentEditor())
-        expectRegexStep(1, text: accent, at: 0, in: pane)
+        pane.expectRegexStep(1, text: accent, at: 0)
         try app.key(.return, in: editor)
-        expectRegexStep(2, text: accent, at: 0, in: pane)
+        pane.expectRegexStep(2, text: accent, at: 0)
         try app.key(.return, in: editor)
-        expectRegexStep(3, text: "x", at: accent.utf16.count, in: pane)
+        pane.expectRegexStep(3, text: "x", at: accent.utf16.count)
         try chooseFindItem("Find Previous", in: field)
-        expectRegexStep(2, text: accent, at: 0, in: pane)
+        pane.expectRegexStep(2, text: accent, at: 0)
         try chooseFindItem("Find Previous", in: field)
-        expectRegexStep(1, text: accent, at: 0, in: pane)
+        pane.expectRegexStep(1, text: accent, at: 0)
         #expect(field.currentEditor() === editor)
-    }
-
-    private func expectRegexStep(
-        _ index: Int, text: String, at start: Int, in pane: LocalProcessTerminalView
-    ) {
-        let summary = pane.searchMatchSummary(".", options: SearchOptions(regex: true))
-        #expect(summary.index == index && summary.total == 3)
-        #expect(pane.accessibilitySelectedText() == text)
-        #expect(
-            pane.accessibilitySelectedTextRange()
-                == NSRange(location: start, length: text.utf16.count))
     }
 
     @Test
     func reopeningFindKeepsTheExactExpressionAndReportsTheMiss() async throws {
         let line = "\u{e9}"
-        let app = try HostedCommandWindow(shellFixture("printf '%s' '\(line)'; IFS= read -r line"))
-        defer { app.close() }
+        let app = try HostedCommandWindow(.prompt("'%s' '\(line)'")).scoped()
         let (pane, field) = try await openRegexSearch(for: line, app: app)
         try replaceFindQuery(line, in: field)
         try #require(pane.accessibilitySelectedText() == line)
         let expression = "e\u{301}"
         try replaceFindQuery(expression, in: field)
-        try expectNoRegexMatch(expression, in: pane, field: field)
+        try pane.expectNoRegexMatch(expression, field: field)
         let editor = try #require(field.currentEditor())
         try app.key(.escape, in: editor)
         #expect(pane.window?.firstResponder === pane)
         let reopened = try openFindField(in: pane, app: app)
-        try expectNoRegexMatch(expression, in: pane, field: reopened)
+        try pane.expectNoRegexMatch(expression, field: reopened)
     }
 
     private func openRegexSearch(for text: String, app: HostedCommandWindow) async throws
@@ -71,16 +56,25 @@ extension TerminalWindowTests {
         try #require(bar.options.regex)
         return (pane, field)
     }
+}
 
-    private func expectNoRegexMatch(
-        _ query: String, in pane: LocalProcessTerminalView, field: NSSearchField
-    ) throws {
-        let bar = try activeFindBar(in: pane)
+extension LocalProcessTerminalView {
+    fileprivate func expectRegexStep(_ index: Int, text: String, at start: Int) {
+        let summary = searchMatchSummary(".", options: SearchOptions(regex: true))
+        #expect(summary.index == index && summary.total == 3)
+        #expect(accessibilitySelectedText() == text)
+        #expect(
+            accessibilitySelectedTextRange()
+                == NSRange(location: start, length: text.utf16.count))
+    }
+
+    fileprivate func expectNoRegexMatch(_ query: String, field: NSSearchField) throws {
+        let bar = try activeFindBar(in: self)
         #expect(bar.options.regex)
         #expect(field.stringValue.utf8.elementsEqual(query.utf8))
         #expect(visibleFindFeedback(in: bar).map(\.stringValue) == ["No matches"])
-        #expect(pane.getSelection() == nil)
-        #expect(pane.accessibilitySelectedTextRange().length == 0)
-        #expect(field.currentEditor() === pane.window?.firstResponder)
+        #expect(getSelection() == nil)
+        #expect(accessibilitySelectedTextRange().length == 0)
+        #expect(field.currentEditor() === window?.firstResponder)
     }
 }

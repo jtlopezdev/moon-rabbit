@@ -6,8 +6,10 @@ import Testing
 
 @testable import MoonRabbit
 
+private let id = "MR7A31BFC0"
+
 struct SharedExcerptTests {
-    private let id = "MR7A31BFC0"
+    private let twoLines = SharedExcerpt(id: id, text: "one\ntwo")
 
     @Test
     func addressesPreserveExplicitEmptyLinesAndSpeakTheBounds() throws {
@@ -76,51 +78,44 @@ struct SharedExcerptTests {
         #expect(excerpt.range(for: id + ":2") == NSRange(location: 3, length: 4))
     }
 
-    @Test
-    func referencesUseEveryTouchedLineAndKeepTheTrailingLineFeedWithItsLine() {
+    @Test(arguments: [
+        (0, 3, ":1"), (3, 2, ":2"), (3, 4, ":2-3"), (4, 4, ":2-4"), (7, 1, ":4"),
+        (7, 2, ""), (8, 0, ""), (-1, 1, ""), (1, Int.max, ""), (NSNotFound, 1, ""),
+    ])
+    func referencesUseEveryTouchedLineAndKeepTheTrailingLineFeedWithItsLine(
+        location: Int, length: Int, suffix: String
+    ) {
         let excerpt = SharedExcerpt(id: id, text: "🐇\ne\u{301}\n\n界")
-        #expect(excerpt.citation(for: NSRange(location: 0, length: 3)) == id + ":1")
-        #expect(excerpt.citation(for: NSRange(location: 3, length: 2)) == id + ":2")
-        #expect(excerpt.citation(for: NSRange(location: 3, length: 4)) == id + ":2-3")
-        #expect(excerpt.citation(for: NSRange(location: 4, length: 4)) == id + ":2-4")
-        #expect(excerpt.citation(for: NSRange(location: 7, length: 1)) == id + ":4")
-        #expect(excerpt.citation(for: NSRange(location: 7, length: 2)) == id)
-        #expect(excerpt.citation(for: NSRange(location: 8, length: 0)) == id)
-        #expect(excerpt.citation(for: NSRange(location: -1, length: 1)) == id)
-        #expect(excerpt.citation(for: NSRange(location: 1, length: Int.max)) == id)
-        #expect(excerpt.citation(for: NSRange(location: NSNotFound, length: 1)) == id)
+        let selection = NSRange(location: location, length: length)
+        #expect(excerpt.citation(for: selection) == id + suffix)
     }
 
     @Test
     func citationsUseOriginalUTF16OffsetsIncludingEmptyLines() {
         let excerpt = SharedExcerpt(id: id, text: "🐇\ne\u{301}  \n\n界\n")
-        #expect(excerpt.range(for: " \(id)\n") == NSRange(location: 0, length: 11))
-        #expect(excerpt.range(for: id + ":1") == NSRange(location: 0, length: 2))
-        #expect(excerpt.range(for: id + ":2-2") == NSRange(location: 3, length: 4))
-        #expect(excerpt.range(for: "\t\(id):2-4 ") == NSRange(location: 3, length: 7))
-        #expect(excerpt.range(for: id + ":3") == NSRange(location: 8, length: 0))
-        #expect(excerpt.range(for: id + ":4-5") == NSRange(location: 9, length: 2))
-        #expect(excerpt.range(for: id + ":5") == NSRange(location: 11, length: 0))
+        for (token, start, length) in [
+            (" \(id)\n", 0, 11), (id + ":1", 0, 2), (id + ":2-2", 3, 4),
+            ("\t\(id):2-4 ", 3, 7), (id + ":3", 8, 0), (id + ":4-5", 9, 2), (id + ":5", 11, 0),
+        ] {
+            #expect(
+                excerpt.range(for: token) == NSRange(location: start, length: length), "\(token)")
+        }
     }
 
     @Test
     func requiresAWholeAddressAndCanonicalInBoundsLineNumbers() {
-        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
         for token in [
             "", " ", "MR7A31BFC1", "mr7a31bfc0:1", "see \(id):1", "\(id):1.",
             "\(id):1 \(id):2", "\(id):1\u{301}", "\(id):\u{301}1",
         ] {
-            #expect(
-                excerpt.range(for: token) == nil, "Unexpected address: \(token.debugDescription)")
+            #expect(twoLines.range(for: token) == nil, "\(token.debugDescription)")
         }
         for suffix in [
             "", "0", "-1", "+1", "01", " 1", "1 2", "１", "3", "1-", "-2", "1-0", "1-3",
             "2-1", "1-02", "1-+2", "1--2", "1-2-3", "1:2", "1\u{0}", "9223372036854775808",
             "1-9223372036854775808",
         ] {
-            #expect(
-                excerpt.range(for: id + ":" + suffix) == nil,
-                "Unexpected suffix: \(suffix.debugDescription)")
+            #expect(twoLines.range(for: id + ":" + suffix) == nil, "\(suffix.debugDescription)")
         }
     }
 }
@@ -128,39 +123,36 @@ struct SharedExcerptTests {
 extension SharedExcerptTests {
     @Test
     func proseSelectionsAllowOneWrappedReferenceWithoutWeakeningTheAddress() {
-        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
         let token = id + ":2"
-        let citations = [
+        for selection in [
             "(\(token)).", "[\(token)],", "‘\(token)’", "“\(token)”!", "\"\(token)\"",
             "'\(token)'", "\u{60}\(token)\u{60}", " \t\(token)?\n", token,
-        ]
-        for selection in citations {
-            #expect(excerpt.resolve(SharedCitation.proseToken(selection))?.token == token)
+        ] {
+            #expect(twoLines.resolve(SharedCitation.proseToken(selection))?.token == token)
         }
         for selection in [
             "'", "(\(token)]", "\(token))", "\(token)-", "\(token)-1.", "see \(token).",
             "\(id):", "\(token).txt", "\(token)..", "\(token) \(id)", "", ".", "(\(token):3)",
             "(\(id):02).", "[\(id):3]", "(\(token)).\(token)", "((\(token)))", "prefix\(token)",
         ] {
-            #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
+            #expect(twoLines.resolve(SharedCitation.proseToken(selection)) == nil)
         }
-        #expect(excerpt.resolve(SharedCitation.proseToken("(\(id):1-2)."))?.lines == 1...2)
+        #expect(twoLines.resolve(SharedCitation.proseToken("(\(id):1-2)."))?.lines == 1...2)
     }
 
     @Test
     func oneTypographicDashMustSeparateTwoValidLineNumbers() {
-        let excerpt = SharedExcerpt(id: id, text: "one\ntwo")
         for selection in ["\(id):1–2", "(\(id):1–2).", "[\(id):1–2]"] {
-            let span = excerpt.resolve(SharedCitation.proseToken(selection))
+            let span = twoLines.resolve(SharedCitation.proseToken(selection))
             #expect(span?.lines == 1...2 && span?.token == id + ":1-2")
         }
         for suffix in [
             "0–2", "1–3", "2–1", "1–", "–2", "1–02", "1––2", "1–2–3", "1–-2",
             "1-–2", "1 –2", "1– 2", "1—2", "1−2", "1–2x", "1–\n  2", "1–2 \(id):1",
         ] {
-            #expect(excerpt.resolve(SharedCitation.proseToken("\(id):\(suffix)")) == nil)
+            #expect(twoLines.resolve(SharedCitation.proseToken("\(id):\(suffix)")) == nil)
         }
-        #expect(excerpt.resolve("\(id):1–2") == nil)
+        #expect(twoLines.resolve("\(id):1–2") == nil)
     }
 
     @Test
@@ -181,26 +173,77 @@ extension SharedExcerptTests {
             #expect(excerpt.resolve(SharedCitation.proseToken(selection)) == nil)
         }
     }
-}
 
-extension SharedExcerptTests {
     @Test
     func candidatePassagesStayInsideTheirOriginalBlock() throws {
         let log = SharedExcerpt(id: id, text: "🪐\nabc\nx\ny\nz\n\nnext\nlast\n")
-        func choices(_ suffix: String) throws -> [String] {
+        for (suffix, spans) in [
+            (":3", ["2-4", "3-5", "1-3", "3-4", "2-3"]), (":1", ["1-3", "1-2"]),
+            (":4-5", ["2-5", "3-5"]), (":7", ["7-8"]), (":8", ["7-8"]),
+            (":6", []), (":9", []), ("", []),
+        ] {
             let citation = try #require(log.resolve(id + suffix))
-            return log.nearbyPassages(for: citation).map { log.citation(for: $0) }
+            let choices = log.nearbyPassages(for: citation).map { log.citation(for: $0) }
+            #expect(choices == spans.map { id + ":" + $0 }, "\(citation.token)")
         }
-        #expect(try choices(":3") == ["2-4", "3-5", "1-3", "3-4", "2-3"].map { id + ":" + $0 })
-        #expect(try choices(":1") == [id + ":1-3", id + ":1-2"])
-        #expect(try choices(":4-5") == [id + ":2-5", id + ":3-5"])
-        #expect(try choices(":7") == [id + ":7-8"])
-        #expect(try choices(":8") == [id + ":7-8"])
-        #expect(try choices(":6").isEmpty)
-        #expect(try choices(":9").isEmpty)
-        #expect(try choices("").isEmpty)
         let other = SharedExcerpt(id: "MRABCDEF00", text: "first\nsecond")
         let foreign = try #require(other.resolve(other.id + ":2"))
         #expect(log.nearbyPassages(for: foreign).isEmpty)
+    }
+}
+
+struct SharedReferenceClickTests {
+    private typealias Click = SharedReferenceClick
+    private let second = "MR3E612BC4"
+
+    @Test
+    func aSingleAddressUsesTheExistingResolver() {
+        for word in [id, id + ":1", "(\(id):2).", "(\(id):17),", "[\(id):1–2]"] {
+            #expect(Click.neighbor(for: word) == nil)
+            #expect(Click.target(word, beside: nil) == .single(word))
+            #expect(Click.single(word).id == id)
+        }
+        #expect(Click.incomplete(id: second).id == second)
+        #expect(Click.pair(chosen: id + ":1", other: second + ":2").id == id)
+        for other in ["", "line", "17", "prefix" + id, "27).", "1-2", "2x"] {
+            #expect(Click.target(other, beside: nil) == nil)
+        }
+    }
+
+    @Test
+    func twoCompleteAddressesRetainWhichOneWasClicked() {
+        let start = id + ":12"
+        let end = second + ":30–32"
+        let leading = "(\(start),"
+        let trailing = "\(end))."
+        #expect(Click.neighbor(for: leading) == .next)
+        #expect(Click.neighbor(for: trailing) == .previous)
+        #expect(Click.target(leading, beside: trailing) == .pair(chosen: start, other: end))
+        #expect(Click.target(trailing, beside: leading) == .pair(chosen: end, other: start))
+        #expect(Click.target(end + ")", beside: leading) == .pair(chosen: end, other: start))
+        #expect(Click.target(leading, beside: nil) == .incomplete(id: id))
+        #expect(Click.target(trailing, beside: nil) == .incomplete(id: second))
+    }
+
+    @Test
+    func rejectShorthandAndMalformedNeighbors() {
+        for other in ["30-32).", ":30-32)", second + ")", second + ":3,)", second + ":5,,"] {
+            #expect(Click.target("(\(id):12,", beside: other) == .incomplete(id: id))
+        }
+        #expect(Click.target("(MRbad,", beside: second + ":3)") == nil)
+        #expect(Click.target("MR1:3)", beside: "(\(id):1,") == nil)
+        #expect(Click.target("20-", beside: nil) == nil)
+    }
+
+    @Test
+    func onlyDeliberateSelectionMayJoinAHardBreak() {
+        let start = "(\(id):20-"
+        let last = "27)."
+        #expect(Click.neighbor(for: last) == .previousRow)
+        #expect(Click.target(last, beside: start) == .incomplete(id: id))
+        #expect(Click.target(start, beside: nil) == .incomplete(id: id))
+        #expect(Click.target("27", beside: "time") == nil)
+        #expect(Click.target("27)", beside: id + ":20") == nil)
+        #expect(SharedCitation.proseToken(start + "\n  " + last) == id + ":20-27")
     }
 }

@@ -24,7 +24,7 @@ private final class TerminalSelectionMenu: NSObject, NSMenuItemValidation {
     private let ranges: [NSValue]
 
     init?(_ application: TerminalApplicationDelegate, for view: NSTextView) {
-        guard let session = application.readingSource?.session as? any TerminalEvidenceSource,
+        guard let session = application.readingSource?.session,
             session.view === view, let evidence = session.selectionEvidence()
         else { return nil }
         self.application = application

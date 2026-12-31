@@ -1,15 +1,12 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func terminalPanesApplyTheSystemScrollerStyle() async throws {
-        let app = try HostedCommandWindow(shellFixture(scrollerSizeScript))
-        defer { app.close() }
-        let controller = app.controller
+        let (app, controller, _) = try HostedCommandWindow(shellFixture(scrollerSizeScript))
+            .openWindow()
         let left = controller.terminal
         try app.split(.right)
         let right = controller.terminal
@@ -23,9 +20,7 @@ extension TerminalWindowTests {
         }
         let previous = [left, right].map { $0.terminalDimensions.cols }
         notifyScrollerPreferenceChanged()
-        try await waitFor("both panes to apply the system style") {
-            left.scrollerStyle == preferred && right.scrollerStyle == preferred
-        }
+        try await eventually(left.scrollerStyle == preferred && right.scrollerStyle == preferred)
         for (terminal, columns) in zip([left, right], previous) {
             let scroller = try #require(terminal.subviews.compactMap { $0 as? NSScroller }.first)
             #expect(scroller.isHidden == (preferred == .overlay))
@@ -36,9 +31,8 @@ extension TerminalWindowTests {
 
     @Test
     func closedSessionIgnoresScrollerPreferenceChanges() throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = app.controller
+        let controller = try HostedCommandWindow(.waitingForInput).scoped()
+            .controller
         let terminal = controller.terminal
         let opposite: NSScroller.Style =
             NSScroller.preferredScrollerStyle == .overlay ? .legacy : .overlay
@@ -65,7 +59,7 @@ extension TerminalWindowTests {
         let dimensions = terminal.terminalDimensions
         terminal.send(txt: "size\n")
         try await waitFor("the controlled child to report \(marker) dimensions") {
-            let text = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+            let text = terminal.transcript
             return text.contains("\(marker):\(dimensions.rows) \(dimensions.cols)")
         }
     }

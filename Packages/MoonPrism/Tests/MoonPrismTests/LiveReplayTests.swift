@@ -1,25 +1,16 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 struct LiveReplayTests {
-    private func running() throws -> LiveSession {
-        var session = LiveSession(size: try #require(LiveSize(columns: 6, rows: 2)))
-        try #require(session.start() == true)
-        return session
-    }
 
     @Test
     func resizePreservesScrollbackAndModesWhileReplayKeepsBothBells() throws {
-        let original = try #require(LiveSize(columns: 4, rows: 2))
-        let narrow = try #require(LiveSize(columns: 3, rows: 2))
-        var start = LiveSession(size: original, historyLimit: 10)
-        try #require(start.start() == true)
-        let output = LiveObservation.output(Array("A\r\nB\r\nC\u{1b}[?1;2004h".utf8))
+        let original = try liveSize(4, 2)
+        let narrow = try liveSize(3, 2)
+        let start = try terminal(original, history: 10)
+        let output = LiveObservation.output("A\r\nB\r\nC\u{1b}[?1;2004h")
         let bells = LiveObservation.output([7, 7])
-        let query = LiveObservation.output(Array("\u{1b}[6n".utf8))
+        let query = LiveObservation.output("\u{1b}[6n")
 
         let live = start.replay([output])
         expectInitialOutput(live)
@@ -32,7 +23,7 @@ struct LiveReplayTests {
         let rang = resized.state.replay([bells])
         #expect(rang.effects == [[.bell, .bell]])
         let answer = rang.state.replay([query])
-        #expect(answer.effects == [[.reply(Array("\u{1b}[2;2R".utf8))]])
+        #expect(answer.effects == [[.reply("\u{1b}[2;2R")]])
         expectFinalPage(answer.state, at: narrow)
         expectScrolled(parent.state, at: original)
 
@@ -45,7 +36,7 @@ struct LiveReplayTests {
     private func expectInitialOutput(_ live: LiveReplay) {
         #expect(live.effects == [[]])
         #expect(live.state.historyCount == 1)
-        #expect(live.state.viewport().map { $0.map(\.text).joined() } == ["B", "C"])
+        #expect(live.state.visible == ["B", "C"])
         #expect(live.state.applicationCursor)
         #expect(live.state.bracketedPaste)
     }
@@ -54,7 +45,7 @@ struct LiveReplayTests {
         #expect(session.size == size)
         #expect(session.scrolledBack == 1)
         #expect(session.cursor == nil)
-        #expect(session.viewport().map { $0.map(\.text).joined() } == ["A", "B"])
+        #expect(session.visible == ["A", "B"])
         #expect(session.applicationCursor)
         #expect(session.bracketedPaste)
     }
@@ -66,13 +57,13 @@ struct LiveReplayTests {
 
     @Test
     func resizeBeforeOrAfterTheLastByteChangesTheAnswer() throws {
-        let root = try running()
-        let prefix = root.replay([.output(Array("abc\u{1b}[18".utf8))])
+        let root = try terminal(6, 2)
+        let prefix = root.replay([.output("abc\u{1b}[18")])
         #expect(prefix.effects == [[]])
-        let resize = LiveObservation.resize(try #require(LiveSize(columns: 4, rows: 3)))
-        let finish = LiveObservation.output(Array("t\u{1b}[18t\u{7}".utf8))
-        let before = LiveEffect.reply(Array("\u{1b}[8;2;6t".utf8))
-        let after = LiveEffect.reply(Array("\u{1b}[8;3;4t".utf8))
+        let resize = LiveObservation.resize(try liveSize(4, 3))
+        let finish = LiveObservation.output("t\u{1b}[18t\u{7}")
+        let before = LiveEffect.reply("\u{1b}[8;2;6t")
+        let after = LiveEffect.reply("\u{1b}[8;3;4t")
         for _ in 0..<2 {
             let early = prefix.state.replay([resize, finish])
             let late = prefix.state.replay([finish, resize])
@@ -87,27 +78,27 @@ struct LiveReplayTests {
 
     @Test
     func aPendingCursorMoveUsesTheWidthAtCompletion() throws {
-        let start = try running()
-        let pending = start.replay([.output(Array("abcde\u{1b}[1;5".utf8))])
-        let narrow = LiveObservation.resize(try #require(LiveSize(columns: 4, rows: 2)))
-        let finish = LiveObservation.output(Array("HX\u{1b}[6n".utf8))
+        let start = try terminal(6, 2)
+        let pending = start.replay([.output("abcde\u{1b}[1;5")])
+        let narrow = LiveObservation.resize(try liveSize(4, 2))
+        let finish = LiveObservation.output("HX\u{1b}[6n")
         // At four columns, column five is clamped to the last cell.
         let early = pending.state.replay([narrow, finish])
         #expect(early.state.export() == "abcXe\n")
-        #expect(early.effects == [[], [.reply(Array("\u{1b}[1;4R".utf8))]])
+        #expect(early.effects == [[], [.reply("\u{1b}[1;4R")]])
         let late = pending.state.replay([finish, narrow])
         #expect(late.state.export() == "abcdX\n")
-        #expect(late.effects == [[.reply(Array("\u{1b}[1;6R".utf8))], []])
+        #expect(late.effects == [[.reply("\u{1b}[1;6R")], []])
         #expect(pending.state.export() == "abcde\n\n")
     }
 
     @Test
     func everySplitDeliversBothRepliesAndLaterEffectsAtTheirCompletingBytes() throws {
-        let start = try running()
+        let start = try terminal(6, 2)
         let query = "\u{1b}[6n"
         let first = "a好" + query
         let bytes = Array((first + query + "\u{1b}]0;demo\u{7}\u{7}").utf8)
-        let reply = LiveEffect.reply(Array("\u{1b}[1;4R".utf8))
+        let reply = LiveEffect.reply("\u{1b}[1;4R")
         let expected: [LiveEffect] = [reply, reply, .title("demo"), .bell]
         let ends = [
             first.utf8.count, first.utf8.count + query.utf8.count, bytes.count - 1, bytes.count,
@@ -129,8 +120,8 @@ struct LiveReplayTests {
 
     @Test
     func admissionBelongsToTheHostAndEchoIsAnIndependentObservation() throws {
-        let start = try running()
-        let old = start.replay([.output(Array("one\r\ntwo\r\nthree".utf8)), .scroll(by: 1)])
+        let start = try terminal(6, 2)
+        let old = start.replay([.output("one\r\ntwo\r\nthree"), .scroll(by: 1)])
         let key = LiveObservation.input([120], admitted: true)
         let refused = old.state.replay([.input([120], admitted: false)])
         let accepted = old.state.replay([key, key])
@@ -148,9 +139,9 @@ struct LiveReplayTests {
 
     @Test
     func exitRejectsLateIOButOnlyClosingRetiresTheReading() throws {
-        let initial = try running()
+        let initial = try terminal(6, 2)
         var ended = initial.replay([
-            .output(Array("old\r\nmid\r\nnew".utf8)), .scroll(by: 1),
+            .output("old\r\nmid\r\nnew"), .scroll(by: 1),
         ]).state
         try #require(ended.end(.exited(0)) == true)
         let run = ended.replay([

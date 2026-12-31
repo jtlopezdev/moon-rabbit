@@ -9,14 +9,7 @@ struct SharedDraft {
     let excerpt: SharedExcerpt
     let question: String
     let revision: UInt64
-    let run: Int?
-
-    init(excerpt: SharedExcerpt, question: String, revision: UInt64, run: Int? = nil) {
-        self.excerpt = excerpt
-        self.question = question
-        self.revision = revision
-        self.run = run
-    }
+    private(set) var run: Int?
 
     var prefix: String { excerpt.prefix(question: question, run: run) }
     var prompt: String { excerpt.prompt(question: question, run: run) }
@@ -39,23 +32,18 @@ struct SharedDraft {
     }
 }
 
-enum DraftInsertionIssue: Error, Equatable {
-    case disconnected, history, unbracketed, busy, unfocused, composing, tooLarge, overCheckLimit,
-        unsafe
+enum DraftInsertionIssue: String, Error {
+    case disconnected = "Job changed"
+    case history = "Return to Live"
+    case unbracketed = "No bracketed paste"
+    case busy = "Input busy"
+    case unfocused = "Review again"
+    case composing = "Finish typing"
+    case tooLarge = "Over 1 MiB"
+    case overCheckLimit = "Over 16 KiB"
+    case unsafe = "Unsafe paste"
 
-    var shortMessage: String {
-        switch self {
-        case .disconnected: "Job changed"
-        case .history: "Return to Live"
-        case .unbracketed: "No bracketed paste"
-        case .busy: "Input busy"
-        case .unfocused: "Review again"
-        case .composing: "Finish typing"
-        case .tooLarge: "Over 1 MiB"
-        case .overCheckLimit: "Over 16 KiB"
-        case .unsafe: "Unsafe paste"
-        }
-    }
+    var shortMessage: String { rawValue }
 
     var message: String {
         switch self {

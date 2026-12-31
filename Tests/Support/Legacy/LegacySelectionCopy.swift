@@ -1,7 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import MoonPrism
 import SwiftTerm
 
@@ -20,7 +19,7 @@ extension SystemAppearanceTerminalView {
     }
 }
 
-extension SwiftTermSession: TerminalReadingSource {
+extension SwiftTermSession {
     // Menu validation must not extract a potentially large scrollback selection.
     var selectionIsActive: Bool { terminal.selectionActive }
 

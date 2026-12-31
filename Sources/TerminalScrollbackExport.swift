@@ -82,9 +82,9 @@ final class TerminalScrollbackExports {
 private func offerScrollbackRecovery(
     _ error: any Error, in window: NSWindow?, retry: @escaping @MainActor () -> Void
 ) {
-    let alert = NSAlert()
-    alert.messageText = "Couldn’t Export Scrollback"
-    alert.informativeText = "\(error.localizedDescription) Try another name or folder."
+    let alert = NSAlert(
+        "Couldn’t Export Scrollback",
+        detail: "\(error.localizedDescription) Try another name or folder.")
     guard let window, window.isVisible else {
         alert.addButton(withTitle: "OK")
         alert.present(in: window)

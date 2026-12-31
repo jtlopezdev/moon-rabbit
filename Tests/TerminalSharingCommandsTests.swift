@@ -1,37 +1,29 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func sharingKeyboardShortcutsKeepTheQuestionOutOfTheShell() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let window = try #require(session.view.window)
         let before = session.process.sendCount
-        try fixture.app.press(
-            "A", keyCode: UInt16(kVK_ANSI_A), in: window, modifiers: [.command, .shift])
+        try fixture.app.press(.ask, in: window)
         let reader = try #require(fixture.app.delegate.readers.drafts.first)
         let sharing = try #require(reader.sharing)
-        let editor = try #require(sharing.question.currentEditor() as? NSTextView)
-        editor.insertText("Why?", replacementRange: editor.selectedRange())
+        let editor = try sharing.editQuestion("Why?")
         try copyUsingShortcut(in: window, app: fixture.app)
         #expect(fixture.board.string(forType: .string) == sharing.excerpt.prompt(question: "Why?"))
         #expect(session.process.sendCount == before)
-        try fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try fixture.app.type(.escape, in: editor)
         let citation = "\(sharing.excerpt.id):1-2"
         try #require(session.send(Array("go\n\(citation)\n".utf8)))
-        try await waitFor("a citation") { session.terminal.string.contains(citation) }
-        session.terminal.setSelectedRange((session.terminal.string as NSString).range(of: citation))
-        try fixture.app.press(
-            "R", keyCode: UInt16(kVK_ANSI_R), in: window, modifiers: [.command, .shift])
+        try await expectOutput(citation, in: session.terminal.string)
+        session.terminal.selectOccurrence(citation)
+        try fixture.app.press(.followReference, in: window)
         #expect(reader.textView.selectedRange().length == sharing.excerpt.text.utf16.count)
         #expect(reader.hostWindow?.firstResponder === reader.textView)
         #expect(session.process.sendCount == before + 1)
@@ -52,9 +44,7 @@ extension TerminalWindowTests {
             IFS= read -r word && printf '\033[2J\033[H(%s). ' "$word"
             IFS= read -r finish
             """#)
-        let fixture = SelectionFixture(plan: plan)
-        defer { fixture.close() }
-        let session = try await fixture.ready("first\nsecond")
+        let (fixture, session) = try await SelectionFixture(plan: plan).select("first\nsecond")
         let reader = try fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id)
         try #require(session.send(Array("\(id):2\n".utf8)))
@@ -84,9 +74,9 @@ extension TerminalWindowTests {
         try #require(fixture.board.string(forType: .string) == sentence)
         try #require(button.accessibilityPerformPress())
         try #require(reader.textView.accessibilitySelectedText() == "second")
-        try fixture.app.type("\u{1b}", keyCode: 53, in: reader.textView)
+        try fixture.app.type(.escape, in: reader.textView)
         try #require(view.selectedRange() == selected && window.firstResponder === view)
-        view.setSelectedRange((view.string as NSString).range(of: id))
+        view.selectOccurrence(id)
         #expect(button.title == "Show excerpt")
         view.setSelectedRange(NSRange(location: 0, length: 0))
     }
@@ -103,18 +93,12 @@ extension TerminalWindowTests {
 
     @Test
     func sharingFindAcceptsAnExternalCitationAndLiteralText() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
+        let (fixture, session, _, reader, id) = try await SelectionFixture().shareSelection()
         session.view.window?.close()
         let find = try #require(fixture.edit.item(withTitle: "Find")?.submenu)
         let next = try #require(find.item(withTitle: "Find Next"))
         let window = try #require(reader.hostWindow as? TerminalReadingWindow)
-        fixture.app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        fixture.app.delegate.selectWindow(window)
         reader.searchField.stringValue = " \(id):1 "
         find.performActionForItem(at: find.index(of: next))
         #expect(reader.status.stringValue == "Showing line 1")
@@ -131,21 +115,18 @@ extension TerminalWindowTests {
 
     @Test
     func sharingFocusAndCopyUseOnlyTheSelectedText() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let sends = session.process.sendCount
         let before = fixture.board.changeCount
-        let reader = try fixture.open("Ask About Selection…")
-        let sharing = try #require(reader.sharing)
-        let editor = try #require(sharing.question.currentEditor() as? NSTextView)
+        let (reader, sharing) = try fixture.openQuestion()
+        let editor = try sharing.editQuestion()
         #expect(reader.hostWindow?.firstResponder === editor)
         #expect(reader.textView.string == "Café 🐇\nretry later")
         #expect(sharing.label == "2 selected lines")
         #expect(fixture.app.delegate.readers.windows.isEmpty && !reader.textView.isEditable)
         editor.insertText("Why?", replacementRange: editor.selectedRange())
         try #require(fixture.board.changeCount == before)
-        try pressSharingButton("Copy for Agent", in: reader)
+        try reader.click("Copy for Agent")
         let prompt = try #require(fixture.board.string(forType: .string))
         #expect(prompt == sharing.excerpt.prompt(question: "Why?"))
         #expect(!prompt.contains("private"))
@@ -157,9 +138,7 @@ extension TerminalWindowTests {
 
     @Test
     func sharingRestoresTheSourceOnlyWhileCurrent() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         // Capture this test's selection after any sidebar-induced reflow.
         _ = try fixture.shareAndResume()
         _ = try await fixture.ready()
@@ -167,7 +146,7 @@ extension TerminalWindowTests {
         let reader = try fixture.shareAndResume()
         #expect(reader.hostWindow?.firstResponder === session.view)
         session.terminal.setSelectedRange(NSRange(location: 0, length: 3))
-        try pressSharingButton("Show in Terminal", in: reader)
+        try reader.click("Show in Terminal")
         #expect(session.terminal.selectedRange() == original)
         #expect(session.terminal.window?.firstResponder === session.terminal)
         #expect(reader.status.isHidden)
@@ -175,19 +154,17 @@ extension TerminalWindowTests {
         try await waitFor("the second screen") { session.terminal.string.hasPrefix("done") }
         let replacement = NSRange(location: 0, length: 4)
         session.terminal.setSelectedRange(replacement)
-        try pressSharingButton("Show in Terminal", in: reader)
+        try reader.click("Show in Terminal")
         #expect(session.terminal.selectedRange() == replacement)
         session.view.window?.close()
-        try pressSharingButton("Show in Terminal", in: reader)
+        try reader.click("Show in Terminal")
         #expect(reader.status.stringValue.contains("Original unavailable"))
         #expect(reader.textView.string == "Café 🐇\nretry later")
     }
 
     @Test
     func sharingResolvesOneFrozenExcerptAndRetiresItOnClose() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let window = try #require(session.view.window)
         let first = try fixture.shareAndResume()
         let second = try fixture.shareAndResume()
@@ -195,8 +172,8 @@ extension TerminalWindowTests {
         #expect(second.sharing?.excerpt.id != id)
         let citation = "\(id):2"
         try #require(session.send(Array("go\n\(citation)\n".utf8)))
-        try await waitFor("the reply to arrive") { session.terminal.string.contains(citation) }
-        session.terminal.setSelectedRange((session.terminal.string as NSString).range(of: citation))
+        try await expectOutput(citation, in: session.terminal.string)
+        session.terminal.selectOccurrence(citation)
         try fixture.perform("Reveal Evidence")
         #expect(
             first.textView.selectedRange()
@@ -214,9 +191,7 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func sharingValidationAndDispatchRequireTheFocusedSelection() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let window = try #require(session.view.window)
         let item = try #require(fixture.edit.item(withTitle: "Share Selection…"))
         fixture.edit.update()
@@ -235,11 +210,5 @@ extension TerminalWindowTests {
         let reader = try fixture.shareAndResume()
         #expect(reader.sharing?.label == "1 selected line")
         #expect(reader.textView.string == "private")
-    }
-
-    private func pressSharingButton(_ title: String, in reader: TerminalReading) throws {
-        let content = reader.view
-        let button = try #require(alertButton(title, in: content))
-        button.performClick(nil)
     }
 }

@@ -1,17 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func liveActivityClassifiesCopyDispatch() async throws {
-        let fixture = CopyRoutingFixture.liveActivity()
-        defer { fixture.close() }
+        let fixture = CopyRoutingFixture.liveActivity().scoped()
         let view = try await fixture.selectMarker()
         let window = try #require(view.window)
         let copy = NSMenuItem(
@@ -40,8 +37,7 @@ extension TerminalWindowTests {
 
     @Test
     func liveActivityRecordsFindDispatchOnly() async throws {
-        let fixture = CopyRoutingFixture.liveActivity()
-        defer { fixture.close() }
+        let fixture = CopyRoutingFixture.liveActivity().scoped()
         let main = try #require(fixture.app.application.mainMenu)
         let find = try #require(
             main.item(withTitle: "Edit")?.submenu?.item(withTitle: "Find")?.submenu)
@@ -68,8 +64,7 @@ extension TerminalWindowTests {
 
     @Test
     func liveActivityRecordsExplicitFindBarNavigationOnly() async throws {
-        let fixture = CopyRoutingFixture(findNavigationPlan)
-        defer { fixture.close() }
+        let fixture = CopyRoutingFixture(findNavigationPlan).scoped()
         let app = fixture.app
         app.delegate.copyActivity = fixture.activity
         let terminal = try await findNavigationTerminal(in: app)
@@ -95,8 +90,7 @@ extension TerminalWindowTests {
 
     @Test
     func liveActivityRecordsExportBeforeChoosingDestination() async throws {
-        let fixture = CopyRoutingFixture.liveActivity()
-        defer { fixture.close() }
+        let fixture = CopyRoutingFixture.liveActivity().scoped()
         _ = try await fixture.selectMarker()
         let main = try #require(fixture.app.application.mainMenu)
         let file = try #require(main.item(withTitle: "File")?.submenu)
@@ -127,7 +121,7 @@ extension CopyRoutingFixture {
 
     fileprivate static func liveActivity() -> Self {
         let fixture = Self(
-            shellFixture("printf 'StarlitMarker StarlitMarker\\n'; IFS= read -r line"))
+            .prompt("'StarlitMarker StarlitMarker\\n'"))
         fixture.app.delegate.copyActivity = fixture.activity
         return fixture
     }
@@ -135,17 +129,14 @@ extension CopyRoutingFixture {
     fileprivate func selectMarker() async throws -> LocalProcessTerminalView {
         let view = try #require(app.delegate.controllers.first?.terminal)
         try #require(view.findPasteboard === app.findPasteboard && left.name != .general)
-        try await waitFor("the activity fixture to print both matches") {
-            view.visibleRowsText(0..<1) == [marker + " " + marker]
-        }
+        try await eventually(view.visibleRowsText(0..<1), equals: [marker + " " + marker])
         try select(marker, in: view, board: left)
         return view
     }
 
     fileprivate func dispatch(_ item: NSMenuItem) throws {
         try #require(item.target === app.delegate)
-        let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: item.target, from: item))
+        try app.dispatch(item)
     }
 
     fileprivate func checkRecordedActivity() throws {

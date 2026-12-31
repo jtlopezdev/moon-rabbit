@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -26,8 +23,8 @@ extension TerminalWindowTests {
     @Test
     func prismFindFitsTheShortestSplit() async throws {
         let app = try HostedCommandWindow(
-            shellFixture("IFS= read -r line"), makeSession: startupSession)
-        defer { app.close() }
+            .waitingForInput, makeSession: startupSession
+        ).scoped()
         let controller = app.controller
         let window = app.window
         try app.split(.below)
@@ -35,7 +32,7 @@ extension TerminalWindowTests {
         try #require(window.frame.size == window.minSize)
         let view = try #require(controller.terminalView as? PrismTerminalView)
         try app.openFind()
-        let bar = try #require(view.subviews.compactMap { $0 as? TerminalFindControls }.first)
+        let bar = try #require(view.findBar)
         let field = try #require(findSearchField(in: bar))
         try chooseFindItem("Regular Expression", in: field)
         for (query, message) in [("[", invalidPatternMessage), ("z", "No matches")] {
@@ -60,12 +57,10 @@ extension TerminalWindowTests {
             IFS= read -r line && printf 'reply<%s>\n' "$line"
             IFS= read -r finish
             """#)
-        let app = try HostedCommandWindow(plan, makeSession: startupSession)
-        defer { app.close() }
-        let controller = app.controller
-        let session = try #require(controller.activePane.session as? PrismSession)
+        let app = try HostedCommandWindow(plan, makeSession: startupSession).scoped()
+        let session = try #require(app.controller.activePane.session as? PrismSession)
         let view = session.terminal
-        try await waitFor("scrollback to fill") { view.string.contains("latest line") }
+        try await view.waitForText("latest line", for: "scrollback to fill")
         try #require(!view.string.contains("archive"))
         try findArchive(in: view, app: app)
         #expect(session.isScrolledBack)
@@ -74,7 +69,7 @@ extension TerminalWindowTests {
         }
         try app.type("x", in: view)
         try app.key(.return, in: view)
-        try await waitFor("only the intended input") { view.string.contains("reply<x>") }
+        try await view.waitForText("reply<x>", for: "only the intended input")
     }
 
     private func findArchive(in view: PrismTerminalView, app: HostedCommandWindow) throws {
@@ -88,5 +83,78 @@ extension TerminalWindowTests {
         #expect(view.accessibilityValue()?.contains("archive marker") == true)
         #expect(view.accessibilitySelectedText() == "archive")
         #expect(view.findPasteboard.string(forType: .string) == "archive")
+    }
+
+    @Test
+    func prismAccessibilityLineAndSelectionUseTheSameJoinedText() {
+        let view = wrappedTextView()
+        #expect(view.accessibilityValue() == "abcdef\nXYZ")
+        #expect(view.accessibilityRange(forLine: 0) == NSRange(0..<7))
+        #expect(view.accessibilityRange(forLine: 1) == NSRange(7..<10))
+        #expect(view.accessibilityLine(for: 5) == 0)
+        #expect(view.accessibilityLine(for: 9) == 1)
+        for (index, text) in [(0, "abc"), (3, "def"), (7, "XYZ"), (2, "cde")] {
+            let range = NSRange(location: index, length: 3)
+            view.setAccessibilitySelectedTextRange(range)
+            #expect(view.accessibilitySelectedTextRange() == range)
+            #expect(view.accessibilitySelectedText() == text)
+            #expect(view.accessibilityAttributedString(for: range)?.string == text)
+            #expect(view.accessibilityInsertionPointLineNumber() == (index == 7 ? 1 : 0))
+            #expect(view.accessibilityRange(for: index) == NSRange(location: index, length: 1))
+        }
+    }
+
+    @Test
+    func prismAccessibilityStyleAndRTFUseTheSameLogicalRange() throws {
+        let view = wrappedTextView()
+        view.show(
+            [[prismCell("a")], [prismCell("b", underline: true)]],
+            cursor: nil, joins: [false, true])
+        let range = NSRange(1..<2)
+        #expect(view.accessibilityStyleRange(for: 1) == range)
+        #expect(view.accessibilityStyleRange(for: 2).location == NSNotFound)
+        let data = try #require(view.accessibilityRTF(for: range))
+        #expect(NSAttributedString(rtf: data, documentAttributes: nil)?.string == "b")
+    }
+
+    @Test
+    func prismAccessibilityHandlesMultipleRangesAndRejectsUnknownPositions() {
+        let view = wrappedTextView()
+        let ranges = prismRanges(3..<5, 7..<10)
+        view.setAccessibilitySelectedTextRanges(ranges)
+        #expect(view.accessibilitySelectedTextRanges() == ranges)
+        #expect(view.selectedPlainText == "de\nXYZ")
+        let invalid = NSRange(location: NSNotFound, length: 0)
+        view.setAccessibilitySelectedTextRange(invalid)
+        view.setAccessibilitySelectedTextRanges([NSValue(range: invalid)])
+        #expect(view.accessibilitySelectedTextRanges() == ranges)
+        #expect(view.accessibilityRange(forLine: 2) == invalid)
+        #expect(view.accessibilityRange(for: 11) == invalid)
+        #expect(view.accessibilityLine(for: -1) == NSNotFound)
+        #expect(view.accessibilityFrame(for: invalid) == .zero)
+        #expect(view.accessibilityAttributedString(for: invalid) == nil)
+    }
+
+    @Test
+    func prismAccessibilityLocatesTextOnTheOtherSideOfASoftWrap() throws {
+        let view = wrappedTextView()
+        let window = try focusedPrismWindow(for: view)
+        view.layoutSubtreeIfNeeded()
+        let range = NSRange(4..<5)
+        let frame = view.accessibilityFrame(for: range)
+        try #require(!frame.isEmpty)
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        #expect(view.accessibilityRange(for: center) == range)
+        #expect(view.accessibilityString(for: range) == "e")
+        let point = view.convert(window.convertPoint(fromScreen: center), from: nil)
+        let cell = view.minimumViewportSize
+        #expect(abs(point.x - cell.width * 0.75) < 1)
+        #expect(abs(point.y - cell.height * 1.5) < 1)
+    }
+
+    private func wrappedTextView() -> PrismTerminalView {
+        let view = PrismTerminalView(260, 180)
+        view.showRows("abc", "def", "XYZ", joins: [false, true, false])
+        return view
     }
 }

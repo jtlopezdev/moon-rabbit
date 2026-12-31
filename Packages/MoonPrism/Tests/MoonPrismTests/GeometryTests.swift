@@ -1,27 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
-private func word(rows: Int, limit: Int = 0) throws -> (Screen, StreamState) {
-    let screen = try Screen(rows: Array(repeating: Array("      ".utf8), count: rows))
-    let seed = try screen.stream(scrollbackLimit: limit)
-    return (screen, try screen.feed(Array("ABCD".utf8), from: seed).state)
-}
-
-private func saved(_ state: StreamState) throws -> String {
-    String(decoding: try state.scrollbackExport(byteLimit: 100), as: UTF8.self)
-}
-
 @Test func oneGeometryObservationHasNoIntermediateEviction() throws {
-    let (screen, state) = try word(rows: 1)
+    let (screen, state) = try transcript(6, 1, history: 0, after: "ABCD")
     let mark = try state.board.watch(row: 0, columns: 0..<4)
     let direct = try screen.resize(columns: 2, rows: 2, from: state)
     #expect(direct.events.count == 1)
     #expect(direct.state.board.at.node == state.board.at.node + 1)
     #expect(direct.state.board.rows == [[65, 66], [67, 68]])
-    #expect(try saved(direct.state) == "ABCD\n")
+    try direct.state.checked(.text(100, "ABCD\n"))
     #expect(direct.state.row == 1 && direct.state.column == 1 && direct.state.wrapPending)
     let target = direct.state.board.at
     guard case .live(let next) = mark.follow(to: target, via: direct.edits) else {
@@ -36,37 +23,32 @@ private func saved(_ state: StreamState) throws -> String {
 }
 
 @Test func twoSeparateObservationsCanActuallyEvictThePrefix() throws {
-    let (screen, state) = try word(rows: 1)
+    let (screen, state) = try transcript(6, 1, history: 0, after: "ABCD")
     let wide = try screen.resize(rows: 2, from: state)
-    let retained = try screen.resize(columns: 2, from: wide.state)
-    #expect(try saved(retained.state) == "ABCD\n")
+    try screen.resize(columns: 2, from: wide.state).state.checked(.text(100, "ABCD\n"))
     let narrow = try screen.resize(columns: 2, from: state)
-    #expect(try saved(narrow.state) == "CD\n")
-    let lost = try screen.resize(rows: 2, from: narrow.state)
-    #expect(try saved(lost.state) == "CD\n\n")
-    #expect(try saved(state) == "ABCD\n")
+    try narrow.state.checked(.text(100, "CD\n"))
+    try screen.resize(rows: 2, from: narrow.state).state.checked(.text(100, "CD\n\n"))
+    try state.checked(.text(100, "ABCD\n"))
 }
 
 @Test func simultaneousChangeUsesUnusedRowsAndHonorsBreaks() throws {
-    let (screen, state) = try word(rows: 3)
+    let (screen, state) = try transcript(6, 3, history: 0, after: "ABCD")
     let two = try screen.resize(columns: 2, rows: 2, from: state)
-    #expect(try saved(two.state) == "ABCD\n")
-    let above = try screen.feed(Array("\u{1b}[3;6H".utf8), from: state).state
+    try two.state.checked(.text(100, "ABCD\n"))
+    let above = try screen.feed("\u{1b}[3;6H", from: state).state
     let clamped = try screen.resize(columns: 2, rows: 2, from: above).state
     #expect(clamped.board.rows == two.state.board.rows)
     #expect(clamped.row == 1 && clamped.column == 1 && !clamped.wrapPending)
     let hard = try screen.feed([13, 10], from: state).state
-    let clipped = try screen.resize(columns: 2, rows: 2, from: hard)
-    #expect(try saved(clipped.state) == "CD\n\n")
+    try screen.resize(columns: 2, rows: 2, from: hard).state.checked(.text(100, "CD\n\n"))
     let four = try screen.resize(columns: 2, rows: 4, from: state).state
-    #expect(try saved(four) == "ABCD\n\n\n")
-    #expect(try four.lineStart(row: 3, prefixLength: 1) == .unknown)
-    let next = try screen.feed(Array("\u{1b}[4;1HX".utf8), from: four)
-    #expect(try next.state.lineStart(row: 3, prefixLength: 1) == .visible(row: 3))
+    try four.checked(.text(100, "ABCD\n\n\n"), .start(3, 1, .unknown))
+    try screen.feed("\u{1b}[4;1HX", from: four).state.checked(.start(3, 1, .visible(row: 3)))
 }
 
 @Test func sameAxisRequestsDelegateWithoutExtraEdits() throws {
-    let (screen, state) = try word(rows: 2)
+    let (screen, state) = try transcript(6, 2, history: 0, after: "ABCD")
     for (width, height, failure) in [
         (3, 0, ResizeError.invalidRows), (0, 1, .invalidColumns), (7, Int.max, .invalidRows),
     ] {
@@ -82,21 +64,20 @@ private func saved(_ state: StreamState) throws -> String {
     let thin = try screen.resize(columns: 3, rows: 2, from: state)
     let narrow = try screen.resize(columns: 3, from: state)
     #expect(thin.edits.map(\.operation) == narrow.edits.map(\.operation))
-    #expect(try saved(thin.state) == "D\n\n")
-    #expect(try saved(narrow.state) == "D\n\n")
+    try thin.state.checked(.text(100, "D\n\n"))
+    try narrow.state.checked(.text(100, "D\n\n"))
 }
 
 @Test func strictWidthChangeKeepsTheTrailingBlankRow() throws {
-    let screen = try Screen(rows: [[32, 32, 32], [32, 32, 32]])
-    let start = try screen.stream(scrollbackLimit: 0)
-    let wide = try screen.feed(Array("abc\u{1b}[6n".utf8), from: start)
-    let initial = StreamEvent.reply(Array("\u{1b}[1;3R".utf8))
+    let (screen, start) = try transcript(3, 2, history: 0)
+    let wide = try screen.feed("abc\u{1b}[6n", from: start)
+    let initial = StreamEvent.cursor(1, 3)
     #expect(wide.events == wide.edits.map(StreamEvent.edit) + [initial])
     let narrow = try screen.resize(columns: 2, rows: 2, from: wide.state)
-    #expect(try saved(narrow.state) == "c\n\n")
-    let next = try screen.feed(Array("X\u{1b}[6n".utf8), from: narrow.state)
-    let reply = StreamEvent.reply(Array("\u{1b}[1;2R".utf8))
+    try narrow.state.checked(.text(100, "c\n\n"))
+    let next = try screen.feed("X\u{1b}[6n", from: narrow.state)
+    let reply = StreamEvent.cursor(1, 2)
     #expect(next.events == next.edits.map(StreamEvent.edit) + [reply])
-    #expect(try next.state.scrollbackExport(byteLimit: 100) == Array("cX\n\n".utf8))
-    #expect(try saved(wide.state) == "abc\n\n")
+    try next.state.checked(.bytes(100, Array("cX\n\n".utf8)))
+    try wide.state.checked(.text(100, "abc\n\n"))
 }

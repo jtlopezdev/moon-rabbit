@@ -1,7 +1,9 @@
+// Copyright (c) 2026 James Lopez
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import Dispatch
 import SwiftTerm
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -20,14 +22,10 @@ extension TerminalWindowTests {
         #expect(receiver.events == [.title("Before launch")])
         #expect(attention.attentionEpisodes.isEmpty)
         terminal.startProcess(executable: "/bin/sh", args: ["-c", hostEventScript])
-        try await waitFor("the child to send its title and status") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("host-ready")
-        }
+        try await terminal.expectVisibleLine("host-ready")
         #expect(terminal.programStatusRecords.isEmpty)
         for key in ["x", "x", "\n"] { terminal.send(txt: key) }
-        try await waitFor("the child to receive the input and clear its status") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("host-received")
-        }
+        try await terminal.expectVisibleLine("host-received")
         try expectHostEventOrder(receiver.events)
     }
 
@@ -51,10 +49,7 @@ extension TerminalWindowTests {
         let replacement = HostEventRecorder()
         terminal.setHostEventReceiver(replacement)
         #expect(releasedOutsideLock.withLock { $0 })
-        try await waitFor("the retired receiver's terminal output") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains(
-                "receiver released")
-        }
+        try await terminal.expectVisibleLine("receiver released")
         #expect(replacement.events == [.title("Retired")])
     }
 
@@ -106,4 +101,92 @@ private final class ReleasingHostEventReceiver: TerminalHostEventReceiver {
     func receive(_: TerminalHostEvent) -> Bool { false }
 
     deinit { onRelease() }
+}
+
+extension TerminalWindowTests {
+    @Test
+    func repeatedInputImmediatelyInvalidatesEachRecipientWithoutStatus() async throws {
+        let home = try temporaryHome()
+        let app = try HostedSwiftTerm(plan: rawInputReader(in: home)).scoped()
+        let terminal = try await readyInputReader(in: app.terminal)
+        try #require(terminal.sessionStatuses.isEmpty)
+        let first = try #require(terminal.inputTargets.snapshot())
+        try #require(terminal.inputTargets.snapshot() === first)
+
+        try app.host.typePrintableASCII("x")
+        let second = try #require(terminal.inputTargets.snapshot())
+        #expect(second !== first)
+        try app.host.typePrintableASCII("x")
+        let third = try #require(terminal.inputTargets.snapshot())
+        #expect(third !== second)
+        try await verifyPastedBytes(Data("xx".utf8), at: home.appending(path: "bytes"))
+    }
+
+    @Test
+    func recipientInvalidationPrecedesAttentionAndPreservesItsRefreshDecision() throws {
+        let job = TerminalForegroundJob(shellPID: getpid(), shellGroup: getpgrp(), group: getpgrp())
+        let targets = TerminalInputTargets { job }
+        let pending = try #require(targets.snapshot())
+        let attention = RecipientObserver(targets: targets)
+        let receiver = TerminalSessionHostEvents(targets: targets, attention: attention)
+        #expect(receiver.receive(.title("Ready")))
+        #expect(attention.observed === pending)
+        #expect(!receiver.receive(.userInput))
+        let next = try #require(targets.snapshot())
+        #expect(next !== pending)
+        #expect(attention.observed === next)
+        #expect(receiver.receive(.programStatus(.clearActive)))
+        #expect(attention.observed === next)
+    }
+}
+
+private final class RecipientObserver: TerminalHostEventReceiver {
+    private let targets: TerminalInputTargets
+    private let target = Mutex<TerminalInputTarget?>(nil)
+
+    init(targets: TerminalInputTargets) { self.targets = targets }
+
+    var observed: TerminalInputTarget? { target.withLock { $0 } }
+
+    func receive(_ event: TerminalHostEvent) -> Bool {
+        let current = targets.snapshot()
+        target.withLock { $0 = current }
+        return event != .userInput
+    }
+}
+
+extension TerminalWindowTests {
+    @Test
+    func oscObserversReceiveTheirOwnBoundedPrefixWithoutChangingOrder() async throws {
+        let terminal = LocalProcessTerminalView(frame: TerminalWindow.defaultContentRect)
+        defer { _ = terminal.updateUiClosed() }
+        let short = OSCObserverProbe()
+        let medium = OSCObserverProbe()
+        let full = OSCObserverProbe()
+        let one = terminal.observeOscEvents(codes: [99], payloadPrefixLimit: 4, short.record)
+        let two = terminal.observeOscEvents(codes: [99], payloadPrefixLimit: 8, medium.record)
+        let observeUnbounded = terminal.observeOscEvents(codes:_:)
+        let all = observeUnbounded([99], full.record)
+        defer { withExtendedLifetime([one, two, all]) {} }
+
+        terminal.feedSender.feed(text: "\u{1B}]99;abcd\u{7}\u{1B}]99;abcdefghijk\u{1B}\\")
+        try await waitFor("both reports to reach all OSC observers") { full.payloads.count == 2 }
+        #expect(short.payloads == ["abcd", "abcde"])
+        #expect(medium.payloads == ["abcd", "abcdefghi"])
+        #expect(full.payloads == ["abcd", "abcdefghijk"])
+        one.cancel()
+        terminal.feedSender.feed(text: "\u{1B}]99;after cancel\u{7}")
+        try await waitFor("the OSC observer fence") { full.payloads.count == 3 }
+        #expect(short.payloads.count == 2)
+        #expect(medium.payloads.last == "after can")
+    }
+}
+
+private final class OSCObserverProbe: Sendable {
+    private let recorded = Mutex<[String]>([])
+    var payloads: [String] { recorded.withLock { $0 } }
+
+    func record(_ event: TerminalOscEvent) {
+        recorded.withLock { $0.append(String(decoding: event.payload, as: UTF8.self)) }
+    }
 }

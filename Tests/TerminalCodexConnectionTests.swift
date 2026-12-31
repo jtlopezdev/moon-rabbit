@@ -1,11 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
@@ -40,7 +36,6 @@ extension TerminalWindowTests {
     @Test
     func wrongPeersAndBadOrOversizedRepliesNeverExposeARecord() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         try await pair.pair()
         let review = try #require(pair.target?.codexClient)
         let endpoint = review.history.endpoint
@@ -66,7 +61,6 @@ extension TerminalWindowTests {
     @Test
     func newTerminalChildrenCannotInheritAnOpenCheckConnection() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         try await pair.pair()
         let endpoint = try #require(pair.target?.codexClient?.history.endpoint)
         let socket = try endpoint.prepareSocket()
@@ -93,16 +87,13 @@ extension TerminalWindowTests {
             ShellLaunchPlan(
                 executable: "/usr/bin/python3", arguments: ["-I", "-c", check],
                 argumentZero: "python3", directory: home.path))
-        try await waitFor("the child to check its descriptors") {
-            child.terminal.string.contains("check ")
-        }
+        try await eventually(child.terminal.string.contains("check "))
         #expect(child.terminal.string.contains("check private"))
     }
 
     @Test
     func aVanishedCodexDirectoryRetiresThePrivateServer() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         let cli = try #require(pair.app.delegate.codexInstallation())
         let server = try CodexServer(cli, directory: pair.home.appending(path: "missing").path)
         let folder = URL(fileURLWithPath: server.endpoint.path).deletingLastPathComponent()
@@ -114,7 +105,6 @@ extension TerminalWindowTests {
     @Test
     func closingTheLastOwnerReapsACodexServerThatIgnoresTermination() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         try Data().write(to: pair.home.appending(path: "ignore-stop"))
         let cli = try #require(pair.app.delegate.codexInstallation())
         let reaped: TerminalChildReaped
@@ -136,7 +126,6 @@ extension TerminalWindowTests {
     @Test
     func aFailedLaunchOrANonemptyPrivateServerCannotBePaired() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         let absent = CodexInstallation(
             executable: pair.home.appending(path: "absent"), environment: [:])
         #expect(throws: (any Error).self) {

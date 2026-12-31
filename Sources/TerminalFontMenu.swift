@@ -7,7 +7,7 @@ import AppKit
 final class TerminalFontMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu(title: "Terminal Font")
     private let preference: TerminalFontPreference
-    private var onSelection: ((NSFont) -> Void)?
+    private weak var application: TerminalApplicationDelegate?
 
     init(preference: TerminalFontPreference) {
         self.preference = preference
@@ -15,8 +15,8 @@ final class TerminalFontMenu: NSObject, NSMenuDelegate {
         menu.delegate = self
     }
 
-    func makeMenu(onSelection: @escaping (NSFont) -> Void) -> NSMenu {
-        self.onSelection = onSelection
+    func makeMenu(for application: TerminalApplicationDelegate) -> NSMenu {
+        self.application = application
         return menu
     }
 
@@ -30,37 +30,50 @@ final class TerminalFontMenu: NSObject, NSMenuDelegate {
             preference.font(for: $0) != nil
         }
         menu.removeAllItems()
-        addFont(.system, selected: selected, to: menu)
+        let fonts = MenuChoices<TerminalFontChoice>(
+            menu: menu, target: self, action: #selector(chooseFont(_:)))
+        fonts.add(TerminalFontChoice.system.title, .system, checked: selected == .system)
         menu.addItem(.separator())
-        for choice in installed { addFont(choice, selected: selected, to: menu) }
-    }
-
-    private func addFont(
-        _ choice: TerminalFontChoice, selected: TerminalFontChoice, to menu: NSMenu
-    ) {
-        let item = menu.addItem(
-            withTitle: choice.title, action: #selector(chooseFont(_:)),
-            keyEquivalent: "")
-        item.target = self
-        item.representedObject = choice
-        item.state = choice == selected ? .on : .off
+        for choice in installed { fonts.add(choice.title, choice, checked: choice == selected) }
     }
 
     @objc private func chooseFont(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? TerminalFontChoice,
             let font = preference.select(choice)
         else { return }
-        onSelection?(font)
+        for pane in application?.controllers.flatMap(\.terminalPanes) ?? []
+        where !pane.session.isClosed {
+            pane.session.applyFont(font)
+        }
     }
 }
 
-extension TerminalApplicationDelegate {
-    func makeTerminalFontMenu() -> NSMenu {
-        fontMenu.makeMenu { [weak self] font in
-            for pane in self?.controllers.flatMap(\.terminalPanes) ?? []
-            where !pane.session.isClosed {
-                pane.session.applyFont(font)
-            }
-        }
+@MainActor
+struct TerminalFontPreference {
+    private static let key = "terminalFontFamily"
+    let defaults: UserDefaults
+
+    var selected: (choice: TerminalFontChoice, font: NSFont) {
+        let choice = TerminalFontChoice(family: defaults.string(forKey: Self.key))
+        if let font = font(for: choice) { return (choice, font) }
+        return (.system, Self.systemFont)
+    }
+
+    func select(_ choice: TerminalFontChoice) -> NSFont? {
+        guard let font = font(for: choice) else { return nil }
+        defaults.set(choice.family, forKey: Self.key)
+        return font
+    }
+
+    static var systemFont: NSFont {
+        .monospacedSystemFont(ofSize: CGFloat(TerminalTextZoom.defaultSize), weight: .regular)
+    }
+
+    func font(for choice: TerminalFontChoice) -> NSFont? {
+        guard let family = choice.family else { return Self.systemFont }
+        let size = CGFloat(TerminalTextZoom.defaultSize)
+        let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
+        guard let font, font.familyName == family, font.isFixedPitch else { return nil }
+        return font
     }
 }

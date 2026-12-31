@@ -4,37 +4,15 @@
 import AppKit
 
 extension TerminalApplicationDelegate {
-    private var focusedCommandSession: (any TerminalSession)? {
+    var focusedCommandSession: (any TerminalSession)? {
         activeController?.focusedCommandSession
     }
 
-    private var focusedSheetSource: (window: NSWindow, session: any TerminalSession)? {
+    var focusedSheetSource: (window: NSWindow, session: any TerminalSession)? {
         guard let controller = activeController, let window = controller.window,
             window.canPresentSheet, let session = controller.focusedCommandSession
         else { return nil }
         return (window, session)
-    }
-
-    func validateFocusedTerminalCommand(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(clearScrollback(_:)):
-            return focusedCommandSession?.hasScrollableHistory == true
-        case #selector(exportScrollback(_:)), #selector(insertFilePaths(_:)):
-            return canChooseFile(for: item)
-        case #selector(useSelectionForFind(_:)):
-            return focusedReader?.hasTextSelection
-                ?? (focusedCommandSession?.hasTextSelection == true)
-        case #selector(toggleOptionAsMeta(_:)):
-            let session = focusedCommandSession
-            item.state = session?.optionAsMetaKey == true ? .on : .off
-            return session != nil
-        default: return true
-        }
-    }
-
-    private func canChooseFile(for item: NSMenuItem) -> Bool {
-        guard let source = focusedSheetSource else { return false }
-        return item.action == #selector(exportScrollback(_:)) || source.session.isRunning
     }
 
     @objc func clearScrollback(_ item: NSMenuItem) {

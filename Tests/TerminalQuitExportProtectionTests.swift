@@ -1,6 +1,3 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -40,10 +37,9 @@ extension TerminalWindowTests {
     @Test
     func quitReconfirmsWhenADifferentPaneBecomesProtected() async throws {
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(closeShell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let original = try #require(app.delegate.controllers.first)
-        try app.press("n", keyCode: 45, in: try #require(original.window))
+        let (app, original) = try AppFixture(closeShell, closeConfirmation: presenter.confirmation)
+            .openController()
+        try app.press(.newWindow, in: try #require(original.window))
         let replacement = try #require(app.delegate.controllers.last)
         try await waitFor("both shells to own their terminals") {
             [original, replacement].allSatisfy {
@@ -56,9 +52,7 @@ extension TerminalWindowTests {
         #expect(presenter.prompts == [.quit(1)])
 
         original.terminal.send(txt: "finish\n")
-        try await waitFor("the original shell to retake the terminal") {
-            original.activePane.session.foregroundActivity() == .shell
-        }
+        try await eventually(original.activePane.session.foregroundActivity(), equals: .shell)
         try await startJob(in: replacement)
         try presenter.takeReply()(true)
         #expect(presenter.prompts == [.quit(1), .quit(1)])
@@ -76,7 +70,7 @@ extension TerminalWindowTests {
             session.foregroundActivity() == .shell
                 && controller.terminal.visibleRowsText(0..<8).contains("shell-ready")
         }
-        try chooseExportDestination(on: controller.terminal, in: app).select(destination)
+        try app.chooseExportDestination(on: controller.terminal).select(destination)
         try #require(app.delegate.requestTermination(reply: reply) == .terminateLater)
         #expect(controller.window?.attachedSheet == nil)
 
@@ -96,9 +90,7 @@ extension TerminalWindowTests {
                 && agentSmokeTranscript(controller).contains("close-ready")
         }
     }
-}
 
-extension TerminalWindowTests {
     @Test(arguments: ExportQuitDecision.allCases)
     func quitApprovalDuringExportAppliesOnlyToTheApprovedJob(_ decision: ExportQuitDecision)
         async throws
@@ -114,7 +106,7 @@ extension TerminalWindowTests {
         try await startJob(in: controller)
         let terminal = controller.terminal
         let destination = directory.appending(path: "transcript.txt")
-        try chooseExportDestination(on: terminal, in: app).select(destination)
+        try app.chooseExportDestination(on: terminal).select(destination)
         let original = try quit.approve(in: app)
         if decision != .unchanged { try replaceExportJob(in: terminal) }
         let job = try #require(terminal.process.foregroundJob())
@@ -139,7 +131,7 @@ extension TerminalWindowTests {
                 return false
             }
             // A group can become foreground before its child has finished exec.
-            let rows = terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+            let rows = terminal.visibleLines
             return rows.filter { $0.contains("close-ready") }.count == 2
         }
     }
@@ -149,9 +141,7 @@ extension TerminalWindowTests {
     ) async throws {
         try #require(terminal.process.foregroundJob() == job)
         terminal.send(txt: "finish\n")
-        try await waitFor("the replacement job to consume input and exit") {
-            terminal.process.foregroundJob()?.isShell == true
-        }
+        try await eventually(terminal.process.foregroundJob()?.isShell, equals: true)
     }
 }
 

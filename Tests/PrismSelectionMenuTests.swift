@@ -1,16 +1,12 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test(arguments: ["Ask About Selection…", "Share Selection…"])
     func prismSelectionMenuOpensAskAndShare(_ title: String) async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let session = try await fixture.ready()
         let before = fixture.board.changeCount
         let sends = session.process.sendCount
@@ -38,8 +34,7 @@ extension TerminalWindowTests {
     @Test
     func prismSelectionMenuRequiresTheActiveSelection() async throws {
         try await checkRegularSelectionMenu()
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let session = try await fixture.ready()
         let view = session.terminal
         let range = view.selectedRange()
@@ -56,7 +51,7 @@ extension TerminalWindowTests {
         fixture.app.delegate.windowSelection = selection
         view.setSelectedRange(range)
         try expectNoSharing(in: selectionContextMenu(view, at: 0))
-        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.select(0..<0)
         try expectNoSharing(in: selectionContextMenu(view, at: 0))
         #expect(fixture.app.delegate.readers.drafts.isEmpty)
     }
@@ -66,42 +61,40 @@ extension TerminalWindowTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         session.terminal.clipboard = board
-        let app = AppFixture(shellFixture("printf hello; IFS= read -r line")) { _ in session }
+        let app = AppFixture(.prompt("hello")) { _ in session }
         defer { app.close() }
         try await waitFor("the regular terminal") { session.terminal.string.hasPrefix("hello") }
-        session.terminal.setSelectedRange(NSRange(location: 0, length: 5))
+        session.terminal.setSelectedRange(NSRange(0..<5))
         try expectNoSharing(in: selectionContextMenu(session.terminal))
     }
 
     @Test
     func prismSelectionMenuRejectsChangedSelectionsAndPanes() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let original = try await fixture.ready()
         let controller = try #require(fixture.app.delegate.controllers.first)
-        let plan = shellFixture("printf second; IFS= read -r line")
+        let plan = ShellLaunchPlan.prompt("second")
         controller.split(.right, plan: plan) { startupSession($0, copyActivity: fixture.activity) }
         let view = try #require(controller.focusedCommandSession?.view as? PrismTerminalView)
         try await waitFor("the second pane") { view.string.hasPrefix("second") }
-        let range = NSRange(location: 0, length: 6)
+        let range = NSRange(0..<6)
         view.setSelectedRange(range)
         let menu = try selectionContextMenu(view)
         let share = try #require(menu.item(withTitle: "Share Selection…"))
         let ask = try #require(menu.item(withTitle: "Ask About Selection…"))
-        view.setSelectedRange(NSRange(location: 1, length: 4))
+        view.select(1..<5)
         try sendStaleSelectionCommand(share, in: fixture)
         view.setSelectedRange(range)
         controller.focusOtherPane()
         try #require(controller.focusedCommandSession === original)
-        original.terminal.setSelectedRange(NSRange(location: 0, length: 7))
+        original.terminal.setSelectedRange(NSRange(0..<7))
         try sendStaleSelectionCommand(ask, in: fixture)
         try expectNoSharing(in: selectionContextMenu(view))
     }
 
     @Test
     func prismSelectionMenuOnlyRevealsAnOpenReference() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
+        let fixture = SelectionFixture().scoped()
         let session = try await fixture.ready()
         let reader = try fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id)
@@ -109,8 +102,8 @@ extension TerminalWindowTests {
         let window = try #require(view.window)
         window.makeKeyAndOrderFront(nil)
         let citation = "\(id):2"
-        try #require(session.send(Array("go\n\(id):9 \(citation)\n".utf8)))
-        try await waitFor("the quoted reference") { view.string.contains(citation) }
+        try #require(session.sendText("go\n\(id):9 \(citation)\n"))
+        try await view.waitForText(citation, for: "the quoted reference")
         view.setSelectedRange((view.string as NSString).range(of: "\(id):9"))
         #expect(try selectionContextMenu(view).item(withTitle: "Reveal Evidence") == nil)
         view.setSelectedRange((view.string as NSString).range(of: citation))
@@ -141,21 +134,22 @@ extension TerminalWindowTests {
         #expect(menu.item(withTitle: "Share Selection…") == nil)
         #expect(menu.item(withTitle: "Reveal Evidence") == nil)
     }
+}
 
-    func selectionContextMenu(
-        _ view: PrismTerminalView, at index: Int? = nil, trailing: Bool = false
-    ) throws -> NSMenu {
-        let window = try #require(view.window)
-        let range = NSRange(location: index ?? view.selectedRange().location, length: 1)
-        let frame = view.firstRect(forCharacterRange: range, actualRange: nil)
-        try #require(!frame.isEmpty)
-        let x = trailing ? frame.maxX - 1 : frame.minX + 1
-        let point = window.convertPoint(fromScreen: NSPoint(x: x, y: frame.midY))
-        let event = try #require(
-            NSEvent.mouseEvent(
-                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                pressure: 1))
-        return view.menu(for: event) ?? NSMenu()
-    }
+@MainActor
+func selectionContextMenu(_ view: PrismTerminalView, at index: Int? = nil, trailing: Bool = false)
+    throws -> NSMenu
+{
+    let window = try #require(view.window)
+    let range = NSRange(location: index ?? view.selectedRange().location, length: 1)
+    let frame = view.firstRect(forCharacterRange: range, actualRange: nil)
+    try #require(!frame.isEmpty)
+    let x = trailing ? frame.maxX - 1 : frame.minX + 1
+    let point = window.convertPoint(fromScreen: NSPoint(x: x, y: frame.midY))
+    let event = try #require(
+        NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+            pressure: 1))
+    return view.menu(for: event) ?? NSMenu()
 }

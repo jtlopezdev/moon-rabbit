@@ -119,15 +119,10 @@ final class ActivitySheet: NSPanel, NSTextViewDelegate {
         }
         let scroll = makeReport()
         let controls = makeControls(paused: paused)
-        let stack = NSStackView(views: [heading, detail, scroll, feedback, controls])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 18, right: 20)
-        for view in [detail, scroll, controls] {
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
-        }
-        return stack
+        return NSStackView.column(
+            [heading, detail, scroll, feedback, controls], spacing: 12,
+            filling: [detail, scroll, controls],
+            insets: NSEdgeInsets(top: 20, left: 20, bottom: 18, right: 20))
     }
 
     private func makeReport() -> NSScrollView {

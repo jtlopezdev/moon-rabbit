@@ -3,61 +3,44 @@
 
 import XCTest
 
+@MainActor
 final class TerminalAccessibilityAuditTests: XCTestCase {
-    @MainActor
     func testTerminalWindowBeforeAndAfterSplit() throws {
-        let app = try launchFixture()
-        expectTerminalOutput("review target 314159", in: app)
-        expectCenteredTitle("Accessibility fixture", in: app)
+        let app = try launchFixture().output("review target 314159")
+        app.expectCenteredTitle("Accessibility fixture")
         try audit(app)
 
-        splitWindow(app)
+        app.splitWindow()
         try audit(app)
-        try checkNarrowFindFeedback(in: app)
-    }
 
-    @MainActor
-    private func checkNarrowFindFeedback(in app: XCUIApplication) throws {
         narrowWindow(app.windows["Accessibility fixture"])
-        let search = openFind(in: app)
+        let search = app.openFind()
         let leftPane = app.textViews.firstMatch
         XCTAssertLessThan(leftPane.frame.maxX, search.frame.minX)
-        app.typeKey("z", modifierFlags: [])
-        XCTAssertEqual(search.value as? String, "z")
-        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        app.press("z").expectValue(search, "z").staticTexts["No matches"].appeared()
         // AppKit exposes a transient field editor. Audit the complete tree after it resigns.
         try audit(app, for: .all.subtracting([.parentChild, .sufficientElementDescription]))
-        app.typeKey("o", modifierFlags: [.command, .shift])
-        app.typeText("audit-focus\n")
-        expectTerminalOutput("fixture received audit-focus", in: app)
+        app.focusOtherPane().submit("audit-focus")
         XCTAssertTrue((leftPane.value as? String)?.contains("fixture received audit-focus") == true)
         XCTAssertTrue(search.exists)
         XCTAssertEqual(search.value as? String, "z")
         try audit(app)
     }
 
-    @MainActor
     func testJumpToWaitingTerminalFromFind() throws {
         let app = try launchBlockedTerminal()
-        let search = openFind(in: app)
-        app.typeText("q")
-        XCTAssertEqual(search.value as? String, "q")
-        app.typeKey("u", modifierFlags: [.command, .shift])
-        app.typeText("x")
-        XCTAssertEqual(search.value as? String, "q")
-        app.typeKey(.return, modifierFlags: [])
-        expectTerminalOutput("received exactly one x", in: app)
-        expectCenteredTitle("Accessibility fixture – Needs Input", in: app)
+        let search = app.openFind()
+        app.type("q").expectValue(search, "q")
+        app.jumpToNextNeedsInput().type("x").expectValue(search, "q")
+        app.press(.return).output("received exactly one x")
+        app.expectCenteredTitle("Accessibility fixture – Needs Input")
         try audit(app)
     }
 
-    @MainActor
     func testTabWithNeedsInputBadge() throws {
         let app = try launchBlockedTerminal()
-        app.typeKey("t", modifierFlags: .command)
-        let tabs = app.tabGroups.firstMatch.tabs
-        let waitingTab = tabs.containing(.image, identifier: "Needs Input").firstMatch
-        XCTAssertTrue(waitingTab.waitForExistence(timeout: 5))
+        let tabs = app.newTab().tabGroups.firstMatch.tabs
+        let waitingTab = tabs.containing(.image, identifier: "Needs Input").firstMatch.appeared()
         XCTAssertEqual(tabs.count, 2)
         XCTAssertEqual((waitingTab.value as? NSNumber)?.boolValue, false)
         XCTAssertEqual((tabs.element(boundBy: 1).value as? NSNumber)?.boolValue, true)
@@ -69,42 +52,32 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         try audit(app)
 
         waitingTab.click()
-        splitWindow(app)
+        app.splitWindow()
         let first = tabs.element(boundBy: 0)
-        XCTAssertTrue(first.images["Needs Input · Left pane"].waitForExistence(timeout: 5))
-        app.typeText("blocked\n")
-        XCTAssertTrue(first.images["Needs Input · Both panes"].waitForExistence(timeout: 5))
-        app.typeText("idle\n")
-        XCTAssertTrue(first.images["Needs Input · Left pane"].waitForExistence(timeout: 5))
+        first.images["Needs Input · Left pane"].appeared()
+        app.type("blocked\n").shown(first.images["Needs Input · Both panes"])
+        app.type("idle\n").shown(first.images["Needs Input · Left pane"])
         XCTAssertEqual(first.images.count, 1)
         try audit(app)
     }
 
-    @MainActor
     func testTerminalCommandsWithTheAboutPanelKey() throws {
         let app = try launchFixture()
         let terminal = app.windows["Accessibility fixture"]
-        let about = openAboutPanel(in: app)
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(about.waitForNonExistence(timeout: 5))
+        let about = app.openAboutPanel()
+        app.close().gone(about)
         XCTAssertTrue(terminal.exists)
 
-        app.typeText("blocked\n")
-        expectTerminalOutput("input requested", in: app)
-        _ = openAboutPanel(in: app)
-        app.typeKey("u", modifierFlags: [.command, .shift])
-        app.typeText("x\n")
-        expectTerminalOutput("received exactly one x", in: app)
+        app.type("blocked\n").output("input requested")
+        app.openAboutPanel()
+        app.jumpToNextNeedsInput().type("x\n").output("received exactly one x")
 
         // Acknowledge the request before resolving the original window title again.
-        app.typeText("idle\n")
-        expectTerminalOutput("input acknowledged", in: app)
-        _ = openAboutPanel(in: app)
-        app.typeKey("f", modifierFlags: .command)
-        XCTAssertTrue(terminal.searchFields["Find in Terminal"].waitForExistence(timeout: 5))
+        app.type("idle\n").output("input acknowledged")
+        app.openAboutPanel()
+        app.find().shown(terminal.searchFields["Find in Terminal"])
     }
 
-    @MainActor
     func audit(_ app: XCUIApplication, for types: XCUIAccessibilityAuditType = .all) throws {
         let fullScreenFrames = systemFullScreenButtonFrames(in: app)
         continueAfterFailure = true
@@ -120,7 +93,6 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
         }
     }
 
-    @MainActor
     private func systemFullScreenButtonFrames(in app: XCUIApplication) -> [CGRect] {
         guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 else { return [] }
         // The app-wide audit also visits the terminal behind a kept reader.
@@ -128,7 +100,6 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
             .allElementsBoundByIndex.map { $0.frame }
     }
 
-    @MainActor
     private func isSystemAuditIssue(
         _ issue: XCUIAccessibilityAuditIssue, fullScreenFrames: [CGRect]
     ) -> Bool {
@@ -145,60 +116,42 @@ final class TerminalAccessibilityAuditTests: XCTestCase {
 }
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     func testMixedFileDrag() throws {
         let app = try launchFixture(.mixedDrag)
         let terminal = app.textViews.firstMatch
-        expectTerminalOutput("fixture ready", in: app)
-        let source = app.groups["Mixed drag source"]
-        XCTAssertTrue(source.waitForExistence(timeout: 5))
-        let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let end = terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.click(forDuration: 0.2, thenDragTo: end)
-        expectTerminalOutput("Promised.png", in: app)
-        app.typeKey(.return, modifierFlags: [])
-        expectTerminalOutput("received Promised.png,ls", in: app)
+        let source = app.output("fixture ready").groups["Mixed drag source"].appeared()
+        source.centerPoint.click(forDuration: 0.2, thenDragTo: terminal.centerPoint)
+        app.output("Promised.png").press(.return).output("received Promised.png,ls")
     }
 
-    @MainActor
     func testSwitchPaneRestoresFocusOnEscapeAndRoutesReturnToTheExactPane() throws {
         let app = try launchBlockedTerminal()
-        splitWindow(app)
+        app.splitWindow()
         try cancelPickerFromTerminal(in: app)
         cancelPickerFromFind(in: app)
-        app.typeKey("n", modifierFlags: .command)
+        app.press("n", .command)
 
-        let search = openPanePicker(in: app)
+        let search = app.openPanePicker()
         XCTAssertTrue(app.staticTexts["Needs Input"].exists)
-        app.typeText("Left pane")
-        XCTAssertEqual(search.value as? String, "Left pane")
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
-        app.typeText("picker-routing\n")
-        expectTerminalOutput("fixture received picker-routing", in: app)
-        let leftPane = app.textViews.firstMatch
-        try expectReplies(["picker-routing"], in: leftPane)
-        try expectReplies(["picker-cancel"], in: app.textViews.element(boundBy: 1))
+        app.type("Left pane").expectValue(search, "Left pane").press(.return).gone(search)
+        try app.submit("picker-routing").verify(
+            replies: ["picker-routing"], from: app.textViews.firstMatch)
+        try app.verify(replies: ["picker-cancel"], from: app.textViews.element(boundBy: 1))
     }
 
-    @MainActor
     private func cancelPickerFromTerminal(in app: XCUIApplication) throws {
-        let search = openPanePicker(in: app)
+        let search = app.openPanePicker()
         app.typeText("no matching pane")
         XCTAssertTrue(app.staticTexts["No matching panes"].exists)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
-        app.typeText("picker-cancel\n")
-        expectTerminalOutput("fixture received picker-cancel", in: app)
-        let rightPane = app.textViews.element(boundBy: 1)
-        try expectReplies(["picker-cancel"], in: rightPane)
-        try expectReplies([], in: app.textViews.firstMatch)
+        app.press(.escape).gone(search)
+        try app.submit("picker-cancel").verify(
+            replies: ["picker-cancel"], from: app.textViews.element(boundBy: 1))
+        try app.verify(replies: [], from: app.textViews.firstMatch)
     }
 
-    @MainActor
     func testSwitchPaneAccessibility() throws {
         let app = try launchFixture(.picker)
-        XCTAssertTrue(app.searchFields["Search panes"].waitForExistence(timeout: 5))
+        app.searchFields["Search panes"].appeared()
         let rows = app.tables["Terminal panes"].tableRows
         XCTAssertEqual(rows.count, 2)
         let left = rows.element(boundBy: 0).staticTexts
@@ -211,16 +164,11 @@ extension TerminalAccessibilityAuditTests {
         try audit(app)
     }
 
-    @MainActor
     private func cancelPickerFromFind(in app: XCUIApplication) {
-        let find = openFind(in: app)
+        let find = app.openFind()
         app.typeText("31415")
-        let search = openPanePicker(in: app)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
-        app.typeText("9")
-        XCTAssertEqual(find.value as? String, "314159")
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(find.waitForNonExistence(timeout: 5))
+        let search = app.openPanePicker()
+        app.press(.escape).gone(search)
+        app.type("9").expectValue(find, "314159").press(.escape).gone(find)
     }
 }

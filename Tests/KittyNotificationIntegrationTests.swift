@@ -1,5 +1,3 @@
-import AppKit
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
@@ -7,12 +5,8 @@ import UserNotifications
 extension TerminalWindowTests {
     @Test
     func kittyReportsHonorRawAndDefaultKittenFramingAndReturnToTheSourcePane() async throws {
-        let app = AppFixture(kittyNotificationShell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let source = controller.terminal
-        _ = try app.splitRight(in: controller)
+        let (app, _, window, source, _) = try AppFixture(kittyNotificationShell)
+            .openSplit()
         let probe = NotificationProbe()
         probe.active = true
         let center = probe.install(in: app)
@@ -35,14 +29,11 @@ extension TerminalWindowTests {
 
     @Test
     func kittyAssembliesWithTheSameIDStayIndependentAcrossSplitPanes() async throws {
-        let app = try HostedCommandWindow(kittyNotificationShell)
-        defer { app.close() }
-        let controller = app.controller
+        let (app, controller, _) = try HostedCommandWindow(kittyNotificationShell).openWindow()
         let left = controller.terminal
         try app.split(.right)
         let right = controller.terminal
-        let probe = NotificationProbe()
-        probe.install(in: app.delegate)
+        let probe = NotificationProbe(in: app.delegate)
 
         left.send(txt: "start-Left\n")
         right.send(txt: "start-Right\n")
@@ -50,8 +41,7 @@ extension TerminalWindowTests {
         try await expectKittyFence("Started Right", observedBy: probe)
         #expect(probe.posted.count == 2)
         left.send(txt: "end-left\n")
-        right.send(txt: "end-right\n")
-        try await waitFor("the completed split notifications") { probe.posted.count >= 4 }
+        try await right.sendLine("end-right", until: probe.posted.count >= 4)
         let leftNotice = try #require(probe.posted.first { $0.content.title == "Left" })
         let rightNotice = try #require(probe.posted.first { $0.content.title == "Right" })
         #expect(leftNotice.content.body == "left" && rightNotice.content.body == "right")
@@ -64,10 +54,9 @@ extension TerminalWindowTests {
     func oversizedKittyFrameSuppressesItsMatchingCompletionAndRecovers(mainline: Bool) async throws
     {
         let app = try HostedCommandWindow(
-            kittyNotificationShell, makeSession: mainline ? startupSession : nil)
-        defer { app.close() }
-        let probe = NotificationProbe()
-        probe.install(in: app.delegate)
+            kittyNotificationShell, makeSession: mainline ? startupSession : nil
+        ).scoped()
+        let probe = NotificationProbe(in: app.delegate)
         let controller = app.controller
         if mainline {
             controller.prism.sendText("oversized\n")
@@ -83,34 +72,32 @@ extension TerminalWindowTests {
         try await waitFor(text) { probe.posted.contains { $0.content.body == text } }
         await drainTerminalCallbacks()
     }
-
-    private var kittyNotificationShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            while IFS= read -r input; do
-                case "$input" in
-                    partial)
-                        printf '\033]99;i=kitten:d=0;\033\\'
-                        printf '\033]99;i=kitten:e=1:d=0;QnVpbGQgY29tcGxldGVk\033\\'
-                        printf '\033]9;Still assembling\007' ;;
-                    finish)
-                        printf '\033]99;i=kitten:p=body:e=1:d=0;QWxsIHRlc3RzIHBhc3NlZDsgY2Fmw6k=\033\\'
-                        printf '\033]99;i=kitten;\033\\'
-                        printf '\033]99;;Raw ready\007'
-                        printf '\033]9;Finished assembling\007' ;;
-                    start-*)
-                        text=${input#start-}
-                        printf '\033]99;i=shared:d=0;%s\007\033]9;Started %s\007' "$text" "$text" ;;
-                    end-*)
-                        printf '\033]99;i=shared:p=body;%s\007' "${input#end-}" ;;
-                    oversized)
-                        printf '\033]99;i=large:d=0;Earlier title\007'
-                        printf '\033]99;i=large:d=0;%08000d\007' 0
-                        printf '\033]99;i=large:p=body;Discard this tail\007'
-                        printf '\033]99;i=large;Next message\007\033]9;Oversize fence\007' ;;
-                esac
-            done
-            """#)
-    }
 }
+
+private let kittyNotificationShell = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    while IFS= read -r input; do
+        case "$input" in
+            partial)
+                printf '\033]99;i=kitten:d=0;\033\\'
+                printf '\033]99;i=kitten:e=1:d=0;QnVpbGQgY29tcGxldGVk\033\\'
+                printf '\033]9;Still assembling\007' ;;
+            finish)
+                printf '\033]99;i=kitten:p=body:e=1:d=0;QWxsIHRlc3RzIHBhc3NlZDsgY2Fmw6k=\033\\'
+                printf '\033]99;i=kitten;\033\\'
+                printf '\033]99;;Raw ready\007'
+                printf '\033]9;Finished assembling\007' ;;
+            start-*)
+                text=${input#start-}
+                printf '\033]99;i=shared:d=0;%s\007\033]9;Started %s\007' "$text" "$text" ;;
+            end-*)
+                printf '\033]99;i=shared:p=body;%s\007' "${input#end-}" ;;
+            oversized)
+                printf '\033]99;i=large:d=0;Earlier title\007'
+                printf '\033]99;i=large:d=0;%08000d\007' 0
+                printf '\033]99;i=large:p=body;Discard this tail\007'
+                printf '\033]99;i=large;Next message\007\033]9;Oversize fence\007' ;;
+        esac
+    done
+    """#)

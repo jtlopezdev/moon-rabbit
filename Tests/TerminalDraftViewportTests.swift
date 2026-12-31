@@ -1,35 +1,26 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func claimAndQualifierStayVisibleBesideTheCitedUpload(long: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let fixture = SelectionFixture(plan: try uploadShell(in: home))
-        defer { fixture.close() }
-        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
-        let first = try await beginUploads(in: split)
+        let split = try makeSharingSplit(shell: uploadShell)
+        let first = try await split.beginUploads()
         let paste = Data("\u{1b}[200~\(first.prompt)\u{1b}[201~".utf8)
         try split.review().performClick(nil)
         try await verifyPastedBytes(paste, at: split.bytes)
-        try fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: split.recipient.terminal)
-        let pending = try await successfulUpload(in: split)
+        try split.app.type(.enter, in: split.destination)
+        let pending = try await split.successfulUpload()
         let model = ClaimScreen(id: first.excerpt.id, long: long)
         try await showClaim(model, whileEditing: pending, in: split)
         try compareClaim(model, against: first, in: split)
         try #require(first.reader?.sidebar?.current?.sharing === pending)
         try #require(pending.lastQueued == nil && pending.question.stringValue == "Did it recover?")
         try await verifyPastedBytes(paste + Data([13]), at: split.bytes)
-        try await finishFromBothPanes(in: split)
+        try split.perform(.type(.x, in: split.destination), .expect(.writes(3)))
+        try await split.finishUploadCommand()
         try await verifyPastedBytes(paste + Data([13, 120]), at: split.bytes)
     }
 
@@ -54,14 +45,13 @@ extension TerminalWindowTests {
     private func showClaim(
         _ claim: ClaimScreen, whileEditing draft: TerminalSelectionSharing, in split: SharingSplit
     ) async throws {
-        let pane = split.recipient.terminal
+        let pane = split.destination
         let editor = try #require(draft.question.currentEditor())
         try await split.recipient.presentUpdate("Waiting")
-        try #require(split.window.firstResponder === editor)
-        try split.control("Show Terminal").performClick(nil)
+        try split.perform(.expect(.focused(editor)), .control("Show Terminal"))
         try #require(pane.rows == 24 && pane.columns == 40)
         try await split.recipient.presentUpdate(claim.display)
-        pane.setSelectedRange((pane.string as NSString).range(of: claim.token))
+        pane.selectOccurrence(claim.token)
         try #require(pane.accessibilitySelectedText() == claim.token)
         try visibleClaim(claim, in: pane)
         try captureReview(split.window, name: claim.name + "-before")
@@ -70,9 +60,9 @@ extension TerminalWindowTests {
     private func compareClaim(
         _ claim: ClaimScreen, against draft: TerminalSelectionSharing, in split: SharingSplit
     ) throws {
-        let pane = split.recipient.terminal
+        let pane = split.destination
         let offset = split.recipient.machine.scrolledBack
-        try split.fixture.app.pressSelectionButton("Show lines 1–2", in: split.window)
+        try split.app.pressSelectionButton("Show lines 1–2", in: split.window)
         let reader = try #require(draft.reader)
         try #require(reader.textView.accessibilitySelectedText() == draft.excerpt.text)
         try #require(!reader.textView.isHiddenOrHasHiddenAncestor)
@@ -89,7 +79,7 @@ extension TerminalWindowTests {
         try captureReview(split.window, name: claim.name + "-check")
         try visibleClaim(claim, in: pane)
         try #require(split.recipient.machine.scrolledBack == offset)
-        try split.fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: reader.textView)
+        try split.app.type(.escape, in: reader.textView)
         try #require(split.window.firstResponder === pane && pane.rows == 24)
         try #require(split.recipient.machine.scrolledBack == offset)
     }
@@ -109,54 +99,34 @@ extension TerminalWindowTests {
         }
     }
 
-    private func finishFromBothPanes(in split: SharingSplit) async throws {
-        let pane = split.recipient.terminal
-        try split.fixture.app.type("x", keyCode: UInt16(kVK_ANSI_X), in: pane)
-        try #require(split.recipient.process.sendCount == 3)
-        try #require(split.window.makeFirstResponder(split.human.terminal))
-        split.human.terminal.sendText("xx\r")
-        try await waitFor("the original command after Check") {
-            split.human.terminal.string.contains("\npending-xx")
-        }
-        #expect(split.fixture.board.changeCount == split.changes)
-    }
-
     @Test
     func checkingAnOlderAnswerLeavesScrollbackAndReleasesTheGridBeforeTyping() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
-        defer { fixture.close() }
-        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
-        split.window.setContentSize(NSSize(width: 720, height: 482))
-        try await split.pair()
-        let reader = try fixture.shareAndResume()
+        let split = try await pairedSplit(size: NSSize(width: 720, height: 482))
+        let reader = try split.fixture.shareAndResume()
         let draft = try #require(reader.sharing)
         let claim = ClaimScreen(id: draft.excerpt.id, long: true)
-        try split.control("Show Terminal").performClick(nil)
+        try split.perform(.control("Show Terminal"))
         try await split.recipient.presentUpdate(claim.display + "\r\nlater")
         split.recipient.scroll(by: 1)
-        let pane = split.recipient.terminal
+        let pane = split.destination
         try #require(split.recipient.machine.scrolledBack == 1)
         try #require(split.window.makeFirstResponder(pane))
         try compareFromHistory(claim, in: split)
-        try split.checkUndisclosed()
-        try fixture.app.type("x", keyCode: UInt16(kVK_ANSI_X), in: pane)
+        try split.perform(.expect(.undisclosed), .type(.x, in: pane))
         try await verifyPastedBytes(Data([120]), at: split.bytes)
     }
 
     private func compareFromHistory(_ claim: ClaimScreen, in split: SharingSplit) throws {
-        let pane = split.recipient.terminal
-        let panel = try #require(split.window.sharingSidebar?.panel)
+        let pane = split.destination
+        let panel = try #require(split.panel)
         let initialFrame = pane.frame
         let clips = pane.clipsToBounds
-        pane.setSelectedRange((pane.string as NSString).range(of: claim.token))
-        try split.fixture.app.pressSelectionButton("Show lines 1–2", in: split.window)
+        pane.selectOccurrence(claim.token)
+        try split.app.pressSelectionButton("Show lines 1–2", in: split.window)
         try #require(panel.keepsAnswerTop)
         try visibleClaim(claim, in: pane)
         for _ in 0..<2 {
-            try split.control("Prompt").performClick(nil)
+            try split.perform(.control("Prompt"))
             try #require(!pane.frame.intersects(panel.frame))
             try #require(pane.rows == 24 && split.recipient.machine.scrolledBack == 1)
         }

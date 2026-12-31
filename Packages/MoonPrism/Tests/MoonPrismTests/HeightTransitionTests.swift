@@ -1,72 +1,51 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
-private func fixture(_ text: String, limit: Int = 1) throws -> (Screen, StreamState) {
-    let screen = try Screen(rows: [[32, 32], [32, 32]])
-    let start = try screen.stream(scrollbackLimit: limit)
-    return (screen, try screen.feed(Array(text.utf8), from: start).state)
-}
-
-private func saved(_ state: StreamState) throws -> String {
-    String(decoding: try state.scrollbackExport(byteLimit: 50), as: UTF8.self)
-}
-
 @Test func heightRetainsPrintEvidenceOnlyWhileVisible() throws {
-    let (screen, full) = try fixture("ABCD")
+    let (screen, full) = try transcript(2, 2, history: 1, after: "ABCD")
     let tall = try screen.resize(rows: 4, from: full).state
-    #expect(try tall.lineStart(row: 1, prefixLength: 2) == .visible(row: 0))
-    #expect(try tall.lineEnding(row: 0, prefixLength: 2) == .screenWrap)
-    #expect(try tall.lineStart(row: 3, prefixLength: 1) == .unknown)
-    let typed = try screen.feed(Array("E\r\n".utf8), from: tall).state
-    #expect(try typed.lineEnding(row: 1, prefixLength: 2) == .screenWrap)
-    #expect(try typed.lineStart(row: 2, prefixLength: 1) == .visible(row: 0))
-    #expect(try typed.lineEnding(row: 2, prefixLength: 1) == .lineFeed)
-    let one = try screen.resize(rows: 1, from: full).state
-    #expect(try one.lineStart(row: 0, prefixLength: 2) == .clipped)
+    try tall.checked(
+        .start(1, 2, .visible(row: 0)), .end(0, 2, .screenWrap), .start(3, 1, .unknown))
+    try screen.feed("E\r\n", from: tall).state.checked(
+        .end(1, 2, .screenWrap), .start(2, 1, .visible(row: 0)), .end(2, 1, .lineFeed))
+    let one = try screen.resize(rows: 1, from: full).state.checked(.start(0, 2, .clipped))
     let back = try screen.resize(rows: 2, from: one).state
     #expect(back.board.rows == full.board.rows)
-    #expect(try back.lineStart(row: 0, prefixLength: 2) == .unknown)
-    #expect(try back.lineStart(row: 1, prefixLength: 2) == .unknown)
-    #expect(try back.lineEnding(row: 1, prefixLength: 1) == .printed(68))
-    #expect(try full.lineEnding(row: 0, prefixLength: 2) == .screenWrap)
+    try back.checked(.start(0, 2, .unknown), .start(1, 2, .unknown), .end(1, 1, .printed(68)))
+    try full.checked(.end(0, 2, .screenWrap))
 }
 
 @Test func clippingThePrintingCursorDoesNotWrapOrCloseANewRow() throws {
-    let (screen, full) = try fixture("A\r\nB\u{1b}[HAX")
+    let (screen, full) = try transcript(2, 2, history: 1, after: "A\r\nB\u{1b}[HAX")
     #expect(full.wrapPending)
     let one = try screen.resize(rows: 1, from: full).state
     #expect(!one.wrapPending && one.row == 0 && one.column == 1)
     let put = try screen.feed([89], from: one)
     #expect(put.edits.count == 1)
-    #expect(try saved(put.state) == "AX\nBY\n")
-    #expect(try put.state.lineEnding(row: 0, prefixLength: 1) == .unknown)
+    try put.state.checked(.text(50, "AX\nBY\n"), .end(0, 1, .unknown))
     let back = try screen.resize(rows: 2, from: one).state
-    let closed = try screen.feed([10], from: back).state
-    #expect(try closed.lineEnding(row: 0, prefixLength: 1) == .unknown)
+    try screen.feed([10], from: back).state.checked(.end(0, 1, .unknown))
 }
 
 @Test func interruptedReportsPreserveReplyOrderAndPendingWrap() throws {
-    let (screen, full) = try fixture("ABCD", limit: 2)
+    let (screen, full) = try transcript(2, 2, history: 2, after: "ABCD")
     let prefix = Array("\u{1b}[".utf8)
     for cut in 0...prefix.count {
         let part = try screen.feed(Array(prefix[..<cut]), from: full).state
         let parsed = try screen.feed(Array(prefix[cut...]), from: part).state
         let one = try screen.resize(rows: 1, from: parsed)
         #expect(one.state.wrapPending)
-        let step = try screen.feed(Array("6n\u{1b}[6nE".utf8), from: one.state)
-        let reply = StreamEvent.reply(Array("\u{1b}[1;2R".utf8))
+        let step = try screen.feed("6n\u{1b}[6nE", from: one.state)
+        let reply = StreamEvent.cursor(1, 2)
         #expect(step.events.prefix(2) == [reply, reply])
         #expect(step.edits.map(\.operation) == [.deleteTopRow, .put(row: 0, column: 0, byte: 69)])
-        #expect(try saved(step.state) == "ABCDE\n")
-        #expect(try saved(full) == "ABCD\n")
+        try step.state.checked(.text(50, "ABCDE\n"))
+        try full.checked(.text(50, "ABCD\n"))
     }
 }
 
 @Test func addressCompletionUsesTheCurrentHeightAndLeavesParentsUsable() throws {
-    let (screen, full) = try fixture("A")
+    let (screen, full) = try transcript(2, 2, history: 1, after: "A")
     let address = Array("\u{1b}[3;2H".utf8)
     for split in 1..<address.count {
         let partial = try screen.feed(Array(address[..<split]), from: full).state
@@ -76,35 +55,32 @@ private func saved(_ state: StreamState) throws -> String {
         }
         let grown = try screen.resize(rows: 3, from: partial)
         let next = try screen.feed(tail, from: grown.state)
-        #expect(try saved(next.state) == "A\n\n Z\n")
+        try next.state.checked(.text(50, "A\n\n Z\n"))
         #expect(next.state.board.at.node == grown.state.board.at.node + 1)
     }
 }
 
 @Test func widthHeightAndPrintAreOrderedActions() throws {
-    let (screen, full) = try fixture("ABCD", limit: 0)
+    let (screen, full) = try transcript(2, 2, history: 0, after: "ABCD")
     let narrow = try screen.resize(columns: 1, from: full)
     let short = try screen.resize(rows: 1, from: full)
     let wide = try screen.resize(columns: 4, from: full)
     let shortWide = try screen.resize(columns: 4, from: short.state)
     let wideShort = try screen.resize(rows: 1, from: wide.state)
-    #expect(try saved(narrow.state) == "CD\n")
-    #expect(try saved(short.state) == "CD\n")
-    #expect(try saved(wide.state) == "ABCD\n\n")
-    #expect(try saved(shortWide.state) == "CD\n")
-    #expect(try saved(wideShort.state) == "ABCD\n")
-    let after = try screen.feed([69], from: wideShort.state)
-    #expect(try saved(after.state) == "E\n")
+    try narrow.state.checked(.text(50, "CD\n"))
+    try short.state.checked(.text(50, "CD\n"))
+    try wide.state.checked(.text(50, "ABCD\n\n"))
+    try shortWide.state.checked(.text(50, "CD\n"))
+    try wideShort.state.checked(.text(50, "ABCD\n"))
+    try screen.feed([69], from: wideShort.state).state.checked(.text(50, "E\n"))
     let before = try screen.feed([69], from: full)
     let first = try screen.resize(columns: 4, from: before.state)
-    #expect(try saved(first.state) == "CDE\n\n")
-    #expect(try saved(screen.resize(rows: 1, from: first.state).state) == "CDE\n")
+    try first.state.checked(.text(50, "CDE\n\n"))
+    try screen.resize(rows: 1, from: first.state).state.checked(.text(50, "CDE\n"))
 }
 
 @Test func heightShiftsEveryWatchFragmentAndValidatesSiblings() throws {
-    let screen = try Screen(rows: [Array("    ".utf8)])
-    let start = try screen.stream(scrollbackLimit: 1)
-    let parent = try screen.feed(Array("ABCD".utf8), from: start).state
+    let (screen, parent) = try transcript(4, 1, history: 1, after: "ABCD")
     let tall = try screen.resize(rows: 2, from: parent)
     let mark = try tall.state.board.watch(row: 0, columns: 1..<4)
     let narrow = try screen.resize(columns: 2, from: tall.state)

@@ -55,17 +55,6 @@ struct SharedSelectionStyle {
         return row
     }
 
-    static func column(_ views: [NSView], spacing: CGFloat = 0) -> NSStackView {
-        let column = NSStackView(views: views)
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = spacing
-        for child in views {
-            child.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
-        }
-        return column
-    }
-
     static func surface(_ color: NSColor, containing view: NSView? = nil, radius: CGFloat = 0)
         -> NSBox
     {
@@ -76,16 +65,7 @@ struct SharedSelectionStyle {
         box.cornerRadius = radius
         box.fillColor = color
         box.contentViewMargins = .zero
-        if let view, let content = box.contentView {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
-            NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-                view.topAnchor.constraint(equalTo: content.topAnchor),
-                view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            ])
-        }
+        if let view { box.contentView?.pinSubview(view) }
         return box
     }
 

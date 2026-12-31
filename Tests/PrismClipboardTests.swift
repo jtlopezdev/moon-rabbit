@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -13,18 +10,14 @@ extension TerminalWindowTests {
 
     @Test(arguments: PrismRead.allCases)
     func prismAdvancesWhileClipboardConsentIsPending(_ branch: PrismRead) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let session = clipboardSession(board)
-        let app = AppFixture(clipboardProbe(branch, in: home)) { _ in session }
-        defer { app.close() }
+        let home = try temporaryHome()
+        let board = privatePasteboard()
+        let session = clipboardReader(board, running: clipboardProbe(branch, in: home))
         let window = try #require(session.terminal.window)
         try await prepareClipboardConsent(branch, session: session, in: window, home: home)
         try await answerClipboardPrompt(.read, allow: branch != .cancelled, in: window)
         if branch == .approved {
-            try await waitFor("approved reply") { session.terminal.string.contains("read-ok") }
+            try await session.terminal.waitForText("read-ok", for: "approved reply")
         } else {
             try #require(session.process.sendCount == 1 && session.process.total == 6)
         }
@@ -32,15 +25,13 @@ extension TerminalWindowTests {
         session.send([106])
         #expect(session.attentionEpisodes[.resultReady] == nil)
         session.send([106])
-        try await waitFor("two edits only") { session.terminal.string.contains("edits-ok") }
+        try await session.terminal.waitForText("edits-ok", for: "two edits only")
     }
 
     private func prepareClipboardConsent(
         _ branch: PrismRead, session: PrismSession, in window: NSWindow, home: URL
     ) async throws {
-        try await waitFor("cursor reply behind OSC 52") {
-            session.terminal.string.contains("cursor-ok")
-        }
+        try await session.terminal.waitForText("cursor-ok", for: "cursor reply behind OSC 52")
         try await waitFor("the original reader’s consent sheet") { window.attachedSheet != nil }
         try #require(session.process.sendCount == 1 && session.process.total == 6)
         let board = session.terminal.clipboard
@@ -97,6 +88,14 @@ extension TerminalWindowTests {
         ).startingIn(home.path)
     }
 
+    func clipboardReader(_ board: NSPasteboard, running plan: @autoclosure () -> ShellLaunchPlan)
+        -> PrismSession
+    {
+        let session = clipboardSession(board)
+        _ = AppFixture(plan()) { _ in session }.scoped()
+        return session
+    }
+
     func clipboardSession(_ board: NSPasteboard) -> PrismSession {
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         session.terminal.clipboard = board
@@ -106,21 +105,16 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func prismPastesMultilineTextBeforeTheNextEdit(bracketed: Bool) async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = privatePasteboard()
         try #require(board.setString("one\ntwo", forType: .string))
-        let session = clipboardSession(board)
-        let app = AppFixture(pasteProbe(bracketed)) { _ in session }
-        defer { app.close() }
-        try await waitFor("paste fixture") { session.terminal.string.contains("paste-ready") }
+        let session = clipboardReader(board, running: pasteProbe(bracketed))
+        try await session.terminal.waitForText("paste-ready", for: "paste fixture")
         let window = try #require(session.terminal.window)
         session.terminal.paste(nil)
         if !bracketed { try await answerClipboardPrompt(.paste, allow: true, in: window) }
         #expect(window.attachedSheet == nil)
         session.send([33])
-        try await waitFor("only one paste before !") {
-            session.terminal.string.contains("paste-ok")
-        }
+        try await session.terminal.waitForText("paste-ok", for: "only one paste before !")
     }
 
     private func pasteProbe(_ bracketed: Bool) -> ShellLaunchPlan {
@@ -137,33 +131,19 @@ extension TerminalWindowTests {
             """#)
     }
 
-    private var interruptedPasteProbe: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            printf ready
-            IFS= read -r line && [ "$line" = ok ] || exit 2
-            printf '\033[?2004lonly-ok'
-            IFS= read -r finish
-            """#)
-    }
-
     @Test
     func prismRevokesConsentOnModeChangeAndDismissesTheSheetOnClose() async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let session = clipboardSession(board)
-        let app = AppFixture(interruptedPasteProbe) { _ in session }
-        defer { app.close() }
-        try await waitFor("reader") { session.terminal.string.contains("ready") }
+        let board = privatePasteboard()
+        let session = clipboardReader(board, running: interruptedPasteProbe)
+        try await session.terminal.waitForText("ready", for: "reader")
         let window = try #require(session.terminal.window)
         session.paste("stale\n")
         try #require(window.attachedSheet != nil)
-        session.dataReceived(slice: Array("\u{1b}[?2004h".utf8)[...])
+        session.receive("\u{1b}[?2004h")
         try await waitFor("bracketed mode") { session.bracketedPaste }
         try await answerClipboardPrompt(.paste, allow: true, in: window)
-        session.send(Array("ok\r".utf8))
-        try await waitFor("no stale paste") { session.terminal.string.contains("only-ok") }
+        session.sendText("ok\r")
+        try await session.terminal.waitForText("only-ok", for: "no stale paste")
         session.paste("closed\n")
         try #require(window.attachedSheet != nil)
         session.close()
@@ -183,14 +163,12 @@ extension TerminalWindowTests {
 
     @Test
     func prismRequiresTheActivePaneInTheKeyWindowForProgramWrites() async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let app = AppFixture(prismWriteProbe) { _ in clipboardSession(board) }
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let board = privatePasteboard()
+        let (app, controller, window) = try AppFixture(prismWriteProbe) { _ in
+            clipboardSession(board)
+        }.openWindow()
         let left = try #require(controller.focusedCommandSession as? PrismSession)
-        try app.press("d", keyCode: 2, in: window)
+        try app.press(.splitRight, in: window)
         let right = try #require(controller.focusedCommandSession as? PrismSession)
         try #require(left !== right)
         try await requestProgramWrite("active", in: right)
@@ -203,23 +181,28 @@ extension TerminalWindowTests {
         #expect(board.changeCount == change)
     }
 
-    private var prismWriteProbe: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            printf 'write-ready\n'
-            while IFS= read -r payload; do
-                printf '\033]52;c;%s\007sent:%s\n' "$payload" "$payload"
-            done
-            """#)
-    }
-
     private func requestProgramWrite(_ text: String, in session: PrismSession) async throws {
-        try await waitFor("program writer") { session.terminal.string.contains("write-ready") }
+        try await session.terminal.waitForText("write-ready", for: "program writer")
         let payload = Data(text.utf8).base64EncodedString()
-        session.send(Array((payload + "\n").utf8))
-        try await waitFor("program wrote \(text)") {
-            session.terminal.string.contains("sent:\(payload)")
-        }
+        session.sendText(payload + "\n")
+        try await session.terminal.waitForText("sent:\(payload)", for: "program wrote \(text)")
     }
 }
+
+private let interruptedPasteProbe = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    printf ready
+    IFS= read -r line && [ "$line" = ok ] || exit 2
+    printf '\033[?2004lonly-ok'
+    IFS= read -r finish
+    """#)
+
+private let prismWriteProbe = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    printf 'write-ready\n'
+    while IFS= read -r payload; do
+        printf '\033]52;c;%s\007sent:%s\n' "$payload" "$payload"
+    done
+    """#)

@@ -1,5 +1,3 @@
-import AppKit
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
@@ -43,22 +41,17 @@ extension TerminalWindowTests {
 
     @Test
     func foregroundAttentionDoesNotReplayAndCoalescedRearmAlertsOnce() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let probe = NotificationProbe()
-        probe.active = true
-        probe.install(in: app)
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
+        let probe = NotificationProbe(in: app.delegate, active: true)
         let controller = try #require(app.delegate.controllers.first)
         let terminal = controller.terminal
-        terminal.send(txt: "blocked\n")
-        try await waitFor("foreground badge") { controller.window?.tab.accessoryView != nil }
+        try await terminal.sendLine("blocked", until: controller.window?.tab.accessoryView != nil)
         probe.active = false
         try await ProgramBadgeFixture.writeLine("notice-repeat-1", in: terminal)
         await drainTerminalCallbacks()
         #expect(probe.authorizationChecks == 0)
 
-        terminal.send(txt: "notice-rearm\n")
-        try await waitFor("new attention episode") { probe.posted.count == 1 }
+        try await terminal.sendLine("notice-rearm", until: probe.posted.count == 1)
         try await ProgramBadgeFixture.writeLine("notice-repeat-2", in: terminal)
         await drainTerminalCallbacks()
         #expect(probe.authorizationChecks == 1)
@@ -67,21 +60,17 @@ extension TerminalWindowTests {
 
     @Test
     func attentionClickSelectsItsNativeTabAndPane() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell.startingIn("/private/var"))
-        defer { app.close() }
+        let app = AppFixture(ProgramBadgeFixture.shell.startingIn("/private/var")).scoped()
         let probe = NotificationProbe()
         let center = probe.install(in: app)
-        let first = try #require(app.delegate.controllers.first)
-        let window = try #require(first.window)
+        let (first, window) = try app.firstWindow()
         let original = first.terminal
         try await prepareSplitNotificationSource(in: first, app: app)
-        try app.press("t", keyCode: 17, in: window)
-        let other = try #require(app.delegate.controllers.last?.window)
+        let other = try #require(app.open(.newTab, in: window).window)
         let group = try #require(window.tabGroup)
         try await waitFor("new tab selection") { group.selectedWindow === other }
 
-        original.send(txt: "done-with-blocked-child\n")
-        try await waitFor("both attention kinds") { probe.posted.count == 2 }
+        try await original.sendLine("done-with-blocked-child", until: probe.posted.count == 2)
         #expect(Set(probe.posted.map(\.content.title)) == ["Needs Input", "Result Ready"])
         let request = try #require(probe.posted.first)
         let paneID = try #require(request.content.userInfo["paneID"] as? String)
@@ -99,11 +88,8 @@ extension TerminalWindowTests {
         // Await the shell after it has changed to its launch directory, before Split samples it.
         try await ProgramBadgeFixture.writeLine(
             "notification-source-ready", in: controller.terminal)
-        let companion = try app.splitRight(in: controller)
-        companion.send(txt: "codex-answer\n")
-        try await waitFor("the companion pane title") {
-            controller.window?.title == "Fixture answered"
-        }
+        try app.splitRight(in: controller).send(txt: "codex-answer\n")
+        try await eventually(controller.window?.title, equals: "Fixture answered")
     }
 
     private func expectBackgroundProgramNotice(
@@ -118,14 +104,11 @@ extension TerminalWindowTests {
 
     @Test
     func backgroundAttentionPrefersTheCustomTabName() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let probe = NotificationProbe()
-        probe.install(in: app)
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
+        let probe = NotificationProbe(in: app.delegate)
         let controller = try #require(app.delegate.controllers.first)
         controller.terminalWindow?.setCustomTabTitle("Release notes")
-        controller.terminal.send(txt: "done\n")
-        try await waitFor("a named result notification") { probe.posted.count == 1 }
+        try await controller.terminal.sendLine("done", until: probe.posted.count == 1)
         #expect(probe.posted.first?.content.body == "Release notes")
     }
 
@@ -133,16 +116,13 @@ extension TerminalWindowTests {
     func attentionClickIsIgnoredWhileQuitConfirmationIsPending() async throws {
         let presenter = ClosePresenterFixture()
         let app = AppFixture(ProgramBadgeFixture.shell, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
+            .scoped()
         let probe = NotificationProbe()
         let center = probe.install(in: app)
-        let source = try #require(app.delegate.controllers.first)
-        let window = try #require(source.window)
-        source.terminal.send(txt: "blocked\n")
-        try await waitFor("the input notification") { probe.posted.count == 1 }
+        let (source, window) = try app.firstWindow()
+        try await source.terminal.sendLine("blocked", until: probe.posted.count == 1)
         let paneID = try #require(probe.posted.first?.content.userInfo["paneID"] as? String)
-        try app.press("t", keyCode: 17, in: window)
-        let other = try #require(app.delegate.controllers.last?.window)
+        let other = try #require(app.open(.newTab, in: window).window)
         let group = try #require(window.tabGroup)
         try await waitFor("the other tab to be selected") { group.selectedWindow === other }
         try #require(app.delegate.requestTermination { _ in } == .terminateLater)
@@ -157,14 +137,11 @@ extension TerminalWindowTests {
 
     @Test
     func clearingAttentionWithdrawsOnlyItsOwnNotification() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let probe = NotificationProbe()
-        probe.install(in: app)
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
+        let probe = NotificationProbe(in: app.delegate)
         let first = try #require(app.delegate.controllers.first)
         let terminal = first.terminal
-        terminal.send(txt: "done-with-blocked-child\n")
-        try await waitFor("both attention kinds") { probe.posted.count == 2 }
+        try await terminal.sendLine("done-with-blocked-child", until: probe.posted.count == 2)
         let result = try #require(probe.posted.first { $0.content.title == "Result Ready" })
         let question = try #require(probe.posted.first { $0.content.title == "Needs Input" })
         #expect(result.identifier != question.identifier)
@@ -172,26 +149,20 @@ extension TerminalWindowTests {
         await drainTerminalCallbacks()
         #expect(probe.removed == [result.identifier])
         #expect(first.needsInput)
-        terminal.send(txt: "clear-child\n")
-        try await waitFor("cleared input request") { !first.needsInput }
+        try await terminal.sendLine("clear-child", until: !first.needsInput)
         await drainTerminalCallbacks()
         #expect(probe.removed == [result.identifier, question.identifier])
     }
 
     @Test
     func exitedResultStillAlertsAndClosingItsPaneInvalidatesTheClick() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
         let probe = NotificationProbe()
         let center = probe.install(in: app)
-        let first = try #require(app.delegate.controllers.first)
-        let window = try #require(first.window)
-        try app.press("t", keyCode: 17, in: window)
-        let other = try #require(app.delegate.controllers.last?.window)
+        let (first, window) = try app.firstWindow()
+        let other = try #require(app.open(.newTab, in: window).window)
         first.terminal.send(txt: "done-then-exit\n")
-        try await waitFor("the result from an exited child") {
-            !first.terminal.process.running && probe.posted.count == 1
-        }
+        try await eventually(!first.terminal.process.running && probe.posted.count == 1)
         let request = try #require(probe.posted.first)
         #expect(request.content.title == "Result Ready")
         window.close()
@@ -203,32 +174,21 @@ extension TerminalWindowTests {
         #expect(app.delegate.controllers.first?.window === other)
     }
 
-    @Test(arguments: [false, true])
-    func lifecycleChangeDuringPostingWithdrawsTheLateAlert(quitting: Bool) async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        let probe = NotificationProbe()
-        defer {
-            probe.posts.releaseAll()
-            app.close()
+    @Test(arguments: NotificationProbe.Phase.allCases, [false, true])
+    func lifecycleChangeInvalidatesAlerts(during phase: NotificationProbe.Phase, quitting: Bool)
+        async throws
+    {
+        let (app, terminal) = try AppFixture(ProgramBadgeFixture.shell).openTerminal()
+        let probe = NotificationProbe(in: app.delegate)
+        try await probe.interrupt("done", in: terminal, during: phase, immediate: quitting ? 1 : 0)
+        {
+            if quitting {
+                app.delegate.applicationWillTerminate(
+                    Notification(name: NSApplication.willTerminateNotification))
+            } else {
+                app.delegate.applicationDidBecomeActive(
+                    Notification(name: NSApplication.didBecomeActiveNotification))
+            }
         }
-        probe.posts.isHolding = true
-        probe.install(in: app)
-        let controller = try #require(app.delegate.controllers.first)
-        controller.terminal.send(txt: "done\n")
-        try await waitFor("notification posting to suspend") { probe.posts.count == 1 }
-        if quitting {
-            app.delegate.applicationWillTerminate(
-                Notification(name: NSApplication.willTerminateNotification))
-        } else {
-            app.delegate.applicationDidBecomeActive(
-                Notification(name: NSApplication.didBecomeActiveNotification))
-        }
-        let removalsBeforePosting = quitting ? 1 : 0
-        #expect(probe.removed.count == removalsBeforePosting)
-        probe.posts.releaseAll()
-        try await waitFor("late alert to be withdrawn") {
-            probe.removed.count == removalsBeforePosting + 1
-        }
-        #expect(Set(probe.removed) == Set(probe.posted.map(\.identifier)))
     }
 }

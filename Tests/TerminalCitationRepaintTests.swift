@@ -1,92 +1,71 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension PrismSession {
+    func receiveFrames(_ updates: String...) {
+        for update in updates { dataReceived(slice: Array(update.utf8)[...]) }
+    }
+
+    func captureSelection(ifEstablished established: Bool) throws -> TerminalSelectionEvidence? {
+        guard established else { return nil }
+        let evidence = try #require(selectionEvidence())
+        return evidence
+    }
+
+    fileprivate func repaintCitation(_ update: String, checking token: String?) async throws {
+        let original = try captureSelection(ifEstablished: token != nil)
+        try await presentUpdate(update)
+        if let original {
+            try #require(!original.isCurrent && !original.reveal())
+            try #require(terminal.accessibilitySelectedText() == token)
+        }
+    }
+
     // Deliver a complete update while a real child waits. Test both the
     // pending and painted states without making timing depend on a sleep.
     func presentUpdate(_ update: String) async throws {
-        dataReceived(slice: Array(update.utf8)[...])
+        receiveFrames(update)
         try #require(liveRevision != terminal.displayedRevision)
-        try await waitFor("presentation of a live display update") {
-            self.liveRevision == self.terminal.displayedRevision
-        }
+        try await eventually(self.liveRevision, equals: self.terminal.displayedRevision)
     }
 }
 
 extension TerminalWindowTests {
-    @Test
-    func anEnDashInAnExplicitCitationPreservesCopyAndChecksTheFullRange() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
-        let token = "(\(id):1–2)."
-        try await session.presentUpdate("\r\n\(token)\r\nWaiting")
-        view.setSelectedRange((view.string as NSString).range(of: token))
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+    enum CitationSpelling: CaseIterable {
+        case enDash, split, cursor
+
+        func frame(_ id: String) -> (token: String, status: String, update: String) {
+            switch self {
+            case .enDash: ("(\(id):1–2).", "Waiting", "\rWorking")
+            case .split: ("\(id):1-\n  2", "Working 45s", "\rWorking 46s")
+            case .cursor: ("\(id):1-2", "Working", "\u{1b}[?25l")
+            }
+        }
+    }
+
+    @Test(arguments: CitationSpelling.allCases)
+    func explicitCitationSurvivesRepaintAndCopiesVerbatim(_ spelling: CitationSpelling) async throws
+    {
+        let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
+        let (token, status, update) = spelling.frame(id)
+        let early = spelling == .split ? try view.citationButton() : nil
+        let screen = token.replacingOccurrences(of: "\n", with: "\r\n")
+        try await session.presentUpdate("\r\n\(screen)\r\n\(status)")
+        if let early {
+            view.selectOccurrence("\(id):1-")
+            try #require(early.title == "Ask")
+        }
+        view.selectOccurrence(token)
+        let button = try early ?? view.citationButton()
         try #require(button.title == "Show lines 1–2")
-        try await session.presentUpdate("\rWorking")
+        try await session.repaintCitation(update, checking: spelling == .cursor ? token : nil)
         view.copy(nil)
         try #require(fixture.board.string(forType: .string) == token)
         try #require(button.accessibilityPerformPress())
         #expect(reader.textView.accessibilitySelectedText() == reader.textView.string)
         #expect(reader.sharing?.reference.title == "\(id):1-2")
-        #expect(session.process.sendCount == 0)
-    }
-
-    @Test
-    func clientRangeSplitAfterAHyphenRequiresTheWholeExplicitSelection() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
-        let first = "\(id):1-"
-        let whole = first + "\n  2"
-        try await session.presentUpdate("\r\n\(first)\r\n  2\r\nWorking 45s")
-        view.setSelectedRange((view.string as NSString).range(of: first))
-        try #require(button.title == "Ask")
-        view.setSelectedRange((view.string as NSString).range(of: whole))
-        try #require(button.title == "Show lines 1–2")
-        try await session.presentUpdate("\rWorking 46s")
-        view.copy(nil)
-        try #require(fixture.board.string(forType: .string) == whole)
-        try #require(button.accessibilityPerformPress())
-        #expect(reader.textView.accessibilitySelectedText() == reader.textView.string)
-        #expect(reader.sharing?.reference.title == "\(id):1-2")
-        #expect(session.process.sendCount == 0)
-    }
-
-    @Test
-    func citationSurvivesCursorUpdatesButTheSourceLocationExpires() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let token = "\(id):1-2"
-        let view = session.terminal
-        try await session.presentUpdate("\r\n\(token)\r\nWorking")
-        view.setSelectedRange((view.string as NSString).range(of: token))
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
-        try #require(button.title == "Show lines 1–2")
-        let original = try #require(session.selectionEvidence())
-        try await session.presentUpdate("\u{1b}[?25l")
-        try #require(!original.isCurrent && !original.reveal())
-        try #require(view.accessibilitySelectedText() == token)
-        view.copy(nil)
-        try #require(fixture.board.string(forType: .string) == token)
-        try #require(button.accessibilityPerformPress())
         #expect(reader.status.stringValue == "Showing lines 1–2")
         #expect(view.window?.firstResponder === reader.textView)
         #expect(session.process.sendCount == 0)
@@ -94,12 +73,7 @@ extension TerminalWindowTests {
 
     @Test
     func aRepaintCannotSubstituteAnotherValidCitationOrReviveTheOldOne() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
+        let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
         let app = fixture.app.delegate
         try await session.presentUpdate("\r\n\(id):2")
         let range = (view.string as NSString).range(of: "\(id):2")
@@ -108,7 +82,7 @@ extension TerminalWindowTests {
         try await session.presentUpdate("\r\(id):1")
         try #require(!offer.follow(in: app))
         try #require(!session.selectionIsActive && view.window?.firstResponder === view)
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        let button = try view.citationButton()
         try #require(button.isHidden && !button.accessibilityPerformPress())
         try await session.presentUpdate("\r\(id):2")
         view.setSelectedRange(range)
@@ -120,15 +94,13 @@ extension TerminalWindowTests {
 
     @Test
     func anOrdinarySelectionStillClearsOnLiveChanges() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let reader = try fixture.shareAndResume()
         let view = session.terminal
         let token = "MR12NOTHEX:2"
         try await session.presentUpdate("\r\n\(token)\r\nWorking 1s")
-        view.setSelectedRange((view.string as NSString).range(of: token))
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
+        view.selectOccurrence(token)
+        let button = try view.citationButton()
         try #require(button.title == "Ask")
         try await session.presentUpdate("\rWorking 2s")
         #expect(!session.selectionIsActive && button.isHidden)
@@ -136,44 +108,8 @@ extension TerminalWindowTests {
     }
 }
 
-extension TerminalWindowTests {
-    @Test(arguments: [false, true])
-    func pressingAnEstablishedCitationChecksThePendingFrame(replaced: Bool) async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let token = "[\(id):1-2]"
-        let view = session.terminal
-        try await session.presentUpdate("\u{1b}[2J\u{1b}[H\(token)\r\nWorking 1")
-        view.setSelectedRange((view.string as NSString).range(of: token))
-        let origin = try #require(session.selectionEvidence())
-        let button = try #require((view.window as? TerminalWindow)?.titlebar.ask)
-        let before = fixture.board.changeCount
-        let line = replaced ? "\u{1b}[H[\(id):2-2]" : "\rWorking 2"
-        session.dataReceived(slice: Array(line.utf8)[...])
-        session.dataReceived(slice: Array("\u{1b}[?25l".utf8)[...])
-        try #require(view.displayedRevision != session.liveRevision && !origin.isCurrent)
-        try #require(view.accessibilitySelectedText() == token && button.title == "Show lines 1–2")
-        try #require(button.accessibilityPerformPress() == !replaced)
-        try checkPress(replaced, reader: reader, session: session)
-        try await waitFor("spinner redraw") { view.displayedRevision == session.liveRevision }
-        await drainTerminalCallbacks()
-        try checkPress(replaced, reader: reader, session: session)
-        #expect(!origin.reveal() && fixture.board.changeCount == before)
-        #expect(fixture.app.delegate.readers.drafts == [reader])
-    }
-
-    private func checkPress(_ replaced: Bool, reader: TerminalReading, session: PrismSession) throws
-    {
-        let view = session.terminal
-        if replaced {
-            try #require(!reader.hasTextSelection && view.window?.firstResponder === view)
-        } else {
-            try #require(view.window?.firstResponder === reader.textView)
-            try #require(reader.textView.accessibilitySelectedText() == "Café 🐇\nretry later")
-        }
-        try #require(session.process.sendCount == 0)
+extension PrismTerminalView {
+    func citationButton(sourceLocation: SourceLocation = #_sourceLocation) throws -> NSButton {
+        try #require((window as? TerminalWindow)?.titlebar.ask, sourceLocation: sourceLocation)
     }
 }

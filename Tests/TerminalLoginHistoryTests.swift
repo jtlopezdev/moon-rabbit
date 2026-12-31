@@ -1,6 +1,5 @@
 import Foundation
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -8,8 +7,7 @@ extension TerminalWindowTests {
     @Test(
         arguments: ["/bin/zsh", "/bin/bash", "/bin/sh/missing"], [nil, "", "/bin/sh"] as [String?])
     func exportsLoginShellToChildPrograms(configured: String, parentShell: String?) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let expected = configured == "/bin/bash" ? "/bin/bash" : "/bin/zsh"
         let profile = expected == "/bin/bash" ? ".bash_profile" : ".zprofile"
         let probe = #"exec /usr/bin/printenv SHELL > "$HOME/observed""# + "\n"
@@ -25,19 +23,12 @@ extension TerminalWindowTests {
 
     @Test(arguments: [LoginHistoryShell.zsh, .bash])
     func realLoginShellReportsCommandHistory(shell: LoginHistoryShell) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let profile = try shell.writeStartupFiles(in: home)
         let plan = ShellLaunchPlan.login(shell: shell.executable, homeDirectory: home.path)
             .enablingHistory(.bundled(), zshDirectory: profile?.path)
-        let app = AppFixture(plan) { frame in
-            SwiftTermSession(frame: frame, parentEnvironment: ["HOME": home.path])
-        }
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
-        try await waitFor("the real login shell to read its startup files") {
-            loginHistoryOutput(in: terminal).contains(shell.loginLine)
-        }
+        let (app, terminal) = try AppFixture(plan, home: home).openTerminal()
+        try await expectOutput(shell.loginLine, in: terminal.transcript)
         switch shell {
         case .zsh: try await exerciseLoginHistory(in: terminal, app: app)
         case .bash: try await exerciseSystemBashHistory(in: terminal, app: app)
@@ -46,41 +37,30 @@ extension TerminalWindowTests {
 
     @Test(arguments: [false, true])
     func bashRespectsThePromptAndDebugTrap(useExistingTrap: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         try writeBashProfile(in: home, useExistingTrap: useExistingTrap)
         let plan = ShellLaunchPlan.login(shell: "/bin/bash", homeDirectory: home.path)
             .enablingHistory(.bundled(), zshDirectory: nil)
-        let app = AppFixture(plan) { frame in
-            SwiftTermSession(frame: frame, parentEnvironment: ["HOME": home.path])
-        }
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let (app, terminal) = try AppFixture(plan, home: home).openTerminal()
         terminal.send(txt: #"printf 'debug=%s\n' "${debug_owner:-none}"; false | true"# + "\n")
         let expected = useExistingTrap ? "debug=original" : "user-pipeline=1 0"
         let lines = 0..<terminal.terminalDimensions.rows
-        try await waitFor("Bash to return to the configured prompt") {
-            terminal.visibleRowsText(lines).contains(expected)
-        }
+        try await eventually(terminal.visibleRowsText(lines).contains(expected))
         try app.performHistoryItem("Select Last Command Output")
         #expect(terminal.getSelection() == nil)
         terminal.send(
             txt: #"/bin/bash -c 'printf "child-prompt=<%s>\n" "${PROMPT_COMMAND-}"'"# + "\n")
-        try await waitFor("the child Bash to have no inherited prompt hook") {
-            terminal.visibleRowsText(lines).contains("child-prompt=<>")
-        }
+        try await eventually(terminal.visibleRowsText(lines).contains("child-prompt=<>"))
     }
 
     private func exerciseLoginHistory(in terminal: LocalProcessTerminalView, app: AppFixture)
         async throws
     {
         terminal.send(txt: #"printf 'fail-output\n'; false"# + "\n")
-        try await waitFor("the failed command to complete") {
-            loginHistoryOutput(in: terminal).contains("fail-output")
-        }
+        try await expectOutput("fail-output", in: terminal.transcript)
         terminal.send(txt: #"printf 'status=%s\n' "$?"; /usr/bin/jot -w 'row-%d' 75"# + "\n")
         try await waitFor("the successful command to complete") {
-            let rows = terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
+            let rows = terminal.visibleLines
             return rows.contains("row-75")
                 && rows.contains {
                     $0.trimmingCharacters(in: .whitespaces) == "history>"
@@ -104,7 +84,7 @@ extension TerminalWindowTests {
         terminal.send(
             txt: #"printf 'pipeline=%s\n' "${PIPESTATUS[*]}"; /usr/bin/jot -w 'row-%d' 75"# + "\n")
         try await waitFor("Bash to retain pipeline status and return to its prompt") {
-            let text = loginHistoryOutput(in: terminal)
+            let text = terminal.transcript
             return text.contains("\npipeline=1 0\n") && text.contains("\nrow-75\nhistory>")
         }
         try app.performHistoryItem("Previous Prompt")
@@ -127,20 +107,16 @@ extension TerminalWindowTests {
         terminal.send(txt: #"printf '%s' 'partial-output'"# + "\n")
         let joined = "partial-outputhistory>"
         try await waitFor("Bash to draw its prompt after output without a newline") {
-            let text = loginHistoryOutput(in: terminal)
+            let text = terminal.transcript
             return text.contains(joined) || text.contains("partial-output\nhistory>")
         }
-        #expect(loginHistoryOutput(in: terminal).contains(joined))
+        #expect(terminal.transcript.contains(joined))
     }
 
     func makeLoginHistoryHome() throws -> URL {
         let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
         return home
-    }
-
-    private func loginHistoryOutput(in terminal: LocalProcessTerminalView) -> String {
-        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
     }
 }
 

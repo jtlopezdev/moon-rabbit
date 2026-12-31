@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
@@ -23,10 +21,8 @@ extension TerminalHostedAccessibilityTests {
                 revealed.append($0)
                 return true
             })
-        let panel = try #require(picker.window)
-        defer { panel.close() }
-        let host = try AppKitHost(window: panel)
-        defer { host.close() }
+        let panel = try #require(picker.window).scoped()
+        let host = try AppKitHost(window: panel).scoped()
         try #require(picker.prepare([right, left], from: nil))
         let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
         try filterPicker(in: host, table: table, accept: accept)
@@ -72,83 +68,39 @@ extension TerminalHostedAccessibilityTests {
         #expect(snapshot.axSelectedRowIndexes == selection)
     }
 
-    @Test
-    func pickerRefreshKeepsTheVisibleCellAndUpdatesItsAccessibleTitle() throws {
-        let id = UUID()
-        let picker = TerminalPanePicker { _ in false }
-        let panel = try #require(picker.window)
-        defer { panel.close() }
-        let host = try AppKitHost(window: panel)
-        defer { host.close() }
-        try #require(picker.prepare([choice(id, "Deploy")], from: nil))
-        let content = try #require(panel.contentView)
-        let native = try #require(firstSubview(NSTableView.self, in: content))
-        let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
-        try checkSelection(table, count: 1)
-        let cell = try #require(native.view(atColumn: 0, row: 0, makeIfNecessary: true))
-        for title in ["Building", "Testing", "Ready"] {
-            picker.refresh([choice(id, title)])
-            let row = try #require(try table.tableSnapshot.visibleRows.first)
-            #expect(row.staticTexts == [title, "Left pane", "~/work"])
-            #expect(native.view(atColumn: 0, row: 0, makeIfNecessary: true) === cell)
-            try checkSelection(table, count: 1)
-        }
-    }
-
     @Test(arguments: [false, true])
-    func aReturningTitleCannotReclaimSelectionAfterRemovalOrReplacement(replaced: Bool) throws {
-        let id = UUID()
-        let picker = TerminalPanePicker { pane in
-            Issue.record("Revealed unselected pane \(pane)")
-            return true
-        }
-        let panel = try #require(picker.window)
-        defer { panel.close() }
-        let host = try AppKitHost(window: panel)
-        defer { host.close() }
-        try #require(picker.prepare([choice(id, "Deploy")], from: nil))
-        let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
-        let search = try host.searchField("Search panes")
-        try search.focus()
-        if !replaced { try search.typePrintableASCII("deploy") }
-        try checkSelection(table, count: 1)
-        if replaced {
-            picker.refresh([choice(UUID(), "Deploy")])
-        } else {
-            picker.refresh([choice(id, "Testing")])
-            try checkSelection(table, count: 0)
-            picker.refresh([choice(id, "Deploy")])
-        }
-        try checkSelection(table, count: 1, selectedRow: nil)
-        try host.pressKey(.return)
-        #expect(picker.isOpen)
-    }
-
-    @Test
-    func pickerPresentsTheLatestTitleWhenAnOffscreenRowScrollsIntoView() throws {
+    func pickerRefreshPreservesRowContent(offscreen: Bool) throws {
         let picker = TerminalPanePicker { _ in false }
-        let panel = try #require(picker.window)
-        defer { panel.close() }
-        let host = try AppKitHost(window: panel)
-        defer { host.close() }
+        let panel = try #require(picker.window).scoped()
+        let host = try AppKitHost(window: panel).scoped()
         let id = UUID()
-        let other = (0..<30).map { choice(UUID(), "Task \($0)") }
-        try #require(picker.prepare(other + [choice(id, "Queued")], from: nil))
-        let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
+        let other = (0..<(offscreen ? 30 : 0)).map { choice(UUID(), "Task \($0)") }
+        let initial = choice(id, offscreen ? "Queued" : "Deploy")
+        try #require(picker.prepare(other + [initial], from: nil))
         let content = try #require(panel.contentView)
         let native = try #require(firstSubview(NSTableView.self, in: content))
+        let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
         try checkSelection(table, count: other.count + 1)
-        try #require(native.view(atColumn: 0, row: other.count, makeIfNecessary: false) == nil)
-        picker.refresh(other + [choice(id, "Finished")])
-        #expect(native.view(atColumn: 0, row: other.count, makeIfNecessary: false) == nil)
-        native.scrollRowToVisible(other.count)
-        let row = try #require(try table.tableSnapshot.visibleRows.last)
-        #expect(row.staticTexts == ["Finished", "Left pane", "~/work"])
-        try checkSelection(table, count: other.count + 1)
+        let cell = native.view(atColumn: 0, row: other.count, makeIfNecessary: !offscreen)
+        try #require((cell == nil) == offscreen)
+        for title in offscreen ? ["Finished"] : ["Building", "Testing", "Ready"] {
+            picker.refresh(other + [choice(id, title)])
+            #expect(
+                native.view(atColumn: 0, row: other.count, makeIfNecessary: !offscreen) === cell)
+            if offscreen { native.scrollRowToVisible(other.count) }
+            let rows = try table.tableSnapshot.visibleRows
+            let row = try #require(offscreen ? rows.last : rows.first)
+            #expect(row.staticTexts == [title, "Left pane", "~/work"])
+            try checkSelection(table, count: other.count + 1)
+        }
     }
 
-    @Test
-    func returnRevealsTheOriginalPaneAfterIdenticalRowsSwap() throws {
+    enum PaneChange: CaseIterable {
+        case removed, replaced, swapped
+    }
+
+    @Test(arguments: PaneChange.allCases)
+    func pickerSelectionTracksPaneIdentity(change: PaneChange) throws {
         let first = choice(UUID(), "Deploy")
         let other = choice(UUID(), "Deploy")
         var revealed: [UUID] = []
@@ -156,23 +108,39 @@ extension TerminalHostedAccessibilityTests {
             revealed.append($0)
             return true
         }
-        let panel = try #require(picker.window)
-        defer { panel.close() }
-        let host = try AppKitHost(window: panel)
-        defer { host.close() }
-        try #require(picker.prepare([first, other], from: nil))
+        let panel = try #require(picker.window).scoped()
+        let host = try AppKitHost(window: panel).scoped()
+        let swap = change == .swapped
+        try #require(picker.prepare(swap ? [first, other] : [first], from: nil))
         let table = try host.byRole(.table, name: "Terminal panes").exactlyOne()
         let search = try host.searchField("Search panes")
         try search.focus()
-        try search.typePrintableASCII("Deploy")
-        try checkSelection(table, count: 2)
-        picker.refresh([other, first])
-        try checkSelection(table, count: 2, selectedRow: 1)
+        if change != .replaced { try search.typePrintableASCII(swap ? "Deploy" : "deploy") }
+        try checkSelection(table, count: swap ? 2 : 1)
+        try refreshPicker(picker, table, change, first, other)
         try #require(try search.isFocused && revealed.isEmpty)
         try host.pressKey(.return)
-        #expect(revealed == [first.id])
-        #expect(!picker.isOpen)
-        try checkSelection(table, count: 0)
+        #expect(revealed == (swap ? [first.id] : []))
+        #expect(picker.isOpen == !swap)
+        if swap { try checkSelection(table, count: 0) }
+    }
+
+    private func refreshPicker(
+        _ picker: TerminalPanePicker, _ table: Element, _ change: PaneChange,
+        _ first: TerminalPaneChoice, _ other: TerminalPaneChoice
+    ) throws {
+        switch change {
+        case .swapped:
+            picker.refresh([other, first])
+        case .replaced:
+            picker.refresh([other])
+        case .removed:
+            picker.refresh([choice(first.id, "Testing")])
+            try checkSelection(table, count: 0)
+            picker.refresh([first])
+        }
+        let swap = change == .swapped
+        try checkSelection(table, count: swap ? 2 : 1, selectedRow: swap ? 1 : nil)
     }
 
     private func choice(_ id: UUID, _ title: String) -> TerminalPaneChoice {

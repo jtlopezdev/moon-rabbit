@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 @Test func readingSurvivesARepaintThatEndsFollowing() throws {
     let row = Array(":file.swift".utf8)
     let screen = try Screen(rows: [row, row])
@@ -13,14 +10,14 @@ import Testing
     let reading = try #require(selectedPath(in: start.board, columns: span))
 
     // Remove the line above, then the prefix. Pause in the next control sequence.
-    let prefix = try screen.feed(Array("\u{1b}[M\u{1b}[P\u{1b}[".utf8), from: start)
+    let prefix = try screen.feed("\u{1b}[M\u{1b}[P\u{1b}[", from: start)
     let moved = try prefix.state.board.watch(row: 0, columns: 0..<10)
     #expect(watch.follow(to: moved.at, via: prefix.edits) == .live(moved))
 
     // Both processes ask for the cursor. Only one repaints the first letter.
-    let query = try screen.feed(Array("6n".utf8), from: prefix.state)
-    let repaint = try screen.feed(Array("6nf\r".utf8), from: prefix.state)
-    let reply = StreamEvent.reply(Array("\u{1b}[1;1R".utf8))
+    let query = try screen.feed("6n", from: prefix.state)
+    let repaint = try screen.feed("6nf\r", from: prefix.state)
+    let reply = StreamEvent.cursor(1, 1)
     #expect(query.events == [reply])
     #expect(repaint.state.board.rows == query.state.board.rows)
     #expect(repaint.state.column == query.state.column)

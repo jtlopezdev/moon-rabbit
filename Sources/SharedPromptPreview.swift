@@ -32,16 +32,7 @@ final class SharedPromptPreview: NSObject {
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        text.isEditable = false
-        text.isSelectable = true
-        text.isRichText = false
-        text.enabledTextCheckingTypes = 0
-        text.usesFindPanel = false
-        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        text.textContainerInset = NSSize(width: 14, height: 10)
-        text.autoresizingMask = .width
-        text.isVerticallyResizable = true
-        text.textContainer?.widthTracksTextView = true
+        text.configureReading(fontSize: 12, inset: NSSize(width: 14, height: 10))
         text.setAccessibilityLabel("Exact prompt for agent")
         scroll.documentView = text
     }

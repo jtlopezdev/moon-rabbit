@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 private func expectReading(_ rows: [ReadingRow], _ expected: String) {
     let limit = expected.utf8.count
     guard case .retained(let reading) = Reading.capture(rows: rows, byteLimit: limit) else {

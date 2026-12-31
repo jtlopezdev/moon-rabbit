@@ -1,7 +1,4 @@
-import AppKit
-import Carbon.HIToolbox
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -9,39 +6,31 @@ extension TerminalWindowTests {
     @Test
     func splitCommandsRejectAThirdPaneAndSwitchOrientationAfterClose() throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(splitFixture, makeSession: sessions.make)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(splitFixture, makeSession: sessions.make)
+            .openWindow()
         let first = controller.terminalView
         let split = try #require(first.superview?.superview as? NSSplitView)
-        let commands = try splitCommands(in: app)
+        let commands = try app.splitCommands()
 
-        try pressSplitBelow(in: window, app: app)
+        try app.press(.splitBelow, in: window)
         let below = controller.terminalView
         let frames = split.arrangedSubviews.map(\.frame)
-        try exerciseDisabledSplitCommands(commands, in: app)
+        try app.exerciseDisabledSplitCommands(commands)
         #expect(sessions.created.count == 2 && window.firstResponder === below)
         #expect(!split.isVertical && split.arrangedSubviews.map(\.frame) == frames)
 
-        try app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
+        try app.press(.close, in: window)
         #expect(controller.terminalView === first)
-        try app.press("d", keyCode: UInt16(kVK_ANSI_D), in: window)
+        try app.press(.splitRight, in: window)
         #expect(sessions.created.count == 3 && split.isVertical)
     }
 
     @Test
     func splitCommandsDisableWhileASheetIsAttached() async throws {
-        let app = AppFixture(splitFixture)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let commands = try splitCommands(in: app)
-        let alert = NSAlert()
-        alert.beginSheetModal(for: window, completionHandler: nil)
-        let sheet = try #require(window.attachedSheet)
-        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
-        try exerciseDisabledSplitCommands(commands, in: app)
+        let (app, controller, window) = try AppFixture(splitFixture).openWindow()
+        let commands = try app.splitCommands()
+        let sheet = try blockInput(in: window)
+        try app.exerciseDisabledSplitCommands(commands)
         #expect(controller.paneViews.count == 1)
         window.endSheet(sheet)
         try await waitFor("the split commands to become available after the sheet closes") {
@@ -50,32 +39,14 @@ extension TerminalWindowTests {
         }
     }
 
-    private func splitCommands(in app: AppFixture) throws -> [NSMenuItem] {
-        let menu = try #require(app.application.mainMenu?.item(withTitle: "File")?.submenu)
-        return try ["Split Right", "Split Below"].map { try #require(menu.item(withTitle: $0)) }
-    }
-
-    private func exerciseDisabledSplitCommands(_ commands: [NSMenuItem], in app: AppFixture) throws
-    {
-        commands.first?.menu?.update()
-        for item in commands {
-            #expect(!item.isEnabled)
-            let action = try #require(item.action)
-            try #require(app.application.sendAction(action, to: app.delegate, from: item))
-        }
-    }
-
     @Test(arguments: [false, true])
     func splitBelowResizesBothPTYsAndClosesTheFocusedPane(closeTop: Bool) async throws {
-        let app = AppFixture(splitFixture)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(splitFixture).openWindow()
         let top = controller.terminal
-        try await expectSplitGrid(top, marker: "full")
+        try await top.expectSplitGrid(marker: "full")
         let fullGrid = top.terminalDimensions
 
-        try pressSplitBelow(in: window, app: app)
+        try app.press(.splitBelow, in: window)
         let bottom = controller.terminal
         try expectStackedPanes(top: top, bottom: bottom, in: window)
         #expect(
@@ -84,36 +55,15 @@ extension TerminalWindowTests {
         #expect(
             bottom.terminalDimensions.rows < fullGrid.rows
                 && bottom.terminalDimensions.cols == fullGrid.cols)
-        try await expectSplitGrid(top, marker: "top")
-        try await expectSplitGrid(bottom, marker: "bottom")
+        try await top.expectSplitGrid(marker: "top")
+        try await bottom.expectSplitGrid(marker: "bottom")
         try await resizeDividerBetween(top: top, and: bottom)
 
-        if closeTop { try app.pressFocusPaneShortcut(in: window) }
+        if closeTop { try app.press(.focusOtherPane, in: window) }
         let closing = closeTop ? top : bottom
         let survivor = closeTop ? bottom : top
-        try await closePane(closing, leaving: survivor, grid: fullGrid, in: window, app: app)
+        try await app.closePane(closing, leaving: survivor, grid: fullGrid, in: window)
         #expect(controller.paneViews == [survivor])
-    }
-
-    private func closePane(
-        _ closing: LocalProcessTerminalView, leaving survivor: LocalProcessTerminalView,
-        grid: TerminalDimensions, in window: NSWindow, app: AppFixture
-    ) async throws {
-        #expect(window.firstResponder === closing)
-        let survivorPID = survivor.process.shellPid
-        try app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
-        try await waitFor("the focused pane to close and the survivor to fill the window") {
-            !closing.process.running && survivor.terminalDimensions == grid
-        }
-        #expect(window.firstResponder === survivor)
-        #expect(window.accessibilityFocusedUIElement as? NSView === survivor)
-        #expect(survivor.process.shellPid == survivorPID)
-        #expect(closing.window == nil)
-        try await expectSplitGrid(survivor, marker: "survived")
-    }
-
-    private func pressSplitBelow(in window: NSWindow, app: AppFixture) throws {
-        try app.press("D", keyCode: UInt16(kVK_ANSI_D), in: window, modifiers: [.command, .shift])
     }
 
     private func expectStackedPanes(
@@ -151,7 +101,38 @@ extension TerminalWindowTests {
             top.terminalDimensions.cols == topGrid.cols
                 && bottom.terminalDimensions.cols == bottomGrid.cols)
         #expect(children.map { $0.process.shellPid } == shellPIDs && Set(shellPIDs).count == 2)
-        try await expectSplitGrid(top, marker: "resized-top")
-        try await expectSplitGrid(bottom, marker: "resized-bottom")
+        try await top.expectSplitGrid(marker: "resized-top")
+        try await bottom.expectSplitGrid(marker: "resized-bottom")
+    }
+}
+
+extension AppFixture {
+    fileprivate func splitCommands() throws -> [NSMenuItem] {
+        let menu = try #require(application.mainMenu?.item(withTitle: "File")?.submenu)
+        return try ["Split Right", "Split Below"].map { try #require(menu.item(withTitle: $0)) }
+    }
+
+    fileprivate func exerciseDisabledSplitCommands(_ commands: [NSMenuItem]) throws {
+        commands.first?.menu?.update()
+        for item in commands {
+            #expect(!item.isEnabled)
+            let action = try #require(item.action)
+            try #require(application.sendAction(action, to: delegate, from: item))
+        }
+    }
+
+    fileprivate func closePane(
+        _ closing: LocalProcessTerminalView, leaving survivor: LocalProcessTerminalView,
+        grid: TerminalDimensions, in window: NSWindow
+    ) async throws {
+        #expect(window.firstResponder === closing)
+        let survivorPID = survivor.process.shellPid
+        try press(.close, in: window)
+        try await eventually(!closing.process.running && survivor.terminalDimensions == grid)
+        #expect(window.firstResponder === survivor)
+        #expect(window.accessibilityFocusedUIElement as? NSView === survivor)
+        #expect(survivor.process.shellPid == survivorPID)
+        #expect(closing.window == nil)
+        try await survivor.expectSplitGrid(marker: "survived")
     }
 }

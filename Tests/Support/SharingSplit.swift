@@ -1,12 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 /// Both sides record input in an isolated directory. Only zsh interprets a
 /// command. The second job records even a stray Return after the paste.
@@ -21,6 +16,12 @@ struct SharingSplit {
     let changes: Int
     static let selected = "cache miss\nretry later"
     static let command = "echo private-"
+    var app: AppFixture { fixture.app }
+    var source: PrismTerminalView { human.terminal }
+    var destination: PrismTerminalView { recipient.terminal }
+    var clipboardUnchanged: Bool { fixture.board.changeCount == changes }
+    var recipientWrites: Int { recipient.process.sendCount }
+    var panel: TerminalDraftPanel? { window.sharingSidebar?.panel }
     var input: URL { home.appending(path: "human") }
     var bytes: URL { home.appending(path: "bytes") }
 
@@ -88,13 +89,11 @@ struct SharingSplit {
         }
         try #require(human.process.shellPid != recipient.process.shellPid)
         if ready == "input-ready" { try checkUndisclosed() }
-        try fixture.app.pressFocusPaneShortcut(in: window)
+        try fixture.app.press(.focusOtherPane, in: window)
         try #require(controller.focusedCommandSession === human)
         try #require(human.send(Array(Self.command.utf8)))
-        try await waitFor("the partial command in the line editor") {
-            terminal.string.contains(Self.command)
-        }
-        terminal.setSelectedRange((terminal.string as NSString).range(of: Self.selected))
+        try await eventually(terminal.string.contains(Self.command))
+        terminal.selectOccurrence(Self.selected)
         try #require(try Data(contentsOf: input) == Data(Self.command.utf8))
     }
 
@@ -103,23 +102,18 @@ struct SharingSplit {
         try #require(button.accessibilityPerformPress())
         let reader = try #require(fixture.app.delegate.readers.drafts.last)
         let sharing = try #require(reader.sharing)
-        let editor = try #require(sharing.question.currentEditor() as? NSTextView)
-        editor.insertText("Why?", replacementRange: editor.selectedRange())
+        let editor = try sharing.editQuestion("Why?")
         let panel = reader.view
-        let preview = try #require(alertButton("Exact prompt", in: panel))
-        preview.performClick(nil)
+        try #require(alertButton("Exact prompt", in: panel)).performClick(nil)
         try #require(sharing.excerpt.text == Self.selected)
         try #require(!sharing.disclosure.scroll.isHidden)
-        try fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try fixture.app.type(.escape, in: editor)
         try #require(window.firstResponder === human.view)
         return sharing
     }
 
     func complete() async throws {
-        for _ in 0..<2 {
-            try fixture.app.type("x", keyCode: UInt16(kVK_ANSI_X), in: human.terminal)
-        }
-        try fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: human.terminal)
+        try fixture.app.type(.x, .x, .enter, in: human.terminal)
         try Data().write(to: home.appending(path: "advance"))
         try await waitFor("new output from both panes") {
             self.human.terminal.string.contains("\nprivate-xx")
@@ -140,5 +134,21 @@ struct SharingSplit {
         try #require(total == 0, sourceLocation: sourceLocation)
         try #require(recorded.isEmpty, sourceLocation: sourceLocation)
         try #require(fixture.board.changeCount == changes, sourceLocation: sourceLocation)
+    }
+}
+
+extension TerminalWindowTests {
+    func makeSharingSplit(
+        direction: SplitDirection = .right,
+        shell: @MainActor (URL) throws -> ShellLaunchPlan = SharingSplit.shell,
+        reader: (@MainActor (URL) -> ShellLaunchPlan)? = nil, replacing: Bool = false,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> SharingSplit {
+        let home = try temporaryHome()
+        let source = SelectionFixture(plan: try shell(home)).scoped(sourceLocation: sourceLocation)
+        let plan = reader?(home) ?? rawInputReader(in: home, bracketed: true)
+        return try SharingSplit(
+            source, home: home, direction: direction,
+            job: sharedForegroundReader(plan, replacing: replacing))
     }
 }

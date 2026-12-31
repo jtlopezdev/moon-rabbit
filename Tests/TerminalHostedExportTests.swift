@@ -1,19 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalHostedAccessibilityTests {
     @Test(arguments: [false, true])
     func hostedExportWritesHistoryWithUnmodifiedCompletions(sameFile: Bool) async throws {
-        let fixture = try HostedTerminal(setup: HostedExports.historySetup)
-        defer { fixture.close() }
-        let probe = try HostedExports(fixture, holdWrites: false)
-        defer { probe.close() }
+        let fixture = try HostedTerminal(setup: HostedExports.historySetup).scoped()
+        let probe = try HostedExports(fixture, holdWrites: false).scoped()
         try await fixture.waitForOutput("ready")
         try #require(fixture.controller.activePane.session.hasScrollableHistory)
         try #require(fixture.left.terminal.columns < 160)
@@ -37,13 +33,11 @@ extension TerminalHostedAccessibilityTests {
 
     @Test(arguments: [false, true])
     func hostedExportKeepsEachWindowsSnapshot(reverseWrites: Bool) async throws {
-        let first = try HostedTerminal(setup: HostedExports.setup)
-        defer { first.close() }
-        let probe = try HostedExports(first)
-        defer { probe.close() }
+        let first = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let probe = try HostedExports(first).scoped()
         let alpha = try await probe.captureThenAdvance(first, "alpha")
         let second = try HostedTerminal(setup: HostedExports.setup, sharing: first.application)
-        defer { second.close() }
+            .scoped()
         let bravo = try await probe.captureThenAdvance(second, "bravo")
         try probe.watch(second, pane: second.left, also: first)
         let older = probe.directory.appending(path: "alpha.txt")
@@ -61,10 +55,8 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedExportToSameFileKeepsLastAcceptanceAfterPaneClose() async throws {
-        let fixture = try HostedTerminal(setup: HostedExports.setup)
-        defer { fixture.close() }
-        let probe = try HostedExports(fixture)
-        defer { probe.close() }
+        let fixture = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let probe = try HostedExports(fixture).scoped()
         let alpha = try await probe.captureThenAdvance(fixture, "alpha")
         let right = try await fixture.split()
         try await fixture.submit("bravo", to: right, expecting: ["bravo"])
@@ -82,10 +74,8 @@ extension TerminalHostedAccessibilityTests {
 
     @Test(arguments: [0, 1])
     func hostedExportCancellationLeavesTheOtherRevisionAlone(cancel: Int) async throws {
-        let fixture = try HostedTerminal(setup: HostedExports.setup)
-        defer { fixture.close() }
-        let probe = try HostedExports(fixture)
-        defer { probe.close() }
+        let fixture = try HostedTerminal(setup: HostedExports.setup).scoped()
+        let probe = try HostedExports(fixture).scoped()
         let early = try await probe.captureThenAdvance(fixture, "alpha")
         let late = try probe.request(in: fixture, pane: fixture.left, commands: ["alpha", "later"])
         try await fixture.submit("last", to: fixture.left, expecting: ["alpha", "later", "last"])

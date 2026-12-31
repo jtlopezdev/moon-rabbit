@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
@@ -12,8 +10,8 @@ extension TerminalWindowTests {
     @Test
     func replacingTheJobForOneQuestionKeepsItsAlertUntilTheCurrentPoll() async throws {
         let sessions = CompositionSessions()
-        let feedback = AttentionFeedback(AppFixture(shellFixture(""), makeSession: sessions.make))
-        defer { feedback.close() }
+        let feedback = AttentionFeedback(AppFixture(.emptyScript, makeSession: sessions.make))
+            .scoped()
         let session = try #require(sessions.created.first)
         let reports = try questionReports()
         session.publish(reports.first)
@@ -70,8 +68,7 @@ extension TerminalWindowTests {
     @Test
     func aMaskedResultCanRearmBetweenDisplayUpdates() async throws {
         let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
-        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
-        defer { feedback.close() }
+        let feedback = AttentionFeedback(AppFixture(.emptyScript) { _ in session }).scoped()
         let child = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
         let done = ProgramStatus(id: "", state: .done, isAcknowledged: false)
         let blocked = ProgramAttentionState().receivingStatus(child)
@@ -101,13 +98,8 @@ extension TerminalWindowTests {
     @Test
     func replacingAttentionCancelsSuspendedAlerts() async throws {
         let session = CompositionSession(frame: TerminalWindow.defaultContentRect)
-        let feedback = AttentionFeedback(AppFixture(shellFixture("")) { _ in session })
-        let checks = feedback.probe.authorizations
-        defer {
-            checks.releaseAll()
-            feedback.close()
-        }
-        checks.isHolding = true
+        let feedback = AttentionFeedback(AppFixture(.emptyScript) { _ in session }).scoped()
+        let checks = feedback.probe.hold(.authorizing)
         let child = ProgramStatus(id: "question", state: .blocked, isAcknowledged: false)
         let done = ProgramStatus(id: "", state: .done, isAcknowledged: false)
         let both = ProgramAttentionState().receivingStatus(child).receivingStatus(done)
@@ -145,8 +137,7 @@ extension TerminalWindowTests {
 
     @Test
     func identicalResultsSeparatedByRepeatedInputHaveDistinctAlerts() async throws {
-        let feedback = AttentionFeedback(AppFixture(repeatedResultShell))
-        defer { feedback.close() }
+        let feedback = AttentionFeedback(AppFixture(repeatedResultShell)).scoped()
         let controller = try #require(feedback.app.delegate.controllers.first)
         let terminal = controller.terminal
         terminal.send(txt: "start\n")
@@ -155,31 +146,18 @@ extension TerminalWindowTests {
         await feedback.expectStable("Result Ready", dock: nil, posted: [first])
 
         for _ in 0..<2 {
-            try feedback.app.type("x", keyCode: 7, in: terminal)
+            try feedback.app.type(.x, in: terminal)
             #expect(terminal.sessionStatuses.first?.isAcknowledged == true)
-            try await waitFor("withdrawal of the acknowledged result") {
-                !feedback.probe.removed.isEmpty
-            }
+            try await eventually(!feedback.probe.removed.isEmpty)
             await feedback.expectStable(nil, dock: nil, posted: [first], removed: [first])
         }
-        try feedback.app.type("\r", keyCode: 36, in: terminal)
+        try feedback.app.type(.enter, in: terminal)
         try await ProgramBadgeFixture.awaitLine("xx", in: terminal)
         let next = try await feedback.alert(at: 1, titled: "Result Ready")
         #expect(terminal.sessionStatuses.first?.hasReadyResult == true)
         #expect(next != first)
         await feedback.expectStable(
             "Result Ready", dock: nil, posted: [first, next], removed: [first])
-    }
-
-    private var repeatedResultShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty -echo || exit 1
-            while IFS= read -r line; do
-                printf '\rfixture=<%s>\n' "$line"
-                printf '\033]7501;app=fixture:state=done\007'
-            done
-            """#)
     }
 }
 
@@ -192,7 +170,7 @@ extension CompositionSession {
 }
 
 @MainActor
-struct AttentionFeedback {
+struct AttentionFeedback: TestFixture {
     let app: AppFixture
     let probe = NotificationProbe()
     private let previousDockLabel: String?
@@ -241,3 +219,12 @@ struct AttentionFeedback {
         check()
     }
 }
+
+private let repeatedResultShell = shellFixture(
+    #"""
+    /bin/stty -echo || exit 1
+    while IFS= read -r line; do
+        printf '\rfixture=<%s>\n' "$line"
+        printf '\033]7501;app=fixture:state=done\007'
+    done
+    """#)

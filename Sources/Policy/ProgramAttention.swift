@@ -8,20 +8,9 @@ struct ProgramStatus: Equatable, Sendable {
 
     let id: String
     let state: State
-    let isAcknowledged: Bool
-    let app: String?
-    private let titleRequiresAction: Bool
-
-    init(
-        id: String, state: State, isAcknowledged: Bool, app: String? = nil,
-        titleRequiresAction: Bool = false
-    ) {
-        self.id = id
-        self.state = state
-        self.isAcknowledged = isAcknowledged
-        self.app = app
-        self.titleRequiresAction = titleRequiresAction
-    }
+    private(set) var isAcknowledged: Bool
+    private(set) var app: String?
+    private(set) var titleRequiresAction = false
 
     var needsInput: Bool { state == .blocked || titleRequiresAction }
     var hasReadyResult: Bool { state == .done && id.isEmpty && !isAcknowledged }
@@ -32,28 +21,24 @@ struct ProgramStatus: Equatable, Sendable {
     var tracksForegroundJob: Bool { state == .blocked || canUseCodexTitle }
 
     var acknowledged: Self {
-        Self(
-            id: id, state: state, isAcknowledged: true, app: app,
-            titleRequiresAction: titleRequiresAction)
+        var copy = self
+        copy.isAcknowledged = true
+        return copy
     }
 
     func consideringCodexTitle(requiresAction: Bool) -> Self {
         // Codex can ask an asynchronous question and continue reporting working.
         guard requiresAction, canUseCodexTitle else { return self }
-        return Self(
-            id: id, state: state, isAcknowledged: isAcknowledged, app: app,
-            titleRequiresAction: true)
+        var copy = self
+        copy.titleRequiresAction = true
+        return copy
     }
 }
 
 private struct ProgramStatusReport: Equatable, Sendable {
-    let status: ProgramStatus
+    var status: ProgramStatus
     let revision: UInt64
     let foregroundJob: TerminalForegroundJob?
-
-    var acknowledged: Self {
-        Self(status: status.acknowledged, revision: revision, foregroundJob: foregroundJob)
-    }
 }
 
 struct ProgramAttentionState: Equatable, Sendable {
@@ -92,7 +77,7 @@ struct ProgramAttentionState: Equatable, Sendable {
     func acknowledgingResult() -> Self? {
         guard let index = reports.firstIndex(where: \.status.hasReadyResult) else { return nil }
         var updated = self
-        updated.reports[index] = reports[index].acknowledged
+        updated.reports[index].status = reports[index].status.acknowledged
         return updated
     }
 

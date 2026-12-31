@@ -16,7 +16,7 @@ enum ShellEnvironment {
         }
         environment["TERM"] = terminalName
         environment["COLORTERM"] = "truecolor"
-        return environment.merging(overrides) { _, new in new }
-            .map { "\($0.key)=\($0.value)" }.sorted()
+        environment.merge(overrides) { _, new in new }
+        return environment.map { "\($0.key)=\($0.value)" }.sorted()
     }
 }

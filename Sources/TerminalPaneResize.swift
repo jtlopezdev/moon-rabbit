@@ -5,17 +5,15 @@ import AppKit
 
 extension TerminalApplicationDelegate {
     func addPaneResizeItems(to menu: NSMenu) {
-        for (title, action) in [("Grow Pane", PaneResize.grow), ("Shrink Pane", .shrink)] {
-            let item = menu.addItem(
-                withTitle: title, action: #selector(resizePane(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = action
-        }
+        let resize = MenuChoices<PaneResize>(
+            menu: menu, target: self, action: #selector(resizePane(_:)))
+        resize.add("Grow Pane", .grow)
+        resize.add("Shrink Pane", .shrink)
     }
 
     func paneResizeTarget(for item: NSMenuItem) -> (window: TerminalWindow, position: CGFloat)? {
         guard let action = item.representedObject as? PaneResize,
-            let controller = activeController, controller.canPerformPaneCommands,
+            let controller = activeController, controller.paneCommandSession != nil,
             controller.canFocusOtherPane, let window = controller.terminalWindow,
             let position = window.resizePosition(
                 for: action, primary: controller.terminalPanes.first === controller.activePane,

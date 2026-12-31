@@ -1,21 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func codexReviewRequiresAFreshSpaceAfterTheTurnCheck() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await activateTestWindow(pair.window)
-        try await pair.pair()
-        let draft = try pair.ask()
+        let (pair, draft) = try await codexDraft(activate: true)
         let insert = try await pair.review(draft, "What failed?")
         try await pair.verifyInput()
         try holdSpaceAcrossReview(on: insert, app: pair.app)
@@ -25,9 +18,7 @@ extension TerminalWindowTests {
         try #require(pair.panel?.insertButton === insert && pair.panel?.checkedPaste == nil)
         let prompt = draft.prompt
         try pair.pressSpace(insert)
-        pair.expected = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
-        pair.writes = 1
-        try await pair.verifyInput()
+        try await pair.verifyPaste(prompt)
         try #require(pair.panel?.checkedPaste?.button?.isEnabled == false)
         try #require(pair.window.firstResponder === pair.client?.terminal)
         try await pair.submit()
@@ -36,17 +27,10 @@ extension TerminalWindowTests {
 
     @Test
     func theExistingSharingShortcutReachesCheckSourcesNextAndDone() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await activateTestWindow(pair.window)
-        try await pair.pair()
-        let draft = try pair.ask()
-        let commands = try CodexReply.recorded("repeatedFailure")[0].executions
-        try pair.reply(
-            1, commands,
-            "Run 1\n\n\u{60}AssertionError: 7 != 25\u{60}\n\u{60}return min(45, delay)\u{60}")
-        try await pair.paste(draft, "Explain these.")
-        try await pair.submit()
+        let (pair, draft) = try await codexDraft(activate: true)
+        try await pair.turn(
+            1, draft, "Explain these.",
+            .failure("Run 1\n\n`AssertionError: 7 != 25`\n`return min(45, delay)`"))
         let check = try #require(pair.panel?.checkedPaste?.button)
         try #require(check.accessibilityLabel() == "Check Run 1")
         try #require(check.accessibilityHelp()?.contains("reviewed") == true)
@@ -60,61 +44,33 @@ extension TerminalWindowTests {
         try await pair.verifyInput()
     }
 
-    @Test
-    func chooseBetweenRepeatedRowsAndInspectTheCommandWithoutChangingTheReceipt() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
-        try await pair.sendAmbiguousReply(draft)
-        try pair.press("Check")
-        try await waitFor("the ambiguous row to require an explicit choice") {
-            pair.panel?.visit?.choices.count == 3
+    @Test(arguments: [
+        ("./tests", "./tests", 3),
+        ("./lint && ./tests", "./lint &&\n./tests", 2),
+        (
+            "./tests --suite upload --check retries --region sfo --view detailed",
+            "./tests --suite upload --check retries --region pdx --view detailed", 2
+        ),
+    ])
+    func ambiguousCommandOutputs(first: String, second: String, matches: Int) async throws {
+        let (pair, draft) = try await codexDraft()
+        let reply = CodexReply.ambiguous(first, second)
+        try await pair.turn(1, draft, "Which failed?", reply)
+        let visit = try await pair.choices(matches)
+        if first == second {
+            #expect(visit.reader?.textView.selectedRange().length == 0)
+            try pair.chooseRepeatedLine(in: pair.sourceMenu())
+            try #require(visit.displayed?.row?.number == 3)
+            try #require(visit.displayed?.source?.id == .init("second"))
+            try pair.inspectRawCommand(in: visit)
+            try #require(visit.hasNext)
+            try await pair.inspect(.next, .input(2, "retry later"))
+            try pair.press("Done")
+            try await pair.verifyLastPaste(of: draft)
+        } else {
+            try pair.verifyNamedChoices(visit, first: first, second: second)
+            try await pair.finishCheck()
         }
-        let visit = try #require(pair.panel?.visit)
-        #expect(visit.displayed == nil && visit.selectedView == nil)
-        #expect(visit.reader?.textView.selectedRange().length == 0)
-        let picker = try pair.sourceMenu()
-        try pair.chooseRepeatedLine(in: picker)
-        try #require(visit.displayed?.row?.number == 3)
-        try #require(visit.displayed?.source?.id == .init("second"))
-        try pair.inspectRawCommand(in: visit)
-        try #require(visit.hasNext)
-        _ = try await pair.inspect(
-            "Next", name: "Your lines", line: 2, item: nil, text: "retry later")
-        try pair.press("Done")
-        try await pair.verifyLastPaste(of: draft)
-    }
-
-    @Test(arguments: [false, true])
-    func commandsWithTheSameMenuPreviewRemainDistinguishable(long: Bool) async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
-        let prefix = "./tests --suite upload --check retries --region "
-        let suffix = " --view detailed"
-        let first = long ? prefix + "sfo" + suffix : "./lint && ./tests"
-        let second = long ? prefix + "pdx" + suffix : "./lint &&\n./tests"
-        let jobs = [
-            CodexReply.Command(item: "left", command: first, output: "FAIL\nfirst", exit: 1),
-            CodexReply.Command(item: "right", command: second, output: "FAIL\nsecond", exit: 1),
-        ]
-        try pair.reply(1, jobs, "Run 1 \u{60}FAIL\u{60}")
-        try await pair.paste(draft, "Which failed?")
-        try await pair.submit()
-        try pair.press("Check")
-        try await waitFor("two choices before jumping to either job") {
-            pair.panel?.visit?.choices.count == 2
-        }
-        try pair.verifyNamedChoices(first: first, second: second)
-        try pair.press("Done")
-        try await pair.verifyInput()
-    }
-
-    func makeCodexPair() throws -> CodexPairFixture {
-        let home = try makeLoginHistoryHome()
-        return try CodexPairFixture(home, plan: SharingSplit.shell(in: home))
     }
 }
 
@@ -129,35 +85,28 @@ extension CodexPairFixture {
     }
 
     func checkFocusRing() async throws {
-        try await waitFor("the first line in a grouped quote") {
-            self.panel?.visit?.displayed?.row?.number == 9
+        let tab = UInt16(kVK_Tab)
+        for (line, title) in [(9, "Next"), (8, "Done")] {
+            try await waitFor("the quoted row \(line) after Space") {
+                self.panel?.visit?.displayed?.row?.number == line
+            }
+            let view = try #require(panel?.visit?.selectedView)
+            try #require(panel?.visit?.displayed?.row?.number == line)
+            try app.type("\t", keyCode: tab, in: view)
+            let source = try #require(window.firstResponder as? NSPopUpButton)
+            #expect(source.accessibilityLabel() == "Source")
+            if line == 9 {
+                #expect(source.accessibilityValue() as? String == "Run 1 · Exit 1 · Line 9")
+            }
+            try app.type("\t", keyCode: tab, in: source)
+            let button = try #require(window.firstResponder as? NSButton)
+            try #require(button.title == title)
+            if title == "Next" {
+                try app.type("\t", keyCode: tab, in: button, modifiers: .shift)
+                try app.type("\t", keyCode: tab, in: source)
+            }
+            try pressSpace(button)
         }
-        let view = try #require(panel?.visit?.selectedView)
-        try app.type("\t", keyCode: UInt16(kVK_Tab), in: view)
-        let source = try #require(window.firstResponder as? NSPopUpButton)
-        #expect(source.accessibilityLabel() == "Source")
-        #expect(source.accessibilityValue() as? String == "Run 1 · Exit 1 · Line 9")
-        try app.type("\t", keyCode: UInt16(kVK_Tab), in: source)
-        let advance = try #require(window.firstResponder as? NSButton)
-        try #require(advance.title == "Next")
-        try app.type("\t", keyCode: UInt16(kVK_Tab), in: advance, modifiers: .shift)
-        try app.type("\t", keyCode: UInt16(kVK_Tab), in: source)
-        try pressSpace(advance)
-        try await finishFromSecondRow()
-    }
-
-    private func finishFromSecondRow() async throws {
-        try await waitFor("the second quoted row after Space") {
-            self.panel?.visit?.displayed?.row?.number == 8
-        }
-        let second = try #require(panel?.visit?.selectedView)
-        try #require(panel?.visit?.displayed?.row?.number == 8)
-        try app.type("\t", keyCode: UInt16(kVK_Tab), in: second)
-        let menu = try #require(window.firstResponder as? NSPopUpButton)
-        try app.type("\t", keyCode: UInt16(kVK_Tab), in: menu)
-        let done = try #require(window.firstResponder as? NSButton)
-        try #require(done.title == "Done")
-        try pressSpace(done)
         try await waitFor("Done to restore input to the source pane") {
             self.panel?.visit == nil && self.window.firstResponder === self.client?.terminal
         }
@@ -178,22 +127,7 @@ extension CodexPairFixture {
         menu.performActionForItem(at: menu.index(of: choice))
     }
 
-    func sendAmbiguousReply(_ draft: TerminalSelectionSharing) async throws {
-        let commands = [
-            CodexReply.Command(item: "first", command: "./tests", output: "FAIL", exit: 1),
-            CodexReply.Command(item: "other", command: "./other", output: "OK", exit: 0),
-            CodexReply.Command(item: "quiet", command: "./silent", output: "", exit: 0),
-            CodexReply.Command(
-                item: "second", command: "./tests", output: "FAIL\nagain\nFAIL", exit: 1),
-        ]
-        try reply(1, commands, "Run 1 \u{60}FAIL\u{60}\nYour lines \u{60}retry later\u{60}")
-        try await paste(draft, "Which failed?")
-        try await submit()
-    }
-
-    func verifyNamedChoices(first: String, second: String) throws {
-        let visit = try #require(panel?.visit)
-        try #require(visit.displayed == nil && visit.selectedView == nil)
+    func verifyNamedChoices(_ visit: EvidenceVisit, first: String, second: String) throws {
         let items = try sourceMenu().items.filter { $0.title.contains("Line 1") }
         let titles = items.map(\.title)
         try #require(Set(titles).count == 2 && titles.count == 2)
@@ -239,5 +173,24 @@ extension CodexPairFixture {
         try #require(visit.reader?.textView.string == SharingSplit.selected)
         try #require(visit.reader?.textView.selectedRange().length == 0)
         try #require(requests == ["turn-01", "turn-01"])
+    }
+}
+
+extension CodexReply {
+    static func ambiguous(_ first: String, _ second: String) -> Self {
+        if first == second {
+            return Self(
+                [
+                    Command(item: "first", command: first, output: "FAIL", exit: 1),
+                    Command(item: "other", command: "./other", output: "OK", exit: 0),
+                    Command(item: "quiet", command: "./silent", output: "", exit: 0),
+                    Command(item: "second", command: second, output: "FAIL\nagain\nFAIL", exit: 1),
+                ], "Run 1 `FAIL`\nYour lines `retry later`")
+        }
+        return Self(
+            [
+                Command(item: "left", command: first, output: "FAIL\nfirst", exit: 1),
+                Command(item: "right", command: second, output: "FAIL\nsecond", exit: 1),
+            ], "Run 1 `FAIL`")
     }
 }

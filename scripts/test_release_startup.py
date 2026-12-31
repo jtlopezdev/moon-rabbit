@@ -3,75 +3,63 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from check_release_startup import (
     SHELL_SOURCE, STARTUP_CONFIRMED, STARTUP_ISOLATED,
     compile_fixture, exercise_startup, main,
 )
+from script_fixture import ScriptCase, fixture
 
 
-class ReleaseStartupTests(unittest.TestCase):
-    def test_desktop_opt_in_is_required_before_launch(self):
+class ReleaseStartupTests(ScriptCase):
+    def rejected_cli(self, *apps):
         with (
-            patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}),
-            patch("sys.argv", ["startup", "Moon Rabbit.app"]),
+            patch("sys.argv", ["startup", *apps]),
             patch("check_release_startup.check_app") as check,
             redirect_stderr(StringIO()) as error,
-            self.assertRaises(SystemExit),
-        ):
-            main()
-        self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error.getvalue())
-        check.assert_not_called()
-
-    def run_fixture(self, output="", returncode=0):
-        with TemporaryDirectory() as temporary:
-            directory = Path(temporary).resolve()
-            executable = directory / "app-fixture"
-            shell = directory / "fixture-shell"
-            probe = directory / "fixture.dylib"
-            process = subprocess.CompletedProcess([], returncode, stdout=output)
-            with redirect_stdout(StringIO()), patch("subprocess.run", return_value=process) as run:
-                exercise_startup(executable, probe, shell, directory)
-            return run.call_args
-
-    def test_only_one_app_can_be_checked(self):
-        with (
-            patch("sys.argv", ["startup", "First.app", "Second.app"]),
-            patch("check_release_startup.check_app") as check,
-            redirect_stderr(StringIO()),
             self.assertRaises(SystemExit) as failure,
         ):
             main()
-        self.assertEqual(failure.exception.code, 2)
         check.assert_not_called()
+        return failure.exception.code, error.getvalue()
+
+    def test_desktop_opt_in_is_required_before_launch(self):
+        with patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}):
+            _, error = self.rejected_cli("Moon Rabbit.app")
+            self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error)
+
+    def test_only_one_app_can_be_checked(self):
+        code, _ = self.rejected_cli("First.app", "Second.app")
+        self.assertEqual(code, 2)
+
+    def run_fixture(self, output="", returncode=0):
+        root = self.temporary().resolve()
+        process = subprocess.CompletedProcess([], returncode, stdout=output)
+        with redirect_stdout(StringIO()), patch("subprocess.run", return_value=process) as run:
+            exercise_startup(root / "app-fixture", root / "fixture.dylib", root / "fixture-shell", root)
+        return run.call_args
 
     def test_release_uses_the_packaged_executable_in_an_isolated_home(self):
-        with TemporaryDirectory() as temporary:
-            app = Path(temporary).resolve() / "Moon Rabbit.app"
-            executable = app / "Contents/MacOS/Moon Rabbit"
-            executable.parent.mkdir(parents=True)
-            executable.touch()
-            output = f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n"
-            with (
-                patch("sys.argv", ["startup", str(app)]),
-                patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": "1"}),
-                patch("check_release_startup.compile_fixture"),
-                patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=output)) as run,
-                redirect_stdout(StringIO()),
-            ):
-                main()
-            run.assert_called_once()
-            call = run.call_args
-            self.assertEqual(call.args[0][-2], executable)
-            directory = call.kwargs["cwd"]
-            self.assertEqual(call.kwargs["env"]["HOME"], str(directory))
-            self.assertEqual(call.args[0][2], directory / "startup.sb")
-            self.assertEqual(call.args[0][3], directory / "fixture-shell")
+        app = self.temporary().resolve() / "Moon Rabbit.app"
+        executable = fixture(app / "Contents/MacOS/Moon Rabbit")
+        output = f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n"
+        with (
+            patch("sys.argv", ["startup", str(app)]),
+            patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": "1"}),
+            patch("check_release_startup.compile_fixture"),
+            patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=output)) as run,
+            redirect_stdout(StringIO()),
+        ):
+            main()
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        directory = run.call_args.kwargs["cwd"]
+        self.assertEqual(command[-2], executable)
+        self.assertEqual(run.call_args.kwargs["env"]["HOME"], str(directory))
+        self.assertEqual(command[2], directory / "startup.sb")
+        self.assertEqual(command[3], directory / "fixture-shell")
 
     def test_launch_passes_an_isolated_home_and_requires_probe_confirmation(self):
         call = self.run_fixture(f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n")
@@ -106,29 +94,25 @@ class ReleaseStartupTests(unittest.TestCase):
             self.run_fixture(f"{STARTUP_CONFIRMED}\n", returncode=1)
 
     def test_missing_probe_cannot_run_an_unlisted_shell_or_change_host_preferences(self):
-        with TemporaryDirectory() as temporary:
-            directory = Path(temporary).resolve()
-            scratch = directory / "scratch"
-            scratch.mkdir()
-            fixture = scratch / "fixture-shell"
-            compile_fixture(SHELL_SOURCE, fixture)
-            app_source = directory / "app-fixture.c"
-            app_source.write_text(ISOLATION_ATTEMPT, encoding="ascii")
-            executable = directory / "app-fixture"
-            compile_fixture(app_source, executable)
-            preferences = directory / "host-preferences.plist"
-            preferences.write_bytes(b"original")
-            original_mtime = preferences.stat().st_mtime_ns
-            output = StringIO()
-            with (
-                redirect_stdout(output),
-                self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"),
-            ):
-                exercise_startup(executable, None, fixture, scratch)
-            self.assertIn("The unlisted shell and preference effects were denied.", output.getvalue())
-            self.assertFalse((scratch / "unlisted-shell-ran").exists())
-            self.assertEqual(preferences.read_bytes(), b"original")
-            self.assertEqual(preferences.stat().st_mtime_ns, original_mtime)
+        directory = self.temporary().resolve()
+        scratch = directory / "scratch"
+        scratch.mkdir()
+        shell = scratch / "fixture-shell"
+        compile_fixture(SHELL_SOURCE, shell)
+        app_source = fixture(directory / "app-fixture.c", ISOLATION_ATTEMPT.encode("ascii"))
+        executable = directory / "app-fixture"
+        compile_fixture(app_source, executable)
+        preferences = fixture(directory / "host-preferences.plist", b"original")
+        original_mtime = preferences.stat().st_mtime_ns
+        with (
+            redirect_stdout(StringIO()) as output,
+            self.assertRaisesRegex(RuntimeError, "startup probe did not confirm"),
+        ):
+            exercise_startup(executable, None, shell, scratch)
+        self.assertIn("The unlisted shell and preference effects were denied.", output.getvalue())
+        self.assertFalse((scratch / "unlisted-shell-ran").exists())
+        self.assertEqual(preferences.read_bytes(), b"original")
+        self.assertEqual(preferences.stat().st_mtime_ns, original_mtime)
 
 
 ISOLATION_ATTEMPT = r"""

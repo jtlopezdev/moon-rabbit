@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 import UserNotifications
 
 @testable import MoonRabbit
@@ -16,8 +14,8 @@ extension TerminalWindowTests {
     @Test
     func displaysShareOneObservationWhileAlertsFollowTheCurrentEpisode() async throws {
         let sessions = CompositionSessions()
-        let feedback = AttentionFeedback(AppFixture(shellFixture(""), makeSession: sessions.make))
-        defer { feedback.close() }
+        let feedback = AttentionFeedback(AppFixture(.emptyScript, makeSession: sessions.make))
+            .scoped()
         let session = try #require(sessions.created.first)
         session.latestProgramStatuses = [waitingStatus]
         session.onEvent?(.programStatusesChanged)
@@ -62,11 +60,11 @@ extension TerminalWindowTests {
     @Test
     func onlyTheReportingPaneSuppliesTheCapturedIndicator() async throws {
         let sessions = CompositionSessions()
-        let feedback = AttentionFeedback(AppFixture(shellFixture(""), makeSession: sessions.make))
-        defer { feedback.close() }
+        let feedback = AttentionFeedback(AppFixture(.emptyScript, makeSession: sessions.make))
+            .scoped()
         feedback.probe.active = true
         let controller = try #require(feedback.app.delegate.controllers.first)
-        controller.split(.right, plan: shellFixture(""), make: sessions.make)
+        controller.split(.right, plan: .emptyScript, make: sessions.make)
         try #require(sessions.created.count == 2)
         let left = sessions.created[0]
         let right = sessions.created[1]
@@ -112,8 +110,8 @@ extension TerminalWindowTests {
     @Test
     func filteredPickerAnnouncesOnlyTheClearAndKeepsANestedUpdate() async throws {
         let sessions = CompositionSessions()
-        let feedback = AttentionFeedback(AppFixture(shellFixture(""), makeSession: sessions.make))
-        defer { feedback.close() }
+        let feedback = AttentionFeedback(AppFixture(.emptyScript, makeSession: sessions.make))
+            .scoped()
         feedback.probe.active = true
         let session = try #require(sessions.created.first)
         let recorder = AnnouncementRecorder()
@@ -152,15 +150,11 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func rearmedQuestionInvalidatesAnAlertInFlight(posting: Bool) async throws {
         let sessions = CompositionSessions()
-        let feedback = AttentionFeedback(AppFixture(shellFixture(""), makeSession: sessions.make))
+        let feedback = AttentionFeedback(AppFixture(.emptyScript, makeSession: sessions.make))
+            .scoped()
         let probe = feedback.probe
-        let gate = posting ? probe.posts : probe.authorizations
-        defer {
-            gate.releaseAll()
-            feedback.close()
-        }
         let session = try #require(sessions.created.first)
-        gate.isHolding = true
+        let gate = probe.hold(posting ? .posting : .authorizing)
         session.latestProgramStatuses = [waitingStatus]
         session.onEvent?(.programStatusesChanged)
         try await waitFor("a suspended alert") { gate.count == 1 }
@@ -169,9 +163,7 @@ extension TerminalWindowTests {
         session.latestProgramStatuses = [waitingStatus]
         let reads = session.attentionSnapshotReads
         gate.releaseAll()
-        try await waitFor("the alert to recheck its episode") {
-            gate.resumed == 1 && session.attentionSnapshotReads > reads
-        }
+        try await eventually(gate.resumed == 1 && session.attentionSnapshotReads > reads)
         await drainTerminalCallbacks()
         #expect(gate.cancelled == 0)
         #expect(probe.postAttempts == (posting ? 1 : 0))

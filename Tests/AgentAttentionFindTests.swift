@@ -1,84 +1,75 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func jumpFromFindReturnsInputToTheOnlyWaitingTerminal() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let terminal = controller.terminal
-        terminal.send(txt: "blocked\n")
-        try await awaitIndicator("Needs Input", in: window)
-        let field = try searchForQ(in: controller, app: app)
-        try pressJump(in: window, app: app)
-        #expect(window.firstResponder === terminal)
-        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
-        try app.type("x", keyCode: 7, in: terminal)
-        try app.type("\r", keyCode: 36, in: terminal)
+    // Tab order, Find's owner, and the expected destination. Nil keeps the editor.
+    @Test(
+        arguments: [
+            ([false], 0, nil), ([true], 0, 0), ([true, true, true], 1, 2),
+            ([true, false, false], 1, 0), ([false, true, true], 2, 1),
+        ] as [([Bool], Int, Int?)])
+    func jumpFromFind(waiting: [Bool], from: Int, to: Int?) async throws {
+        let (app, tabs, windows) = try await prepareTabs(waiting, from: from)
+        let field = try searchForQ(in: tabs[from], app: app)
+        let editor = try #require(field.currentEditor())
+        try app.press(.jumpToAgent, in: windows[from])
+        guard let to else {
+            #expect(windows[from].firstResponder === editor)
+            try app.type(.x, in: editor)
+            #expect(field.stringValue == "qx")
+            return
+        }
+        if tabs.count > 1 {
+            await drainTerminalCallbacks()
+            #expect(windows[from].tabGroup?.selectedWindow === windows[to])
+        }
+        #expect(field.stringValue == "q")
+        let terminal = tabs[to].terminal
+        #expect(windows[to].firstResponder === terminal)
+        #expect(windows[to].accessibilityFocusedUIElement as? NSView === terminal)
+        try app.type(.x, .enter, in: terminal)
         try await ProgramBadgeFixture.expectReplies(["x"], in: terminal)
         #expect(field.stringValue == "q")
-        #expect(window.firstResponder === terminal)
-        #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
+        #expect(windows[to].firstResponder === terminal)
+        #expect(windows[to].accessibilityFocusedUIElement as? NSView === terminal)
     }
 
-    @Test
-    func jumpWithoutAWaitingPaneLeavesFindEditing() throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let field = try searchForQ(in: controller, app: app)
-        let editor = try #require(field.currentEditor())
-        try pressJump(in: window, app: app)
-        #expect(window.firstResponder === editor)
-        try app.type("x", keyCode: 7, in: editor)
-        #expect(field.stringValue == "qx")
-    }
-
-    @Test
-    func jumpFromFindInTheMiddleTabPrefersTheNextWaitingTab() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first?.window)
-        try app.press("t", keyCode: 17, in: first)
-        let middle = try #require(app.delegate.controllers.last)
-        let window = try #require(middle.window)
-        try app.press("t", keyCode: 17, in: window)
-        let last = try #require(app.delegate.controllers.last)
-        let group = try #require(window.tabGroup)
-        let destination = try #require(last.window)
-        try #require(group.windows == [first, window, destination])
-        for tab in app.delegate.controllers { tab.terminal.send(txt: "blocked\n") }
-        try await waitFor("all tabs waiting") { app.delegate.controllers.allSatisfy(\.needsInput) }
-        window.revealTerminalTab()
-        let field = try searchForQ(in: middle, app: app)
-        try pressJump(in: window, app: app)
-        await drainTerminalCallbacks()
-        #expect(group.selectedWindow === destination)
-        #expect(destination.firstResponder === last.terminal)
-        #expect(destination.accessibilityFocusedUIElement as? NSView === last.terminal)
-        #expect(field.stringValue == "q")
+    private func prepareTabs(
+        _ waiting: [Bool], from: Int
+    ) async throws -> (AppFixture, [TerminalWindowController], [NSWindow]) {
+        let (app, first, initial) = try AppFixture(ProgramBadgeFixture.shell).openWindow()
+        var tabs = [first]
+        var windows: [NSWindow] = [initial]
+        for index in waiting.indices.dropFirst() {
+            let tab = try app.open(.newTab, in: windows[index - 1])
+            tabs.append(tab)
+            windows.append(try #require(tab.window))
+        }
+        if tabs.count > 1 {
+            try #require(initial.tabGroup?.windows == windows)
+            for index in waiting.indices where waiting[index] {
+                tabs[index].terminal.send(txt: "blocked\n")
+            }
+            try await eventually(tabs.map(\.needsInput), equals: waiting)
+            windows[from].revealTerminalTab()
+        } else if waiting[from] {
+            first.terminal.send(txt: "blocked\n")
+            try await initial.awaitIndicator("Needs Input")
+        }
+        return (app, tabs, windows)
     }
 
     @Test
     func jumpUsesThePaneFocusedAfterMenuValidation() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let left = controller.terminal
-        let right = try app.splitRight(in: controller)
+        let (app, _, window, left, right) = try AppFixture(ProgramBadgeFixture.shell)
+            .openSplit()
         left.send(txt: "blocked\n")
         right.send(txt: "blocked\n")
-        try await awaitIndicator("Needs Input · Both panes", in: window)
+        try await window.awaitIndicator("Needs Input · Both panes")
         try #require(window.firstResponder === right)
         let jump = try #require(
             app.application.windowsMenu?.item(withTitle: "Jump to Next Needs Input"))
@@ -96,13 +87,13 @@ extension TerminalWindowTests {
         -> NSSearchField
     {
         let window = try #require(controller.window)
-        try app.press("f", keyCode: 3, in: window)
+        try app.press(.find, in: window)
         let bar = try activeFindBar(in: controller.terminal)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(field.currentEditor())
         try #require(window.firstResponder === editor)
         editor.selectAll(nil)
-        try app.type("q", keyCode: 12, in: editor)
+        try app.type(.q, in: editor)
         try #require(field.stringValue == "q")
         return field
     }

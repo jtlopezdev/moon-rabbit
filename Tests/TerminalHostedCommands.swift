@@ -1,17 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedFocusWatchSeesRestorationInsideTheResponderCallback() throws {
-        let fixture = try HostedTerminal()
-        defer { fixture.close() }
+        let fixture = try HostedTerminal().scoped()
         let window = fixture.window
         let terminal = fixture.left.terminal
         let notify = window.onFirstResponderChanged
@@ -38,8 +35,7 @@ extension TerminalHostedAccessibilityTests {
     // This offer must have its own fixture. A refusal can still have side effects.
     @Test
     func hostedSplitWindowLeavesCommandFForTheMenu() async throws {
-        let fixture = try HostedTerminal()
-        defer { fixture.close() }
+        let fixture = try HostedTerminal().scoped()
         try await fixture.waitForOutput("latest line")
         let right = try await fixture.split()
         let field = fixture.host.byRole(.textField, name: "Find in Terminal")
@@ -59,18 +55,32 @@ extension TerminalHostedAccessibilityTests {
         fixture.expectReplies([], in: fixture.left)
     }
 
-    @Test
-    func hostedFindAdvancesBetweenIdenticalMatches() async throws {
+    enum Navigation: CaseIterable { case returnKey, next, previous }
+
+    @Test(arguments: Navigation.allCases)
+    func hostedFindAdvancesBetweenIdenticalMatches(_ navigation: Navigation) async throws {
         // With two hits, Previous and Next land on the same occurrence.
-        let fixture = try HostedTerminal(setup: "printf '🐇lthird\\n'")
-        defer { fixture.close() }
+        let fixture = try HostedTerminal(setup: "printf '🐇lthird\\n'").scoped()
         try await fixture.waitForOutput("🐇lthird")
         let field = try fixture.openFind()
         try field.typePrintableASCII("l")
         try expectSelectedL(in: fixture.left, at: 0)
-        for location in [7, "latest line\n🐇".utf16.count, 0] {
+        // Direct key delivery leaves NSApp.currentEvent untouched. The field
+        // reads Shift there. Exercise both menu directions independently as well.
+        let shifted = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+        let backward = navigation == .previous || (navigation == .returnKey && shifted)
+        let third = "latest line\n🐇".utf16.count
+        for location in backward ? [third, 7, 0] : [7, third, 0] {
             try #require(try field.isFocused)
-            try fixture.host.pressKey(.return)
+            if navigation == .returnKey {
+                try fixture.host.pressKey(.return)
+            } else {
+                let search = try #require(
+                    firstSubview(NSSearchField.self, in: fixture.left.terminal))
+                let menu = try #require(search.searchMenuTemplate)
+                let title = navigation == .next ? "Find Next" : "Find Previous"
+                try menu.choose(title)
+            }
             try expectSelectedL(in: fixture.left, at: location)
         }
         #expect(try field.isFocused)
@@ -93,11 +103,7 @@ extension HostedTerminal {
         effect: () throws -> Bool
     ) throws {
         let root = application.makeMenu(windowMenu: application.makeWindowMenu())
-        let menu =
-            group == "Find"
-            ? root.item(withTitle: "Edit")?.submenu?.item(withTitle: group)?.submenu
-            : root.item(withTitle: group)?.submenu
-        let item = try #require(menu?.item(withTitle: title))
+        let item = try root.commandItem(title, in: group)
         try prepared.verify(shortcut, in: root, item: item, target: application, effect: effect)
     }
 

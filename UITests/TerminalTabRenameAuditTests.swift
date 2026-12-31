@@ -4,60 +4,45 @@
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     func testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn() throws {
         let app = try launchFixture()
         try editName(in: app, endingWith: .escape)
-        expectCenteredTitle("Accessibility fixture", in: app)
+        app.expectCenteredTitle("Accessibility fixture")
         try audit(app)
-        app.typeText("preserved\n")
-        expectTerminalOutput("fixture received preserved", in: app)
+        app.submit("preserved")
 
         try editName(in: app, endingWith: .return)
-        expectCenteredTitle("Review", in: app)
-        app.typeText("renamed\n")
-        expectTerminalOutput("fixture received renamed", in: app)
-        try expectReplies(["preserved", "renamed"], in: app.textViews.element)
+        app.expectCenteredTitle("Review")
+        try app.submit("renamed").verify(replies: ["preserved", "renamed"])
         try audit(app)
     }
 
-    @MainActor
     private func editName(in app: XCUIApplication, endingWith key: XCUIKeyboardKey) throws {
-        let menu = app.menuBars.menuBarItems["Window"]
-        menu.click()
-        menu.menuItems["Rename Tab…"].click()
+        app.menuBars.menuBarItems["Window"].choose("Rename Tab…")
         try finishRename(in: app, endingWith: key)
     }
 
-    @MainActor
     private func finishRename(in app: XCUIApplication, endingWith key: XCUIKeyboardKey) throws {
         let sheet = app.sheets.firstMatch
-        let field = sheet.textFields["Tab name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let field = sheet.textFields["Tab name"].appeared()
         XCTAssertEqual(field.value as? String, "Accessibility fixture")
         let explanation = "Leave the name blank to use the automatic title."
         XCTAssertTrue(sheet.staticTexts[explanation].exists)
         XCTAssertTrue(sheet.buttons["Rename"].isEnabled)
         XCTAssertTrue(sheet.buttons["Cancel"].isEnabled)
-        app.typeKey("a", modifierFlags: .command)
-        app.typeText("Review")
-        XCTAssertEqual(field.value as? String, "Review")
+        app.selectAll().type("Review").expectValue(field, "Review")
         try auditSheet(
             sheet, in: app,
             verifying: SheetLabels(macOS27: ["Rename Tab", explanation], tahoe: ["Rename Tab"]))
-        app.typeKey(key, modifierFlags: [])
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        app.press(key).gone(sheet)
     }
 
-    @MainActor
     func testRightClickRenamesOnlyTheClickedBackgroundTab() throws {
         let app = try launchFixture()
-        app.typeKey("t", modifierFlags: .command)
-        let tabs = app.tabGroups.firstMatch.tabs
+        let tabs = app.newTab().tabGroups.firstMatch.tabs
         let first = tabs.element(boundBy: 0)
-        let second = tabs.element(boundBy: 1)
-        XCTAssertTrue(second.waitForExistence(timeout: 5))
-        expectTerminalOutput("review target 314159", in: app)
+        let second = tabs.element(boundBy: 1).appeared()
+        app.output("review target 314159")
         XCTAssertEqual((first.value as? NSNumber)?.boolValue, false)
         first.rightClick()
         let menu = app.menus.containing(.menuItem, identifier: "Close Tab").firstMatch
@@ -66,8 +51,8 @@ extension TerminalAccessibilityAuditTests {
         menu.menuItems["Rename Tab…"].click()
         try finishRename(in: app, endingWith: .return)
         XCTAssertEqual((first.value as? NSNumber)?.boolValue, true)
-        expectCenteredTitle("Review", in: app)
+        app.expectCenteredTitle("Review")
         second.click()
-        expectCenteredTitle("Accessibility fixture", in: app)
+        app.expectCenteredTitle("Accessibility fixture")
     }
 }

@@ -5,36 +5,28 @@ import AppKit
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     func testCheckARecordedCommandAndAskAboutOneRow() throws {
         // A UUID can have a word-sized gap between two glyphs. Exercise a
         // reproducible wrapped project name with actual spaces on the sheet.
         let home = try temporaryFolder(named: "Upload Retry Service Integration Tests")
             .resolvingSymlinksInPath()
         try writeCodexPeer(in: home)
-        let board = NSPasteboard.withUniqueName()
-        addTeardownBlock { @MainActor in board.releaseGlobally() }
-        let app = try launchFixture(
-            script: codexShell, clipboardName: board.name.rawValue, codexFolder: home
-        )
+        let board = privatePasteboard()
+        let app = try launchFixture(script: codexShell, clipboard: board, codexFolder: home)
         let before = board.changeCount
         try openPairedCodex(in: app, folder: home.path)
         let body = try submitDraftInCodex(app, home: home)
         let check = app.buttons["Check Run 1"]
         XCTAssertTrue(check.waitForExistence(timeout: 5) && check.isEnabled)
-        app.typeKey("o", modifierFlags: [.command, .shift])
-        app.typeText("pending-")
-        expectTerminalOutput("pending-", in: app)
+        app.focusOtherPane().type("pending-").output("pending-")
         try followCodexQuotes(in: app)
-        app.typeText("z\n")
-        expectTerminalOutput("shell received pending-z", in: app)
+        app.type("z\n").output("shell received pending-z")
         try askAboutOneRow(in: app)
         XCTAssertEqual(try Data(contentsOf: home.appending(path: "bytes")), body)
         XCTAssertEqual(board.changeCount, before)
         try verifyPeerExit(in: home, app: app)
     }
 
-    @MainActor
     private func verifyPeerExit(in home: URL, app: XCUIApplication) throws {
         let file = home.appending(path: "server-pid")
         let pid = try XCTUnwrap(pid_t(String(contentsOf: file, encoding: .utf8)))
@@ -45,13 +37,6 @@ extension TerminalAccessibilityAuditTests {
         let exited = NSPredicate { _, _ in kill(pid, 0) == -1 && errno == ESRCH }
         let observed = XCTNSPredicateExpectation(predicate: exited, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 5), .completed)
-    }
-
-    private var codexShell: String {
-        #"""
-        printf '\033]0;Accessibility fixture\007private before\nretry later\nprivate after\n'
-        while IFS= read -r value; do printf 'shell received %s\n' "$value"; done
-        """#
     }
 
     private func writeCodexPeer(in home: URL) throws {
@@ -70,15 +55,11 @@ extension TerminalAccessibilityAuditTests {
         try Data(reply.utf8).write(to: home.appending(path: "reply-turn-01"))
     }
 
-    @MainActor
     private func openPairedCodex(in app: XCUIApplication, folder: String) throws {
-        let menu = app.menuBars.menuBarItems["Window"]
-        menu.click()
-        menu.menuItems["Pair with Codex…"].click()
+        app.menuBars.menuBarItems["Window"].choose("Pair with Codex…")
         // AppKit can mirror the default action onto a Touch Bar.
         let sheet = app.sheets.firstMatch
-        let confirm = sheet.buttons["Open and Pair"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let confirm = sheet.buttons["Open and Pair"].appeared()
         let consent = sheet.staticTexts.matching(NSPredicate(format: "value CONTAINS '128 KiB'"))
         let details = try XCTUnwrap(consent.firstMatch.value as? String)
         XCTAssertTrue(details.hasPrefix(folder + "\n\n"))
@@ -86,64 +67,47 @@ extension TerminalAccessibilityAuditTests {
         let prompt = "Open a new Codex pane in this folder?"
         let labels = SheetLabels(macOS27: [details, prompt], tahoe: [prompt])
         try auditSheet(sheet, in: app, verifying: labels, wrappingFolder: folder)
-        confirm.click()
-        expectTerminalOutput("Codex ready", in: app)
-        app.typeKey("o", modifierFlags: [.command, .shift])
-        selectSharedText("retry later", in: app)
-        app.typeKey("a", modifierFlags: [.command, .shift])
-        app.typeText("What failed?")
-        XCTAssertEqual(app.textFields["Question for agent"].value as? String, "What failed?")
+        app.clickOn(confirm).output("Codex ready").focusOtherPane()
+        app.selectSharedText("retry later")
+        app.askAboutSelection().type("What failed?").expectValue(
+            app.textFields["Question for agent"], "What failed?")
     }
 
-    @MainActor
     private func submitDraftInCodex(_ app: XCUIApplication, home: URL) throws -> Data {
         let bytes = home.appending(path: "bytes")
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.buttons["Insert Draft"].waitForExistence(timeout: 5))
+        app.press(.return).shown(app.buttons["Insert Draft"])
         XCTAssertTrue(try Data(contentsOf: bytes).isEmpty)
-        app.typeKey(.space, modifierFlags: [])
-        XCTAssertTrue(app.buttons["Last paste"].waitForExistence(timeout: 5))
+        app.press(.space).shown(app.buttons["Last paste"])
         let paste = try Data(contentsOf: bytes)
         let payload = String(decoding: paste, as: UTF8.self)
         XCTAssertTrue(payload.hasPrefix("\u{1b}[200~Question\nWhat failed?\n\nRun 1."))
         XCTAssertTrue(payload.hasSuffix("1 | retry later\u{1b}[201~"))
         XCTAssertFalse(payload.contains("private") || payload.contains("\r"))
         XCTAssertFalse(app.buttons["Check Run 1"].isEnabled)
-        app.typeKey(.return, modifierFlags: [])
-        expectTerminalOutput("use server delay", in: app)
+        app.press(.return).output("use server delay")
         let expected = paste + Data([13])
         XCTAssertEqual(try Data(contentsOf: bytes), expected)
         return expected
     }
 
-    @MainActor
     private func followCodexQuotes(in app: XCUIApplication) throws {
-        app.typeKey("a", modifierFlags: [.command, .option])
-        app.typeKey(.space, modifierFlags: [])
-        let first = app.textViews["Run 1 · exit 1 · line 2"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        app.switchSharingFocus().press(.space)
+        let first = app.textViews["Run 1 · exit 1 · line 2"].appeared()
         XCTAssertEqual(first.value as? String, "private detail\nexpected 25, got 7\n")
         XCTAssertTrue(app.buttons["Next"].isHittable && app.buttons["Done"].isHittable)
         XCTAssertTrue(app.descendants(matching: .any)["Source"].isHittable)
         try audit(app)
         try findInCommand(in: app)
-        app.typeKey(.tab, modifierFlags: [])
-        app.typeKey(.tab, modifierFlags: [])
-        app.typeKey(.space, modifierFlags: [])
-        let other = app.textViews["Run 1 · exit 0 · line 1"]
-        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        let other = app.tabForward(2).press(.space).textViews["Run 1 · exit 0 · line 1"].appeared()
         XCTAssertEqual(other.value as? String, "use server delay\n")
         XCTAssertFalse(app.buttons["Next"].exists)
-        app.typeKey(.escape, modifierFlags: [])
+        app.press(.escape)
     }
 
-    @MainActor
     private func askAboutOneRow(in app: XCUIApplication) throws {
-        app.buttons["Check Run 1"].click()
-        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 2"].waitForExistence(timeout: 5))
+        app.clickOn(app.buttons["Check Run 1"]).shown(app.textViews["Run 1 · exit 1 · line 2"])
         app.buttons["Ask About Selection"].click()
-        let row = app.textViews["Shared selection"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let row = app.textViews["Shared selection"].appeared()
         XCTAssertEqual(row.value as? String, "expected 25, got 7")
         let question = "Which value was required?"
         app.typeText(question)
@@ -154,34 +118,12 @@ extension TerminalAccessibilityAuditTests {
 }
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     private func findInCommand(in app: XCUIApplication) throws {
         let field = app.searchFields["Find in result"]
-        app.typeKey("f", modifierFlags: .command)
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        app.typeText("missing")
-        app.buttons["Find previous"].click()
-        try checkMissingResult(in: app)
-        app.typeKey("f", modifierFlags: .command)
-        app.typeText("private detail")
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 1"].exists)
-        app.typeKey("f", modifierFlags: .command)
-        XCTAssertEqual(field.value as? String, "private detail")
-        app.typeText("expected 25, got 7")
-        app.buttons["Find next"].click()
-        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 2"].exists)
-        app.typeKey("f", modifierFlags: .command)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
-        try audit(app)
-    }
+        app.find().shown(field)
+        app.type("missing").clickOn(app.buttons["Find previous"])
 
-    @MainActor
-    private func checkMissingResult(in app: XCUIApplication) throws {
-        let feedback = app.staticTexts["No matches"]
-        XCTAssertTrue(feedback.waitForExistence(timeout: 5))
+        let feedback = app.staticTexts["No matches"].appeared()
         XCTAssertTrue(app.buttons["Find next"].isHittable && app.buttons["Next"].isHittable)
         let result = app.textViews["Run 1 · exit 1 · line 2"]
         let window = app.windows.containing(.textView, identifier: result.label).element
@@ -196,12 +138,18 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertTrue(feedback.exists)
         XCTAssertEqual(fields.element.value as? String, "missing")
         try audit(app)
+        app.find().type("private detail").press(.return).gone(field)
+        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 1"].exists)
+        app.find().expectValue(field, "private detail")
+        app.type("expected 25, got 7").clickOn(app.buttons["Find next"])
+        XCTAssertTrue(app.textViews["Run 1 · exit 1 · line 2"].exists)
+        app.find().press(.escape).gone(field)
+        try audit(app)
     }
 
     /// A path can span three separate lines of ink without containing a space.
     /// Predict its word and line counts from the actual text and width before
     /// comparing with the screenshot. Preserve all the path's original glyphs.
-    @MainActor
     func wrappedFolder(in label: String, folder: String?, width: CGFloat) -> String {
         guard let folder, label.hasPrefix(folder + "\n\n") else { return label }
         let storage = NSTextStorage(
@@ -221,3 +169,8 @@ extension TerminalAccessibilityAuditTests {
         return lines.joined(separator: "\n") + label.dropFirst(folder.count)
     }
 }
+
+private let codexShell = #"""
+    printf '\033]0;Accessibility fixture\007private before\nretry later\nprivate after\n'
+    while IFS= read -r value; do printf 'shell received %s\n' "$value"; done
+    """#

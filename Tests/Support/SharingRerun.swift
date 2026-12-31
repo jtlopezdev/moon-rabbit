@@ -1,10 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 
 /// A delayed answer belongs to the paste from A. The following local question
@@ -29,7 +25,7 @@ struct SharingRerun {
         try await Self.runAgain(in: source, host: host, app: app)
         try Self.editAndInspect(draft, first: first, queued: queued)
         try #require(host.makeFirstResponder(source))
-        source.setSelectedRange((source.string as NSString).range(of: Self.lines))
+        source.selectOccurrence(Self.lines)
         try app.pressSelectionButton("Ask", in: host)
         later = try #require(app.delegate.readers.drafts.last)
         let editor = try #require(later.sharing?.question.currentEditor() as? NSTextView)
@@ -41,58 +37,49 @@ struct SharingRerun {
         in source: PrismTerminalView, host: TerminalWindow, app: AppFixture
     ) async throws {
         try Self.completeLine(source, app: app, host: host)
-        try await waitFor("the completed private command") {
-            source.string.contains("\nprivate-xx")
-        }
+        try await eventually(source.string.contains("\nprivate-xx"))
         source.sendText(Self.command)
         try await waitFor("a distinct second run in the original zsh") {
             source.string.contains("private-B\n\(Self.lines)\nprivate-B")
                 && !source.string.contains("retry later")
         }
         source.sendText(Self.partial)
-        try await waitFor("an unfinished command beside run B") {
-            source.string.contains(Self.partial)
-        }
+        try await eventually(source.string.contains(Self.partial))
     }
 
     private static func completeLine(
         _ source: PrismTerminalView, app: AppFixture, host: TerminalWindow
     ) throws {
         try #require(host.makeFirstResponder(source))
-        for _ in 0..<2 { try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: source) }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: source)
+        for _ in 0..<2 { try app.type(.x, in: source) }
+        try app.type(.enter, in: source)
     }
 
     func finishCommand(in source: PrismTerminalView) async throws {
         let host = try #require(source.window as? TerminalWindow)
         try #require(source.string.contains(Self.partial))
         try Self.completeLine(source, app: app, host: host)
-        try await waitFor("the rest of the same shell command") {
-            source.string.contains("\nstill-xx")
-        }
+        try await eventually(source.string.contains("\nstill-xx"))
     }
 
     private static func editAndInspect(
         _ draft: TerminalSelectionSharing, first: TerminalReading, queued: SharedDraft
     ) throws {
         let panel = try #require(first.sidebar?.panel)
-        let show = try #require(alertButton("Show Draft", in: panel))
-        show.performClick(nil)
+        try #require(alertButton("Show Draft", in: panel)).performClick(nil)
         try #require(first.textView.string == SharingSplit.selected)
         try #require(draft.prompt.utf8.elementsEqual(queued.prompt.utf8))
         draft.question.selectText(nil)
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        editor.insertText("Edited after submission", replacementRange: editor.selectedRange())
+        try draft.editQuestion("Edited after submission")
         let history = try #require(alertButton("Last paste", in: first.view))
         try #require(!history.isHiddenOrHasHiddenAncestor)
         history.performClick(nil)
-        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        let text = try draft.promptView()
         try #require(draft.disclosure.showingQueued && !text.isHiddenOrHasHiddenAncestor)
         try #require(text.string.utf8.elementsEqual(queued.prompt.utf8))
         let review = try #require(alertButton("Review Draft", in: panel))
         try #require(!review.isEnabled && panel.approval == nil)
-        let current = try #require(alertButton("Show current", in: first.view))
-        current.performClick(nil)
+        try #require(alertButton("Show current", in: first.view)).performClick(nil)
         try #require(text.string.utf8.elementsEqual(draft.prompt.utf8) && review.isEnabled)
     }
 
@@ -133,8 +120,7 @@ extension SharingRerun {
     func showCurrentDraft(beside pane: PrismTerminalView) throws {
         let panel = try #require(later.sidebar?.panel)
         try #require(panel.sidebar.current === later)
-        let collapse = try #require(alertButton("Show Terminal", in: panel))
-        collapse.performClick(nil)
+        try #require(alertButton("Show Terminal", in: panel)).performClick(nil)
         try #require(!panel.expanded && pane.window?.firstResponder === pane)
         try #require(textValues(in: panel).contains("Draft · Did it recover?"))
         let show = try #require(alertButton("Show Draft", in: panel))
@@ -143,8 +129,7 @@ extension SharingRerun {
         try #require(panel.expanded && panel.sidebar.current === later)
         try #require(pane.window?.firstResponder === later.textView)
         try verifyReadings()
-        let hide = try #require(alertButton("Show Terminal", in: panel))
-        hide.performClick(nil)
+        try #require(alertButton("Show Terminal", in: panel)).performClick(nil)
         try #require(!panel.expanded && pane.window?.firstResponder === pane)
     }
 
@@ -166,7 +151,7 @@ extension SharingRerun {
         let history = try #require(alertButton("Last paste", in: first.view))
         try #require(!history.isHiddenOrHasHiddenAncestor)
         history.performClick(nil)
-        let text = try #require(draft.disclosure.scroll.documentView as? NSTextView)
+        let text = try draft.promptView()
         try #require(!text.isHiddenOrHasHiddenAncestor && draft.disclosure.showingQueued)
         try #require(text.string.utf8.elementsEqual(queued.prompt.utf8))
         try #require(first.textView.accessibilitySelectedText() == "retry later")
@@ -192,7 +177,7 @@ extension SharingRerun {
         try verifyReadings()
         try await inspect()
         try inspectQueued(beside: pane)
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: first.textView)
+        try app.type(.escape, in: first.textView)
         try #require(window.firstResponder === pane)
         try await afterReturn()
         try closeAfterCheck(in: window, pane: pane)
@@ -214,9 +199,7 @@ extension SharingRerun {
 extension AppFixture {
     func pressSelectionButton(_ label: String, in window: TerminalWindow) throws {
         let selection = delegate.windowSelection
-        delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        delegate.selectWindow(window)
         defer { delegate.windowSelection = selection }
         let button = try #require(window.titlebar.ask)
         try #require(!button.isHidden && button.title == label)

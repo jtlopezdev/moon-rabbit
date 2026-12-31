@@ -1,42 +1,31 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func shortcutCyclesWaitingTabsAndStaysPutWithNoMatch() async throws {
-        let app = AppFixture(statusFixture)
-        defer { app.close() }
-        let start = try #require(app.delegate.controllers.first?.window)
-        let backup = try openTabAndCheckIdleJump(from: start, in: app)
-        sendStatus("app=fixture-backup:state=blocked:kind=permission", to: backup)
-        let claude = try openWaitingWindow(app: app)
-        try await waitFor("both programs requesting input") {
-            backup.needsInput && claude.needsInput
-        }
+        let (app, _, start) = try AppFixture(statusFixture).openWindow()
+        let backup = try app.openTabAndCheckIdleJump(from: start)
+        backup.sendStatus("app=fixture-backup:state=blocked:kind=permission")
+        let claude = try app.openWaitingWindow()
+        try await eventually(backup.needsInput && claude.needsInput)
         let backupWindow = try #require(backup.window)
         let claudeWindow = try #require(claude.window)
 
         start.tabGroup?.selectedWindow = start
-        try pressJump(in: start, app: app)
+        try app.press(.jumpToAgent, in: start)
         #expect(start.tabGroup?.selectedWindow === backupWindow)
-        try pressJump(in: backupWindow, app: app)
+        try app.press(.jumpToAgent, in: backupWindow)
         #expect(app.application.orderedWindows.first === claudeWindow)
-        try pressJump(in: claudeWindow, app: app)
+        try app.press(.jumpToAgent, in: claudeWindow)
         #expect(app.application.orderedWindows.first === backupWindow)
         #expect(backup.needsInput && claude.needsInput)
     }
 
     @Test
     func waitingPanesShareOneBadgeAndAreVisitedIndividually() async throws {
-        let app = AppFixture(statusFixture)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let original = controller.terminal
-        let split = try app.splitRight(in: controller)
+        let (app, controller, window, original, split) = try AppFixture(statusFixture).openSplit()
         original.send(txt: "app=codex:state=blocked\n")
         split.send(txt: "app=claude-code:state=blocked\n")
         try await waitFor("both panes waiting") {
@@ -44,18 +33,16 @@ extension TerminalWindowTests {
                 && [original, split].allSatisfy { $0.sessionStatuses.first?.state == .blocked }
         }
         let badge = try #require(window.tab.accessoryView)
-        try pressJump(in: window, app: app)
+        try app.press(.jumpToAgent, in: window)
         #expect(window.firstResponder === original)
-        try pressJump(in: window, app: app)
+        try app.press(.jumpToAgent, in: window)
         #expect(window.firstResponder === split)
 
         split.send(txt: "app=claude-code:state=working\n")
-        try await waitFor("focused pane resumes") {
-            split.sessionStatuses.first?.state == .working
-        }
+        try await eventually(split.sessionStatuses.first?.state, equals: .working)
         #expect(controller.needsInput)
         #expect(window.tab.accessoryView === badge)
-        try pressJump(in: window, app: app)
+        try app.press(.jumpToAgent, in: window)
         #expect(window.firstResponder === original)
     }
 
@@ -63,26 +50,20 @@ extension TerminalWindowTests {
     func jumpRestoresTheMinimizedWindowAndFocusesTheWaitingPane(anotherTabIsSelected: Bool)
         async throws
     {
-        let app = AppFixture(statusFixture)
-        defer { app.close() }
-        let start = try #require(app.delegate.controllers.first?.window)
-        try app.press("n", keyCode: 45, in: start)
-        let waiting = try #require(app.delegate.controllers.last)
+        let (app, _, start) = try AppFixture(statusFixture).openWindow()
+        let waiting = try app.open(.newWindow, in: start)
         let window = try #require(waiting.window)
         let original = waiting.terminal
         let split = try app.splitRight(in: waiting)
-        split.send(txt: "app=codex:state=blocked\n")
-        try await waitFor("the split requesting input") { waiting.needsInput }
+        try await split.sendLine("app=codex:state=blocked", until: waiting.needsInput)
 
         try #require(window.makeFirstResponder(original))
-        let selected = try anotherTabIsSelected ? openSibling(of: window, in: app) : window
-        try minimize(selected, in: app)
+        let selected = try anotherTabIsSelected ? app.openSibling(of: window) : window
+        try app.minimize(selected)
         try await waitFor("the selected window to minimize") { selected.isMiniaturized }
         start.makeKeyAndOrderFront(nil)
-        try pressJump(in: start, app: app)
-        try await waitFor("the waiting window to reopen") {
-            !selected.isMiniaturized && !window.isMiniaturized && window.isVisible
-        }
+        try app.press(.jumpToAgent, in: start)
+        try await eventually(!selected.isMiniaturized && !window.isMiniaturized && window.isVisible)
         if anotherTabIsSelected { #expect(window.tabGroup?.selectedWindow === window) }
         #expect(window.firstResponder === split)
     }
@@ -90,14 +71,12 @@ extension TerminalWindowTests {
     @Test
     func jumpWaitsForTheAppWideQuitDecision() async throws {
         let presenter = ClosePresenterFixture()
-        let app = AppFixture(statusFixture, closeConfirmation: presenter.confirmation)
-        defer { app.close() }
-        let waiting = try #require(app.delegate.controllers.first)
-        let destination = try #require(waiting.window)
-        sendStatus("app=codex:state=blocked", to: waiting)
+        let (app, waiting, destination) = try AppFixture(
+            statusFixture, closeConfirmation: presenter.confirmation
+        ).openWindow()
+        waiting.sendStatus("app=codex:state=blocked")
         try await waitFor("another window requesting input") { waiting.needsInput }
-        try app.press("n", keyCode: 45, in: destination)
-        let start = try #require(app.delegate.controllers.last?.window)
+        let start = try #require(app.open(.newWindow, in: destination).window)
         start.makeKeyAndOrderFront(nil)
         let jump = try #require(
             app.application.windowsMenu?.item(withTitle: "Jump to Next Needs Input"))
@@ -105,115 +84,93 @@ extension TerminalWindowTests {
         try #require(jump.isEnabled)
         try #require(app.delegate.requestTermination { _ in } == .terminateLater)
 
-        try expectJumpBlocked(jump, from: start, in: app)
+        try app.expectJumpBlocked(jump, from: start)
         try presenter.takeReply()(false)
         jump.menu?.update()
         #expect(jump.isEnabled)
         start.makeKeyAndOrderFront(nil)
-        try pressJump(in: start, app: app)
+        try app.press(.jumpToAgent, in: start)
         #expect(app.application.orderedWindows.first === destination)
     }
 
-    private func expectJumpBlocked(_ item: NSMenuItem, from start: NSWindow, in app: AppFixture)
-        throws
-    {
+    @Test(arguments: [false, true])
+    func jumpSkipsModalGroup(sibling: Bool) async throws {
+        let (app, _, initial) = try AppFixture(statusFixture).openWindow()
+        let (host, group, start, destination) = try await app.modalGroup(
+            initial: initial, sibling: sibling)
+        if sibling { host.revealTerminalTab() }
+        host.performClose(nil)
+        let sheet = try #require(host.attachedSheet)
+        defer { host.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        start.makeKeyAndOrderFront(nil)
+        try app.press(.jumpToAgent, in: start)
+        #expect(app.application.orderedWindows.first === destination)
+        #expect(host.tab.accessoryView != nil && host.attachedSheet === sheet)
+        if sibling { #expect(group?.selectedWindow === host) }
+    }
+}
+
+extension AppFixture {
+    fileprivate func expectJumpBlocked(_ item: NSMenuItem, from start: NSWindow) throws {
         item.menu?.update()
         #expect(!item.isEnabled)
-        let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: item.target, from: item))
-        #expect(app.application.orderedWindows.first === start)
+        try dispatch(item)
+        #expect(application.orderedWindows.first === start)
     }
 
-    @Test
-    func jumpSkipsAWaitingPaneWithAnAttachedSheet() async throws {
-        let app = AppFixture(statusFixture)
-        defer { app.close() }
-        let start = try #require(app.delegate.controllers.first?.window)
-        app.delegate.newWindow(nil)
-        let waiting = try #require(app.delegate.controllers.last)
-        let waitingWindow = try #require(waiting.window)
-        sendStatus("app=codex:state=blocked", to: waiting)
-        let destination = try openWaitingWindow(app: app)
-        let destinationWindow = try #require(destination.window)
-        try await waitFor("both windows waiting") { waiting.needsInput && destination.needsInput }
-
-        waitingWindow.performClose(nil)
-        let sheet = try #require(waitingWindow.attachedSheet)
-        defer { waitingWindow.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
-        start.makeKeyAndOrderFront(nil)
-        try pressJump(in: start, app: app)
-        #expect(app.application.orderedWindows.first === destinationWindow)
-        #expect(waitingWindow.tab.accessoryView != nil)
+    fileprivate func modalGroup(initial: NSWindow, sibling: Bool) async throws -> (
+        NSWindow, NSWindowTabGroup?, NSWindow, NSWindow
+    ) {
+        if !sibling { delegate.newWindow(nil) }
+        let blocked = try #require(delegate.controllers.last)
+        let host = try #require(blocked.window)
+        let peer = sibling ? try open(.newTab, in: host) : nil
+        let group = host.tabGroup
+        if sibling { try #require(group?.windows.count == 2) }
+        let excluded = [blocked, peer].compactMap { $0 }
+        for tab in excluded { tab.sendStatus("app=codex:state=blocked") }
+        let target = try openWaitingWindow()
+        let destination = try #require(target.window)
+        if sibling { delegate.newWindow(nil) }
+        let start = sibling ? try #require(delegate.controllers.last?.window) : initial
+        try await eventually((excluded + [target]).allSatisfy(\.needsInput))
+        return (host, group, start, destination)
     }
 
-    @Test
-    func jumpSkipsTheWaitingSiblingOfATabWithAnAttachedSheet() async throws {
-        let app = AppFixture(statusFixture)
-        defer { app.close() }
-        let host = try #require(app.delegate.controllers.first)
-        let sheetHost = try #require(host.window)
-        try app.press("t", keyCode: 17, in: sheetHost)
-        let sibling = try #require(app.delegate.controllers.last)
-        let group = try #require(sheetHost.tabGroup)
-        try #require(group.windows.count == 2)
-        sendStatus("app=codex:state=blocked", to: host)
-        sendStatus("app=codex:state=blocked", to: sibling)
-        let destination = try openWaitingWindow(app: app)
-        app.delegate.newWindow(nil)
-        let start = try #require(app.delegate.controllers.last?.window)
-        try await waitFor("the three destinations to be waiting") {
-            host.needsInput && sibling.needsInput && destination.needsInput
-        }
-
-        sheetHost.revealTerminalTab()
-        sheetHost.performClose(nil)
-        let sheet = try #require(sheetHost.attachedSheet)
-        defer { sheetHost.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
-        start.makeKeyAndOrderFront(nil)
-        try pressJump(in: start, app: app)
-        #expect(group.selectedWindow === sheetHost && sheetHost.attachedSheet === sheet)
-        #expect(app.application.orderedWindows.first === destination.window)
-    }
-
-    private func openTabAndCheckIdleJump(from start: NSWindow, in app: AppFixture) throws
+    fileprivate func openTabAndCheckIdleJump(from start: NSWindow) throws
         -> TerminalWindowController
     {
-        try app.press("t", keyCode: 17, in: start)
-        try #require(app.delegate.controllers.count == 2)
+        try press(.newTab, in: start)
+        try #require(delegate.controllers.count == 2)
         let group = try #require(start.tabGroup)
         try #require(group.windows.count == 2)
         let lastTab = try #require(group.windows.last)
         group.selectedWindow = lastTab
         try #require(group.selectedWindow === lastTab)
-        try pressJump(in: lastTab, app: app)
+        try press(.jumpToAgent, in: lastTab)
         #expect(group.selectedWindow === lastTab)
-        #expect(app.application.orderedWindows.first === lastTab)
-        return try #require(app.delegate.controllers.last)
+        #expect(application.orderedWindows.first === lastTab)
+        return try #require(delegate.controllers.last)
     }
 
-    private func openWaitingWindow(app: AppFixture) throws -> TerminalWindowController {
-        app.delegate.newWindow(nil)
-        try #require(app.delegate.controllers.count == 3)
-        let controller = try #require(app.delegate.controllers.last)
-        sendStatus("app=claude-code:state=blocked:kind=question", to: controller)
+    fileprivate func openWaitingWindow() throws -> TerminalWindowController {
+        delegate.newWindow(nil)
+        try #require(delegate.controllers.count == 3)
+        let controller = try #require(delegate.controllers.last)
+        controller.sendStatus("app=claude-code:state=blocked:kind=question")
         return controller
     }
 
-    func pressJump(in window: NSWindow, app: AppFixture) throws {
-        try app.press("U", keyCode: 32, in: window, modifiers: [.command, .shift])
-    }
-
-    private func openSibling(of window: NSWindow, in app: AppFixture) throws -> NSWindow {
-        try app.press("t", keyCode: 17, in: window)
-        let sibling = try #require(app.delegate.controllers.last?.window)
+    fileprivate func openSibling(of window: NSWindow) throws -> NSWindow {
+        let sibling = try #require(open(.newTab, in: window).window)
         try #require(window.tabGroup?.selectedWindow === sibling && sibling !== window)
         return sibling
     }
 
-    private func minimize(_ window: NSWindow, in app: AppFixture) throws {
-        let item = try #require(app.application.windowsMenu?.item(withTitle: "Minimize"))
+    fileprivate func minimize(_ window: NSWindow) throws {
+        let item = try #require(application.windowsMenu?.item(withTitle: "Minimize"))
         #expect(item.keyEquivalent == "m" && item.keyEquivalentModifierMask == .command)
         let action = try #require(item.action)
-        try #require(app.application.sendAction(action, to: window, from: item))
+        try #require(application.sendAction(action, to: window, from: item))
     }
 }

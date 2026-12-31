@@ -1,19 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func retainedWindowKeepsExactTextAndCopiesOnlyItsSelection() throws {
-        let reader = KeptTextFixture("a e\u{301} 界")
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture("a e\u{301} 界").scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         let text = reader.window.reading.textView
         #expect(!reader.window.isRestorable && !text.isEditable && text.isSelectable)
         #expect(text.enabledTextCheckingTypes == 0 && !text.usesFindPanel)
@@ -37,10 +33,8 @@ extension TerminalWindowTests {
 
     @Test
     func retainedCommandsUseTheLocalDocumentWhileRecordingIsPaused() throws {
-        let reader = KeptTextFixture("first middle last")
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture("first middle last").scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         reader.log.isPaused = true
         // A reader can own menu commands without being a restorable terminal.
         let focused = TerminalWindowSelection(key: reader.window, main: nil, ordered: [])
@@ -67,12 +61,9 @@ extension TerminalWindowTests {
         // With only two matches, swapping Next and Previous gives the same selection.
         let prefix = "🐇 cat Cat cat\n" + String(repeating: "one two three\n", count: 400)
         let last = prefix.utf16.count
-        let reader = KeptTextFixture(prefix + "cat")
-        let sibling = KeptTextFixture("separate")
-        defer { reader.close() }
-        defer { sibling.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture(prefix + "cat").scoped()
+        let sibling = KeptTextFixture("separate").scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         reader.window.contentView?.layoutSubtreeIfNeeded()
         reader.window.reading.searchField.stringValue = "cat"
         for location in [3, 11, last] {
@@ -93,10 +84,8 @@ extension TerminalWindowTests {
 
     @Test
     func retainedFindRespectsLiteralSelectionAndUnsuccessfulSearches() throws {
-        let reader = KeptTextFixture(".* one .*")
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture(".* one .*").scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         reader.find(.next)
         try #require(reader.window.reading.searchField.currentEditor() != nil)
         try #require(try host.searchField("Find in kept text").isFocused)
@@ -115,10 +104,8 @@ extension TerminalWindowTests {
 
     @Test
     func retainedSearchFeedbackFitsAndAnnouncesAtMinimumWidth() throws {
-        let reader = KeptTextFixture("kept")
-        defer { reader.close() }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture("kept").scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         let window = reader.window
         #expect(window.reading.status.isHidden)
         try host.resize(to: window.contentMinSize)
@@ -151,7 +138,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-struct KeptTextFixture {
+struct KeptTextFixture: TestFixture {
     let suite = UUID().uuidString
     let defaults: UserDefaults
     let log: TerminalRuntimeLog

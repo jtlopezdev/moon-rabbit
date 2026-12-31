@@ -9,94 +9,90 @@ import subprocess
 import sys
 
 
-# Only the listed UI boundaries and the audit's own file qualify. Shared
-# fixtures, policy, engine and transport changes get full integration in CI.
-# Each entry names one real keyboard, pointer or accessibility interaction.
+class Audit:
+    def __init__(self, area, seconds, *controls):
+        self.fixture = f"UITests/Terminal{area}AuditTests.swift"
+        self.seconds = seconds
+        self.controls = {f"Sources/{name}.swift" for name in controls}
+
+
+# Only these UI controls and the audit's own file qualify for local replay.
+# CI discovers every audit. None means use its default duration estimate.
+# Times are medians on macos-26 through PR #180 and individual timings for the
+# combined foreground journeys on macOS 27.3 and 27.3.1.
 AUDITS = {
-    "Accessibility": {
-        "testTerminalWindowBeforeAndAfterSplit": (
-            "TerminalWindow", "TerminalWindowChrome", "TerminalWindowPresentation",
-            "TerminalWindowController", "TerminalPaneResize", "Prism/TerminalFindControls",
-        ),
-        "testJumpToWaitingTerminalFromFind": ("TerminalAttentionNavigation", "Prism/PrismFind"),
-        "testTabWithNeedsInputBadge": ("TerminalTabBadge",),
-        "testTerminalCommandsWithTheAboutPanelKey": (
-            "AboutMoonRabbit", "TerminalFocusedCommands", "TerminalWindowSelection",
-        ),
-        "testMixedFileDrag": ("TerminalFilePromises", "Prism/TerminalDropItems"),
-        "testSwitchPaneRestoresFocusOnEscapeAndRoutesReturnToTheExactPane": (
-            "TerminalPanePicker", "TerminalPanePickerRouting",
-        ),
-        "testSwitchPaneAccessibility": ("TerminalPanePicker", "TerminalPanePickerCell"),
-    },
-    "Clipboard": {
-        "testCancelClipboardRequestsWithEscapeAndReturn": ("Prism/PrismClipboard", "TerminalAlert"),
-    },
-    "Codex": {
-        "testCheckARecordedCommandAndAskAboutOneRow": ("Codex/CodexPairCommand", "TerminalDraftCheck"),
-    },
-    "CopyActivity": {
-        "testCopyActivityControlsAndKeyboardFocus": ("TerminalCopyActivity", "TerminalApplicationMenu"),
-        "testCopyAtTheMarginPreservesTheLastWriteAcrossAnEmptySelection": (
-            "Prism/TerminalSelectionCopy", "TerminalSelectionMenu",
-        ),
-    },
-    "Draft": {
-        "testPairedDraftAfterRedrawReturnsToTheInvokingPane": (
-            "TerminalDraftPairing", "TerminalDraftPanel", "TerminalDraftBar",
-        ),
-    },
-    "DraftChoice": {
-        "testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts": (
-            "SharedPromptPreview", "TerminalDraftKeyboard",
-        ),
-        "testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI": (
-            "TerminalDraftReview", "TerminalDraftKeyboard", "TerminalInsertionMenu",
-        ),
-        "testChoosingAPaneInsideTheDraftKeepsTheQuestion": ("TerminalDraftMenu", "SharedDraftActions"),
-    },
-    "Engine": {
-        "testEngineActivitySnapshotAndRecordingControls": ("TerminalActivityPanel",),
-        "testKeptSelectionAndVisibleTextPreserveFocusAndClipboard": (
-            "TerminalReadingCommands", "TerminalReadingWindow", "TerminalReadingWindows",
-            "TerminalReadingViews", "TerminalReadingWrap",
-        ),
-    },
-    "Export": {
-        "testEscapeFromReplacePreservesTheExistingExport": ("TerminalScrollbackExport",),
-        "testReplaceSavesTheReviewedScrollback": ("TerminalScrollbackExport",),
-    },
-    "FileInsertion": {
-        "testInsertFilePathsWithoutDragging": ("TerminalFilePicker",),
-    },
-    "FileLink": {
-        "testEscapeAndReturnCancelOpeningALocalFile": ("Prism/PrismLinks",),
-        "testScrollAndCancelALongFileDestinationFromTheKeyboard": ("Prism/PrismLinks", "Prism/TerminalTextLabel"),
-    },
-    "Keyboard": {
-        "testFindSwitchCloseAndReturnToLive": (
-            "Prism/PrismFind", "Prism/TerminalFindControls", "TerminalWindowFocus", "TerminalMainMenu",
-        ),
-        "testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement": (
-            "TerminalAttentionNavigation", "TerminalTabBadge",
-        ),
-        "testEscapeAndReleaseOutsideClosePreserveWaitingInput": ("TerminalCloseConfirmation",),
-    },
-    "PaneClick": {
-        "testClickingSplitPaneSendsTypingOnlyToThatPane": ("TerminalPane", "TerminalWindowFocus"),
-        "testClickingSplitPaneWhileAboutIsKey": ("AboutMoonRabbit", "TerminalWindowFocus"),
-    },
-    "Sharing": {
-        "testAskFromKeptTextPreservesSearchAndTheNextKey": ("TerminalKeptQuestion", "TerminalAskButton"),
-        "testSharedSelectionQuestionCopyAndReveal": (
-            "TerminalSelectionSharing", "TerminalSharingCommands", "TerminalSharingSidebar",
-            "SharedSelectionLayout", "SharedSelectionStyle", "TerminalCitation",
-        ),
-    },
-    "TabRename": {
-        "testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn": ("TerminalTabRename",),
-        "testRightClickRenamesOnlyTheClickedBackgroundTab": ("TerminalTabRename", "TerminalMenus"),
-    },
+    "testTerminalWindowBeforeAndAfterSplit": Audit(
+        "Accessibility", 12,
+        "TerminalWindow", "TerminalWindowChrome", "TerminalWindowPresentation", "TerminalWindowController",
+        "TerminalPaneResize", "Prism/TerminalFindControls", "TerminalControls",
+    ),
+    "testJumpToWaitingTerminalFromFind": Audit("Accessibility", 9, "TerminalAttentionNavigation", "Prism/PrismFind"),
+    "testTabWithNeedsInputBadge": Audit("Accessibility", 12, "TerminalTabBadge"),
+    "testTerminalCommandsWithTheAboutPanelKey": Audit(
+        "Accessibility", 19, "AboutMoonRabbit", "TerminalFocusedCommands", "TerminalWindowSelection",
+    ),
+    "testMixedFileDrag": Audit("Accessibility", 9, "TerminalFilePromises", "Prism/TerminalDropItems"),
+    "testSwitchPaneRestoresFocusOnEscapeAndRoutesReturnToTheExactPane": Audit(
+        "Accessibility", 20, "TerminalPanePicker", "TerminalPanePickerRouting", "TerminalControls",
+    ),
+    "testSwitchPaneAccessibility": Audit(
+        "Accessibility", 3, "TerminalPanePicker", "TerminalPanePickerCell", "TerminalControls",
+    ),
+    "testCancelClipboardRequestsWithEscapeAndReturn": Audit("Clipboard", 25, "Prism/PrismClipboard", "TerminalAlert"),
+    "testCheckARecordedCommandAndAskAboutOneRow": Audit("Codex", 35, "Codex/CodexPairCommand", "TerminalDraftCheck"),
+    "testCopyActivityControlsAndKeyboardFocus": Audit(
+        "CopyActivity", None, "TerminalCopyActivity", "TerminalApplicationMenu",
+    ),
+    "testCopyAtTheMarginPreservesTheLastWriteAcrossAnEmptySelection": Audit(
+        "CopyActivity", 16, "Prism/TerminalSelectionCopy", "TerminalSelectionMenu",
+    ),
+    "testPairedDraftAfterRedrawReturnsToTheInvokingPane": Audit(
+        "Draft", 44, "TerminalDraftPairing", "TerminalDraftPanel", "TerminalDraftBar",
+    ),
+    "testTabFromTheQuestionCanInspectTheExactAndQueuedPrompts": Audit(
+        "DraftChoice", 19, "SharedPromptPreview", "TerminalDraftKeyboard", "TerminalReadingViews",
+    ),
+    "testReviewAndInsertWithKeyboardLeaveSubmissionToTheCLI": Audit(
+        "DraftChoice", 18, "TerminalDraftReview", "TerminalDraftKeyboard", "TerminalInsertionMenu",
+    ),
+    "testChoosingAPaneInsideTheDraftKeepsTheQuestion": Audit(
+        "DraftChoice", 16, "TerminalDraftMenu", "SharedDraftActions",
+    ),
+    "testEngineActivitySnapshotAndRecordingControls": Audit(
+        "Engine", None, "TerminalActivityPanel", "TerminalControls",
+    ),
+    "testKeptSelectionAndVisibleTextPreserveFocusAndClipboard": Audit(
+        "Engine", 21,
+        "TerminalReadingCommands", "TerminalReadingWindow", "TerminalReadingWindows", "TerminalReadingViews",
+        "TerminalReadingWrap", "TerminalControls",
+    ),
+    "testEscapeFromReplacePreservesTheExistingExport": Audit("Export", 21, "TerminalScrollbackExport"),
+    "testReplaceSavesTheReviewedScrollback": Audit("Export", 19, "TerminalScrollbackExport"),
+    "testInsertFilePathsWithoutDragging": Audit("FileInsertion", 19, "TerminalFilePicker"),
+    "testEscapeAndReturnCancelOpeningALocalFile": Audit("FileLink", 21, "Prism/PrismLinks"),
+    "testScrollAndCancelALongFileDestinationFromTheKeyboard": Audit(
+        "FileLink", 13, "Prism/PrismLinks", "Prism/TerminalTextLabel",
+    ),
+    "testFindSwitchCloseAndReturnToLive": Audit(
+        "Keyboard", 23, "Prism/PrismFind", "Prism/TerminalFindControls", "TerminalWindowFocus",
+        "TerminalMainMenu", "TerminalControls",
+    ),
+    "testJumpToWaitingTabClearsItsBadgeAfterAcknowledgement": Audit(
+        "Keyboard", 16, "TerminalAttentionNavigation", "TerminalTabBadge",
+    ),
+    "testEscapeAndReleaseOutsideClosePreserveWaitingInput": Audit("Keyboard", 23, "TerminalCloseConfirmation"),
+    "testClickingSplitPaneSendsTypingOnlyToThatPane": Audit("PaneClick", None, "TerminalPane", "TerminalWindowFocus"),
+    "testClickingSplitPaneWhileAboutIsKey": Audit("PaneClick", None, "AboutMoonRabbit", "TerminalWindowFocus"),
+    "testAskFromKeptTextPreservesSearchAndTheNextKey": Audit(
+        "Sharing", None, "TerminalKeptQuestion", "TerminalAskButton",
+    ),
+    "testSharedSelectionQuestionCopyAndReveal": Audit(
+        "Sharing", 22,
+        "TerminalSelectionSharing", "TerminalSharingCommands", "TerminalSharingSidebar",
+        "SharedSelectionLayout", "SharedSelectionStyle", "TerminalCitation", "TerminalControls",
+    ),
+    "testRenameSheetReturnsToTheTerminalAfterEscapeAndReturn": Audit("TabRename", 19, "TerminalTabRename"),
+    "testRightClickRenamesOnlyTheClickedBackgroundTab": Audit("TabRename", None, "TerminalTabRename", "TerminalMenus"),
 }
 
 
@@ -113,13 +109,10 @@ def changed_paths(base):
 
 def desktop_tests(paths):
     selected = {}
-    for area, cases in AUDITS.items():
-        fixture = f"UITests/Terminal{area}AuditTests.swift"
-        for test, sources in cases.items():
-            inputs = {f"Sources/{name}.swift" for name in sources}
-            matches = paths & (inputs | {fixture})
-            if matches:
-                selected[test] = sorted(matches)
+    for test, audit in AUDITS.items():
+        matches = paths & (audit.controls | {audit.fixture})
+        if matches:
+            selected[test] = sorted(matches)
     return selected
 
 

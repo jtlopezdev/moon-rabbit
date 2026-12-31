@@ -3,19 +3,18 @@
 
 from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
-import unittest
+
+from script_fixture import ScriptCase, NONZERO
 
 
 CHECK = Path(__file__).with_name("check-release-coverage")
 
 
-class ReleaseCoverageTests(unittest.TestCase):
+class ReleaseCoverageTests(ScriptCase):
     def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.executable = Path(directory.name) / "Moon Rabbit"
-        self.log = Path(directory.name) / "sections.txt"
+        directory = self.temporary()
+        self.executable = directory / "Moon Rabbit"
+        self.log = directory / "sections.txt"
 
     def build(self, *flags, declaration=""):
         subprocess.run(
@@ -24,16 +23,13 @@ class ReleaseCoverageTests(unittest.TestCase):
             text=True, check=True, timeout=30,
         )
 
-    def inspect(self):
-        return subprocess.run(
-            ["bash", CHECK, self.executable, self.log],
-            text=True, capture_output=True, timeout=30,
-        )
+    def inspect(self, error=None):
+        return self.command("bash", CHECK, self.executable, self.log, timeout=30,
+                            status=0 if error is None else NONZERO, error=error)
 
     def test_clean_executable_keeps_its_inspection_log(self):
         self.build()
-        result = self.inspect()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.inspect()
         self.assertIn("__text", self.log.read_text())
 
     def test_either_profile_counters_or_coverage_mapping_alone_blocks_release(self):
@@ -44,14 +40,10 @@ class ReleaseCoverageTests(unittest.TestCase):
         ):
             with self.subTest(section=present):
                 self.build(*flags, declaration=declaration)
-                result = self.inspect()
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(present, result.stderr)
+                result = self.inspect(present)
                 self.assertIn(str(self.log), result.stderr)
                 self.assertNotIn(absent, self.log.read_text())
 
     def test_non_object_cannot_pass_as_a_clean_executable(self):
         self.executable.write_text("not a Mach-O file")
-        result = self.inspect()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(str(self.executable), result.stderr)
+        self.inspect(str(self.executable))

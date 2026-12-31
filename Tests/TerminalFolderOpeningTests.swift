@@ -1,6 +1,4 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -21,70 +19,62 @@ extension TerminalWindowTests {
         #expect(delegate.controllers.isEmpty)
     }
 
-    @Test
-    func coldFolderRequestOpensOnlyItsDistinctDirectories() async throws {
-        let fixture = try TerminalFolderFixture()
+    enum FolderRequest: CaseIterable { case queued, remote, running }
+
+    @Test(arguments: FolderRequest.allCases)
+    func openingFolders(request: FolderRequest) async throws {
+        let fixture = TerminalFolderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
-        let defaults = try folderDefaultsWithSavedWorkspace()
-        let delegate = TerminalApplicationDelegate(
-            launchPlan: folderOpeningShell, defaults: defaults,
-            makeSession: { SwiftTermSession(frame: $0) })
-        let app = AppFixture(unlaunched: delegate)
-        defer { app.close() }
-        sendFolderRequests([fixture.first], to: app)
-        sendFolderRequests(Array(fixture.requests.dropFirst()), to: app)
-        #expect(delegate.controllers.isEmpty)
-
-        app.finishLaunching()
-        let sessions = delegate.controllers
-        try #require(sessions.count == 2)
-        #expect(sessions.allSatisfy(isStandalone))
-        #expect(sessions.allSatisfy { $0.paneViews.count == 1 })
-        for (controller, directory) in zip(sessions, [fixture.first, fixture.second]) {
-            try await expectFolderShell(controller, at: directory.path)
-        }
-    }
-
-    @Test
-    func invalidColdFolderRequestStillRestoresTheSavedWorkspace() async throws {
-        let defaults = try folderDefaultsWithSavedWorkspace()
-        let delegate = TerminalApplicationDelegate(
-            launchPlan: folderOpeningShell, defaults: defaults,
-            makeSession: { SwiftTermSession(frame: $0) })
-        let app = AppFixture(unlaunched: delegate)
-        defer { app.close() }
-        let remote = try #require(URL(string: "file://example.com/private/var"))
-        sendFolderRequests([remote], to: app)
-        #expect(delegate.controllers.isEmpty)
-        app.finishLaunching()
-
-        let controller = try #require(delegate.controllers.first)
-        #expect(delegate.controllers.count == 1)
-        #expect(controller.paneViews.count == 2)
-        try await expectFolderShell(controller, at: "/private/etc")
-    }
-
-    @Test
-    func runningFolderRequestsSkipInvalidLocationsAndStopAtQuit() async throws {
-        let fixture = try TerminalFolderFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.root) }
-        let app = AppFixture(folderOpeningShell)
+        if request != .remote { try fixture.prepare() }
+        let running = request == .running
+        let app = try running ? AppFixture(folderOpeningShell) : queuedFolders(fixture, request)
         defer { app.close() }
         let original = try #require(app.delegate.controllers.first)
-        sendFolderRequests(
-            [fixture.missing, fixture.missing.appendingPathComponent("..")], to: app)
-        #expect(app.delegate.controllers.count == 1)
-
-        sendFolderRequests(fixture.requests, to: app)
-        try #require(app.delegate.controllers.count == 3)
-        let opened = try #require(app.delegate.controllers.last)
-        try await expectFolderShell(opened, at: fixture.second.path)
+        if running {
+            let missing = fixture.missing
+            sendFolderRequests([missing, missing.appendingPathComponent("..")], to: app)
+            #expect(app.delegate.controllers.count == 1)
+            sendFolderRequests(fixture.requests, to: app)
+        }
+        let sessions = app.delegate.controllers.dropFirst(running ? 1 : 0)
+        let folders =
+            request == .remote ? ["/private/etc"] : [fixture.first.path, fixture.second.path]
+        try #require(sessions.count == folders.count)
+        if request == .queued { #expect(sessions.allSatisfy(isStandalone)) }
+        let panes = request == .remote ? 2 : 1
+        #expect(sessions.allSatisfy { $0.paneViews.count == panes })
+        for (controller, path) in zip(sessions, folders) {
+            try await expectFolderShell(controller, at: path)
+        }
         #expect(app.delegate.controllers.first === original)
-        #expect(app.delegate.controllers.dropFirst().allSatisfy(isStandalone))
+        if running { verifyFolderRequestsStopAtQuit(fixture.first, in: app) }
+    }
 
+    private func queuedFolders(_ fixture: TerminalFolderFixture, _ request: FolderRequest)
+        throws -> AppFixture
+    {
+        let remote = try #require(URL(string: "file://example.com/private/var"))
+        let defaults = try savedWorkspace(.split(.below, "/private/etc", "/private/var"))
+        let delegate = TerminalApplicationDelegate(
+            launchPlan: folderOpeningShell, defaults: defaults,
+            makeSession: { SwiftTermSession(frame: $0) })
+        let app = AppFixture(unlaunched: delegate)
+        if request == .remote {
+            sendFolderRequests([remote], to: app)
+        } else {
+            sendFolderRequests([fixture.first], to: app)
+            sendFolderRequests(Array(fixture.requests.dropFirst()), to: app)
+        }
+        #expect(delegate.controllers.isEmpty)
+        app.finishLaunching()
+        return app
+    }
+
+    private func verifyFolderRequestsStopAtQuit(_ folder: URL, in app: AppFixture) {
+        #expect(app.delegate.controllers.dropFirst().allSatisfy(isStandalone))
         app.delegate.applicationWillTerminate(
             Notification(name: NSApplication.willTerminateNotification, object: app.application))
-        sendFolderRequests([fixture.first], to: app)
+        sendFolderRequests([folder], to: app)
         #expect(app.delegate.controllers.count == 3)
     }
 
@@ -98,28 +88,11 @@ extension TerminalWindowTests {
         return (window.tabGroup?.windows.count ?? 1) == 1
     }
 
-    private var folderOpeningShell: ShellLaunchPlan {
-        shellFixture(#"printf 'cwd:%s\n' "$PWD"; IFS= read -r line"#)
-    }
-
-    private func folderDefaultsWithSavedWorkspace() throws -> UserDefaults {
-        let defaults = AppFixture.isolatedDefaults()
-        let workspace = TerminalWorkspaceSnapshot(groups: [
-            .init(
-                directories: ["/private/etc"], selectedTab: 0,
-                splits: [
-                    0: .init(direction: .below, directory: "/private/var", selectsSecondary: false)
-                ])
-        ])
-        try seedWorkspace(workspace, in: defaults)
-        return defaults
-    }
-
     private func expectFolderShell(_ controller: TerminalWindowController, at path: String)
         async throws
     {
         try await waitFor("the child to start in \(path)") {
-            let text = String(decoding: controller.terminal.getBufferAsData(), as: UTF8.self)
+            let text = controller.terminal.transcript
             return controller.terminal.process.running
                 && text.split(whereSeparator: \.isNewline)
                     .contains { $0.trimmingCharacters(in: .whitespaces) == "cwd:\(path)" }
@@ -128,20 +101,14 @@ extension TerminalWindowTests {
 }
 
 private struct TerminalFolderFixture {
-    let root: URL
-    let first: URL
-    let second: URL
-    let file: URL
-    let alias: URL
-    let fifo: URL
+    let root = URL(filePath: "/private/tmp/mr-" + UUID().uuidString, directoryHint: .isDirectory)
+    var first: URL { root.appendingPathComponent("first folder 🐇", isDirectory: true) }
+    var second: URL { root.appendingPathComponent("second folder", isDirectory: true) }
+    var file: URL { second.appendingPathComponent("source file") }
+    var alias: URL { root.appendingPathComponent("alias", isDirectory: false) }
+    var fifo: URL { root.appendingPathComponent("named pipe") }
 
-    init() throws {
-        root = URL(filePath: "/private/tmp/mr-" + UUID().uuidString, directoryHint: .isDirectory)
-        first = root.appendingPathComponent("first folder 🐇", isDirectory: true)
-        second = root.appendingPathComponent("second folder", isDirectory: true)
-        file = second.appendingPathComponent("source file")
-        alias = root.appendingPathComponent("alias")
-        fifo = root.appendingPathComponent("named pipe")
+    func prepare() throws {
         for directory in [first, second] {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
@@ -154,3 +121,5 @@ private struct TerminalFolderFixture {
     var missing: URL { root.appendingPathComponent("missing") }
     var requests: [URL] { [first, file, missing, fifo, alias, first] }
 }
+
+private let folderOpeningShell = shellFixture(#"printf 'cwd:%s\n' "$PWD"; IFS= read -r line"#)

@@ -36,7 +36,7 @@ final class PrismTerminalView: NSTextView {
     private(set) var columns = 2
     private(set) var rows = 1
     private var theme = TerminalTheme.moonRabbit
-    private var lines = [[PrismViewCell]]()
+    private var lines = [[PrismCell]]()
     private var cursor: (row: Int, column: Int)?
     private var retainedGridHeight: CGFloat?
     var selectionDrag = TerminalSelectionDrag.idle
@@ -108,7 +108,7 @@ final class PrismTerminalView: NSTextView {
     }
 
     func show(
-        _ lines: [[PrismViewCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = [],
+        _ lines: [[PrismCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = [],
         revision: UInt64? = nil
     ) {
         displayedRevision = nil
@@ -121,10 +121,7 @@ final class PrismTerminalView: NSTextView {
             selectedReferenceWatch = nil
             setPresentedSelection(NSRange(location: 0, length: 0))
         }
-        if self.lines != lines {
-            self.lines = lines
-            refresh()
-        }
+        if self.lines.replaceFrame(with: lines) { refresh() }
         displayedRevision = revision
         needsDisplay = true
     }
@@ -165,10 +162,10 @@ final class PrismTerminalView: NSTextView {
             composition.draw(at: cursorRect.origin, font: paint.font, theme: theme)
             return
         }
-        guard let cursor, lines.indices.contains(cursor.row),
-            lines[cursor.row].indices.contains(cursor.column)
-        else { return }
-        paint.colors(for: lines[cursor.row][cursor.column]).text.setFill()
+        guard let cursor, lines.indices.contains(cursor.row) else { return }
+        let row = lines[cursor.row]
+        let style = row.indices.contains(cursor.column) ? row[cursor.column].style : PrismStyle()
+        paint.colors(for: style).text.setFill()
         cursorRect.fill()
     }
 

@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -13,13 +11,7 @@ private let readingTarget = "scrollback target 271828"
 extension TerminalWindowTests {
     @Test
     func findKeepsReadableHistoryThroughNewOutputAndCopiesItBackToTheShell() async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let app = AppFixture(shellFixture(scrollingOutput)) {
-            SwiftTermSession(frame: $0, clipboardPasteboard: board)
-        }
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let (app, terminal, board) = try openCopyTerminal(scrollingOutput)
         try await waitFor("history to scroll out of view") { terminal.window?.title == "Live" }
         let live = try #require(terminal.accessibilityValue() as? String)
         try #require(live.contains("live>") && !live.contains(readingTarget))
@@ -59,7 +51,7 @@ extension TerminalWindowTests {
                 && terminal.bounds.contains(field.convert(field.bounds, to: terminal)))
         #expect(terminal.accessibilitySelectedText() == target)
         #expect(terminal.getSelection() == target)
-        try app.type("\u{1B}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         #expect(bar.isHidden)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
@@ -80,9 +72,7 @@ extension TerminalWindowTests {
         #expect(terminal.accessibilityInsertionPointLineNumber() == NSNotFound)
         // Release the producer without a UI key event, which would scroll back to live input.
         terminal.process.send(data: Array("advance\n".utf8)[...])
-        try await waitFor("new output behind the selected history") {
-            terminal.window?.title == "Updated"
-        }
+        try await eventually(terminal.window?.title, equals: "Updated")
         let live = try #require(
             terminal.terminalContentSnapshot(region: .history(maximumScrollbackRows: 0)))
         #expect(live.rows.contains { $0.text == "update 50" })
@@ -97,10 +87,10 @@ extension TerminalWindowTests {
         board: NSPasteboard
     ) async throws {
         let window = try #require(terminal.window)
-        try copyThroughMenu(in: window, app: app)
+        try app.copyThroughMenu(in: window)
         try #require(board.string(forType: .string) == target)
-        try pasteThroughMenu(in: window, app: app)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try app.pasteThroughMenu(in: window)
+        try app.type(.enter, in: terminal)
         try await waitFor("pasted history to reach live input") {
             (terminal.accessibilityValue() as? String)?.hasSuffix("fixture received " + target)
                 == true
@@ -114,12 +104,8 @@ extension TerminalWindowTests {
     func doubledTextReflowsAndFindReturnsToTheNarrowSplitForEditing(scroller: NSScroller.Style)
         async throws
     {
-        let app = AppFixture(shellFixture(zoomedPrompt))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let left = controller.terminal
-        let right = try app.splitRight(in: controller)
+        let (app, _, window, left, right) = try AppFixture(shellFixture(zoomedPrompt))
+            .openSplit()
         right.scrollerStyle = scroller
         try await waitFor("both split prompts") {
             [left, right].allSatisfy {
@@ -165,10 +151,8 @@ extension TerminalWindowTests {
     }
 
     private func editAtPrompt(in terminal: LocalProcessTerminalView, app: AppFixture) async throws {
-        try app.type("x", keyCode: UInt16(kVK_ANSI_X), in: terminal)
-        try await waitFor("the enlarged prompt to echo x") {
-            (terminal.accessibilityValue() as? String)?.hasSuffix("> x") == true
-        }
+        try app.type(.x, in: terminal)
+        try await eventually((terminal.accessibilityValue() as? String)?.hasSuffix("> x") == true)
         try app.type("\u{7f}", keyCode: UInt16(kVK_Delete), in: terminal)
         try await waitFor("Delete to return the cursor to the prompt") {
             guard let screen = terminal.terminalContentSnapshot(region: .viewport),
@@ -178,11 +162,9 @@ extension TerminalWindowTests {
         }
         let erased = try #require(terminal.accessibilityValue() as? String)
         #expect(erased.hasSuffix("> ") || erased.hasSuffix(">  "))
-        try app.type("y", keyCode: UInt16(kVK_ANSI_Y), in: terminal)
-        try await waitFor("the enlarged prompt to show the edit") {
-            (terminal.accessibilityValue() as? String)?.hasSuffix("> y") == true
-        }
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try app.type(.y, in: terminal)
+        try await eventually((terminal.accessibilityValue() as? String)?.hasSuffix("> y") == true)
+        try app.type(.enter, in: terminal)
         try await waitFor("the focused shell to receive the edit") {
             (terminal.accessibilityValue() as? String)?.hasSuffix("reply:y") == true
         }

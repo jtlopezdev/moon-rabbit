@@ -1,26 +1,20 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func feedbackRetainsContrastForInvalidPatternsAndNoMatches() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let terminal = try #require(app.delegate.controllers.first?.terminal)
+        let (app, terminal) = try AppFixture(.waitingForInput).openTerminal()
         let field = try openFindField(in: terminal, app: app)
         let editor = try #require(field.currentEditor() as? NSTextView)
         let bar = try activeFindBar(in: terminal)
         try chooseFindItem("Regular Expression", in: field)
         for (query, expected) in [("[", invalidPatternMessage), ("missing", "No matches")] {
             try replaceFindQuery(query, in: field)
-            try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+            try app.type(.enter, in: editor)
             bar.window?.contentView?.layoutSubtreeIfNeeded()
             let feedback = try #require(visibleFindFeedback(in: bar).first)
             try #require(feedback.stringValue == expected)

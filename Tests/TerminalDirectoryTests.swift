@@ -1,44 +1,53 @@
-import AppKit
 import AppKitTesting
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test
-    func visibleNativeTabTitlesRefreshFromTheTickOrADirectoryReport() async throws {
+    @Test(arguments: [false, true])
+    func directoryTitlesAfterTick(split: Bool) async throws {
         let poll = DirectoryPoll()
-        let visibility = DirectoryTitleVisibility()
-        let app = directoryApp(poll: poll, visibility: visibility)
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        let firstWindow = try #require(first.window)
-        try await waitFor("the initial directory wait") { poll.waits == 1 }
-        try await waitForDirectoryOutput("ready:/private/tmp", in: first.terminal)
-        try app.press("t", keyCode: 17, in: firstWindow)
-        let second = try #require(app.delegate.controllers.last)
-        let secondWindow = try #require(second.window)
-        let group = try #require(firstWindow.tabGroup)
-        try await waitFor("the two native tab titles to be visible") {
-            group.isTabBarVisible && group.selectedWindow === secondWindow
-        }
-
-        try await changeDirectory(to: "var", in: first.terminal)
-        try await changeDirectory(to: "etc", in: second.terminal)
-        #expect(firstWindow.tab.title == "tmp" && secondWindow.tab.title == "tmp")
+        let fixture = AppFixture(
+            directoryTitleFixture,
+            directoryTitlePolling: .init(
+                wait: poll.wait, isUnoccluded: { $0 === poll.eligibleWindow }))
+        let (app, first, window) = try fixture.openWindow()
+        let left = first.terminal
+        try await eventually(poll.waits, equals: 1)
+        try await expectOutput("ready:/private/tmp", in: left.transcript)
+        let right =
+            split ? try app.splitRight(in: first) : try await addDirectoryTab(in: app, to: first)
+        let active = try #require(right.window)
+        try await changeDirectory(to: split ? "var" : "etc", in: right)
+        #expect(window.tab.title == "tmp" && active.tab.title == "tmp")
         #expect(poll.waits == 1 && poll.pending == 1)
-        visibility.eligibleWindow = secondWindow
-        try await poll.advance()
-        #expect(firstWindow.tab.title == "var" && firstWindow.tab.toolTip == "/private/var")
-        #expect(secondWindow.tab.title == "etc" && secondWindow.tab.toolTip == "/private/etc")
-        try expectCenteredWindowTitle("etc", in: secondWindow)
-        try await verifyReportedDirectory(in: first, window: firstWindow, visibility: visibility)
+        try await poll.refresh(active)
+        #expect(window.tab.title == "var" && window.tab.toolTip == "/private/var")
+        if split {
+            try await checkSplitReports(in: first, left: left, right: right, poll: poll)
+        } else {
+            #expect(active.tab.title == "etc" && active.tab.toolTip == "/private/etc")
+            try active.expectCenteredWindowTitle("etc")
+            try await verifyReportedDirectory(in: first, window: window, poll: poll)
+        }
+    }
+
+    private func addDirectoryTab(in app: AppFixture, to first: TerminalWindowController)
+        async throws -> LocalProcessTerminalView
+    {
+        let window = try #require(first.window)
+        let second = try app.open(.newTab, in: window)
+        let tab = try #require(second.window)
+        let group = try #require(window.tabGroup)
+        try await eventually(group.isTabBarVisible && group.selectedWindow === tab)
+        try await changeDirectory(to: "var", in: first.terminal)
+        try #require(second.terminal.window === tab)
+        return second.terminal
     }
 
     private func verifyReportedDirectory(
         in controller: TerminalWindowController, window: NSWindow,
-        visibility: DirectoryTitleVisibility
+        poll: DirectoryPoll
     ) async throws {
         let terminal = controller.terminal
         let session = try #require(terminal.processDelegate as? SwiftTermSession)
@@ -51,31 +60,18 @@ extension TerminalWindowTests {
         #expect(window.tabGroup?.selectedWindow !== window)
         #expect(recorder.events == [.directory])
 
-        visibility.eligibleWindow = nil
+        poll.eligibleWindow = nil
         try receiveDirectoryBurst("var", in: terminal)
         await drainTerminalCallbacks()
         #expect(window.tab.title == "tmp")
         #expect(recorder.events == [.directory, .directory])
     }
 
-    @Test
-    func focusedSplitKeepsItsLocalFolderThroughAnExplicitTitle() async throws {
-        let poll = DirectoryPoll()
-        let visibility = DirectoryTitleVisibility()
-        let app = directoryApp(poll: poll, visibility: visibility)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+    private func checkSplitReports(
+        in controller: TerminalWindowController, left: LocalProcessTerminalView,
+        right: LocalProcessTerminalView, poll: DirectoryPoll
+    ) async throws {
         let window = try #require(controller.window)
-        let left = controller.terminal
-        try await waitFor("the initial directory wait") { poll.waits == 1 }
-        try await waitForDirectoryOutput("ready:/private/tmp", in: left)
-        let right = try app.splitRight(in: controller)
-        try await changeDirectory(to: "var", in: right)
-        #expect(window.tab.title == "tmp")
-        visibility.eligibleWindow = window
-        try await poll.advance()
-        #expect(window.tab.title == "var" && window.tab.toolTip == "/private/var")
-
         try await changeDirectory(to: "etc", in: left)
         controller.focusOtherPane()
         #expect(window.tab.title == "etc" && window.tab.toolTip == "/private/etc")
@@ -93,8 +89,7 @@ extension TerminalWindowTests {
         let left = CompositionSession(frame: .zero)
         let right = CompositionSession(frame: .zero)
         let controller = TerminalWindowController(session: left)
-        let window = try #require(controller.terminalWindow)
-        defer { window.close() }
+        let window = try #require(controller.terminalWindow).scoped()
         let host = try AppKitHost(window: window)
         defer { host.close() }
         left.launch(directoryTitleFixture)
@@ -121,17 +116,15 @@ extension TerminalWindowTests {
     {
         terminal.send(txt: "report-\(folder)\n")
         try whileHoldingMainActor("the directory report to parse before UI delivery") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows)
-                .contains { $0.hasPrefix("reported:/private/\(folder)") }
+            terminal.visibleLines.contains { $0.hasPrefix("reported:/private/\(folder)") }
         }
     }
 
     private func verifyExplicitTitle(
         in window: NSWindow, terminal: LocalProcessTerminalView, poll: DirectoryPoll
     ) async throws {
-        terminal.send(txt: "title\n")
-        try await waitFor("explicit title") { window.tab.title == "Logs" }
-        try expectCenteredWindowTitle("Logs", in: window)
+        try await terminal.sendLine("title", until: window.tab.title == "Logs")
+        try window.expectCenteredWindowTitle("Logs")
         try receiveDirectoryBurst("etc", in: terminal)
         await drainTerminalCallbacks()
         #expect(window.tab.title == "Logs" && window.tab.toolTip == "/private/etc")
@@ -139,68 +132,28 @@ extension TerminalWindowTests {
         try await poll.advance()
         #expect(window.tab.title == "Logs" && window.tab.toolTip == "/private/tmp")
 
-        terminal.send(txt: "clear\n")
-        try await waitFor("the current directory to replace the explicit title") {
-            window.tab.title == "tmp"
-        }
-        try expectCenteredWindowTitle("tmp", in: window)
+        try await terminal.sendLine("clear", until: window.tab.title == "tmp")
+        try window.expectCenteredWindowTitle("tmp")
         #expect(window.tab.toolTip == "/private/tmp")
-    }
-
-    private func directoryApp(
-        poll: DirectoryPoll, visibility: DirectoryTitleVisibility
-    ) -> AppFixture {
-        AppFixture(
-            directoryTitleFixture,
-            directoryTitlePolling: TerminalDirectoryTitlePolling(
-                wait: poll.wait, isUnoccluded: { $0 === visibility.eligibleWindow }))
-    }
-
-    var directoryTitleFixture: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            printf 'ready:%s\n' "$PWD"
-            while IFS= read -r action; do
-                case "$action" in
-                    tmp|var|etc) cd "/private/$action" || exit 1; printf 'changed:%s\n' "$PWD" ;;
-                    report-*)
-                        cd "/private/${action#report-}" || exit 1
-                        i=0
-                        while [ "$i" -lt 40 ]; do
-                            printf '\033]7;file://remote.invalid/wrong\007'
-                            i=$((i + 1))
-                        done
-                        printf '\rreported:%s\n' "$PWD" ;;
-                    title) printf '\033]0;Logs\007' ;;
-                    clear) printf '\033]0; \007' ;;
-                esac
-            done
-            """#)
     }
 
     private func changeDirectory(to folder: String, in terminal: LocalProcessTerminalView)
         async throws
     {
-        terminal.send(txt: "\(folder)\n")
-        try await waitForDirectoryOutput("changed:/private/\(folder)", in: terminal)
+        try await terminal.sendLine(
+            folder, until: terminal.transcript.contains("changed:/private/\(folder)"))
     }
-
-    private func waitForDirectoryOutput(_ expected: String, in terminal: LocalProcessTerminalView)
-        async throws
-    {
-        try await waitFor("the shell to report \(expected)") {
-            String(decoding: terminal.getBufferAsData(), as: UTF8.self).contains(expected)
-        }
-    }
-}
-
-@MainActor
-private final class DirectoryTitleVisibility {
-    weak var eligibleWindow: NSWindow?
 }
 
 @MainActor
 final class DirectoryPoll {
+    weak var eligibleWindow: NSWindow?
+
+    func refresh(_ window: NSWindow) async throws {
+        eligibleWindow = window
+        try await advance()
+    }
+
     private var tick: AsyncStream<Void>.Continuation?
     private(set) var waits = 0
     private(set) var pending = 0
@@ -225,3 +178,23 @@ final class DirectoryPoll {
         #expect(waits == previousWaits + 1 && pending == 1)
     }
 }
+
+let directoryTitleFixture = shellFixture(
+    #"""
+    printf 'ready:%s\n' "$PWD"
+    while IFS= read -r action; do
+        case "$action" in
+            tmp|var|etc) cd "/private/$action" || exit 1; printf 'changed:%s\n' "$PWD" ;;
+            report-*)
+                cd "/private/${action#report-}" || exit 1
+                i=0
+                while [ "$i" -lt 40 ]; do
+                    printf '\033]7;file://remote.invalid/wrong\007'
+                    i=$((i + 1))
+                done
+                printf '\rreported:%s\n' "$PWD" ;;
+            title) printf '\033]0;Logs\007' ;;
+            clear) printf '\033]0; \007' ;;
+        esac
+    done
+    """#)

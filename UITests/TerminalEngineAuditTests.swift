@@ -5,18 +5,12 @@ import AppKit
 import XCTest
 
 extension TerminalAccessibilityAuditTests {
-    @MainActor
     private func checkKeptSelection(in app: XCUIApplication, board: NSPasteboard) throws {
         let before = board.changeCount
-        let field = openFind(in: app)
-        app.typeText("314159")
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
-        let edit = app.menuBars.menuBarItems["Edit"]
-        edit.click()
-        edit.menuItems["Keep Selection"].click()
-        let reader = app.windows["Kept Selection"]
-        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        let field = app.openFind()
+        app.type("314159").press(.escape).gone(field)
+        app.menuBars.menuBarItems["Edit"].choose("Keep Selection")
+        let reader = app.windows["Kept Selection"].appeared()
         let text = reader.textViews["Kept selection"]
         XCTAssertEqual(text.value as? String, "314159")
         let wrap = reader.checkBoxes["Wrap lines"]
@@ -24,30 +18,26 @@ extension TerminalAccessibilityAuditTests {
         wrap.click()
         XCTAssertEqual(wrap.value as? Int, 0)
         try audit(app)
-        app.typeKey("l", modifierFlags: [.option, .command])
+        app.press("l", [.option, .command])
         XCTAssertEqual(wrap.value as? Int, 1)
         XCTAssertEqual(text.value as? String, "314159")
         XCTAssertEqual(board.changeCount, before)
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(reader.waitForNonExistence(timeout: 5))
+        app.close().gone(reader)
     }
 
-    @MainActor
     func testEngineActivitySnapshotAndRecordingControls() throws {
         let (app, board) = try launchEngineFixture()
         let before = board.changeCount
-        try resumeAfterUnrecordedAction(in: app)
-        app.typeKey("k", modifierFlags: [.command, .shift])
-        try closeReader(in: app)
-        let sheet = try openEngineActivity(in: app, paused: false)
+        let paused = try activityAfterKeepingText(in: app, paused: true)
+        resumeEmptyRecording(in: app, sheet: paused)
+        let sheet = try activityAfterKeepingText(in: app, paused: false)
         let snapshot = try XCTUnwrap(sheet.textViews["Engine activity snapshot"].value as? String)
         XCTAssertTrue(snapshot.contains("keepVisibleText"))
         XCTAssertTrue(snapshot.contains("retained"))
         XCTAssertFalse(snapshot.contains("review target"))
         XCTAssertEqual(board.changeCount, before)
         sheet.buttons["Copy Events"].click()
-        let message = sheet.staticTexts["Events copied as tab-separated text."]
-        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        sheet.staticTexts["Events copied as tab-separated text."].appeared()
         let report = try XCTUnwrap(board.string(forType: .string))
         let rows = report.components(separatedBy: "\n")
         XCTAssertEqual(rows.first, "sequence\taction\toutcome\tduration_us")
@@ -57,15 +47,11 @@ extension TerminalAccessibilityAuditTests {
         XCTAssertEqual(board.string(forType: .string), report)
     }
 
-    @MainActor
     func testKeptSelectionAndVisibleTextPreserveFocusAndClipboard() throws {
         let (app, board) = try launchEngineFixture()
         try checkKeptSelection(in: app, board: board)
-        let edit = app.menuBars.menuBarItems["Edit"]
-        edit.click()
-        edit.menuItems["Keep Visible Text"].click()
-        let reader = app.windows["Kept Visible Text"]
-        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        app.menuBars.menuBarItems["Edit"].choose("Keep Visible Text")
+        let reader = app.windows["Kept Visible Text"].appeared()
         let text = reader.textViews["Kept visible text"]
         let value = try XCTUnwrap(text.value as? String)
         XCTAssertTrue(value.contains("review target 314159"))
@@ -75,61 +61,43 @@ extension TerminalAccessibilityAuditTests {
         try checkKeptTextSearch(in: app, reader: reader, board: board)
         XCTAssertEqual(text.value as? String, value)
         try closeReader(in: app)
-        app.typeText("after reader\n")
-        expectTerminalOutput("fixture received after reader", in: app)
-        try expectReplies(["after reader"], in: app.textViews.element)
+        try app.submit("after reader").verify(replies: ["after reader"])
         try audit(app)
     }
 
-    @MainActor
     func launchEngineFixture() throws -> (XCUIApplication, NSPasteboard) {
-        let board = NSPasteboard.withUniqueName()
-        addTeardownBlock { @MainActor in board.releaseGlobally() }
-        XCTAssertTrue(board.setString("sentinel", forType: .string))
-        let app = try launchFixture(clipboardName: board.name.rawValue)
-        expectTerminalOutput("review target 314159", in: app)
+        let board = privatePasteboard(containing: "sentinel")
+        let app = try launchFixture(clipboard: board).output("review target 314159")
         return (app, board)
     }
 
-    @MainActor
     private func closeReader(in app: XCUIApplication) throws {
-        let reader = app.windows["Kept Visible Text"]
-        XCTAssertTrue(reader.waitForExistence(timeout: 5))
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(reader.waitForNonExistence(timeout: 5))
+        let reader = app.windows["Kept Visible Text"].appeared()
+        app.close().gone(reader)
         XCTAssertTrue(app.windows["Accessibility fixture"].exists)
     }
 
-    @MainActor
     private func checkKeptTextSearch(
         in app: XCUIApplication, reader: XCUIElement, board: NSPasteboard
     ) throws {
         let search = reader.searchFields["Find in kept text"]
-        app.typeKey("f", modifierFlags: .command)
-        app.typeText("314159")
-        XCTAssertEqual(search.value as? String, "314159")
-        app.typeKey(.return, modifierFlags: [])
+        app.find().type("314159").expectValue(search, "314159").press(.return)
         XCTAssertEqual(board.string(forType: .string), "sentinel")
-        app.typeKey("c", modifierFlags: .command)
+        app.copySelection()
         XCTAssertEqual(board.string(forType: .string), "314159")
-        app.typeKey("f", modifierFlags: .command)
-        app.typeText("absent")
-        XCTAssertEqual(search.value as? String, "absent")
-        reader.buttons["Previous"].click()
-        XCTAssertTrue(reader.staticTexts["No matches"].waitForExistence(timeout: 5))
-        app.typeKey(.escape, modifierFlags: [])
+        app.find().type("absent").expectValue(search, "absent")
+        app.clickOn(reader.buttons["Previous"]).shown(reader.staticTexts["No matches"])
+        app.press(.escape)
         try audit(app)
     }
 
-    @MainActor
     private func openEngineActivity(in app: XCUIApplication, paused: Bool) throws -> XCUIElement {
         let menu = app.menuBars.menuBarItems.element(boundBy: 1)
         menu.click()
         let item = menu.menuItems["Engine Activity…"]
         XCTAssertTrue(item.isEnabled)
         item.click()
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let sheet = app.sheets.firstMatch.appeared()
         XCTAssertTrue(sheet.staticTexts["Engine Activity"].exists)
         XCTAssertTrue(sheet.buttons[paused ? "Resume Recording" : "Pause Recording"].isEnabled)
         XCTAssertTrue(sheet.buttons["Done"].isEnabled)
@@ -139,39 +107,30 @@ extension TerminalAccessibilityAuditTests {
         return sheet
     }
 
-    @MainActor
-    private func resumeAfterUnrecordedAction(in app: XCUIApplication) throws {
-        app.typeKey("k", modifierFlags: [.command, .shift])
+    private func activityAfterKeepingText(in app: XCUIApplication, paused: Bool) throws
+        -> XCUIElement
+    {
+        app.keepVisibleText()
         try closeReader(in: app)
-        let sheet = try openEngineActivity(in: app, paused: true)
-        let value = sheet.textViews["Engine activity snapshot"].value as? String
-        XCTAssertEqual(value, "No recorded events.")
-        XCTAssertFalse(sheet.buttons["Copy Events"].isEnabled)
-        sheet.buttons["Resume Recording"].click()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        return try openEngineActivity(in: app, paused: paused)
     }
 
-    @MainActor
-    private func checkRecordingControls(in app: XCUIApplication, sheet: XCUIElement) throws {
-        sheet.buttons["Pause Recording"].click()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        _ = try openEngineActivity(in: app, paused: true)
-        sheet.buttons["Clear Events"].click()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        app.typeKey("k", modifierFlags: [.command, .shift])
-        try closeReader(in: app)
-        _ = try openEngineActivity(in: app, paused: true)
+    private func resumeEmptyRecording(in app: XCUIApplication, sheet: XCUIElement) {
         let value = sheet.textViews["Engine activity snapshot"].value as? String
         XCTAssertEqual(value, "No recorded events.")
         XCTAssertFalse(sheet.buttons["Copy Events"].isEnabled)
-        sheet.buttons["Resume Recording"].click()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        app.clickOn(sheet.buttons["Resume Recording"]).gone(sheet)
+    }
+
+    private func checkRecordingControls(in app: XCUIApplication, sheet: XCUIElement) throws {
+        app.clickOn(sheet.buttons["Pause Recording"]).gone(sheet)
+        _ = try openEngineActivity(in: app, paused: true)
+        app.clickOn(sheet.buttons["Clear Events"]).gone(sheet)
+        _ = try activityAfterKeepingText(in: app, paused: true)
+        resumeEmptyRecording(in: app, sheet: sheet)
         _ = try openEngineActivity(in: app, paused: false)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        app.typeText("after activity\n")
-        expectTerminalOutput("fixture received after activity", in: app)
-        try expectReplies(["after activity"], in: app.textViews.element)
+        app.press(.escape).gone(sheet)
+        try app.submit("after activity").verify(replies: ["after activity"])
         try audit(app)
     }
 }

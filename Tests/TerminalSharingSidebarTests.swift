@@ -1,19 +1,14 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func sharingLiveShellKeepsNewOutputAndLaterSelectionsPrivate() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let window = try #require(session.view.window as? TerminalWindow)
         let frame = window.frame
         let board = fixture.board.changeCount
@@ -21,16 +16,15 @@ extension TerminalWindowTests {
         try #require(reader.hostWindow === window && reader.textView.window === window)
         #expect(window.workspaceFrame == frame)
         let draft = try #require(reader.sharing)
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        editor.insertText("Why?", replacementRange: editor.selectedRange())
+        let editor = try draft.editQuestion("Why?")
         let prompt = draft.prompt
         try #require(fixture.app.delegate.focusedReader === reader)
-        try fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try fixture.app.type(.escape, in: editor)
         try #require(window.firstResponder === session.view)
         try await useLiveShell(fixture, session: session)
         #expect(fixture.board.changeCount == board)
         #expect(reader.textView.string == "Café 🐇\nretry later")
-        try pressInspectorButton("Copy for Agent", in: reader)
+        try reader.click("Copy for Agent", checkingHost: true)
         #expect(fixture.board.string(forType: .string) == prompt)
         #expect(!prompt.contains("private"))
         #expect(draft.question.stringValue == "Why?")
@@ -44,20 +38,18 @@ extension TerminalWindowTests {
         #expect(!window.performKeyEquivalent(with: shortcut))
         #expect(session.process.sendCount == 0)
         try fixture.app.type("g", keyCode: UInt16(kVK_ANSI_G), in: view)
-        try fixture.app.type("o", keyCode: UInt16(kVK_ANSI_O), in: view)
+        try fixture.app.type(.o, in: view)
         try #require(session.send([10]))
         try await waitFor("fresh output in the original pane") { view.string.hasPrefix("done") }
         try #require(session.send(Array("private-after-sharing\n".utf8)))
-        try await waitFor("later private text") { view.string.contains("private-after-sharing") }
-        view.setSelectedRange((view.string as NSString).range(of: "private-after-sharing"))
+        try await expectOutput("private-after-sharing", in: view.string)
+        view.selectOccurrence("private-after-sharing")
         #expect(fixture.app.delegate.readers.drafts.count == 1)
     }
 
     @Test
     func sharingSwitchAndClosePreserveTheShellAndOtherDraft() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let window = try #require(session.view.window as? TerminalWindow)
         let frame = window.frame
         let first = try fixture.shareAndResume()
@@ -71,9 +63,9 @@ extension TerminalWindowTests {
         try #require(choices.sendAction(choices.action, to: choices.target))
         try #require(window.sharingSidebar?.current === first)
         #expect(first.textView.string == "Café 🐇\nretry later")
-        try fixture.app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
+        try fixture.app.press(.close, in: window)
         #expect(window.sharingSidebar?.current === second)
-        try pressInspectorButton("Close Shared Selection", in: second)
+        try second.click("Close Shared Selection", checkingHost: true)
         #expect(fixture.app.delegate.readers.drafts.isEmpty && window.sharingSidebar == nil)
         #expect(window.firstResponder === session.view && window.frame == frame)
         #expect(session.isRunning && session.process.sendCount == 0)
@@ -81,43 +73,32 @@ extension TerminalWindowTests {
 
     @Test
     func sharingFindAndPreviewStayInTheInspectorAtMinimumSize() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let reader = try fixture.open("Ask About Selection…")
         let window = try #require(reader.hostWindow)
         window.setContentSize(window.contentMinSize)
         let frame = window.frame
-        try pressInspectorButton("Exact prompt", in: reader)
-        try fixture.app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try reader.click("Exact prompt", checkingHost: true)
+        try fixture.app.press(.find, in: window)
         let search = try #require(reader.searchField.currentEditor() as? NSTextView)
         search.insertText("retry", replacementRange: search.selectedRange())
-        try fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: search)
+        try fixture.app.type(.enter, in: search)
         try #require(window.firstResponder === reader.textView)
         #expect(reader.textView.selectedRange() == NSRange(location: 8, length: 5))
         window.contentView?.layoutSubtreeIfNeeded()
         #expect(reader.textView.visibleRect.height >= 48)
         #expect(try #require(reader.sharing).disclosure.scroll.visibleRect.height >= 72)
         #expect(window.frame == frame)
-        try pressInspectorButton("Close Shared Selection", in: reader)
+        try reader.click("Close Shared Selection", checkingHost: true)
         #expect(window.firstResponder === session.view)
         #expect(window.frame == frame && session.process.sendCount == 0)
-    }
-
-    private func pressInspectorButton(_ title: String, in reader: TerminalReading) throws {
-        let view = reader.view
-        let button = try #require(alertButton(title, in: view))
-        try #require(button.window === reader.hostWindow && button.isEnabled)
-        button.performClick(nil)
     }
 }
 
 extension TerminalWindowTests {
     @Test
     func sharingFocusShortcutReusesTheDraftWithoutResampling() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let key = try #require(session.view.window)
         let item = try #require(fixture.edit.item(withTitle: "Switch Between Terminal and Agent"))
         #expect(!fixture.app.delegate.validateMenuItem(item))
@@ -138,24 +119,20 @@ extension TerminalWindowTests {
 
     @Test
     func sharingClosingTheSourceDetachesTheExactDraftAndPreview() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let first = try fixture.shareAndResume()
-        let reader = try fixture.open("Ask About Selection…")
-        let draft = try #require(reader.sharing)
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        editor.insertText("Why?", replacementRange: editor.selectedRange())
-        try pressInspectorButton("Exact prompt", in: reader)
+        let (reader, draft) = try fixture.openQuestion()
+        try draft.editQuestion("Why?")
+        try reader.click("Exact prompt", checkingHost: true)
         let before = draft.prompt
         session.view.window?.close()
         let detached = try #require(reader.hostWindow as? TerminalReadingWindow)
         #expect(session.isClosed && first.hostWindow?.isVisible == true && detached.isVisible)
         #expect(!detached.isRestorable && detached.reading === reader && reader.sidebar == nil)
         #expect(draft.choices.isHidden && !draft.disclosure.scroll.isHidden)
-        try pressInspectorButton("Copy for Agent", in: reader)
+        try reader.click("Copy for Agent", checkingHost: true)
         #expect(fixture.board.string(forType: .string) == before)
-        try pressInspectorButton("Exact prompt", in: reader)
+        try reader.click("Exact prompt", checkingHost: true)
         #expect(draft.disclosure.scroll.isHidden && !reader.status.isHidden)
         #expect(reader.status.stringValue == "Prompt copied")
         #expect(draft.question.stringValue == "Why?")
@@ -164,34 +141,20 @@ extension TerminalWindowTests {
 }
 
 extension TerminalWindowTests {
-    private var liveZshPlan: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            printf 'public excerpt\n'
-            exec /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color PS1='live> ' /bin/zsh -dfi
-            """#)
-    }
-
     @Test
     func sharingPreservesAnUnsubmittedInteractiveZshCommand() async throws {
-        let fixture = SelectionFixture(plan: liveZshPlan)
-        defer { fixture.close() }
-        let session = try await fixture.ready("live> ")
+        let (fixture, session) = try await SelectionFixture(plan: liveZshPlan).select("live> ")
         let view = session.terminal
         try #require(session.send(Array("printf '%s%s' private-".utf8)))
-        try await waitFor("the private draft") { view.string.contains("private-") }
-        view.setSelectedRange((view.string as NSString).range(of: "public excerpt"))
-        let reader = try fixture.open("Ask About Selection…")
-        let draft = try #require(reader.sharing)
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        editor.insertText("Why?", replacementRange: editor.selectedRange())
-        try fixture.app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try await expectOutput("private-", in: view.string)
+        view.selectOccurrence("public excerpt")
+        let (reader, draft) = try fixture.openQuestion()
+        let editor = try draft.editQuestion("Why?")
+        try fixture.app.type(.escape, in: editor)
         try #require(view.window?.firstResponder === view)
         try #require(session.send(Array("continued\r".utf8)))
-        try await waitFor("the completed private command") {
-            view.string.contains("private-continued")
-        }
-        try pressInspectorButton("Copy for Agent", in: reader)
+        try await expectOutput("private-continued", in: view.string)
+        try reader.click("Copy for Agent", checkingHost: true)
         let expected = SharedExcerpt(id: draft.excerpt.id, text: "public excerpt").prompt(
             question: "Why?")
         #expect(fixture.board.string(forType: .string) == expected)
@@ -201,9 +164,7 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func sharingTitlebarAskOnlyAppearsForTheFocusedSelection() async throws {
-        let fixture = SelectionFixture()
-        defer { fixture.close() }
-        let session = try await fixture.ready()
+        let (fixture, session) = try await SelectionFixture().select()
         let window = try #require(session.view.window as? TerminalWindow)
         let ask = try #require(window.titlebar.ask)
         try #require(!ask.isHidden && ask.accessibilityLabel() == "Ask About Selection")
@@ -231,3 +192,9 @@ extension TerminalWindowTests {
         try #require(button.accessibilityPerformPress())
     }
 }
+
+private let liveZshPlan = shellFixture(
+    #"""
+    printf 'public excerpt\n'
+    exec /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color PS1='live> ' /bin/zsh -dfi
+    """#)

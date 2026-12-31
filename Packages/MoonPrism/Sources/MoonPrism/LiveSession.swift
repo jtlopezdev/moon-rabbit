@@ -74,7 +74,11 @@ public struct LiveSession: Sendable {
         return (terminal.page.row, terminal.page.column)
     }
 
-    public func viewport() -> [[LiveCell]] { terminal.page.cells }
+    public func viewport() -> [[LiveCell]] { terminal.page.cells(padded: true) }
+
+    /// Same rows as viewport(), omitting padding after each stored prefix.
+    /// Columns beyond that prefix have the default style, including at the cursor.
+    public var viewportContent: [[LiveCell]] { terminal.page.cells(padded: false) }
 
     public var viewportJoins: [Bool] { terminal.page.viewportJoins }
 

@@ -28,9 +28,7 @@ extension NSOpenPanel {
 
 @MainActor
 func showFilePathError(_ message: String, in window: NSWindow) {
-    let alert = NSAlert()
-    alert.messageText = "Couldn’t Insert File Paths"
-    alert.informativeText = message
+    let alert = NSAlert("Couldn’t Insert File Paths", detail: message)
     alert.addButton(withTitle: "OK")
     alert.beginSheetModal(for: window, completionHandler: nil)
 }

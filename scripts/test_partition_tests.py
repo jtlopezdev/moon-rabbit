@@ -1,16 +1,16 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from partition_tests import TESTS_PER_HOST, partition_tests, selected_tests
-
-
-def enumeration(identifiers):
-    return {
-        "errors": [],
-        "values": [{"enabledTests": [{"identifier": name} for name in identifiers]}],
-    }
+from optimized_tests import Method
+from partition_tests import SCENARIO_ROWS, TESTS_PER_HOST, partition_tests, scenario_rows, selected_tests
+from xcode_fixture import enumeration
 
 
 class TestBatches(unittest.TestCase):
@@ -19,6 +19,21 @@ class TestBatches(unittest.TestCase):
         text = "\n".join(identifiers)
         self.assertEqual(selected_tests(text), expected)
         self.assertEqual(selected_tests(text + "\n"), expected)
+
+    def test_overlapping_selections_cannot_overwrite_a_family_count(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate test registration"):
+            scenario_rows([Method("first(_:)", hidden=True), Method("first(_:)", rows=2)])
+
+    def test_release_inventory_and_batches_agree(self):
+        with TemporaryDirectory() as scratch:
+            selection = Path(scratch) / "selection"
+            batches = Path(scratch) / "batches"
+            script = Path(__file__).with_name("partition_tests.py")
+            subprocess.run([sys.executable, "-B", script, "--optimized", selection, batches], check=True, timeout=10)
+            names = selection.read_text()
+            self.assertIn("MoonRabbitTests/TerminalWindowTests/measureOnePassageWithoutCopyingTheViewport()", names)
+            self.assertIn("MoonRabbitTests/PrismFindRegexTests/cancelledSearchCannotAdvance(_:regex:lines:)", names)
+            self.assertEqual([p.read_text().splitlines() for p in sorted(batches.iterdir())], selected_tests(names))
 
     def test_every_discovered_test_runs_once_in_order(self):
         identifiers = [
@@ -53,12 +68,34 @@ class TestBatches(unittest.TestCase):
         ]
         self.assert_batches(policy + windows, [policy, windows])
 
+    def test_a_family_must_fit_in_one_host_including_window_overhead(self):
+        for suite, overhead in (("TerminalWindowTests", 1), ("TerminalHostedAccessibilityTests", 0)):
+            family = f"MoonRabbitTests/{suite}/matrix(_:)"
+            limit = TESTS_PER_HOST - overhead
+            with self.subTest(suite=suite), patch.dict(SCENARIO_ROWS, {family: limit}):
+                self.assert_batches([family], [[family]])
+                SCENARIO_ROWS[family] += 1
+                with self.assertRaisesRegex(ValueError, "matrix"):
+                    selected_tests(family)
+
     def test_multi_argument_window_matrix_needs_room_for_all_its_fixtures(self):
         prefix = [f"MoonRabbitTests/PolicyTests/test{index}(a:b:)" for index in range(TESTS_PER_HOST - 10)]
         matrix = "MoonRabbitTests/TerminalWindowTests/closingAReplacedLoginShellRequiresConsent(_:reportsWorking:)"
         single = "MoonRabbitTests/TerminalWindowTests/next()"
         self.assert_batches(prefix + [matrix, single], [prefix + [matrix], [single]])
         self.assert_batches(prefix + [single, matrix], [prefix + [single], [matrix]])
+
+    def test_a_single_argument_can_launch_many_window_fixtures(self):
+        prefix = [f"MoonRabbitTests/PolicyTests/test{i}()" for i in range(TESTS_PER_HOST - 7)]
+        family = "MoonRabbitTests/TerminalWindowTests/linkConfirmationFollowsSessionLifetime(answer:)"
+        single = "MoonRabbitTests/TerminalWindowTests/next()"
+        self.assert_batches(prefix + [family, single], [prefix + [family], [single]])
+        self.assert_batches(prefix + [single, family], [prefix + [single], [family]])
+
+    def test_discovery_cannot_silently_drop_a_whole_family(self):
+        plan = enumeration(["MoonRabbitTests/Suite/other()"])
+        with self.assertRaisesRegex(ValueError, "missingCase"):
+            partition_tests(plan, required=["MoonRabbitTests/Suite/missingCase(_:)"])
 
     def test_an_empty_or_duplicated_enumeration_fails(self):
         for identifiers in ([], ["test()", "test()"]):

@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 // Independent layout oracle. Lay out complete logical lines on an unlimited
 // page, then crop it once. No cursor, wrap flag or incremental scroll model.
 private struct Fragment {
@@ -39,7 +36,7 @@ func printedLinesAgreeWithACroppedPage(width: Int, height: Int) throws {
             for last in lengths {
                 let lines = [first, middle, last]
                 let text = lines.map { String(repeating: " ", count: $0) }.joined(separator: "\r\n")
-                let state = try screen.feed(Array(text.utf8), from: start).state
+                let state = try screen.feed(text, from: start).state
                 #expect(state.board.rows == start.board.rows)
                 try checkPage(lines, state: state)
             }

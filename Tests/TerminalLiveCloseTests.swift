@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -24,10 +21,8 @@ extension TerminalWindowTests {
     func closingAReplacedLoginShellRequiresConsent(
         _ action: LiveCloseAction, reportsWorking: Bool
     ) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = try liveCloseApp(in: home, reportsWorking: reportsWorking)
-        defer { app.close() }
+        let home = try temporaryHome()
+        let app = try liveCloseApp(in: home, reportsWorking: reportsWorking).scoped()
         let target = try LiveCloseTarget(app: app, action: action, home: home)
         try await target.replaceLoginShell(reportsWorking: reportsWorking)
         try await target.decide(approve: false)
@@ -52,9 +47,7 @@ extension TerminalWindowTests {
         try reader.write(to: home.appending(path: "reader"), atomically: true, encoding: .utf8)
         let plan = ShellLaunchPlan.login(shell: "/bin/zsh", homeDirectory: home.path)
             .enablingHistory(.bundled(), zshDirectory: nil)
-        return AppFixture(plan) {
-            SwiftTermSession(frame: $0, parentEnvironment: ["HOME": home.path])
-        }
+        return AppFixture(plan, home: home)
     }
 }
 
@@ -77,7 +70,7 @@ private struct LiveCloseTarget {
         let first = try #require(app.delegate.controllers.first)
         original = first.terminal
         if action == .tab {
-            try app.press("t", keyCode: 17, in: try #require(first.window))
+            try app.press(.newTab, in: try #require(first.window))
             try #require(first.window?.tabGroup?.windows.count == 2)
         }
         let controller = try #require(app.delegate.controllers.last)
@@ -87,19 +80,17 @@ private struct LiveCloseTarget {
     }
 
     func replaceLoginShell(reportsWorking: Bool) async throws {
-        try await waitFor("the login shell prompt") { transcript.contains("login-ready>") }
+        try await expectOutput("login-ready>", in: transcript)
         let job = try #require(terminal.process.foregroundJob())
         try #require(job.isShell)
         terminal.send(txt: #"exec /bin/bash --noprofile --norc "$HOME/reader""# + "\n")
-        try await waitFor("a live reader with the original PID") {
-            transcript.contains("reader-ready:\(job.shellPID)")
-        }
+        try await expectOutput("reader-ready:\(job.shellPID)", in: transcript)
         try #require(terminal.process.foregroundJob() == job)
         try #require((terminal.sessionStatuses.first?.state == .working) == reportsWorking)
     }
 
     private var transcript: String {
-        String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+        terminal.transcript
     }
 
     func decide(approve: Bool) async throws {
@@ -109,16 +100,14 @@ private struct LiveCloseTarget {
             let decision = app.delegate.requestTermination { replies.append($0) }
             try #require(decision == .terminateLater)
         } else {
-            try app.press("w", keyCode: 13, in: window)
+            try app.press(.close, in: window)
         }
         let content = try #require(window.attachedSheet?.contentView)
         try #require(textValues(in: content).contains(action.prompt))
         try #require(!session.isClosed && session.isRunning && replies.isEmpty)
         let destructive = action == .quit ? "Quit" : "Close"
         try #require(alertButton(approve ? destructive : "Cancel", in: content)).performClick(nil)
-        try await waitFor("the confirmation to resolve") {
-            window.attachedSheet == nil && (action != .quit || !replies.isEmpty)
-        }
+        try await eventually(window.attachedSheet == nil && (action != .quit || !replies.isEmpty))
         await drainTerminalCallbacks()
         #expect(replies == (action == .quit ? [approve] : []))
         #expect(terminal.process.sendCount == sends)
@@ -129,11 +118,8 @@ private struct LiveCloseTarget {
         try #require(!FileManager.default.fileExists(atPath: closed.path))
         let before = try Data(contentsOf: bytes)
         try #require(before.isEmpty)
-        try app.type("x", keyCode: 7, in: terminal)
-        try app.type("x", keyCode: 7, in: terminal)
-        try await waitFor("two fresh keys to reach the reader") {
-            ((try? Data(contentsOf: bytes).count) ?? 0) >= 2
-        }
+        try app.type(.x, .x, in: terminal)
+        try await eventually(((try? Data(contentsOf: bytes).count) ?? 0) >= 2)
         await drainTerminalCallbacks()
         #expect(try Data(contentsOf: bytes) == Data("xx".utf8))
     }

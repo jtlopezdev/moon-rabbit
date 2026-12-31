@@ -1,6 +1,4 @@
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -8,10 +6,7 @@ import Testing
 extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func findFitsTheActivePaneAtMinimumWindowWidth(split: Bool) throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         if split { try app.split(.right) }
         let terminal = controller.terminal
         terminal.scrollerStyle = .overlay
@@ -50,10 +45,7 @@ extension TerminalWindowTests {
 
     @Test
     func findMenuTogglesSearchOptions() throws {
-        let app = try HostedCommandWindow(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(.waitingForInput).openWindow()
         try app.openFind()
         let bar = try activeFindBar(in: controller.terminal)
         let field = try #require(findSearchField(in: bar))
@@ -87,17 +79,14 @@ extension TerminalWindowTests {
     func compactFindShowsFailuresAndClearsThemOnEdit(split: SplitDirection?, keyWindow: Bool)
         async throws
     {
-        let app = AppFixture(shellFixture("printf 'q find-ready\\n'; IFS= read -r line"))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (app, controller, window) = try AppFixture(.prompt("'q find-ready\\n'")).openWindow()
         try app.splitPane(split, in: controller)
         let terminal = controller.terminal
         let recorder = observeFindFeedback(in: terminal, keyWindow: keyWindow)
-        try await waitFor("Find output") { terminal.visibleRowsText(0..<1) == ["q find-ready"] }
+        try await eventually(terminal.visibleRowsText(0..<1), equals: ["q find-ready"])
         window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
         #expect(window.frame.size == window.minSize)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try app.press(.find, in: window)
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(window.firstResponder as? NSTextView)
@@ -127,14 +116,13 @@ extension TerminalWindowTests {
             messages += expected
             checkAnnouncements(messages, "After typing \(key)")
             if !expected.isEmpty {
-                try app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+                try app.type(.enter, in: editor)
                 checkAnnouncements(messages, "After pressing Return for \(key)")
             }
             #expect(bar.window?.firstResponder === editor)
             bar.window?.contentView?.layoutSubtreeIfNeeded()
             let field = try #require(findSearchField(in: bar))
-            let pane = try #require(bar.superview)
-            try expectFindFits(bar: bar, field: field, in: pane)
+            try expectFindFits(bar: bar, field: field, in: #require(bar.superview))
             let labels = visibleFindFeedback(in: bar)
             #expect(labels.compactMap { $0.cell?.accessibilityValue() as? String } == expected)
             for label in labels { try expectFindFeedbackFits(label, in: bar) }
@@ -153,41 +141,26 @@ extension TerminalWindowTests {
                 >= cell.cellSize(forBounds: NSRect(origin: .zero, size: size)).height)
     }
 
-    func visibleFindFeedback(in view: NSView) -> [NSTextField] {
-        guard !view.isHidden else { return [] }
-        if let label = view as? NSTextField, label.cell?.accessibilityRole() == .staticText {
-            return [label]
-        }
-        return view.subviews.flatMap(visibleFindFeedback)
-    }
-
-    var findNavigationPlan: ShellLaunchPlan {
-        shellFixture("printf 'q first\\nq second\\nq third\\nfind-ready\\n'; IFS= read -r line")
-    }
-
     func findNavigationTerminal(in app: AppFixture) async throws -> LocalProcessTerminalView {
         let terminal = try #require(app.delegate.controllers.first?.terminal)
-        try await waitFor("the Find fixture to print all matches") {
-            terminal.visibleRowsText(0..<terminal.terminalDimensions.rows).contains("find-ready")
-        }
+        try await terminal.expectVisibleLine("find-ready")
         return terminal
     }
 
     @Test
     func findMenuAndReturnNavigateAndEscapeRestoresPaneFocus() async throws {
-        let app = AppFixture(findNavigationPlan)
-        defer { app.close() }
+        let app = AppFixture(findNavigationPlan).scoped()
         let terminal = try await findNavigationTerminal(in: app)
         let window = try #require(terminal.window)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try app.press(.find, in: window)
         let bar = try activeFindBar(in: terminal)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(window.firstResponder as? NSTextView)
         #expect(!terminal.isAccessibilityFocused())
         editor.selectAll(nil)
-        try app.type("q", keyCode: UInt16(kVK_ANSI_Q), in: editor)
+        try app.type(.q, in: editor)
         try await verifyFindNavigation(field: field, editor: editor, terminal: terminal, app: app)
-        try app.type("\u{1b}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         #expect(bar.isHidden)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
@@ -212,12 +185,21 @@ extension TerminalWindowTests {
             let event = try app.keyEvent(
                 "\r", keyCode: UInt16(kVK_Return), in: window, modifiers: modifiers)
             app.application.postEvent(event, atStart: true)
-            try await waitFor("Return with \(modifiers) to select match \(expected)") {
-                terminal.searchMatchSummary("q").index == expected
-            }
+            try await eventually(terminal.searchMatchSummary("q").index, equals: expected)
         }
         let cell = try #require(field.cell as? NSSearchFieldCell)
         _ = cell.accessibilityPerformConfirm()
         #expect(terminal.searchMatchSummary("q").index == nextMatch)
     }
+}
+
+let findNavigationPlan = ShellLaunchPlan.prompt("'q first\\nq second\\nq third\\nfind-ready\\n'")
+
+@MainActor
+func visibleFindFeedback(in view: NSView) -> [NSTextField] {
+    guard !view.isHidden else { return [] }
+    if let label = view as? NSTextField, label.cell?.accessibilityRole() == .staticText {
+        return [label]
+    }
+    return view.subviews.flatMap(visibleFindFeedback)
 }

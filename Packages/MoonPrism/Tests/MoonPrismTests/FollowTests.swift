@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 struct FollowTests {
     @Test func requiresNonemptyInBoundsSpan() throws {
         let start = try Screen(rows: [[32, 33]]).initial

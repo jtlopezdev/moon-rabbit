@@ -150,7 +150,7 @@ extension PrismSession {
         if viewportMoved { terminal.selectedReferenceWatch = nil }
         machine = frame.machine
         terminal.show(
-            machine.viewport().map { $0.map(PrismViewCell.init) }, cursor: machine.cursor,
+            machine.viewportContent, cursor: machine.cursor,
             joins: machine.viewportJoins, revision: frame.revision)
     }
 

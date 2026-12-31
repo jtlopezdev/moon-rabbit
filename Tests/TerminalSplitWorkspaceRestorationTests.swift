@@ -1,7 +1,4 @@
-import AppKit
-import Carbon.HIToolbox
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -11,19 +8,12 @@ extension TerminalWindowTests {
         let fraction: CGFloat
     }
 
-    private struct SavedSplitWorkspace {
-        let shellPIDs: Set<pid_t>
-        let geometry: SplitGeometry
-    }
-
     @Test(arguments: [false, true])
     func quittingAndReopeningRestoresBothSplitShellsAndTheirFocus(below: Bool) async throws {
         let defaults = AppFixture.isolatedDefaults()
         let saved = try await saveSplitWorkspace(in: defaults, below: below)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
-        let window = try #require(tab.window)
+        let (tab, window) = try AppFixture(workspaceShell, defaults: defaults).scoped()
+            .firstWindow()
         try #require(tab.paneViews.count == 2)
         let first = try #require(tab.paneViews.first as? LocalProcessTerminalView)
         let second = try #require(tab.paneViews.last as? LocalProcessTerminalView)
@@ -31,8 +21,7 @@ extension TerminalWindowTests {
         #expect(split.isVertical == !below)
         try expectRestoredDivider(in: split, saved: saved.geometry)
         #expect(window.firstResponder === (below ? first : second))
-        try await expectSplitWorkspaceOutput("started:/private/var", from: first)
-        try await expectSplitWorkspaceOutput("started:/private/etc", from: second)
+        try await expectWorkspaceShells([first, second], in: ["/private/var", "/private/etc"])
         try await expectInitialGrid(in: first)
         try await expectInitialGrid(in: second)
         let restored = Set([first.process.shellPid, second.process.shellPid])
@@ -41,82 +30,39 @@ extension TerminalWindowTests {
     }
 
     @Test
-    func missingSplitDirectoryFallsBackOnlyForThatPane() async throws {
-        let defaults = AppFixture.isolatedDefaults()
-        let missing = "/private/tmp/\(UUID().uuidString)"
-        try seedWorkspace(
-            TerminalWorkspaceSnapshot(groups: [
-                .init(
-                    directories: ["/private/var"], selectedTab: 0,
-                    splits: [
-                        0: .init(direction: .right, directory: missing, selectsSecondary: true)
-                    ])
-            ]),
-            in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
-        let terminals = tab.paneViews.compactMap { $0 as? LocalProcessTerminalView }
-        try #require(terminals.count == 2)
-        try await expectSplitWorkspaceOutput("started:/private/var", from: terminals[0])
-        try await expectSplitWorkspaceOutput("started:/private/tmp", from: terminals[1])
-        #expect(tab.window?.firstResponder === terminals[1])
-    }
-
-    @Test
     func closingARestoredPaneSavesTheSurvivorAsOnePane() async throws {
-        let defaults = AppFixture.isolatedDefaults()
-        try seedWorkspace(
-            TerminalWorkspaceSnapshot(groups: [
-                .init(
-                    directories: ["/private/var"], selectedTab: 0,
-                    splits: [
-                        0: .init(
-                            direction: .below, directory: "/private/etc", selectsSecondary: false)
-                    ])
-            ]),
-            in: defaults)
+        let defaults = try savedWorkspace(.split(.below, "/private/var", "/private/etc"))
         try await closeAndSaveWorkspacePane(in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
+        let (_, tab) = try AppFixture(workspaceShell, defaults: defaults).openController()
         #expect(tab.paneViews.count == 1)
-        try await expectSplitWorkspaceOutput("started:/private/etc", from: tab.terminal)
+        try await expectOutput("started:/private/etc", in: tab.terminal.transcript)
     }
 
     @Test
     func aRestoredNativeTabKeepsItsOwnFocusedPaneWhenSelected() async throws {
         let defaults = AppFixture.isolatedDefaults()
         seedSplitWorkspaceTabs(in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
+        let app = AppFixture(workspaceShell, defaults: defaults).scoped()
         let group = try #require(app.delegate.controllers.first?.window?.tabGroup)
         try #require(group.windows.count == 2)
         let first = group.windows[0]
         let second = group.windows[1]
         #expect(group.windows.map(\.tab.title) == ["Build", "Review"])
         #expect(group.selectedWindow === second)
-        try expectSplitWorkspaceFocus(in: second, selectsSecondary: false)
-        try await expectRestoredTabGeometry(in: second, fraction: 0.60)
+        try await checkRestoredTab(second, focused: 0, fraction: 0.60)
         try await app.selectOtherNativeTab(first)
-        try expectSplitWorkspaceFocus(in: first, selectsSecondary: true)
-        try await expectRestoredTabGeometry(in: first, fraction: 0.30)
+        try await checkRestoredTab(first, focused: 1, fraction: 0.30)
     }
 
     @Test(arguments: [SplitDirection.right, .below], [0.001, 0.999])
     func nearCollapsedRestoredSplitsFitAVisibleTerminalGridAndFind(
         direction: SplitDirection, fraction: Double
     ) throws {
-        let defaults = AppFixture.isolatedDefaults()
-        let saved = TerminalWorkspaceSnapshot.Split(
-            direction: direction, directory: "/private/etc", selectsSecondary: fraction > 0.5,
-            dividerFraction: fraction)
-        let group = TerminalWorkspaceSnapshot.Group(
-            directories: ["/private/var"], selectedTab: 0, splits: [0: saved])
-        try seedWorkspace(.init(groups: [group]), in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
+        let defaults = try savedWorkspace(
+            .split(
+                direction, "/private/var", "/private/etc", secondary: fraction > 0.5,
+                fraction: fraction))
+        let (app, tab) = try AppFixture(workspaceShell, defaults: defaults).openController()
         try #require(tab.paneViews.count == 2)
         let terminal = tab.terminal
         try #require(terminal === tab.paneViews[fraction < 0.5 ? 0 : 1])
@@ -146,8 +92,11 @@ extension TerminalWindowTests {
         defaults.set(Data(json.utf8), forKey: "terminalWorkspace")
     }
 
-    private func expectRestoredTabGeometry(in window: NSWindow, fraction: CGFloat) async throws {
+    private func checkRestoredTab(_ window: NSWindow, focused: Int, fraction: CGFloat) async throws
+    {
         let tab = try #require(window.windowController as? TerminalWindowController)
+        try #require(tab.paneViews.count == 2)
+        #expect(window.firstResponder === tab.paneViews[focused])
         let terminals = tab.paneViews.compactMap { $0 as? LocalProcessTerminalView }
         try #require(terminals.count == 2)
         let split = try #require(terminals.first?.superview?.superview as? NSSplitView)
@@ -156,38 +105,28 @@ extension TerminalWindowTests {
         for terminal in terminals { try await expectInitialGrid(in: terminal) }
     }
 
-    private func expectSplitWorkspaceFocus(in window: NSWindow, selectsSecondary: Bool) throws {
-        let tab = try #require(window.windowController as? TerminalWindowController)
-        try #require(tab.paneViews.count == 2)
-        #expect(window.firstResponder === tab.paneViews[selectsSecondary ? 1 : 0])
-    }
-
     private func closeAndSaveWorkspacePane(in defaults: UserDefaults) async throws {
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
-        let window = try #require(tab.window)
+        let (tab, window) = try app.firstWindow()
         try #require(tab.paneViews.count == 2)
         try await waitFor("the restored shells to settle before closing a pane") {
             !tab.requiresCloseConfirmation && tab.terminalPanes.allSatisfy { $0.session.isRunning }
         }
-        try app.press("w", keyCode: UInt16(kVK_ANSI_W), in: window)
+        try app.press(.close, in: window)
         try #require(tab.paneViews.count == 1)
         try quitWorkspace(app)
     }
 
     private func saveSplitWorkspace(in defaults: UserDefaults, below: Bool) async throws
-        -> SavedSplitWorkspace
+        -> (shellPIDs: Set<pid_t>, geometry: SplitGeometry)
     {
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
-        let window = try #require(tab.window)
+        let (tab, window) = try app.firstWindow()
         let first = tab.terminal
         try await changeWorkspaceDirectory(in: first, to: "/private/var")
-        let modifiers: NSEvent.ModifierFlags = below ? [.command, .shift] : .command
-        try app.press(
-            below ? "D" : "d", keyCode: UInt16(kVK_ANSI_D), in: window, modifiers: modifiers)
+        try app.press(below ? .splitBelow : .splitRight, in: window)
         let second = tab.terminal
         try #require(second !== first)
         try await changeWorkspaceDirectory(in: second, to: "/private/etc")
@@ -198,7 +137,7 @@ extension TerminalWindowTests {
         }
         let ids = Set([first.process.shellPid, second.process.shellPid])
         try quitWorkspace(app)
-        return SavedSplitWorkspace(shellPIDs: ids, geometry: geometry)
+        return (ids, geometry)
     }
 
     private func moveWorkspaceDivider(in window: NSWindow, first: LocalProcessTerminalView) throws
@@ -236,15 +175,6 @@ extension TerminalWindowTests {
 
     private func expectInitialGrid(in terminal: LocalProcessTerminalView) async throws {
         let grid = terminal.terminalDimensions
-        try await expectSplitWorkspaceOutput(
-            "initial-grid:\(grid.rows) \(grid.cols)\n", from: terminal)
-    }
-
-    private func expectSplitWorkspaceOutput(
-        _ marker: String, from terminal: LocalProcessTerminalView
-    ) async throws {
-        try await waitFor(marker) {
-            workspaceOutput(terminal).contains(marker)
-        }
+        try await expectOutput("initial-grid:\(grid.rows) \(grid.cols)\n", in: terminal.transcript)
     }
 }

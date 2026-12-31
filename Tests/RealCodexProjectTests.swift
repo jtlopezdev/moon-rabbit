@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -12,8 +10,7 @@ extension TerminalWindowTests {
     func realCodexProjectWorkflowInLoginZsh() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["MOON_RABBIT_CODEX_PROJECT"])
         let project = CodexProject(directory: URL(filePath: path, directoryHint: .isDirectory))
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = privatePasteboard()
         try #require(board.setString("\nAsk the fixture question.\nCafé 🐇", forType: .string))
         let changes = board.changeCount
         let app = project.open(using: board)
@@ -23,7 +20,7 @@ extension TerminalWindowTests {
         try await shared.insert(in: workflow.controller)
         try #require(board.changeCount == changes)
         try #require(try project.events.isEmpty)
-        try pasteThroughMenu(in: workflow.window, app: app)
+        try app.pasteThroughMenu(in: workflow.window)
         try await workflow.submitPrompt()
         let runs = try await shared.rerun()
 
@@ -100,9 +97,7 @@ private struct CodexWindow {
     }
 
     func submitPrompt() async throws {
-        try await waitFor("both pasted lines") {
-            agent.shows("Ask the fixture question.") && agent.shows("Café 🐇")
-        }
+        try await eventually(agent.shows("Ask the fixture question.") && agent.shows("Café 🐇"))
         // A premature submission cannot include this separately typed final character.
         try type(".", in: agent)
         try await waitFor("the last character in the composer") { agent.shows("Café 🐇.") }
@@ -115,7 +110,7 @@ private struct CodexWindow {
 
     func splitAndTypeDraft() async throws -> SiblingDraft {
         try #require(try project.events == ["prompt", "paused"])
-        try app.press("d", keyCode: 2, in: window)
+        try app.press(.splitRight, in: window)
         let right = controller.prism
         try await project.verifyLogin(right)
         try type("capture\r", in: right)
@@ -145,8 +140,7 @@ private struct CodexWindow {
             try await runs.exposeQuestion(in: agent, writes: project.writes)
         } else {
             try await waitFor("the second option") { agent.shows("2. Stop") }
-            try app.press(
-                "U", keyCode: UInt16(kVK_ANSI_U), in: window, modifiers: [.command, .shift])
+            try app.press(.jumpToAgent, in: window)
         }
         try requireFocus(on: agent, awayFrom: draft.pane)
         #expect(controller.needsInput)
@@ -180,15 +174,13 @@ private struct CodexWindow {
         #expect(agent.hasScrollbackMarker)
         #expect(!controller.needsInput)
         try type("echo rabbit\r", in: agent)
-        try await waitFor("shell output distinct from command echo") {
-            agent.projectRows.contains("rabbit")
-        }
+        try await eventually(agent.projectRows.contains("rabbit"))
     }
 
     func finishDraft(_ draft: SiblingDraft, runs: SharingRerun) async throws {
         try draft.check()
         try requireFocus(on: agent, awayFrom: draft.pane)
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         try requireFocus(on: draft.pane, awayFrom: agent)
         let expected = ["prompt", "paused", "released", "stop", "fact"]
         try #require(try project.events == expected)
@@ -196,9 +188,7 @@ private struct CodexWindow {
             return try await runs.finishCommand(in: draft.pane)
         }
         try type("z", in: draft.pane)
-        try await waitFor("the sibling to consume all prior input") {
-            draft.pane.shows("reader-done")
-        }
+        try await eventually(draft.pane.shows("reader-done"))
         #expect(try Data(contentsOf: recording.capture) == Data("echo rabbitz".utf8))
         #expect(try project.events == expected)
     }

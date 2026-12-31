@@ -4,12 +4,11 @@
 import json
 from pathlib import Path
 import shutil
-import subprocess
-from tempfile import TemporaryDirectory
-import unittest
 
-from git_fixture import git_fixture_environment
+from git_fixture import git, git_fixture_environment
 from local_checks import AUDITS, desktop_tests
+from script_fixture import ScriptCase, NONZERO, copy_scripts, stub_tool
+from xcode_fixture import ui_enumeration
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +17,7 @@ METHOD = "testSwitchPaneAccessibility"
 IDENTIFIER = f"MoonRabbitUITests/TerminalAccessibilityAuditTests/{METHOD}()"
 
 
-class DesktopPlanTests(unittest.TestCase):
+class DesktopPlanTests(ScriptCase):
     def test_only_explicit_ui_boundaries_select_desktop_work(self):
         self.assertEqual(desktop_tests({
             "README.md", "Makefile", "scripts/check", "Tests/TerminalWindowTests.swift",
@@ -38,24 +37,20 @@ class DesktopPlanTests(unittest.TestCase):
         })
 
     def test_each_mapping_names_an_existing_control_and_audit(self):
-        for area, cases in AUDITS.items():
-            contents = (ROOT / f"UITests/Terminal{area}AuditTests.swift").read_text()
-            for method, sources in cases.items():
-                self.assertIn(f"func {method}()", contents)
-                for source in sources:
-                    self.assertTrue((ROOT / f"Sources/{source}.swift").is_file(), source)
+        for method, audit in AUDITS.items():
+            self.assertIn(f"func {method}()", (ROOT / audit.fixture).read_text())
+            self.assertTrue(audit.seconds is None or audit.seconds > 0)
+            self.assertTrue(audit.controls)
+            for source in audit.controls:
+                self.assertTrue((ROOT / source).is_file(), source)
 
 
-class LocalCheckTests(unittest.TestCase):
+class LocalCheckTests(ScriptCase):
     def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name).resolve()
-        scripts = self.root / "scripts"
-        scripts.mkdir()
+        self.root = self.temporary().resolve()
         shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
-        for name in ("local_checks.py", "partition_accessibility.py", "partition_tests.py", "accessibility_evidence.py"):
-            shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        scripts = copy_scripts(self.root, "local_checks.py", "optimized_tests.py", "partition_accessibility.py",
+                               "partition_tests.py", "accessibility_evidence.py")
         # Exercise the real phase dispatch without recursively running this suite or compiling Swift.
         check = (ROOT / "scripts/check").read_text()
         stub = 'check_sources() { echo sources; }\ncheck_host() { echo host; }\n'
@@ -69,9 +64,7 @@ class LocalCheckTests(unittest.TestCase):
         self.log = self.root / "calls"
         self.log.touch()
         for name, script in (("xcodebuild", XCODEBUILD), ("swift", "exit 0"), ("plutil", "echo local.moonrabbit.debug")):
-            tool = self.root / name
-            tool.write_text("#!/bin/bash\nset -eu\n" + script + "\n")
-            tool.chmod(0o755)
+            stub_tool(self.root / name, "set -eu\n" + script)
         self.environment = git_fixture_environment()
         self.environment["PATH"] = f"{self.root}:{self.environment['PATH']}"
         self.environment["TMPDIR"] = str(self.root)
@@ -79,19 +72,13 @@ class LocalCheckTests(unittest.TestCase):
         self.source.parent.mkdir()
         self.source.touch()
         (self.root / ".gitignore").write_text(".build/\n")
-        self.git("init", "-q", "--template=")
-        self.git("add", ".")
-        self.git("commit", "-qm", "base")
-
-    def git(self, *args):
-        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.com", *args],
-                       env=self.environment, cwd=self.root, capture_output=True, check=True)
+        git(self.root, "init", "-q", "--template=")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "base")
 
     def invoke(self, *args, success=True, **variables):
-        result = subprocess.run(args, env=self.environment | variables, cwd=self.root,
-                                text=True, capture_output=True, timeout=10)
-        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
-        return result.stdout
+        return self.command(*args, env=self.environment | variables, cwd=self.root,
+                            status=0 if success else NONZERO).stdout
 
     def test_clean_and_documentation_only_skip_xcode_even_with_replay_enabled(self):
         for target in ("make", "scripts/check"):
@@ -106,7 +93,7 @@ class LocalCheckTests(unittest.TestCase):
 
     def test_plan_handles_deleted_staged_untracked_ignored_and_committed_files(self):
         self.source.rename(self.source.with_name("TerminalTabBadge.swift"))
-        self.git("add", "-A")
+        git(self.root, "add", "-A")
         (self.root / "Sources/TerminalFilePicker.swift").touch()
         (self.root / ".gitignore").write_text("Sources/TerminalTabRename.swift\n")
         (self.root / "Sources/TerminalTabRename.swift").touch()
@@ -115,8 +102,8 @@ class LocalCheckTests(unittest.TestCase):
         self.assertIn("testTabWithNeedsInputBadge", plan)
         self.assertIn("testInsertFilePathsWithoutDragging", plan)
         self.assertNotIn("testRenameSheet", plan)
-        self.git("add", "-A")
-        self.git("commit", "-qm", "change")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "change")
         self.assertIn("No matching", self.invoke("make", "desktop-plan"))
         self.assertEqual(plan, self.invoke("make", "desktop-plan", MOON_RABBIT_BASE="HEAD^"))
         self.assertEqual(self.log.read_text(), "")
@@ -157,8 +144,7 @@ class LocalCheckTests(unittest.TestCase):
 
 def enumeration(*tests):
     other = "MoonRabbitUITests/TerminalAccessibilityAuditTests/testTabWithNeedsInputBadge()"
-    enabled = [{"identifier": name} for name in (*tests, other)]
-    return json.dumps({"errors": [], "values": [{"enabledTests": enabled, "disabledTests": []}]})
+    return json.dumps(ui_enumeration([*tests, other]))
 
 
 XCODEBUILD = """

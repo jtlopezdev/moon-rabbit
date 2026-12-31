@@ -1,28 +1,23 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 
 /// Use real terminal input on both sides. Only the file client's journal
 /// is scripted. No production menu can launch this client.
 @MainActor
-final class FileEvidencePair {
+final class FileEvidencePair: EvidenceScenario {
+    var clientName: String { client.name }
     let split: SharingSplit
     let client = FileEvidenceClient()
     let draft: TerminalSelectionSharing
-    private var expected = Data()
-    private var writes = 0
-    var panel: TerminalDraftPanel? { split.window.sharingSidebar?.panel }
+    var expected = Data()
+    var writes = 0
+    var panel: TerminalDraftPanel? { split.panel }
 
     init(split: SharingSplit) async throws {
         self.split = split
-        try await waitFor("the foreground file fixture") {
-            split.recipient.terminal.string.contains("input-ready")
-        }
+        try await eventually(split.destination.string.contains("input-ready"))
         let pairing = try #require(split.controller.draftPairing)
         let choice = try #require(pairing.candidate())
         pairing.choose(choice, evidence: client)
@@ -42,53 +37,48 @@ final class FileEvidencePair {
         if panel?.expanded == false { try press("Show Draft") }
         let prompt = draft.prompt
         try press("Review Draft")
-        try await waitFor("an insert button after the journal boundary") {
-            self.panel?.insertButton != nil
-        }
+        try await eventually(self.panel?.insertButton != nil)
         let approved = Data(prompt.utf8)
         try #require(client.preparations.last == approved)
         try await verifyInput()
         try press("Insert Draft")
-        expected.append(Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8))
-        writes += 1
-        try await verifyInput()
-        try #require(split.window.firstResponder === split.recipient.terminal)
+        try await verifyPaste(prompt)
+        try #require(split.window.firstResponder === split.destination)
         try #require(panel?.checkedPaste?.button?.isEnabled == false)
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(approved) == true)
         return approved
     }
 
     func submit(_ files: [String], answer: String) async throws {
+        let reads = client.reads
         let approved = try await paste()
+        #expect(client.reads == reads)
         let receipt = try #require(panel?.checkedPaste)
         client.entries.append(.init(approved: approved, answer: answer, files: files))
         try await sendReturn()
         try await waitFor("the separately submitted paste") { receipt.button?.isEnabled == true }
         try #require(panel?.checkedPaste === receipt)
+        #expect(client.reads == reads)
     }
 
     func ordinary() async throws {
         let message = "unrelated"
-        split.recipient.terminal.sendText(message)
-        writes += 1
-        expected.append(Data(message.utf8))
-        try await verifyInput()
+        split.destination.sendText(message)
+        try await verifyWrite(message)
         client.entries.append(
             .init(approved: Data(message.utf8), answer: message, files: ["private"]))
         try await sendReturn()
     }
 
     func sendReturn() async throws {
-        try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: split.recipient.terminal)
-        expected.append(13)
-        writes += 1
-        try await verifyInput()
+        try split.app.type(.enter, in: split.destination)
+        try await verifyWrite("\r")
     }
 
     func verifyInput() async throws {
         try await split.recipient.verifyRecordedInput(expected, writes: writes, at: split.bytes)
         try split.fixture.keyboard.check()
-        try #require(split.fixture.board.changeCount == split.changes)
+        try #require(split.clipboardUnchanged)
     }
 
     func verifyNoQuotedResult() async throws {
@@ -104,28 +94,9 @@ final class FileEvidencePair {
         try press("Done")
     }
 
-    func inspect(_ action: String, _ name: String, file: String) async throws {
-        try press(action)
-        try await waitFor("the checked file") { self.panel?.visit?.displayed != nil }
-        let visit = try #require(panel?.visit)
-        let passage = try #require(visit.displayed)
-        let selected = try #require(visit.selectedView)
-        let row = try #require(passage.row)
-        try #require(passage.run?.name == name && passage.source?.id == .init(file))
-        try #require(passage.details == nil && passage.source?.command == nil)
-        try #require(visit.sourcePicker?.menu?.item(withTitle: "Command and exit status") == nil)
-        try #require(
-            visit.sourcePicker?.accessibilityValue() as? String == "\(name) · \(file) · Line 2")
-        try #require(row.number == 2 && selected.selectedRange() == row.range)
-        try #require((selected.string as NSString).substring(with: row.range) == "limit = 25")
-        _ = try assertVisibleGlyphs(row.range, in: selected)
-        try await verifyInput()
-    }
-
     func verifyReturnToShell() async throws {
         try press("Done")
-        try #require(split.window.firstResponder === split.human.terminal)
-        try split.fixture.app.type("z", keyCode: UInt16(kVK_ANSI_Z), in: split.human.terminal)
+        try split.perform(.expect(.focused(split.source)), .type(.z, in: split.source))
         try await waitFor("the next key in the original command") {
             (try? Data(contentsOf: self.split.input)) == Data((SharingSplit.command + "z").utf8)
         }
@@ -133,16 +104,15 @@ final class FileEvidencePair {
     }
 }
 
-extension TerminalWindowTests {
-    func withFileEvidence(_ trial: @MainActor (FileEvidencePair) async throws -> Void) async throws
-    {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let fixture = SelectionFixture(plan: try SharingSplit.shell(in: home))
-        defer { fixture.close() }
-        let job = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let split = try SharingSplit(fixture, home: home, direction: .right, job: job)
-        let pair = try await FileEvidencePair(split: split)
-        try await trial(pair)
+extension EvidenceVisit {
+    func checkFile(_ file: String, _ name: String, _ location: SourceLocation) throws {
+        let row = try #require(displayed, sourceLocation: location)
+        try #require(row.run?.name == name, sourceLocation: location)
+        try #require(row.details == nil && row.source?.command == nil, sourceLocation: location)
+        let command = sourcePicker?.menu?.item(withTitle: "Command and exit status")
+        try #require(command == nil, sourceLocation: location)
+        let label = "\(name) · \(file) · Line 2"
+        let actual = sourcePicker?.accessibilityValue() as? String
+        try #require(actual == label, sourceLocation: location)
     }
 }

@@ -27,13 +27,9 @@ struct TerminalTextRangeTests {
 
     @Test
     func invalidCoordinatesAreUnavailable() {
-        let invalid = [
-            NSRange(location: -1, length: 1), NSRange(location: 1, length: -1),
-            NSRange(location: NSNotFound, length: 0), NSRange(location: 2, length: .max),
-            NSRange(location: 1, length: 1),
-        ]
-        for range in invalid {
-            #expect(range.terminalTextRange(in: "a") == nil)
+        for (location, length) in [(-1, 1), (1, -1), (NSNotFound, 0), (2, Int.max), (1, 1)] {
+            let range = NSRange(location: location, length: length)
+            #expect(range.terminalTextRange(in: "a") == nil, "\(range)")
         }
     }
 }

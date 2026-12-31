@@ -1,18 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test(arguments: [2, 80], [false, true])
     func ordinaryCopyDistinguishesTheWrapGapFromASpace(columns: Int, literal: Bool) throws {
-        let fixture = try CopySelectionFixture()
-        defer { fixture.close() }
+        let fixture = try CopySelectionFixture().scoped()
         let view = fixture.view
         view.resize(cols: columns, rows: 2)
         let prefix = String(repeating: "x", count: columns - 2)
@@ -38,8 +35,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyRechecksMissingAndEmptySelectionsAfterValidation() throws {
-        let fixture = try CopySelectionFixture()
-        defer { fixture.close() }
+        let fixture = try CopySelectionFixture().scoped()
         let view = fixture.view
         view.feed(text: "alpha beta")
         try fixture.validateCopyOfAlpha()
@@ -67,10 +63,8 @@ extension TerminalWindowTests {
 
     @Test
     func copyCannotBorrowAnotherDocumentAfterClose() throws {
-        let fixture = try CopySelectionFixture()
-        defer { fixture.close() }
-        let other = try CopySelectionFixture()
-        defer { other.close() }
+        let fixture = try CopySelectionFixture().scoped()
+        let other = try CopySelectionFixture().scoped()
         let view = fixture.view
         view.feed(text: "closed")
         view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 6, row: 0))
@@ -91,8 +85,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyWritesTheCurrentSpellingOncePerDispatch() throws {
-        let fixture = try CopySelectionFixture()
-        defer { fixture.close() }
+        let fixture = try CopySelectionFixture().scoped()
         let view = fixture.view
         view.feed(text: "old")
         view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 3, row: 0))
@@ -113,8 +106,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyIncludesTheFullSelectionOutsideTheViewport() throws {
-        let fixture = try CopySelectionFixture()
-        defer { fixture.close() }
+        let fixture = try CopySelectionFixture().scoped()
         let view = fixture.view
         view.resize(cols: 80, rows: 24)
         let line = String(repeating: "x", count: 70)
@@ -132,7 +124,7 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct CopySelectionFixture {
+private struct CopySelectionFixture: TestFixture {
     let suite = UUID().uuidString
     let activity: TerminalCopyActivity
     let board = NSPasteboard.withUniqueName()

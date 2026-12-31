@@ -194,13 +194,8 @@ extension TerminalReading: NSSearchFieldDelegate {
     }
 
     private func configureSearchControls() {
-        searchField.cell = KeptSearchCell(textCell: "")
-        searchField.isBezeled = true
-        searchField.isEditable = true
-        searchField.delegate = self
-        searchField.sendsWholeSearchString = true
-        searchField.placeholderString = "Find in kept text"
-        searchField.cell?.setAccessibilityLabel("Find in kept text")
+        searchField.configureFind(delegate: self, keepsQuery: true)
+        searchField.labelSearch("Find in kept text")
         searchField.maximumRecents = 0
         searchField.recentsAutosaveName = nil
         searchField.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -220,18 +215,10 @@ extension TerminalReading: NSSearchFieldDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         textView.frame = scroll.contentView.bounds
-        textView.autoresizingMask = .width
-        textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainerInset = NSSize(width: 12, height: 12)
-        textView.isRichText = false
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.enabledTextCheckingTypes = 0
         textView.usesFindBar = false
-        textView.usesFindPanel = false
-        textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        textView.configureReading(
+            fontSize: NSFont.systemFontSize, inset: NSSize(width: 12, height: 12))
         labelDocument(title)
         textView.string = text
         textView.setSelectedRange(NSRange(location: 0, length: 0))

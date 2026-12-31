@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 @MainActor
@@ -32,8 +29,7 @@ struct TerminalActivityReportTests {
 extension TerminalWindowTests {
     @Test
     func engineActivityCopiesOnlyTheOpenedSnapshot() async throws {
-        let fixture = try EngineActivityFixture()
-        defer { fixture.close() }
+        let fixture = try EngineActivityFixture().scoped()
         try #require(fixture.board.setString("prior", forType: .string))
         let before = fixture.board.changeCount
         fixture.log.measure(.copy) { ((), .writeAccepted) }
@@ -46,8 +42,7 @@ extension TerminalWindowTests {
         #expect(text.accessibilityValue() == snapshot.display)
         #expect(fixture.board.changeCount == before)
         fixture.log.measure(.readerCopy) { ((), .noSelection) }
-        let button = try accessibleAlertButton("Copy Events", in: content)
-        button.performClick(nil)
+        try accessibleAlertButton("Copy Events", in: content).performClick(nil)
         #expect(fixture.board.string(forType: .string) == snapshot.tsv)
         #expect(fixture.log.events.count == 2)
         #expect(textValues(in: content).contains("Events copied as tab-separated text."))
@@ -67,8 +62,7 @@ extension TerminalWindowTests {
 
     @Test
     func engineActivityPausesClearsAndResumesWithoutAffectingCopyTotals() async throws {
-        let fixture = try EngineActivityFixture()
-        defer { fixture.close() }
+        let fixture = try EngineActivityFixture().scoped()
         let totals = TerminalCopyActivity(defaults: fixture.defaults)
         totals.record(.writeAccepted)
         fixture.log.measure(.readerFind) { ((), .found) }
@@ -89,8 +83,7 @@ extension TerminalWindowTests {
 
     @Test
     func engineActivityAcceptsEscapeAndReturnWithoutChangingStoredEvents() async throws {
-        let fixture = try EngineActivityFixture()
-        defer { fixture.close() }
+        let fixture = try EngineActivityFixture().scoped()
         fixture.log.measure(.copy) { ((), .writeFailed) }
         let content = try await fixture.open()
         let sheet = try #require(content.window)
@@ -99,14 +92,14 @@ extension TerminalWindowTests {
         let reopened = try await fixture.open()
         let report = try #require(firstSubview(NSTextView.self, in: reopened))
         try #require(reopened.window?.makeFirstResponder(report) == true)
-        try fixture.app.type("\r", keyCode: 36, in: report)
+        try fixture.app.type(.enter, in: report)
         try await fixture.waitForDismissal()
         #expect(fixture.log.events.count == 1 && !fixture.log.isPaused)
     }
 }
 
 @MainActor
-private struct EngineActivityFixture {
+private struct EngineActivityFixture: TestFixture {
     let suite = UUID().uuidString
     let defaults: UserDefaults
     let log: TerminalRuntimeLog
@@ -145,8 +138,7 @@ private struct EngineActivityFixture {
     }
 
     func closeSheet(with title: String, in content: NSView) async throws {
-        let button = try #require(alertButton(title, in: content))
-        button.performClick(nil)
+        try #require(alertButton(title, in: content)).performClick(nil)
         try await waitForDismissal()
     }
 

@@ -1,6 +1,3 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -17,31 +14,38 @@ extension TerminalWindowTests {
             directory: home.path)
     }
 
-    func readyInputReader(in app: AppFixture) async throws -> SystemAppearanceTerminalView {
-        try await readyInputReader(in: app.delegate.controllers.first?.terminal)
+    func inputReader(
+        in home: URL? = nil, bracketed: Bool = false,
+        make: (ShellLaunchPlan) -> AppFixture = { AppFixture($0) }
+    ) async throws -> (AppFixture, SystemAppearanceTerminalView, URL) {
+        let home = try home ?? temporaryHome()
+        let app = make(rawInputReader(in: home, bracketed: bracketed)).scoped()
+        return (
+            app, try await readyInputReader(in: app.delegate.controllers.first?.terminal),
+            home.appending(path: "bytes")
+        )
     }
 
     func readyInputReader(in view: NSView?) async throws -> SystemAppearanceTerminalView {
         let terminal = try #require(view as? SystemAppearanceTerminalView)
-        try await waitFor("the raw input reader") {
-            terminal.visibleRowsText(0..<8).contains("input-ready")
-        }
+        try await eventually(terminal.visibleRowsText(0..<8).contains("input-ready"))
         return terminal
     }
+}
 
-    func verifyPastedBytes(_ expected: Data, at bytes: URL) async throws {
-        try await waitFor("the child to record the complete input") {
-            guard let data = try? Data(contentsOf: bytes) else { return false }
-            return data.count >= expected.count
-        }
-        await drainTerminalCallbacks()
-        let recorded = try Data(contentsOf: bytes)
-        if recorded != expected {
-            let offset = zip(recorded, expected).prefix { $0 == $1 }.count
-            try #require(
-                recorded == expected,
-                "First difference at byte \(offset) of \(recorded.count). Stop before further input."
-            )
-        }
+@MainActor
+func verifyPastedBytes(_ expected: Data, at bytes: URL) async throws {
+    try await waitFor("the child to record the complete input") {
+        guard let data = try? Data(contentsOf: bytes) else { return false }
+        return data.count >= expected.count
+    }
+    await drainTerminalCallbacks()
+    let recorded = try Data(contentsOf: bytes)
+    if recorded != expected {
+        let offset = zip(recorded, expected).prefix { $0 == $1 }.count
+        try #require(
+            recorded == expected,
+            "First difference at byte \(offset) of \(recorded.count). Stop before further input."
+        )
     }
 }

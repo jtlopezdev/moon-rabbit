@@ -1,10 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -67,7 +65,7 @@ struct CopyMenu {
 }
 
 @MainActor
-struct CopyRoutingFixture {
+struct CopyRoutingFixture: TestFixture {
     let suite = UUID().uuidString
     let defaults: UserDefaults
     let activity: TerminalCopyActivity
@@ -110,9 +108,7 @@ struct CopyRoutingFixture {
         -> String
     {
         let text = "pane-\(terminal.process.shellPid)"
-        try await waitFor("the pane’s own shell output") {
-            terminal.visibleRowsText(0..<1) == [text]
-        }
+        try await eventually(terminal.visibleRowsText(0..<1) == [text])
         try select(text, in: terminal, board: board)
         return text
     }
@@ -149,8 +145,6 @@ struct CopyRoutingFixture {
     func checkInput(in terminals: [LocalProcessTerminalView]) async throws {
         // With raw input even a stray Control-C becomes part of the child's first line.
         for terminal in terminals { terminal.send(txt: "marker\n") }
-        try await waitFor("each child to receive only its marker") {
-            terminals.allSatisfy { $0.visibleRowsText(1..<2) == ["only marker"] }
-        }
+        try await eventually(terminals.allSatisfy { $0.visibleRowsText(1..<2) == ["only marker"] })
     }
 }

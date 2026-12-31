@@ -1,18 +1,16 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
 
 @testable import MoonRabbit
 
 @MainActor
-final class TerminalClipboard {
+final class TerminalClipboard: TerminalConsent {
     private weak var terminal: SystemAppearanceTerminalView?
     private let pasteboard: NSPasteboard
     private let isTargetWindow: @MainActor (NSWindow) -> Bool
     private let inputTargets: TerminalInputTargets
-    private weak var sheet: NSWindow?
     var isActivePane: (@MainActor () -> Bool)?
 
     init(
@@ -25,6 +23,7 @@ final class TerminalClipboard {
         self.pasteboard = pasteboard
         self.isTargetWindow = isTargetWindow
         self.inputTargets = inputTargets
+        super.init()
         terminal.selectionPasteboard = pasteboard
         terminal.textPasteApproval = (
             requirements: TerminalPastePolicy.additionalApproval(for:),
@@ -50,9 +49,7 @@ final class TerminalClipboard {
         terminal?.onClipboardWrite = nil
         terminal?.clipboardReadRequestHandler = { _ in nil }
         terminal = nil
-        guard let sheet else { return }
-        self.sheet = nil
-        sheet.sheetParent?.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        dismissConsent()
     }
 
     private func write(_ content: Data) {
@@ -91,17 +88,8 @@ final class TerminalClipboard {
         guard let window = terminal?.window, isTargetWindow(window), window.attachedSheet == nil,
             currentTarget() === target
         else { return reply(false) }
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.addButton(withTitle: button).keyEquivalent = ""
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
-        let sheet = alert.window
-        self.sheet = sheet
-        alert.beginSheet(for: window, escapeResponse: .alertSecondButtonReturn) {
-            [weak self, weak sheet] response in
-            guard let self, let sheet, self.sheet === sheet else { return reply(false) }
-            self.sheet = nil
-            reply(response == .alertFirstButtonReturn && self.currentTarget() === target)
+        requestClipboard(message, button: button, in: window) { [weak self] accepted in
+            reply(accepted && self?.currentTarget() === target)
         }
     }
 

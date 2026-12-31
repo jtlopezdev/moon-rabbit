@@ -1,6 +1,3 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalFileDropTests {
@@ -24,9 +21,7 @@ extension TerminalFileDropTests {
         let callback = URL(filePath: directory.path + "/../Screenshot.png")
         try #require(FileManager.default.fileExists(atPath: callback.path))
         try receiver.finishWriting { _ in callback }
-        try await waitFor("cleanup to remove the unused path component") {
-            !FileManager.default.fileExists(atPath: directory.path)
-        }
+        try await eventually(!FileManager.default.fileExists(atPath: directory.path))
         #expect(deliveries.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: screenshot.path))
     }
@@ -41,20 +36,16 @@ extension TerminalWindowTests {
         defer { app.close() }
         let terminal = try #require(
             app.delegate.controllers.first?.terminal as? SystemAppearanceTerminalView)
-        let transcript = { String(decoding: terminal.getBufferAsData(), as: UTF8.self) }
+        let transcript = { terminal.transcript }
         try await waitFor("the aliased drop fixture") { transcript().contains("drop-ready") }
 
         try await receiveAliasedPromise(fixture, in: terminal)
         #expect(FileManager.default.fileExists(atPath: fixture.callback.path))
         terminal.send(txt: "\r")
-        try await waitFor("the child to finish reading the promised path") {
-            transcript().contains("[aliased-promise:")
-        }
+        try await expectOutput("[aliased-promise:", in: transcript())
         #expect(transcript().contains("[aliased-promise:retained screenshot]"))
         terminal.send(txt: "\r")
-        try await waitFor("the aliased path to disappear on child exit") {
-            !FileManager.default.fileExists(atPath: fixture.callback.path)
-        }
+        try await eventually(!FileManager.default.fileExists(atPath: fixture.callback.path))
     }
 
     private func receiveAliasedPromise(
@@ -68,25 +59,7 @@ extension TerminalWindowTests {
         try #require(FileManager.default.fileExists(atPath: declinedFile.path))
         try promised.finishWriting(fixture.reportFile)
         try unstaged.finishWriting { _ in fixture.source }
-        try await waitFor("unaccepted entries to be removed after promise delivery") {
-            !FileManager.default.fileExists(atPath: declinedFile.path)
-        }
-    }
-
-    private var aliasedPromiseShell: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            printf 'drop-ready\n'
-            IFS= read -r line || exit 1
-            path=${line#\'}
-            path=${path%\' }
-            contents=''
-            case "$path" in
-                */Alias/Screenshots/Screenshot.png) contents=$(/bin/cat "$path") ;;
-            esac
-            printf '[aliased-promise:%s]\n' "$contents"
-            IFS= read -r finish
-            """#)
+        try await eventually(!FileManager.default.fileExists(atPath: declinedFile.path))
     }
 }
 
@@ -115,3 +88,17 @@ private struct AliasedPromiseDrop {
         try? FileManager.default.removeItem(at: folder)
     }
 }
+
+private let aliasedPromiseShell = shellFixture(
+    #"""
+    printf 'drop-ready\n'
+    IFS= read -r line || exit 1
+    path=${line#\'}
+    path=${path%\' }
+    contents=''
+    case "$path" in
+        */Alias/Screenshots/Screenshot.png) contents=$(/bin/cat "$path") ;;
+    esac
+    printf '[aliased-promise:%s]\n' "$contents"
+    IFS= read -r finish
+    """#)

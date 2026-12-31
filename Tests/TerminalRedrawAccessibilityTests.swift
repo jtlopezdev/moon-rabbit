@@ -1,18 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func accessibilityFollowsInPlaceRedrawsAndReturnsToThePrompt() async throws {
-        let fixture = try HostedSwiftTerm(redrawScript)
-        defer { fixture.close() }
+        let fixture = try HostedSwiftTerm(redrawScript).scoped()
         let terminal = fixture.terminal
         try await expectTable(in: terminal, counts: (1, 2), inverseRow: nil)
         try fixture.host.pressKey(.return)
@@ -27,9 +24,7 @@ extension TerminalWindowTests {
         #expect(terminal.accessibilitySelectedTextRange() == NSRange(location: 7, length: 0))
         try fixture.host.typePrintableASCII("x")
         try fixture.host.pressKey(.return)
-        try await waitFor("input to reach the restored shell") {
-            terminal.accessibilityValue() as? String == "ready> received x"
-        }
+        try await eventually(terminal.accessibilityValue() as? String, equals: "ready> received x")
     }
 
     private func expectTable(
@@ -91,8 +86,7 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func accessibilityTracksEditsBesideAWideCharacterAfterWrapping() async throws {
-        let fixture = try HostedSwiftTerm(wrappedInputScript)
-        defer { fixture.close() }
+        let fixture = try HostedSwiftTerm(wrappedInputScript).scoped()
         let terminal = fixture.terminal
         try await waitFor("the shell to accept input") { terminal.window?.title == "Editing" }
         let columns = terminal.terminalDimensions.cols
@@ -135,9 +129,7 @@ extension TerminalWindowTests {
     private func editedCell(
         _ character: String, after prefix: String, in terminal: LocalProcessTerminalView
     ) async throws -> NSRect {
-        try await waitFor("the PTY to echo \(character)") {
-            terminal.visibleRowsText(1..<2) == ["界" + character]
-        }
+        try await eventually(terminal.visibleRowsText(1..<2), equals: ["界" + character])
         let text = prefix + character
         #expect(terminal.accessibilityValue() as? String == text)
         #expect(terminal.accessibilityInsertionPointLineNumber() == 0)

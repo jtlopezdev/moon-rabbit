@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -42,19 +39,42 @@ extension AppFixture {
 }
 
 extension TerminalWindowTests {
-    @Test
-    func cancellingTheFilePickerRestoresFocusWithoutSendingInput() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let pane = try await readyInputReader(in: app)
+    enum PanelSelection: CaseIterable {
+        case cancel, paths, invalid
+    }
+
+    @Test(arguments: PanelSelection.allCases)
+    func filePanelCompletion(selection: PanelSelection) async throws {
+        let (app, pane, bytes) = try await inputReader()
         let window = try #require(pane.window)
         let before = pane.process.sendCount
-        try app.insertFilePaths()
-        try await waitFor("the file picker in the terminal window") {
-            window.attachedSheet is NSOpenPanel
+        if selection == .cancel {
+            try await cancelInsertion(in: window, app: app)
+        } else {
+            let file = URL(filePath: selection == .invalid ? "/tmp/line\nbreak" : "/tmp/a b")
+            try await deliverFileSelection(
+                [URL(filePath: "/tmp/first"), file], in: window, app: app)
         }
+        switch selection {
+        case .cancel:
+            #expect(window.firstResponder === pane)
+            #expect(pane.process.sendCount == before)
+            try app.type(.x, in: pane)
+            try await verifyPastedBytes(Data("x".utf8), at: bytes)
+        case .invalid:
+            try await dismissPathError(
+                "Choose local files or folders without control characters in their names.",
+                in: window)
+            #expect(pane.process.sendCount == before)
+        case .paths:
+            try await verifyPastedBytes(Data("'/tmp/first' '/tmp/a b'".utf8), at: bytes)
+        }
+        #expect(window.firstResponder === pane)
+    }
+
+    private func cancelInsertion(in window: NSWindow, app: AppFixture) async throws {
+        try app.insertFilePaths()
+        try await eventually(window.attachedSheet is NSOpenPanel)
         let panel = try #require(window.attachedSheet as? NSOpenPanel)
         defer { if window.attachedSheet === panel { panel.cancel(nil) } }
         #expect(panel.canChooseFiles && panel.canChooseDirectories && panel.allowsMultipleSelection)
@@ -63,33 +83,6 @@ extension TerminalWindowTests {
         #expect(try !app.fileInsertionItem().isEnabled)
         panel.cancel(nil)
         try await waitFor("the picker to close") { window.attachedSheet == nil }
-        #expect(window.firstResponder === pane)
-        #expect(pane.process.sendCount == before)
-        try app.type("x", keyCode: 7, in: pane)
-        try await verifyPastedBytes(Data("x".utf8), at: home.appending(path: "bytes"))
-    }
-
-    @Test(arguments: [false, true])
-    func acceptingFilePathsAtNativeSheetDismissal(invalid: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let pane = try await readyInputReader(in: app)
-        let window = try #require(pane.window)
-        let before = pane.process.sendCount
-        let file = URL(filePath: invalid ? "/tmp/line\nbreak" : "/tmp/a b")
-        try await deliverFileSelection([URL(filePath: "/tmp/first"), file], in: window, app: app)
-        if invalid {
-            try await dismissPathError(
-                "Choose local files or folders without control characters in their names.",
-                in: window)
-            #expect(pane.process.sendCount == before)
-        } else {
-            let text = "'/tmp/first' '/tmp/a b'"
-            try await verifyPastedBytes(Data(text.utf8), at: home.appending(path: "bytes"))
-        }
-        #expect(window.firstResponder === pane)
     }
 
     private func deliverFileSelection(_ files: [URL], in window: NSWindow, app: AppFixture)
@@ -113,8 +106,7 @@ extension TerminalWindowTests {
         let labels = staticTextValues(in: sheet)
         #expect(labels.contains("Couldn’t Insert File Paths"))
         #expect(labels.contains(message))
-        let button = try accessibleAlertButton("OK", in: content)
-        button.performClick(nil)
+        try accessibleAlertButton("OK", in: content).performClick(nil)
         try await waitFor("the error to close") { window.attachedSheet == nil }
     }
 }
@@ -123,8 +115,7 @@ extension TerminalWindowTests {
     @Test
     func filePickerExplainsAnUnverifiableRecipientAndDisablesAfterExit() async throws {
         let sessions = CompositionSessions()
-        let app = AppFixture(splitFixture, makeSession: sessions.make)
-        defer { app.close() }
+        let app = AppFixture(splitFixture, makeSession: sessions.make).scoped()
         let session = try #require(sessions.created.first)
         let window = try #require(session.view.window)
         let picker = FileChoiceFixture()
@@ -142,11 +133,10 @@ extension TerminalWindowTests {
 
     @Test
     func expiredFilePickerDoesNotReportAnErrorAfterChildExit() async throws {
-        let app = AppFixture(shellFixture("printf 'start\\n'; IFS= read -r x"))
-        defer { app.close() }
-        let pane = try #require(app.delegate.controllers.first?.terminal)
+        let (app, pane) = try AppFixture(shellFixture("printf 'start\\n'; IFS= read -r x"))
+            .openTerminal()
         let window = try #require(pane.window)
-        try await waitFor("the original shell") { pane.visibleRowsText(0..<1) == ["start"] }
+        try await eventually(pane.visibleRowsText(0..<1), equals: ["start"])
         let reply = try app.beginChoosingFiles(in: window)
         pane.send(txt: "\n")
         try await waitFor("the shell to exit") { !pane.process.running }
@@ -159,11 +149,7 @@ extension TerminalWindowTests {
 
     @Test
     func insertedPathsCancelAnOlderPendingDrop() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let pane = try await readyInputReader(in: app)
+        let (app, pane, bytes) = try await inputReader()
         let window = try #require(pane.window)
         let sends = pane.process.sendCount
         let pending = DeferredScreenshotPromiseFixture()
@@ -173,20 +159,14 @@ extension TerminalWindowTests {
         reply([URL(filePath: "/bin/ls")])
         #expect(pane.process.sendCount == sends + 1)
         try pending.finishWriting()
-        try await waitFor("the superseded screenshot to be discarded") {
-            !FileManager.default.fileExists(atPath: folder.path)
-        }
-        try await verifyPastedBytes(Data("'/bin/ls'".utf8), at: home.appending(path: "bytes"))
+        try await eventually(!FileManager.default.fileExists(atPath: folder.path))
+        try await verifyPastedBytes(Data("'/bin/ls'".utf8), at: bytes)
         #expect(pane.process.sendCount == sends + 1)
     }
 
     @Test(arguments: [false, true])
     func insertQuotedFilePathsInOrderWithoutSubmitting(bracketed: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home, bracketed: bracketed))
-        defer { app.close() }
-        let pane = try await readyInputReader(in: app)
+        let (app, pane, bytes) = try await inputReader(bracketed: bracketed)
         let window = try #require(pane.window)
         let before = pane.process.sendCount
         let files = [
@@ -202,35 +182,30 @@ extension TerminalWindowTests {
             reply(files)
             #expect(pane.process.sendCount == before + count)
         }
-        try app.type("x", keyCode: 7, in: pane)
+        try app.type(.x, in: pane)
         try await verifyPastedBytes(
-            Data((text + text + "x").utf8), at: home.appending(path: "bytes"))
+            Data((text + text + "x").utf8), at: bytes)
         #expect(pane.process.sendCount == before + 3)
     }
 
     @Test
     func fileChoicesCannotFollowFocusOrInterveningInput() async throws {
-        let app = AppFixture(splitFixture)
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
-        let first = controller.terminal
-        let second = try app.splitRight(in: controller)
-        try await expectSplitGrid(first, marker: "first")
-        try await expectSplitGrid(second, marker: "second")
+        let (app, _, window, first, second) = try AppFixture(splitFixture).openSplit()
+        try await first.expectSplitGrid(marker: "first")
+        try await second.expectSplitGrid(marker: "second")
         let files = [URL(filePath: "/tmp/secret")]
         let reply = try app.beginChoosingFiles(in: window)
         let original = second.process.sendCount
-        try app.pressFocusPaneShortcut(in: window)
+        try app.press(.focusOtherPane, in: window)
         let sibling = first.process.sendCount
         reply(files)
         #expect(second.process.sendCount == original && first.process.sendCount == sibling)
         let next = try app.beginChoosingFiles(in: window)
-        try app.type("x", keyCode: 7, in: first)
+        try app.type(.x, in: first)
         next(files)
         await drainTerminalCallbacks()
         #expect(second.process.sendCount == original && first.process.sendCount == sibling + 1)
-        try app.press("f", keyCode: 3, in: window)
+        try app.press(.find, in: window)
         #expect(try !app.fileInsertionItem().isEnabled)
     }
 }

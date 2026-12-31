@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import AppKitTesting
-import Testing
 
 @testable import MoonRabbit
 
@@ -24,14 +22,9 @@ extension TerminalWindowTests {
     func retainedWrappingIsLocalAndKeepsFindAndCopy() throws {
         let prefix = String(repeating: "12345678  ", count: 16)
         let text = prefix + "first\n" + prefix + "second"
-        let reader = KeptTextFixture(text)
-        let sibling = KeptTextFixture(text)
-        defer {
-            sibling.close()
-            reader.close()
-        }
-        let host = try AppKitHost(window: reader.window)
-        defer { host.close() }
+        let reader = KeptTextFixture(text).scoped()
+        let sibling = KeptTextFixture(text).scoped()
+        let host = try AppKitHost(window: reader.window).scoped()
         reader.window.reading.searchField.stringValue = "first"
         reader.find(.next)
         let selected = reader.selection
@@ -72,8 +65,7 @@ extension TerminalWindowTests {
 
     @Test
     func retainedWrapShortcutKeepsTheActiveResponder() throws {
-        let reader = KeptTextFixture(String(repeating: "column ", count: 40))
-        defer { reader.close() }
+        let reader = KeptTextFixture(String(repeating: "column ", count: 40)).scoped()
         let window = reader.window
         let panel = try PreparedWindow(window)
         defer { panel.host.close() }
@@ -97,11 +89,9 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func retainedWrapKeepsTheScrolledRow(hasDistantSelection: Bool) throws {
         let row = String(repeating: "12345678  ", count: 16) + "long row\n"
-        let reader = KeptTextFixture(String(repeating: row, count: 400))
-        defer { reader.close() }
+        let reader = KeptTextFixture(String(repeating: row, count: 400)).scoped()
         let window = reader.window
-        let host = try AppKitHost(window: window)
-        defer { host.close() }
+        let host = try AppKitHost(window: window).scoped()
         window.setContentSize(window.contentMinSize)
         window.contentView?.layoutSubtreeIfNeeded()
         let view = window.reading.textView
@@ -126,11 +116,9 @@ extension TerminalWindowTests {
     @Test
     func retainedWrapReflowsOnResize() throws {
         let text = String(repeating: "column ", count: 13) + "tail"
-        let reader = KeptTextFixture(text)
-        defer { reader.close() }
+        let reader = KeptTextFixture(text).scoped()
         let window = reader.window
-        let host = try AppKitHost(window: window)
-        defer { host.close() }
+        let host = try AppKitHost(window: window).scoped()
         let view = window.reading.textView
         window.setContentSize(window.contentMinSize)
         #expect(window.contentLayoutRect.width == 340)

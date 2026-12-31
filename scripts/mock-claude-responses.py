@@ -3,14 +3,10 @@
 
 """Loopback Messages API fixture for the pinned Claude Code smoke test."""
 
-import argparse
-from http.server import BaseHTTPRequestHandler
 import json
-from pathlib import Path
 import re
-from socketserver import ThreadingTCPServer
-import time
 
+from agent_fixture import QuestionHandler, event_stream, wait_for_question_release
 from shared_evidence import TIMEOUT_LINE, cache_reply, check_scope, timeout_reply
 
 
@@ -113,57 +109,17 @@ def message_events(model, response):
     )
 
 
-def wait_for_question_release(gate):
-    deadline = time.monotonic() + 15
-    while not gate.is_file():
-        if time.monotonic() >= deadline:
-            raise ValueError("The test did not release the background question")
-        time.sleep(0.02)
+class MessagesHandler(QuestionHandler):
+    def accepts(self, path):
+        return path.split("?", 1)[0] == "/v1/messages"
 
-
-class MessagesHandler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        if self.path.split("?", 1)[0] != "/v1/messages":
-            self.send_error(404)
-            return
-        if self.headers.get("Authorization") != "Bearer moon-rabbit-test":
-            self.send_error(401, "A fixture token is required")
-            return
-        try:
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1024 * 1024:
-                raise ValueError("Missing or oversized body")
-            request = json.loads(self.rfile.read(size))
-            response = choose_response(request["messages"], request.get("tools", []))
-            if response["type"] == "tool_use":
-                self.server.question_gate.with_name("received-question").touch()
-                wait_for_question_release(self.server.question_gate)
-            events = message_events(request["model"], response)
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
-            self.send_error(400, str(error))
-            return
-        body = "".join(
-            f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events
-        ).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("port_file", type=Path)
-    args = parser.parse_args()
-    print("Starting the Claude Messages fixture on loopback", flush=True)
-    # HTTPServer resolves a hostname at bind time. This fixture only needs the numeric address.
-    with ThreadingTCPServer(("127.0.0.1", 0), MessagesHandler) as server:
-        server.daemon_threads = True
-        server.question_gate = args.port_file.parent / "workspace" / "release-question"
-        args.port_file.write_text(f"{server.server_address[1]}\n", encoding="ascii")
-        server.serve_forever()
+    def response_body(self, request):
+        response = choose_response(request["messages"], request.get("tools", []))
+        if response["type"] == "tool_use":
+            self.server.question_gate.with_name("received-question").touch()
+            wait_for_question_release(self.server.question_gate)
+        return event_stream(message_events(request["model"], response)).encode()
 
 
 if __name__ == "__main__":
-    main()
+    MessagesHandler.serve("Claude Messages", __doc__)

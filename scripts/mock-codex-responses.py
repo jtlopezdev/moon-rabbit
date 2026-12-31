@@ -4,13 +4,12 @@
 """Loopback Responses API fixture for the real Codex CLI smoke test."""
 
 import argparse
-from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
 import re
 from socketserver import TCPServer
-import time
 
+from agent_fixture import FixtureHandler, event_stream, wait_for_question_release
 from shared_evidence import TIMEOUT_LINE, cache_reply, check_scope, timeout_reply
 
 
@@ -63,7 +62,7 @@ def response_stream(response_id, item):
             },
         },
     ]
-    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+    return event_stream(events)
 
 
 def contains_named_tool(tools, name):
@@ -82,6 +81,13 @@ def require_answer(item, choice):
         raise ValueError(f"Expected the {choice} option")
 
 
+def assistant_message(identifier, text):
+    return {
+        "type": "message", "role": "assistant", "id": identifier,
+        "content": [{"type": "output_text", "text": text}],
+    }
+
+
 def accept_answer(item, choice="Continue", citation=None):
     require_answer(item, choice)
     message = f"Fixture accepted {choice}."
@@ -91,12 +97,7 @@ def accept_answer(item, choice="Continue", citation=None):
         message = "\n\n".join([*paragraphs, "https://example.org/page", message])
     if citation:
         message += f"\n\n{citation}"
-    return "response-answer", {
-        "type": "message",
-        "role": "assistant",
-        "id": "fixture-accepted-answer",
-        "content": [{"type": "output_text", "text": message}],
-    }
+    return "response-answer", assistant_message("fixture-accepted-answer", message)
 
 
 def response_item(tools, inputs):
@@ -122,12 +123,9 @@ def response_item(tools, inputs):
                     )
                     if image_count != 2:
                         raise ValueError("Expected two PNG attachments on the user message")
-                    return "response-screenshot", {
-                        "type": "message",
-                        "role": "assistant",
-                        "id": "fixture-received-screenshot",
-                        "content": [{"type": "output_text", "text": "Fixture received both screenshots."}],
-                    }
+                    return "response-screenshot", assistant_message(
+                        "fixture-received-screenshot", "Fixture received both screenshots.",
+                    )
                 if prompt in QUESTIONS:
                     if not contains_named_tool(tools, "request_user_input"):
                         raise ValueError("The Codex request must expose the request_user_input tool")
@@ -159,10 +157,7 @@ def choose_response(tools, inputs, *, project):
         raise ValueError("Expected just the timeout line")
     if not extra and not tools and not outputs and text.startswith(TITLE_PREFIX):
         # The auxiliary task title is not a user submission.
-        return None, ("response-title", {
-            "type": "message", "role": "assistant", "id": "fixture-title",
-            "content": [{"type": "output_text", "text": "Ask fixture question"}],
-        })
+        return None, ("response-title", assistant_message("fixture-title", "Ask fixture question"))
     shared = PROJECT_PROMPT.fullmatch(text)
     if not shared or not contains_named_tool(tools, "request_user_input"):
         raise ValueError("Expected the exact project prompt and question tool")
@@ -173,17 +168,15 @@ def choose_response(tools, inputs, *, project):
             block["text"] for message in inputs if message.get("role") == "assistant"
             for block in message["content"] if block["type"] == "output_text"
         )
-        return "fact", ("response-fact", {
-            "type": "message", "role": "assistant", "id": "fixture-fact",
-            "content": [{"type": "output_text", "text": timeout_reply(shared.group(1), earlier)}],
-        })
+        message = assistant_message("fixture-fact", timeout_reply(shared.group(1), earlier))
+        return "fact", ("response-fact", message)
     if outputs:
         output, = outputs
         return "stop", accept_answer(output, "Stop", citation=cache_reply(shared.group(1)))
     return "prompt", ("response-continue_test", question_item(QUESTION))
 
 
-class ResponsesHandler(BaseHTTPRequestHandler):
+class ResponsesHandler(FixtureHandler):
     def record(self, event):
         with (self.project_root / "events").open("a", encoding="ascii") as events:
             print(event, file=events)
@@ -205,10 +198,7 @@ class ResponsesHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1024 * 1024:
-                raise ValueError("Missing or oversized body")
-            payload = json.loads(self.rfile.read(size))
+            payload = self.read_payload()
             tools, inputs = payload["tools"], payload["input"]
             if not isinstance(tools, list) or not isinstance(inputs, list):
                 raise ValueError("Unexpected Responses request")
@@ -240,22 +230,17 @@ class ResponsesHandler(BaseHTTPRequestHandler):
 
     def stream(self, response_id, item, *, pause):
         stream = response_stream(response_id, item).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(stream)))
-        self.end_headers()
+        self.begin_stream(stream)
         if pause:
             created, stream = stream.split(b"\n\n", 1)
             self.wfile.write(created + b"\n\n")
             self.wfile.flush()
             self.record("paused")
-            gate = self.project_root / "release"
-            deadline = time.monotonic() + 40
-            while not gate.is_file():
-                if time.monotonic() >= deadline:
-                    self.record("invalid")
-                    return
-                time.sleep(0.02)
+            try:
+                wait_for_question_release(self.project_root / "release", timeout=40)
+            except ValueError:
+                self.record("invalid")
+                return
             self.record("released")
         self.wfile.write(stream)
 

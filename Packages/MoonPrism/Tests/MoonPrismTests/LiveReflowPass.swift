@@ -1,8 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import Testing
-
 @testable import MoonPrism
 
 // Keep the read audit separate from the real session's screen and reply predictions.

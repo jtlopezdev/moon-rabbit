@@ -1,24 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test
     func nextToAMissingQuoteCannotJumpBackToASlowerRun() async throws {
-        let pair = try makeCodexPair()
-        defer { pair.close() }
-        try await pair.pair()
-        let draft = try pair.ask()
-        let earlier = try await pair.offerFailure(draft)
-        try pair.reply(
-            2, [], "Run 1 \u{60}AssertionError: 7 != 25\u{60}\nYour lines \u{60}missing\u{60}")
-        try await pair.paste(draft, "Summarize.")
-        try await pair.submit()
+        let (pair, draft, earlier) = try await submittedFailure()
+        try await pair.turn(
+            2, draft, "Summarize.",
+            .init([], "Run 1 `AssertionError: 7 != 25`\nYour lines `missing`"))
         let paused = pair.home.appending(path: "pause-turn-01")
         try Data().write(to: paused)
         try pair.press("Check")
@@ -38,7 +29,6 @@ extension TerminalWindowTests {
     @Test
     func sheetsResigningKeyAndChangingTabsCancelAReadBeforeItsSecondPage() async throws {
         let pair = try makeCodexPair()
-        defer { pair.close() }
         let tab = try await openProgramBadgeTestTab(from: pair.window, in: pair.app)
         let other = try #require(tab.window)
         try await waitFor("the second shell") { tab.prism.string.contains("live> ") }
@@ -55,11 +45,9 @@ extension TerminalWindowTests {
         try await pair.waitForCancellation(hidden)
         try #require(receipt.frozen == nil && pair.requests.count == 3)
         try await pair.app.selectOtherNativeTab(pair.window)
-        _ = try await pair.inspect(
-            "Check", name: "Run 1", line: 9, item: "c1", text: "AssertionError: 7 != 25")
+        try await pair.inspect(.check, .failure)
         #expect(pair.requests.count == 5 && receipt.frozen != nil)
-        try pair.press("Done")
-        try await pair.verifyInput()
+        try await pair.finishCheck()
     }
 }
 

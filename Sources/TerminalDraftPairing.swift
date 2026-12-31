@@ -13,9 +13,7 @@ final class TerminalDraftRecipient {
     private let current: @MainActor () -> Bool
 
     init?(pane: TerminalPane, position: String) {
-        guard let session = pane.session as? any TerminalSharedInsertion,
-            let current = session.watchDraftJob()
-        else { return nil }
+        guard let current = pane.session.watchDraftJob() else { return nil }
         self.pane = pane
         self.position = position
         self.current = current

@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -14,12 +11,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: PathSource.allCases)
     func identicalPathsHaveDifferentEffectsOnPendingInput(source: PathSource) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let app = AppFixture(rawInputReader(in: home))
-        defer { app.close() }
-        let terminal = try await readyInputReader(in: app)
-        let bytes = home.appending(path: "bytes")
+        let (app, terminal, bytes) = try await inputReader()
         let promise = DeferredScreenshotPromiseFixture()
         try #require(terminal.receivePromisedFiles([promise]))
         let sends = terminal.process.sendCount
@@ -36,7 +28,7 @@ extension TerminalWindowTests {
             promise, after: source, in: terminal, prefix: prefix, at: bytes)
 
         // A silent reader could also leave the expected prefix untouched.
-        try app.type("x", keyCode: 7, in: terminal)
+        try app.type(.x, in: terminal)
         try await verifyPastedBytes(expected + Data("x".utf8), at: bytes)
         #expect(terminal.process.sendCount == sends + (source == .drop ? 4 : 3))
     }

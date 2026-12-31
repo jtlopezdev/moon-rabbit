@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 @testable import SwiftTerm
@@ -13,10 +11,7 @@ extension TerminalWindowTests {
     func windowMenuResizesEitherPaneWithoutDragging(
         _ direction: SplitDirection, style: NSScroller.Style
     ) async throws {
-        let app = try HostedCommandWindow(splitFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(splitFixture).openWindow()
         #expect(try !app.command("Grow Pane", in: "Window").enabled)
         #expect(try !app.command("Shrink Pane", in: "Window").enabled)
         let first = controller.terminal
@@ -28,7 +23,7 @@ extension TerminalWindowTests {
             let view = try #require(pane as? SystemAppearanceTerminalView)
             view.stopFollowingSystemScrollerStyle()
             pane.scrollerStyle = style
-            try await expectSplitGrid(pane, marker: "initial")
+            try await pane.expectSplitGrid(marker: "initial")
         }
         try await resize(app, focused: second, sibling: first, along: direction)
         try app.focusOtherPane()
@@ -53,8 +48,8 @@ extension TerminalWindowTests {
         expectLargerGrid(otherGrid, than: sibling.terminalDimensions, along: direction)
         #expect(window.firstResponder === focused)
         #expect(window.accessibilityFocusedUIElement as? NSView === focused)
-        try await expectSplitGrid(focused, marker: "larger")
-        try await expectSplitGrid(sibling, marker: "smaller")
+        try await focused.expectSplitGrid(marker: "larger")
+        try await sibling.expectSplitGrid(marker: "smaller")
         try app.command("Shrink Pane", in: "Window").activate {
             abs(direction.extent(in: focused.frame.size) - initial) <= 1
         }
@@ -62,8 +57,8 @@ extension TerminalWindowTests {
         #expect(window.firstResponder === focused)
         #expect(focused.terminalDimensions == grid)
         #expect(sibling.terminalDimensions == otherGrid)
-        try await expectSplitGrid(focused, marker: "restored-f")
-        try await expectSplitGrid(sibling, marker: "restored-s")
+        try await focused.expectSplitGrid(marker: "restored-f")
+        try await sibling.expectSplitGrid(marker: "restored-s")
     }
 
     private func expectLargerGrid(
@@ -79,10 +74,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [104, 121])
     func resizeStopsAtEachShortSplitLimit(available: CGFloat) throws {
-        let app = try HostedCommandWindow(splitFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(splitFixture).openWindow()
         try app.split(.below)
         let split = try #require(controller.terminal.superview?.superview as? NSSplitView)
         let chrome = try #require(window.contentView).bounds.height - split.bounds.height
@@ -102,10 +94,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: [SplitDirection.right, .below])
     func resizeMenuStopsAtEachLimitAndRejectsStaleActions(_ direction: SplitDirection) throws {
-        let app = try HostedCommandWindow(splitFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(splitFixture).openWindow()
         try app.split(direction)
         for title in ["Grow Pane", "Shrink Pane"] {
             let item = try app.item(title, in: "Window")
@@ -151,7 +140,7 @@ extension TerminalWindowTests {
         whileEditing changeLayout: () throws -> Void = {}
     ) throws {
         let window = try #require(pane.window)
-        try app.press("f", keyCode: UInt16(kVK_ANSI_F), in: window)
+        try app.press(.find, in: window)
         let bar = try activeFindBar(in: pane)
         let field = try #require(findSearchField(in: bar))
         let editor = try #require(field.currentEditor() as? NSTextView)

@@ -1,9 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
@@ -16,9 +13,7 @@ extension TerminalWindowTests {
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
         let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
-        try await waitFor("the foreground reader") {
-            session.terminal.string.contains("input-ready")
-        }
+        try await session.terminal.waitForText("input-ready", for: "the foreground reader")
         try await check(session, app, home.appending(path: "bytes"))
     }
 
@@ -49,7 +44,7 @@ extension TerminalWindowTests {
         async throws
     {
         let output = String(repeating: "history\r\n", count: session.terminal.rows + 1)
-        session.dataReceived(slice: Array(output.utf8)[...])
+        session.receive(output)
         let insert = try #require(session.prepareSharedInsertion())
         let sends = session.process.sendCount
         session.scroll(by: 1)
@@ -67,14 +62,12 @@ extension TerminalWindowTests {
 
     @Test(arguments: [true, false])
     func prismSharedInsertionRefusesShellAndUnbracketedJobs(shell: Bool) async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let reader = rawInputReader(in: home, bracketed: shell)
         let plan = shell ? reader : sharedForegroundReader(reader)
-        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
-        defer { app.close() }
-        try await waitFor("the raw reader") { session.terminal.string.contains("input-ready") }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session }).scoped()
+        try await session.terminal.waitForText("input-ready", for: "the raw reader")
         try #require(session.process.foregroundJob()?.isShell == shell)
         try #require(session.bracketedPaste == shell)
         try #require(session.terminal.window?.firstResponder === session.terminal)
@@ -95,7 +88,7 @@ extension TerminalWindowTests {
             #expect(!insert("\u{1b}[201~"))
             #expect(!insert(String(repeating: "a", count: PrismWriter.byteLimit)))
             try checkSharedInsertionFocus(in: session, insert: insert)
-            session.dataReceived(slice: Array("\u{1b}[?2004l".utf8)[...])
+            session.receive("\u{1b}[?2004l")
             try #require(!session.bracketedPaste)
             #expect(!insert("unsafe\n"))
             #expect(session.terminal.window?.attachedSheet == nil)
@@ -143,13 +136,11 @@ extension TerminalWindowTests {
 
     @Test
     func prismSharedInsertionRefusesSheetAndClosedSession() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
-        let app = AppFixture(plan) { _ in session }
-        defer { app.close() }
-        try await waitFor("the raw reader") { session.terminal.string.contains("input-ready") }
+        _ = AppFixture(plan) { _ in session }.scoped()
+        try await session.terminal.waitForText("input-ready", for: "the raw reader")
         let window = try #require(session.terminal.window)
         let insert = try #require(session.prepareSharedInsertion())
         let sends = session.process.sendCount
@@ -171,20 +162,18 @@ extension TerminalWindowTests {
 
     @Test
     func prismSharedInsertionRejectsReplacedJob() async throws {
-        let home = try makeLoginHistoryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let home = try temporaryHome()
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
         let plan = sharedForegroundReader(
             rawInputReader(in: home, bracketed: true), replacing: true)
-        let app = try HostedCommandWindow(plan, makeSession: { _ in session })
-        defer { app.close() }
-        try await waitFor("the first reader") { session.terminal.string.contains("first-ready") }
+        let app = try HostedCommandWindow(plan, makeSession: { _ in session }).scoped()
+        try await session.terminal.waitForText("first-ready", for: "the first reader")
         let job = try #require(session.process.foregroundJob())
         let insert = try #require(session.prepareSharedInsertion())
         let sends = session.process.sendCount
         // Advance without typing. The exec preserves the foreground group.
         try Data().write(to: home.appending(path: "advance"))
-        try await waitFor("the new reader") { session.terminal.string.contains("input-ready") }
+        try await session.terminal.waitForText("input-ready", for: "the new reader")
         try #require(session.process.foregroundJob() == job)
         #expect(!insert("stale"))
         #expect(session.process.sendCount == sends)

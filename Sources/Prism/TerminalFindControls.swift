@@ -72,16 +72,10 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
     }
 
     private func configureSearchField() {
-        let cell = FindSearchCell(textCell: "")
-        field.cell = cell
-        field.isBezeled = true
-        field.isEditable = true
-        field.placeholderString = "Find"
-        cell.setAccessibilityLabel("Find in Terminal")
-        field.delegate = self
+        let cell = field.configureFind(delegate: self, keepsQuery: false)
+        field.labelSearch("Find", as: "Find in Terminal")
         field.target = self
         field.action = #selector(searchFieldAction)
-        field.sendsWholeSearchString = true
         field.searchMenuTemplate = makeMenu()
         let options = cell.searchButtonCell
         options?.image?.accessibilityDescription = "Find Options"
@@ -91,23 +85,13 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
     private func installControls() {
         feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
         feedback.isHidden = true
-        let stack = NSStackView(views: [field, feedback])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = feedbackInsets.above
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        let stack = NSStackView.column(
+            [field, feedback], spacing: feedbackInsets.above, filling: [field])
+        pinSubview(stack, sides: 4, top: 2, bottom: feedbackInsets.below)
         let preferredWidth = widthAnchor.constraint(equalToConstant: 320)
         preferredWidth.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            preferredWidth,
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -feedbackInsets.below),
-            field.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            feedback.widthAnchor.constraint(lessThanOrEqualTo: field.widthAnchor),
-        ])
+        preferredWidth.isActive = true
+        feedback.widthAnchor.constraint(lessThanOrEqualTo: field.widthAnchor).isActive = true
     }
 
     func showFeedback(_ status: TerminalFindFeedback) {
@@ -148,27 +132,20 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu(title: "Find")
-        menu.addItem(withTitle: "Find Previous", action: #selector(previous), keyEquivalent: "")
-            .target = self
-        menu.addItem(withTitle: "Find Next", action: #selector(next), keyEquivalent: "")
-            .target = self
+        menu.addCommand("Find Previous", #selector(previous), target: self)
+        menu.addCommand("Find Next", #selector(next), target: self)
         menu.addItem(.separator())
-        menu.addItem(optionItem("Match Case", for: \.caseSensitive))
-        menu.addItem(optionItem("Regular Expression", for: \.regex))
-        menu.addItem(optionItem("Whole Words", for: \.wholeWord))
+        let options = MenuChoices<WritableKeyPath<TerminalFindOptions, Bool>>(
+            menu: menu, target: self, action: #selector(toggleOption(_:)))
+        func option(_ title: String, _ key: WritableKeyPath<TerminalFindOptions, Bool>) {
+            options.add(title, key, checked: settings[keyPath: key])
+        }
+        option("Match Case", \.caseSensitive)
+        option("Regular Expression", \.regex)
+        option("Whole Words", \.wholeWord)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Done", action: #selector(dismiss), keyEquivalent: "").target = self
+        menu.addCommand("Done", #selector(dismiss), target: self)
         return menu
-    }
-
-    private func optionItem(_ title: String, for option: WritableKeyPath<TerminalFindOptions, Bool>)
-        -> NSMenuItem
-    {
-        let item = NSMenuItem(title: title, action: #selector(toggleOption(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = option
-        item.state = settings[keyPath: option] ? .on : .off
-        return item
     }
 
     @objc private func toggleOption(_ item: NSMenuItem) {
@@ -201,18 +178,4 @@ class TerminalFindControls: NSView, NSSearchFieldDelegate {
     @objc private func previous() { navigate(forward: false) }
     @objc private func next() { navigate(forward: true) }
     @objc private func dismiss() { dispatch(.dismiss) }
-}
-
-// Find accepts literal terminal text and regular expressions. AppKit finishes
-// pending text checks synchronously when the editor resigns first responder.
-// Keep this policy off the window's shared editor.
-private final class FindSearchCell: NSSearchFieldCell {
-    private lazy var editor: NSTextView = {
-        let editor = NSTextView()
-        editor.isFieldEditor = true
-        editor.enabledTextCheckingTypes = 0
-        return editor
-    }()
-
-    override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
 }

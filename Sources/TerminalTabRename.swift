@@ -50,7 +50,7 @@ extension TerminalApplicationDelegate {
     func validatedTabRenameWindow(for item: NSMenuItem) -> TerminalWindow? {
         guard let window = tabRenameTarget(for: item),
             let controller = window.windowController as? TerminalWindowController,
-            controller.canPerformPaneCommands,
+            controller.paneCommandSession != nil,
             (window.tabGroup?.selectedWindow ?? window).canPresentSheet
         else { return nil }
         return window

@@ -1,44 +1,44 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test(arguments: [true, false])
-    func codexQuestionShowsOnTheBackgroundTab(titleFirst: Bool) async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        let window = try #require(first.window)
-        try await ProgramBadgeFixture.writeLine("ready", in: first.terminal)
-        let second = try await openProgramBadgeTestTab(from: window, in: app)
-        let selected = try #require(second.window)
-        first.terminal.send(txt: titleFirst ? "codex-question\n" : "codex-working\n")
-        try await ProgramBadgeFixture.writeLine("reported", in: first.terminal)
-        #expect(window.tab.accessoryView == nil)
-        first.terminal.send(txt: titleFirst ? "codex-working\n" : "codex-question\n")
-        let badge = try await awaitVisibleBadge("Needs Input", on: window, shownIn: selected)
-        #expect(first.terminal.sessionStatuses.contains { $0.state == .working && $0.needsInput })
-        #expect(selected.tab.accessoryView == nil)
-
-        first.terminal.send(txt: "codex-question-blink\n")
-        try await waitFor("Codex's title to blink") { window.title.hasPrefix("[ . ]") }
-        #expect(window.tab.accessoryView === badge)
+    // Each row specifies a report, the badge it creates and the program event that retires it.
+    @Test(arguments: [
+        ("blocked", "Needs Input", "working"),
+        ("done-and-prompt", "Result Ready", "idle"),
+        ("codex-question", "Needs Input", "codex-answer"),
+        ("codex-working", "Needs Input", "codex-clear"),
+        ("codex-question", "Needs Input", "codex-clear"),
+        ("codex-working", "Needs Input", "codex-answer"),
+    ])
+    func programOwnsBadgeAcrossTabSelection(report: String, label: String, end: String) async throws
+    {
+        let (app, first, window) = try AppFixture(ProgramBadgeFixture.shell).openWindow()
+        let terminal = first.terminal
+        try await ProgramBadgeFixture.writeLine("ready", in: terminal)
+        let other = try await openProgramBadgeTestTab(from: window, in: app)
+        let selected = try #require(other.window)
+        let badge = try await first.reportBadge(report, label: label, behind: other)
         try await app.selectOtherNativeTab(window)
-        _ = try await awaitVisibleBadge("Needs Input", on: window, shownIn: window)
-        first.terminal.send(txt: titleFirst ? "codex-answer\n" : "codex-clear\n")
-        try await awaitBadgeRemoval(badge, from: window)
-        #expect(!first.needsInput)
+        let visible = try await window.awaitVisibleBadge(label, shownIn: window)
+        #expect(visible === badge)
+        if end == "idle" {
+            try await app.selectOtherNativeTab(selected)
+            _ = try await window.awaitVisibleBadge(label, shownIn: selected)
+            terminal.feed(text: "\u{1B}]7501;state=idle\u{7}")
+        } else {
+            terminal.send(txt: end + "\n")
+        }
+        try await window.awaitBadgeRemoval(badge)
+        #expect(!first.needsInput && window.subtitle.isEmpty)
     }
 
     @Test
     func codexTitleStopsDemandingInputWhenTheForegroundJobExits() async throws {
-        let app = stockZshApp()
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
+        let (_, controller) = try stockZshApp().openController()
         let terminal = controller.terminal
-        let shell = try await waitForStockZsh(terminal)
+        let shell = try await terminal.waitForStockZsh()
         let command = #"""
             /bin/sh -c 'printf "\033]7501;state=working:app=codex\007";
             printf "\033]0;[ ! ] Action Required | Fixture question\007"; IFS= read -r answer'
@@ -49,7 +49,7 @@ extension TerminalWindowTests {
         }
         #expect(terminal.process.foregroundJob()?.group != shell)
         terminal.send(txt: "finish\n")
-        try await waitForStockZshAttentionToClear(in: controller)
+        try await controller.waitForStockZshAttentionToClear()
         #expect(terminal.process.foregroundJob()?.group == shell)
         #expect(terminal.process.running)
     }
@@ -58,24 +58,17 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func parentPromptMarkerClearsTheExitedChildsLastReport() async throws {
-        let app = try HostedCommandWindow(nestedAgentFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (_, controller, window) = try HostedCommandWindow(nestedAgentFixture).openWindow()
         try await waitFor("the nested child to request input") { window.tab.accessoryView != nil }
-        controller.terminal.send(txt: "finish\n")
-        try await waitFor("the parent shell to resume") { window.title == "Parent ready" }
+        try await controller.terminal.sendLine("finish", until: window.title == "Parent ready")
         #expect(controller.needsInput)
         #expect(window.tab.accessoryView != nil)
 
-        controller.terminal.send(txt: "repaint\n")
-        try await waitFor("the parent prompt to repaint") { window.title == "Parent repaint" }
+        try await controller.terminal.sendLine("repaint", until: window.title == "Parent repaint")
         #expect(window.tab.accessoryView?.accessibilityLabel() == "Needs Input")
 
         controller.terminal.send(txt: "prompt\n")
-        try await waitFor("the new primary prompt to clear the badge") {
-            !controller.needsInput && window.tab.accessoryView == nil
-        }
+        try await eventually(!controller.needsInput && window.tab.accessoryView == nil)
         #expect(controller.terminal.process.running)
     }
 
@@ -109,59 +102,44 @@ extension TerminalWindowTests {
             printf '\033]7501;state=blocked:app=claude-code:kind=question\033\\'
             IFS= read -r input
             """#
-        let app = try HostedCommandWindow(shellFixture(script))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
-        try await waitFor("program reporting Needs Input after the capability reply") {
-            controller.needsInput && window.tab.accessoryView != nil
-        }
+        let (_, controller, window) = try HostedCommandWindow(shellFixture(script)).openWindow()
+        try await eventually(controller.needsInput && window.tab.accessoryView != nil)
     }
 
     @Test
     func reportsCodexInputAndClearsWhenWorkResumes() async throws {
-        let app = try HostedCommandWindow(statusFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (_, controller, window) = try HostedCommandWindow(statusFixture).openWindow()
         #expect(window.tab.accessoryView == nil)
         let title = "Deep work"
         controller.simulateTerminalTitle(title)
         window.setContentSize(NSSize(width: window.minSize.width, height: 400))
 
-        sendStatus("state=blocked:app=codex:kind=permission:id=startup/trust", to: controller)
-        try await waitFor("Codex requesting input") {
-            controller.needsInput && window.tab.accessoryView != nil
-        }
+        controller.sendStatus("state=blocked:app=codex:kind=permission:id=startup/trust")
+        try await eventually(controller.needsInput && window.tab.accessoryView != nil)
         let marker = try #require(window.tab.accessoryView)
         #expect(marker.accessibilityLabel() == "Needs Input")
         #expect(window.subtitle == "Needs Input")
         #expect(window.title == title)
-        try expectCenteredWindowTitle(
-            "\(title) – Needs Input", in: window, truncating: .byTruncatingHead)
+        try window.expectCenteredWindowTitle(
+            "\(title) – Needs Input", truncating: .byTruncatingHead)
 
-        sendStatus("state=working:app=codex:id=startup/trust", to: controller)
-        try await waitFor("Codex working") {
-            !controller.needsInput && window.tab.accessoryView == nil
-        }
+        controller.sendStatus("state=working:app=codex:id=startup/trust")
+        try await eventually(!controller.needsInput && window.tab.accessoryView == nil)
         #expect(window.subtitle.isEmpty)
-        try expectCenteredWindowTitle(title, in: window)
+        try window.expectCenteredWindowTitle(title)
     }
 
     @Test
     func genericProgramNeedsInputClearsOnExit() async throws {
-        let app = try HostedCommandWindow(statusFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (_, controller, window) = try HostedCommandWindow(statusFixture).openWindow()
 
-        sendStatus("app=another-program:state=blocked", to: controller)
+        controller.sendStatus("app=another-program:state=blocked")
         try await waitFor("the generic program to request input") {
             controller.terminal.sessionStatuses.first?.app == "another-program"
                 && controller.needsInput
                 && window.tab.accessoryView?.accessibilityLabel() == "Needs Input"
         }
-        sendStatus("exit", to: controller)
+        controller.sendStatus("exit")
         try await waitFor("the generic program to exit") {
             !controller.terminal.process.running && !controller.needsInput
                 && window.tab.accessoryView == nil
@@ -177,13 +155,8 @@ extension TerminalWindowTests {
             printf '\033]133;A\007\033]7501;app=claude-code:state=blocked:id=new\007'
             IFS= read -r line
             """#
-        let app = try HostedCommandWindow(shellFixture(script))
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
-        try await waitFor("Codex to block before the prompt") {
-            controller.needsInput && window.tab.accessoryView != nil
-        }
+        let (_, controller, window) = try HostedCommandWindow(shellFixture(script)).openWindow()
+        try await eventually(controller.needsInput && window.tab.accessoryView != nil)
         controller.terminal.send(txt: "continue\n")
         try await waitFor("Claude Code to block after the prompt") {
             controller.terminal.sessionStatuses.first?.app == "claude-code"
@@ -191,38 +164,62 @@ extension TerminalWindowTests {
         }
         #expect(controller.terminal.sessionStatuses.count == 1)
     }
-
-    var statusFixture: ShellLaunchPlan {
-        let script = #"""
-            while IFS= read -r report; do
-                if [ "$report" = exit ]; then exit; fi
-                printf '\033]7501;%s\033\\' "$report"
-            done
-            """#
-        return shellFixture(script)
-    }
-
-    func sendStatus(_ report: String, to controller: TerminalWindowController) {
-        controller.terminal.send(txt: report + "\n")
-    }
 }
 
 extension TerminalWindowTests {
     @Test(arguments: ["/bin/sh", "/bin/sh/moon-rabbit-missing-shell"])
     func displaysStatus127WhenExecFailsOrTheShellReturnsIt(executable: String) async throws {
         let controller = TerminalWindowController()
-        let window = try #require(controller.window)
-        defer { window.close() }
+        let window = try #require(controller.window).scoped()
         controller.open(
             ShellLaunchPlan(
                 executable: executable, arguments: ["-c", "exit 127"], argumentZero: "sh",
                 directory: "/private/tmp"))
-        try await waitFor("shell exit status") {
-            window.title == "Moon Rabbit — Shell exited (status 127)"
-        }
+        try await eventually(window.title, equals: "Moon Rabbit — Shell exited (status 127)")
         #expect(window.isVisible)
         controller.open(statusFixture)
         #expect(!controller.terminal.process.running)
         #expect(window.title == "Moon Rabbit — Shell exited (status 127)")
+    }
+}
+
+let statusFixture = shellFixture(
+    #"""
+    while IFS= read -r report; do
+        if [ "$report" = exit ]; then exit; fi
+        printf '\033]7501;%s\033\\' "$report"
+    done
+    """#)
+
+extension TerminalWindowController {
+    fileprivate func reportBadge(
+        _ report: String, label: String, behind other: TerminalWindowController
+    ) async throws -> NSView {
+        let window = try #require(self.window)
+        let selected = try #require(other.window)
+        let terminal = self.terminal
+        terminal.send(txt: report + "\n")
+        let codex = report.hasPrefix("codex-")
+        if codex {
+            try await ProgramBadgeFixture.writeLine("reported", in: terminal)
+            #expect(window.tab.accessoryView == nil)
+            terminal.send(txt: report == "codex-question" ? "codex-working\n" : "codex-question\n")
+        }
+        let badge = try await window.awaitVisibleBadge(label, shownIn: selected)
+        #expect(selected.tab.accessoryView == nil)
+        if codex {
+            #expect(terminal.sessionStatuses.contains { $0.state == .working && $0.needsInput })
+            try await terminal.sendLine(
+                "codex-question-blink", until: window.title.hasPrefix("[ . ]"))
+        } else if report == "done-and-prompt" {
+            #expect(other.terminal.sessionStatuses.isEmpty)
+            try await eventually(window.title, equals: "Fixture shell prompt")
+        }
+        #expect(window.tab.accessoryView === badge)
+        return badge
+    }
+
+    func sendStatus(_ report: String) {
+        terminal.send(txt: report + "\n")
     }
 }

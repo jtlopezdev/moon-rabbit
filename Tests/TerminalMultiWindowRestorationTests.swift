@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -12,8 +10,7 @@ extension TerminalWindowTests {
     func approvedQuitReopensTwoTabGroupsAndOneStandaloneWindow() async throws {
         let defaults = AppFixture.isolatedDefaults()
         let saved = try await saveMultiWindowWorkspace(in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
+        let app = AppFixture(workspaceShell, defaults: defaults).scoped()
         let tabs = app.delegate.controllers.compactMap(\.terminalWindow)
         try #require(tabs.count == 5)
         try expectRestoredGroups(tabs, front: app.delegate.activeController?.terminalWindow)
@@ -30,7 +27,6 @@ extension TerminalWindowTests {
 
     @Test
     func detachedAndUndersizedSavedWindowsRestoreOnTheCurrentDisplay() throws {
-        let defaults = AppFixture.isolatedDefaults()
         let screen = try #require(NSScreen.screens.first?.visibleFrame)
         let displaced = NSRect(
             x: screen.maxX + 5000, y: screen.minY - 5000, width: 470, height: 265)
@@ -39,9 +35,8 @@ extension TerminalWindowTests {
             .init(directories: ["/private/tmp"], selectedTab: 0, frame: displaced),
             .init(directories: ["/private/etc"], selectedTab: 0, frame: tiny),
         ])
-        try seedWorkspace(snapshot, in: defaults)
-        let app = AppFixture(workspaceShell, defaults: defaults)
-        defer { app.close() }
+        let defaults = try savedWorkspace(snapshot)
+        let app = AppFixture(workspaceShell, defaults: defaults).scoped()
         let windows = app.delegate.controllers.compactMap(\.window)
         try #require(windows.count == 2)
         #expect(screen.insetBy(dx: -1, dy: -1).contains(windows[0].frame))
@@ -52,7 +47,6 @@ extension TerminalWindowTests {
 
     @Test
     func nativeTabGroupFitsAnUndersizedSavedFrameWithUsableSplitGrids() async throws {
-        let defaults = AppFixture.isolatedDefaults()
         let screen = try #require(NSScreen.screens.first?.visibleFrame)
         let savedFrame = NSRect(
             origin: CGPoint(x: screen.minX + 20, y: screen.minY + 60),
@@ -63,13 +57,10 @@ extension TerminalWindowTests {
                 splits: [0: .init(direction: .below, directory: nil, selectsSecondary: false)],
                 frame: savedFrame)
         ])
-        try seedWorkspace(snapshot, in: defaults)
+        let defaults = try savedWorkspace(snapshot)
         let shell = shellFixture(
             #"printf 'grid:%s' "$(/bin/stty size)" && read -r ignored"#)
-        let app = AppFixture(shell, defaults: defaults)
-        defer { app.close() }
-        let tab = try #require(app.delegate.controllers.first)
-        let window = try #require(tab.window)
+        let (app, tab, window) = try AppFixture(shell, defaults: defaults).openWindow()
         try await app.selectOtherNativeTab(window)
         #expect(window.frame.size.height > savedFrame.size.height)
         #expect(window.frame.size == window.minSize)
@@ -85,12 +76,21 @@ extension TerminalWindowTests {
             #expect(terminal.bounds.width >= minimum.width)
             #expect(terminal.bounds.height >= minimum.height)
             let grid = terminal.terminalDimensions
-            try await waitFor("the first PTY grid") {
-                workspaceOutput(terminal).contains("grid:")
-            }
-            let measured = workspaceOutput(terminal).split(separator: "\n").first
+            try await expectOutput("grid:", in: terminal.transcript)
+            let measured = terminal.transcript.split(separator: "\n").first
             #expect(measured == "grid:\(grid.rows) \(grid.cols)")
         }
+    }
+
+    private typealias WorkspaceTab = (title: String, directory: String, split: String?)
+
+    // The selected tab in each window supplies the next Window command.
+    private var layout: [(selected: Int, tabs: [WorkspaceTab])] {
+        [
+            (0, [("Review", "/private/var", nil), ("Build", "/private/etc", "/private/tmp")]),
+            (1, [("Docs", "/private/var", nil), ("Preview", "/private/etc", nil)]),
+            (0, [("Notes", "/private/tmp", nil)]),
+        ]
     }
 
     private func saveMultiWindowWorkspace(in defaults: UserDefaults) async throws
@@ -98,27 +98,42 @@ extension TerminalWindowTests {
     {
         let app = AppFixture(workspaceShell, defaults: defaults)
         defer { app.close() }
-        let first = try #require(app.delegate.controllers.first)
-        try await nameAndSetDirectory(first, title: "Review", directory: "/private/var")
-        let build = try await addWorkspaceTab(
-            to: first, title: "Build", directory: "/private/etc", in: app)
-        let split = try await app.activateAndSplitRight(in: build)
-        try await changeWorkspaceDirectory(in: split, to: "/private/tmp")
-        let review = try #require(first.terminalWindow)
-        try await app.selectOtherNativeTab(review)
-        let docs = try await addWorkspaceWindow(
-            from: review, title: "Docs", directory: "/private/var", in: app)
-        let preview = try await addWorkspaceTab(
-            to: docs, title: "Preview", directory: "/private/etc", in: app)
-        let standalone = try await addWorkspaceWindow(
-            from: try #require(preview.terminalWindow), title: "Notes", directory: "/private/tmp",
-            in: app)
-        return try await finishMultiWindowWorkspace(
-            app,
-            selected: [
-                review, try #require(preview.terminalWindow),
-                try #require(standalone.terminalWindow),
-            ])
+        var selected: [TerminalWindow] = []
+        for group in layout {
+            var windows: [TerminalWindow] = []
+            for tab in group.tabs {
+                let controller = try openWorkspaceTab(
+                    in: app, after: windows.last, from: selected.last)
+                let window = try #require(controller.terminalWindow)
+                window.setCustomTabTitle(tab.title)
+                try await changeWorkspaceDirectory(in: controller.terminal, to: tab.directory)
+                if let path = tab.split {
+                    let split = try await app.activateAndSplitRight(in: controller)
+                    try await changeWorkspaceDirectory(in: split, to: path)
+                }
+                windows.append(window)
+            }
+            let window = windows[group.selected]
+            if window !== windows.last { try await app.selectOtherNativeTab(window) }
+            selected.append(window)
+        }
+        return try await finishMultiWindowWorkspace(app, selected: selected)
+    }
+
+    private func openWorkspaceTab(
+        in app: AppFixture, after tab: TerminalWindow?, from previous: TerminalWindow?
+    ) throws -> TerminalWindowController {
+        if let tab {
+            tab.makeKeyAndOrderFront(nil)
+            let source = try #require(tab.windowController as? TerminalWindowController)
+            let next = try app.open(.newTab, in: tab)
+            try #require(next !== source && next.window?.tabGroup === tab.tabGroup)
+            return next
+        }
+        guard let previous else { return try #require(app.delegate.controllers.first) }
+        let next = try app.open(.newWindow, in: previous)
+        try #require(next.window !== previous)
+        return next
     }
 
     private func finishMultiWindowWorkspace(_ app: AppFixture, selected: [TerminalWindow])
@@ -149,17 +164,18 @@ extension TerminalWindowTests {
     }
 
     private func expectRestoredGroups(_ tabs: [TerminalWindow], front: TerminalWindow?) throws {
-        let review = try #require(tabs.first { $0.customTabTitle == "Review" })
-        let preview = try #require(tabs.first { $0.customTabTitle == "Preview" })
-        let notes = try #require(tabs.first { $0.customTabTitle == "Notes" })
-        let reviewGroup = try #require(review.tabGroup)
-        let previewGroup = try #require(preview.tabGroup)
-        #expect(reviewGroup.windows.map(\.tab.title) == ["Review", "Build"])
-        #expect(previewGroup.windows.map(\.tab.title) == ["Docs", "Preview"])
-        #expect(reviewGroup.selectedWindow === review)
-        #expect(previewGroup.selectedWindow === preview)
-        #expect(notes.tabGroup?.windows.count ?? 1 == 1)
-        #expect(front === preview)
+        for (index, group) in layout.enumerated() {
+            let name = group.tabs[group.selected].title
+            let selected = try #require(tabs.first { $0.customTabTitle == name })
+            if group.tabs.count == 1 {
+                #expect(selected.tabGroup?.windows.count ?? 1 == 1)
+            } else {
+                let native = try #require(selected.tabGroup)
+                #expect(native.windows.map(\.tab.title) == group.tabs.map(\.title))
+                #expect(native.selectedWindow === selected)
+            }
+            if index == 1 { #expect(front === selected) }
+        }
         let build = try #require(tabs.first { $0.customTabTitle == "Build" })
         let controller = try #require(build.windowController as? TerminalWindowController)
         #expect(build.firstResponder === controller.paneViews.last)
@@ -168,23 +184,16 @@ extension TerminalWindowTests {
     private func expectRestoredWindowShells(_ tabs: [TerminalWindow], replacing old: Set<Int32>)
         async throws
     {
-        let directories = [
-            "Review": ["/private/var"], "Build": ["/private/etc", "/private/tmp"],
-            "Docs": ["/private/var"], "Preview": ["/private/etc"], "Notes": ["/private/tmp"],
-        ]
+        let spec = layout.flatMap(\.tabs)
         var restored = Set<Int32>()
         for tab in tabs {
             let controller = try #require(tab.windowController as? TerminalWindowController)
             let panes = controller.paneViews.compactMap { $0 as? LocalProcessTerminalView }
             let title = try #require(tab.customTabTitle)
-            let paths = try #require(directories[title])
-            try #require(panes.count == paths.count)
-            for (pane, directory) in zip(panes, paths) {
-                try await waitFor("fresh shell to start in \(directory)") {
-                    workspaceOutput(pane).contains("started:\(directory)")
-                }
-                restored.insert(pane.process.shellPid)
-            }
+            let expected = try #require(spec.first { $0.title == title })
+            let paths = [expected.directory, expected.split].compactMap { $0 }
+            try await expectWorkspaceShells(panes, in: paths)
+            restored.formUnion(panes.map { $0.process.shellPid })
         }
         #expect(restored.count == 6 && restored.allSatisfy { $0 > 0 })
         #expect(restored.isDisjoint(with: old))
@@ -201,37 +210,7 @@ extension TerminalWindowTests {
         #expect(window.frame == expectedFrame)
         for pane in build.paneViews.compactMap({ $0 as? LocalProcessTerminalView }) {
             let grid = pane.terminalDimensions
-            #expect(workspaceOutput(pane).contains("initial-grid:\(grid.rows) \(grid.cols)\n"))
+            #expect(pane.transcript.contains("initial-grid:\(grid.rows) \(grid.cols)\n"))
         }
-    }
-
-    private func addWorkspaceTab(
-        to source: TerminalWindowController, title: String, directory: String, in app: AppFixture
-    ) async throws -> TerminalWindowController {
-        let window = try #require(source.window)
-        window.makeKeyAndOrderFront(nil)
-        try app.press("t", keyCode: 17, in: window)
-        let tab = try #require(app.delegate.controllers.last)
-        try #require(tab !== source && tab.window?.tabGroup === window.tabGroup)
-        try await nameAndSetDirectory(tab, title: title, directory: directory)
-        return tab
-    }
-
-    private func addWorkspaceWindow(
-        from source: TerminalWindow, title: String, directory: String, in app: AppFixture
-    ) async throws -> TerminalWindowController {
-        try app.press("n", keyCode: 45, in: source)
-        let tab = try #require(app.delegate.controllers.last)
-        try #require(tab.window !== source)
-        try await nameAndSetDirectory(tab, title: title, directory: directory)
-        return tab
-    }
-
-    private func nameAndSetDirectory(
-        _ controller: TerminalWindowController, title: String, directory: String
-    ) async throws {
-        let window = try #require(controller.terminalWindow)
-        window.setCustomTabTitle(title)
-        try await changeWorkspaceDirectory(in: controller.terminal, to: directory)
     }
 }

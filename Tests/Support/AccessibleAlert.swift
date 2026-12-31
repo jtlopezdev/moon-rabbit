@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
-import Testing
 
 @testable import MoonRabbit
 
@@ -15,18 +13,6 @@ extension AppFixture {
 }
 
 extension TerminalWindowTests {
-    func accessibleAlertButton(_ title: String, in content: NSView) throws -> NSButton {
-        let button = try #require(alertButton(title, in: content))
-        #expect(!button.isHiddenOrHasHiddenAncestor && !button.visibleRect.isEmpty)
-        #expect(button.isEnabled && button.cell?.accessibilityRole() == .button)
-        #expect(button.accessibilityTitle() == button.title)
-        let sheet = try #require(button.window)
-        let titles = alertStrings(in: sheet, role: .button) { $0.accessibilityTitle() }
-        #expect(titles.contains(title))
-        try expectButtonTarget(button)
-        return button
-    }
-
     func verifyLongDestination(_ path: String, label: String, in content: NSView, app: AppFixture)
         throws
     {
@@ -53,23 +39,38 @@ extension TerminalWindowTests {
         try app.type("\u{F700}", keyCode: UInt16(kVK_UpArrow), in: text, modifiers: flags)
         #expect(text.visibleRect.minY == 0)
     }
+}
 
-    func staticTextValues(in parent: any NSAccessibilityProtocol) -> [String] {
-        alertStrings(in: parent, role: .staticText) { $0.accessibilityValue() as? String }
-    }
+@MainActor
+func accessibleAlertButton(_ title: String, in content: NSView) throws -> NSButton {
+    let button = try #require(alertButton(title, in: content))
+    #expect(!button.isHiddenOrHasHiddenAncestor && !button.visibleRect.isEmpty)
+    #expect(button.isEnabled && button.cell?.accessibilityRole() == .button)
+    #expect(button.accessibilityTitle() == button.title)
+    let sheet = try #require(button.window)
+    let titles = alertStrings(in: sheet, role: .button) { $0.accessibilityTitle() }
+    #expect(titles.contains(title))
+    try expectButtonTarget(button)
+    return button
+}
 
-    private func alertStrings(
-        in parent: any NSAccessibilityProtocol, role: NSAccessibility.Role,
-        value: (any NSAccessibilityProtocol) -> String?
-    ) -> [String] {
-        guard let children = parent.accessibilityChildren() else { return [] }
-        return children.compactMap { $0 as? any NSAccessibilityProtocol }.flatMap {
-            child -> [String] in
-            if child.accessibilityRole() == role, let text = value(child) {
-                #expect(!child.accessibilityFrame().isEmpty)
-                return [text]
-            }
-            return alertStrings(in: child, role: role, value: value)
+@MainActor
+func staticTextValues(in parent: any NSAccessibilityProtocol) -> [String] {
+    alertStrings(in: parent, role: .staticText) { $0.accessibilityValue() as? String }
+}
+
+@MainActor
+private func alertStrings(
+    in parent: any NSAccessibilityProtocol, role: NSAccessibility.Role,
+    value: (any NSAccessibilityProtocol) -> String?
+) -> [String] {
+    guard let children = parent.accessibilityChildren() else { return [] }
+    return children.compactMap { $0 as? any NSAccessibilityProtocol }.flatMap {
+        child -> [String] in
+        if child.accessibilityRole() == role, let text = value(child) {
+            #expect(!child.accessibilityFrame().isEmpty)
+            return [text]
         }
+        return alertStrings(in: child, role: role, value: value)
     }
 }

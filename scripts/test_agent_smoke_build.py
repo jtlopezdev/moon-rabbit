@@ -6,36 +6,27 @@ import os
 from pathlib import Path
 import plistlib
 import runpy
-import shutil
 import signal
 from socketserver import TCPServer
 import subprocess
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import Mock, patch
+
+from script_fixture import ScriptCase, copy_scripts, fixture
+from xcode_fixture import debug_host
 
 
 SMOKE = Path(__file__).resolve().with_name("test-agent")
 DEBUG_ID = "local.moonrabbit.debug"
-DEBUG_HOST = "__TESTROOT__/Debug/Moon Rabbit.app"
-DEBUG_SUITE = "__TESTHOST__/Contents/PlugIns/MoonRabbitTests.xctest"
 CLAUDE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-claude-responses.py")))
 OPENCODE_MODEL = runpy.run_path(str(SMOKE.with_name("mock-opencode-responses.py")))
 
 
-class AgentSmokeBuildTests(unittest.TestCase):
+class AgentSmokeBuildTests(ScriptCase):
     def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name).resolve()
-        self.scripts = self.root / "scripts"
+        self.root = self.temporary().resolve()
+        self.scripts = copy_scripts(self.root, SMOKE.name, "fixtures/codex-project.zsh")
         self.bin = self.root / "bin"
-        self.scripts.mkdir()
-        self.bin.mkdir()
-        shutil.copy2(SMOKE, self.scripts / SMOKE.name)
-        (self.scripts / "fixtures").mkdir()
-        project = Path("fixtures/codex-project.zsh")
-        shutil.copy2(SMOKE.parent / project, self.scripts / project)
         self.arguments = self.root / "xcode-arguments.json"
         self.prepared = self.root / "prepared"
         self.verified = self.root / "verified.json"
@@ -59,9 +50,7 @@ class AgentSmokeBuildTests(unittest.TestCase):
         }
 
     def stub(self, name, body, *, scripts=False):
-        path = (self.scripts if scripts else self.bin) / name
-        path.write_text(body, encoding="utf-8")
-        path.chmod(0o700)
+        fixture((self.scripts if scripts else self.bin) / name, body, mode=0o700)
 
     def run_smoke(self, *arguments, agent="codex"):
         with subprocess.Popen(
@@ -85,22 +74,11 @@ class AgentSmokeBuildTests(unittest.TestCase):
         products = directory / "Build/Products"
         spec = products / "MoonRabbit-AgentSmoke.xctestrun"
         contents = products / "Debug/Moon Rabbit.app/Contents"
-        host = contents / "MacOS/Moon Rabbit"
-        tests = contents / "PlugIns/MoonRabbitTests.xctest/Contents/MacOS/MoonRabbitTests"
-        for file in (host, tests):
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_bytes(b"fixture")
-            file.chmod(0o700)
+        host = fixture(contents / "MacOS/Moon Rabbit", b"fixture", mode=0o700)
+        bundle = contents / "PlugIns/MoonRabbitTests.xctest"
+        tests = fixture(bundle / "Contents/MacOS/MoonRabbitTests", b"fixture", mode=0o700)
         (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": app_id}))
-        spec.write_bytes(plistlib.dumps({
-            "MoonRabbitTests": {
-                "TestHostBundleIdentifier": DEBUG_ID,
-                "TestHostPath": DEBUG_HOST,
-                "TestBundlePath": DEBUG_SUITE,
-                "EnvironmentVariables": {"MOON_RABBIT_TEST_HOST": "1"},
-                **test_run,
-            },
-        }))
+        spec.write_bytes(plistlib.dumps({"MoonRabbitTests": debug_host(DEBUG_ID) | test_run}))
         return directory, spec, host, tests
 
     def assert_recorded_success(self, result):
@@ -145,17 +123,21 @@ class AgentSmokeBuildTests(unittest.TestCase):
         self.assertNotIn("-project", arguments)
         self.assertEqual(arguments[arguments.index("-xctestrun") + 1], str(spec))
 
+    def assert_reuse_rejected(self, directory, *messages, agent="codex", status=1):
+        result = self.run_smoke("--reuse-debug-build", directory, agent=agent)
+        self.assertEqual(result.returncode, status, result.stderr)
+        for message in messages:
+            self.assertIn(message, result.stderr)
+        self.assertFalse(self.arguments.exists())
+        self.assertFalse(self.outputs.exists())
+
     def test_missing_retained_records_do_not_fall_back_to_building(self):
         directory, spec, host, tests = self.retained_build()
         for file in (spec, host, tests, host.parents[1] / "Info.plist"):
             with self.subTest(file=file):
                 original = file.read_bytes()
                 file.unlink()
-                result = self.run_smoke("--reuse-debug-build", directory)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(file.name, result.stderr)
-                self.assertFalse(self.arguments.exists())
-                self.assertFalse(self.outputs.exists())
+                self.assert_reuse_rejected(directory, file.name)
                 file.write_bytes(original)
                 file.chmod(0o700)
 
@@ -172,17 +154,10 @@ class AgentSmokeBuildTests(unittest.TestCase):
         ):
             with self.subTest(**change):
                 directory, *_ = self.retained_build(**change)
-                result = self.run_smoke("--reuse-debug-build", directory)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(DEBUG_ID, result.stderr)
-                self.assertFalse(self.arguments.exists())
-                self.assertFalse(self.outputs.exists())
+                self.assert_reuse_rejected(directory, DEBUG_ID)
 
     def test_reuse_needs_an_explicit_nonempty_path(self):
-        result = self.run_smoke("--reuse-debug-build", "")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(self.arguments.exists())
-        self.assertFalse(self.outputs.exists())
+        self.assert_reuse_rejected("", "usage:", status=2)
 
     def test_reuse_still_requires_a_passing_recorded_test(self):
         directory, _, _, _ = self.retained_build()
@@ -201,54 +176,42 @@ class AgentSmokeBuildTests(unittest.TestCase):
     def test_missing_claude_binary_names_the_override(self):
         directory, _, _, _ = self.retained_build()
         self.environment["MOON_RABBIT_CLAUDE_BIN"] = str(self.root / "missing-claude")
-        result = self.run_smoke("--reuse-debug-build", directory, agent="claude")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("MOON_RABBIT_CLAUDE_BIN", result.stderr)
-        self.assertFalse(self.arguments.exists())
-        self.assertFalse(self.outputs.exists())
+        self.assert_reuse_rejected(directory, "MOON_RABBIT_CLAUDE_BIN", agent="claude")
 
     def test_opencode_requires_the_pinned_native_version(self):
         directory, _, _, _ = self.retained_build()
         self.stub("mock-opencode-responses.py", MOCK_MODEL, scripts=True)
         self.environment["MOON_RABBIT_OPENCODE_BIN"] = "/usr/bin/true"
-        result = self.run_smoke("--reuse-debug-build", directory, agent="opencode")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Expected native OpenCode 2.4.6", result.stderr)
-        self.assertFalse(self.arguments.exists())
-        self.assertFalse(self.outputs.exists())
+        self.assert_reuse_rejected(directory, "Expected native OpenCode 2.4.6", agent="opencode")
 
     def test_model_startup_failure_preserves_its_diagnostic(self):
         directory, _, _, _ = self.retained_build()
         self.stub("mock-codex-responses.py", 'raise RuntimeError("fixture could not bind")\n', scripts=True)
-        result = self.run_smoke("--reuse-debug-build", directory)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("fixture could not bind", result.stderr)
-        self.assertIn("The mock model exited with status 1.", result.stderr)
-        self.assertFalse(self.arguments.exists())
+        self.assert_reuse_rejected(directory, "fixture could not bind", "The mock model exited with status 1.")
 
 
-class ModelStartupTests(unittest.TestCase):
+class ModelStartupTests(ScriptCase):
     def test_loopback_startup_publishes_the_port_without_reverse_dns(self):
         def bind(server):
             self.assertEqual(server.server_address, ("127.0.0.1", 0))
             server.server_address = ("127.0.0.1", 12345)
 
         for agent in ("codex", "claude", "opencode"):
-            fixture = SMOKE.with_name(f"mock-{agent}-responses.py")
+            script = SMOKE.with_name(f"mock-{agent}-responses.py")
             with self.subTest(agent=agent), TemporaryDirectory() as directory:
                 port = Path(directory) / "port"
                 with (
-                    patch("sys.argv", [str(fixture), str(port)]),
+                    patch("sys.argv", [str(script), str(port)]),
                     patch("socket.getfqdn", side_effect=AssertionError("unexpected hostname lookup")),
                     patch.object(TCPServer, "server_bind", bind),
                     patch.object(TCPServer, "server_activate"),
                     patch.object(TCPServer, "serve_forever"),
                 ):
-                    runpy.run_path(str(fixture), run_name="__main__")
+                    runpy.run_path(str(script), run_name="__main__")
                 self.assertEqual(port.read_text(), "12345\n")
 
 
-class ClaudeModelFixtureTests(unittest.TestCase):
+class ClaudeModelFixtureTests(ScriptCase):
     prompt = (
         '\n\n<pasted_content id="bb54">\n'
         "Question\n!Why did the cache retry?\n\n"
@@ -349,7 +312,7 @@ class ClaudeModelFixtureTests(unittest.TestCase):
             respond("MR00000000", [reply, fact])
 
 
-class OpenCodeModelFixtureTests(unittest.TestCase):
+class OpenCodeModelFixtureTests(ScriptCase):
     def test_fixture_only_accepts_the_expected_completed_question(self):
         answer = (
             'User has answered your questions: "Which fixture color should we use?"="Indigo". '

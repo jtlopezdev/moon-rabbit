@@ -1,12 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
-@testable import SwiftTerm
 
 extension TerminalWindowTests {
     struct LongDraft {
@@ -79,21 +74,19 @@ extension TerminalWindowTests {
         split.window.setContentSize(NSSize(width: 1220, height: height))
         split.window.setCustomTabTitle(suite.title)
         try await activateTestWindow(split.window)
-        let pane = split.human.terminal
-        try await waitFor("thirty test lines between the markers") {
-            pane.string.contains(suite.output)
-                && split.recipient.terminal.string.contains("input-ready")
-        }
+        let pane = split.source
+        try await eventually(
+            pane.string.contains(suite.output) && split.destination.string.contains("input-ready"))
         try split.checkUndisclosed()
         try #require(split.window.makeFirstResponder(pane))
-        pane.setSelectedRange((pane.string as NSString).range(of: suite.output))
+        pane.selectOccurrence(suite.output)
         try split.checkUndisclosed()
-        try split.fixture.app.pressSelectionButton("Ask", in: split.window)
+        try split.app.pressSelectionButton("Ask", in: split.window)
         let draft = try #require(split.window.sharingSidebar?.current?.sharing)
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
+        let editor = try draft.editQuestion()
         try split.checkUndisclosed()
         editor.insertText(suite.question, replacementRange: editor.selectedRange())
-        try chooseFromDraft(in: split, draft: draft, direction: .right)
+        try split.chooseFromDraft(draft: draft, direction: .right)
         try #require(draft.excerpt.text == suite.output && draft.excerpt.lineCount == 30)
         try #require(!draft.prompt.contains("private"))
         try split.checkUndisclosed()
@@ -101,62 +94,37 @@ extension TerminalWindowTests {
     }
 
     func submitKeyboardReview(
-        _ draft: TerminalSelectionSharing, in split: SharingSplit, inspect: () throws -> Void = {}
+        _ draft: TerminalSelectionSharing, in split: SharingSplit, layout: LogReview
     )
         async throws -> Data
     {
-        let editor = try #require(draft.question.currentEditor() as? NSTextView)
-        try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: editor)
+        if case .compact(let log) = layout {
+            split.window.setContentSize(NSSize(width: 720, height: 482))
+            split.window.contentView?.layoutSubtreeIfNeeded()
+            try await waitFor("a 40-column recipient") { split.destination.columns == 40 }
+            try inspectTestQuestion(log.run, in: split, draft: draft, editing: true)
+        }
+        let editor = try draft.editQuestion()
+        try split.app.type(.enter, in: editor)
         let button = try split.control("Insert Draft")
         try #require(split.window.firstResponder === button)
-        try inspect()
+        if case .compact(let log) = layout {
+            try inspectTestQuestion(log.run, in: split, draft: draft, editing: false)
+        }
         try split.checkUndisclosed()
         let prompt = draft.prompt
         let bytes = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
         try #require(button.accessibilityPerformPress())
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(prompt.utf8) == true)
-        try await verifyReviewedPaste(bytes, in: split, writes: 1)
-        try split.fixture.app.type("\r", keyCode: UInt16(kVK_Return), in: split.recipient.terminal)
+        try await split.verifyReviewedPaste(bytes, writes: 1)
+        try split.app.type(.enter, in: split.destination)
         return bytes + Data([13])
-    }
-
-    func verifyReviewedPaste(_ bytes: Data, in split: SharingSplit, writes: Int) async throws {
-        let process = split.recipient.process
-        try await waitFor("the approved write to complete before the independent Return") {
-            process.total >= bytes.count
-        }
-        try checkCompletedPaste(bytes, in: split, writes: writes)
-        try await verifyPastedBytes(bytes, at: split.bytes)
-        try checkCompletedPaste(bytes, in: split, writes: writes)
-        // Publish counts only after comparing every byte and checking the
-        // writer again. A later Return must not mask a stray first write.
-        print(
-            "REVIEWED_INPUT writes=\(process.sendCount) completed=\(process.total) verified=\(bytes.count)"
-        )
-    }
-
-    private func checkCompletedPaste(
-        _ bytes: Data, in split: SharingSplit, writes: Int,
-        sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
-        try split.fixture.keyboard.check(sourceLocation: sourceLocation)
-        let sent = split.recipient.process.sendCount
-        let total = split.recipient.process.total
-        guard sent != writes || total != bytes.count else { return }
-        let recorded = try Data(contentsOf: split.bytes)
-        let offset = zip(recorded, bytes).prefix { $0 == $1 }.count
-        try #require(
-            sent == writes && total == bytes.count,
-            """
-            Before Return, \(sent)/\(writes) writes and \(total)/\(bytes.count) completed bytes.
-            The child recorded \(recorded.count) bytes with a matching prefix of \(offset).
-            """, sourceLocation: sourceLocation)
     }
 
     func rerunLog(_ suite: LongDraft, reply: String, in split: SharingSplit)
         async throws
     {
-        let pane = split.human.terminal
+        let pane = split.source
         try #require(split.window.makeFirstResponder(pane))
         pane.sendText("rerun\recho pending-")
         try await waitFor("a similar run with a different status code") {
@@ -171,5 +139,36 @@ extension TerminalWindowTests {
         try await split.recipient.presentUpdate(screen)
         try #require(split.window.firstResponder === pane && !pane.string.contains(suite.output))
     }
+}
 
+extension SharingSplit {
+    func verifyReviewedPaste(_ bytes: Data, writes: Int) async throws {
+        let process = recipient.process
+        try await eventually(process.total >= bytes.count)
+        try checkCompletedPaste(bytes, writes: writes)
+        try await verifyPastedBytes(bytes, at: self.bytes)
+        try checkCompletedPaste(bytes, writes: writes)
+        // Publish counts only after comparing every byte and checking the
+        // writer again. A later Return must not mask a stray first write.
+        print(
+            "REVIEWED_INPUT writes=\(process.sendCount) completed=\(process.total) verified=\(bytes.count)"
+        )
+    }
+
+    fileprivate func checkCompletedPaste(
+        _ bytes: Data, writes: Int, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        try fixture.keyboard.check(sourceLocation: sourceLocation)
+        let sent = recipientWrites
+        let total = recipient.process.total
+        guard sent != writes || total != bytes.count else { return }
+        let recorded = try Data(contentsOf: self.bytes)
+        let offset = zip(recorded, bytes).prefix { $0 == $1 }.count
+        try #require(
+            sent == writes && total == bytes.count,
+            """
+            Before Return, \(sent)/\(writes) writes and \(total)/\(bytes.count) completed bytes.
+            The child recorded \(recorded.count) bytes with a matching prefix of \(offset).
+            """, sourceLocation: sourceLocation)
+    }
 }

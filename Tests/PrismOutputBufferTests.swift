@@ -3,7 +3,6 @@
 
 import Foundation
 import Synchronization
-import Testing
 
 @testable import MoonRabbit
 
@@ -131,6 +130,35 @@ private final class ForegroundBurst: Sendable {
     let sampled = DispatchSemaphore(value: 0)
     let job = TerminalForegroundJob(shellPID: getpid(), shellGroup: 1, group: 1)
     private let reads = Mutex(0)
+    let consumed = Mutex<[UInt8]>([])
+
+    // An await before this barrier would let the UI drain and mask a stalled producer.
+    @MainActor
+    func checkBeforeDrawing(_ finished: DispatchSemaphore, closing output: PrismOutput?) throws {
+        try #require((output == nil ? finished : sampled).wait(timeout: .now() + 5) == .success)
+        if let output {
+            output.close()
+            #expect(finished.wait(timeout: .now() + 5) == .success)
+        }
+    }
+
+    func produce(
+        _ output: PrismOutput, clipboard: Bool, draw: @escaping @MainActor @Sendable () -> Void
+    ) -> DispatchSemaphore {
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { [self] in
+            for byte in UInt8(0)..<69 {
+                output.receive([byte]) { bytes, origin in
+                    if clipboard { return [.clipboard("x", origin)] }
+                    consumed.withLock { $0 += bytes }
+                    return []
+                }
+                if !clipboard { output.invalidate(draw) }
+            }
+            finished.signal()
+        }
+        return finished
+    }
 
     var count: Int { reads.withLock { $0 } }
 
@@ -145,61 +173,29 @@ private final class ForegroundBurst: Sendable {
 }
 
 extension PrismOutputBufferTests {
-    @Test
-    func plainTextCrossesSixtyNineObservationsWithoutAMainTurn() async throws {
+    @Test(arguments: [(false, 69), (true, 65)])
+    func producerProgressBeforeDrawing(clipboard: Bool, sampled: Int) async throws {
         let output = PrismOutput()
         let burst = ForegroundBurst()
         output.start(
             login: nil, read: { burst.read() },
-            deliver: { _ in Issue.record("Unexpected host effect") })
-        defer { output.stop() }
-        let consumed = Mutex<[UInt8]>([])
-        let finished = DispatchSemaphore(value: 0)
+            deliver: { _ in
+                if !clipboard { Issue.record("Unexpected host effect") }
+            })
+        defer { if !clipboard { output.stop() } }
         var draws = 0
-        let draw: @MainActor @Sendable () -> Void = { draws += 1 }
-        DispatchQueue.global().async {
-            for byte in UInt8(0)..<69 {
-                output.receive([byte]) { bytes, _ in
-                    consumed.withLock { $0 += bytes }
-                    return []
-
-                }
-                output.invalidate(draw)
-            }
-            finished.signal()
+        let finished = burst.produce(output, clipboard: clipboard) { draws += 1 }
+        try burst.checkBeforeDrawing(finished, closing: clipboard ? output : nil)
+        if clipboard {
+            #expect(burst.count == sampled)
+        } else {
+            #expect(burst.consumed.withLock { $0 } == Array(UInt8(0)..<69))
+            #expect(burst.count == sampled && draws == 0)
+            await drainTerminalCallbacks()
+            #expect(draws == 1)
         }
-        try requireProducerBeforeDraw(finished)
-        #expect(consumed.withLock { $0 } == Array(UInt8(0)..<69))
-        #expect(burst.count == 69 && draws == 0)
-        await drainTerminalCallbacks()
-        #expect(draws == 1)
     }
 
-    // The assertion would be vacuous if an await let the UI drain first.
-    private func requireProducerBeforeDraw(_ finished: DispatchSemaphore) throws {
-        try #require(finished.wait(timeout: .now() + 5) == .success)
-    }
-
-    @Test
-    func closeReleasesTheProducerWithoutAnotherMainTurn() throws {
-        let output = PrismOutput()
-        let burst = ForegroundBurst()
-        output.start(login: nil, read: { burst.read() }, deliver: { _ in })
-        let finished = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
-            for byte in UInt8(0)..<69 {
-                output.receive([byte]) { _, origin in [.clipboard("x", origin)] }
-            }
-            finished.signal()
-        }
-        try #require(burst.sampled.wait(timeout: .now() + 5) == .success)
-        output.close()
-        #expect(finished.wait(timeout: .now() + 5) == .success)
-        #expect(burst.count == 65)
-    }
-}
-
-extension PrismOutputBufferTests {
     @Test
     func closeDropsQueuedEffectsAndTheirWatches() async {
         let output = PrismOutput()

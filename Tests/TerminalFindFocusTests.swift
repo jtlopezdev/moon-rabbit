@@ -1,9 +1,7 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
@@ -16,8 +14,7 @@ extension TerminalWindowTests {
     func changingFindOptionsKeepsTheQueryAndBothShellsIntact(
         _ option: String, query: String, match: String
     ) async throws {
-        let app = try HostedCommandWindow(optionInput.shell)
-        defer { app.close() }
+        let app = try HostedCommandWindow(optionInput.shell).scoped()
         let left = app.controller.terminal
         try app.split(.right)
         let right = app.controller.terminal
@@ -61,9 +58,7 @@ extension TerminalWindowTests {
         try #require(app.window.firstResponder === right)
         try app.prepared.host.typePrintableASCII("b")
         try app.key(.return, in: right)
-        try await waitFor("the first pending line") {
-            right.visibleRowsText(1..<2) == ["got <ab>"]
-        }
+        try await eventually(right.visibleRowsText(1..<2), equals: ["got <ab>"])
         #expect(left.visibleRowsText(1..<2) == [""])
         try app.focusOtherPane()
         #expect(window.accessibilityFocusedUIElement as? NSView === left)

@@ -2,21 +2,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
-import Testing
 
 @testable import MoonRabbit
 
 @MainActor
-struct TerminalRuntimeLogTests {
+final class TerminalRuntimeLogTests {
+    private let suite = UUID().uuidString
+    private lazy var defaults = AppFixture.isolatedDefaults(suiteName: suite)
+
+    isolated deinit { defaults.removePersistentDomain(forName: suite) }
+
     private let key = "engineActivity.v2"
+
+    private func recordingLog() -> TerminalRuntimeLog {
+        let log = TerminalRuntimeLog(defaults: defaults)
+        log.isPaused = false
+        return log
+    }
 
     @Test
     func onlyTheFourAllowedFieldsSurviveRelaunch() throws {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         let secret = "synthetic /a/b 🐇"
         let result = log.measure(.keepVisibleText) { (secret, .retained) }
         #expect(result == secret)
@@ -38,11 +44,7 @@ struct TerminalRuntimeLogTests {
 
     @Test
     func retainsTheLatest256OutcomesAndContinuesAfterRelaunch() {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         for index in 1...257 {
             log.record(.findPrevious, outcome: .dispatched, duration: .microseconds(index))
         }
@@ -56,11 +58,7 @@ struct TerminalRuntimeLogTests {
 
     @Test
     func pausingAndClearingTakeEffectInsideAnAction() {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         log.measure(.copy) {
             log.isPaused = true
             let value = log.measure(.keepVisibleText) { ("still works", .retained) }
@@ -83,11 +81,7 @@ struct TerminalRuntimeLogTests {
 
     @Test
     func recordsInCompletionOrderAndDoesNotCollapseRepeatedActions() {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         var calls = 0
         log.measure(.keepVisibleText) {
             for _ in 0..<2 {
@@ -105,11 +99,7 @@ struct TerminalRuntimeLogTests {
 
     @Test
     func clearIsIdempotentAndPreservesOtherPreferences() {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         defaults.set(19, forKey: "copyActivity.writeAccepted")
         log.record(.copy, outcome: .emptySelection, duration: .zero)
         log.isPaused = true
@@ -124,9 +114,6 @@ struct TerminalRuntimeLogTests {
 
     @Test
     func corruptHistoryCannotInterruptTheNextAction() throws {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
         let event = TerminalRuntimeLog.Event(
             sequence: 1, action: .copy, outcome: .writeFailed, microseconds: 19)
         let duplicate = try JSONEncoder().encode([event, event])
@@ -136,8 +123,7 @@ struct TerminalRuntimeLogTests {
         ])
         for badData in [duplicate, invalid, Data([0xff]), Data(repeating: 32, count: 100_000)] {
             defaults.set(badData, forKey: key)
-            let log = TerminalRuntimeLog(defaults: defaults)
-            log.isPaused = false
+            let log = recordingLog()
             #expect(log.events.isEmpty)
             let result = log.measure(.copy) { (180, .noSelection) }
             #expect(result == 180)
@@ -147,11 +133,7 @@ struct TerminalRuntimeLogTests {
 
     @Test
     func elapsedMicrosecondsClampInsteadOfOverflowing() {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         log.record(.copy, outcome: .noSelection, duration: .seconds(-3))
         log.record(.copy, outcome: .writeFailed, duration: .seconds(Int.max))
         #expect(log.events.map(\.microseconds) == [0, Int.max])
@@ -161,16 +143,12 @@ struct TerminalRuntimeLogTests {
 extension TerminalRuntimeLogTests {
     @Test
     func keptSelectionUpgradesTheExistingTrialAndClearRemovesBothVersions() throws {
-        let suite = UUID().uuidString
-        let defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
         let legacy = "engineActivity.v1"
         let data = Data(
             #"[{"sequence":7,"action":"keepVisibleText","outcome":"retained","microseconds":1}]"#
                 .utf8)
         defaults.set(data, forKey: legacy)
-        let log = TerminalRuntimeLog(defaults: defaults)
-        log.isPaused = false
+        let log = recordingLog()
         #expect(log.events.map(\.sequence) == [7])
         log.record(.keepSelection, outcome: .retained, duration: .zero)
         #expect(defaults.object(forKey: legacy) == nil)

@@ -1,27 +1,5 @@
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
-
-@MainActor
-func firstSubview<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
-    if let candidate = view as? View { return candidate }
-    return view.subviews.lazy.compactMap { firstSubview(type, in: $0) }.first
-}
-
-@MainActor
-func textValues(in view: NSView) -> [String] {
-    let own = (view as? NSTextField)?.stringValue ?? (view as? NSTextView)?.string
-    return [own].compactMap { $0 } + view.subviews.flatMap(textValues)
-}
-
-@MainActor
-func alertButton(_ title: String, in view: NSView) -> NSButton? {
-    if let button = view as? NSButton, button.title == title { return button }
-    return view.subviews.lazy.compactMap { alertButton(title, in: $0) }.first
-}
 
 @MainActor
 func makeAgentSmokeApp(
@@ -90,7 +68,7 @@ func waitForAgentSmoke(
 }
 
 @MainActor
-struct AppFixture {
+struct AppFixture: TestFixture {
     let application = NSApplication.shared
     let delegate: TerminalApplicationDelegate
     let findPasteboard: NSPasteboard
@@ -154,6 +132,14 @@ struct AppFixture {
         application.windowsMenu = previousWindowsMenu
     }
 
+    func firstWindow(sourceLocation: SourceLocation = #_sourceLocation) throws
+        -> (TerminalWindowController, NSWindow)
+    {
+        let controller = try #require(delegate.controllers.first, sourceLocation: sourceLocation)
+        let window = try #require(controller.window, sourceLocation: sourceLocation)
+        return (controller, window)
+    }
+
     func press(
         _ key: String, keyCode: UInt16, in window: NSWindow,
         modifiers: NSEvent.ModifierFlags = .command
@@ -209,7 +195,7 @@ struct AppFixture {
         case .right: _ = try splitRight(in: controller)
         case .below:
             let window = try #require(controller.window)
-            try press("D", keyCode: UInt16(kVK_ANSI_D), in: window, modifiers: [.command, .shift])
+            try press(.splitBelow, in: window)
         case nil: break
         }
         try #require(controller.terminalWindow?.splitDirection == direction)
@@ -231,7 +217,7 @@ struct AppFixture {
     func splitRight(in controller: TerminalWindowController) throws -> LocalProcessTerminalView {
         let window = try #require(controller.window)
         let original = controller.terminal
-        try press("d", keyCode: 2, in: window)
+        try press(.splitRight, in: window)
         let split = controller.terminal
         try #require(split !== original)
         return split

@@ -6,14 +6,13 @@ import Foundation
 extension EvidenceResult {
     init(grant: CodexGrant, entries: [CodexPage.Entry]) throws {
         try Self.checkIdentity(grant, entries)
-        let items = entries.map(\.item)
-        guard let first = items.first, let last = items.last,
+        guard let first = entries.first?.item, let last = entries.last?.item,
             first.matches(grant.approved), last.type == "agentMessage",
             last.phase == "final_answer", let text = last.text, !text.isEmpty
         else { throw EvidenceIssue.mismatch }
         answer = text
-        sources = try items.dropFirst().dropLast().compactMap {
-            try $0.execution(in: grant.binding.directory)
+        sources = try entries.dropFirst().dropLast().compactMap {
+            try $0.item.execution(in: grant.binding.directory)
         }
     }
 

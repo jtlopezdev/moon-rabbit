@@ -33,27 +33,16 @@ struct KittyNotificationAssembly {
         }
     }
 
-    private struct Pending {
-        let identifier: String?
-        // Keep the ID through completion when a corrupt or oversized fragment discards the text.
-        let fields: Fields?
-    }
-
-    private let pending: Pending?
-
-    init() { pending = nil }
-    private init(pending: Pending) { self.pending = pending }
+    // Keep the ID through completion when a corrupt or oversized fragment discards the text.
+    private var identifier: String?
+    private var fields: Fields? = Fields(title: [], body: [])
 
     func receiving(_ payload: [UInt8]) -> (state: Self, message: TerminalNotificationMessage?) {
         guard let fragment = KittyNotificationFragment(payload) else { return (self, nil) }
-        let fields: Fields? =
-            if let pending, pending.identifier == fragment.identifier {
-                pending.fields
-            } else {
-                Fields(title: [], body: [])
-            }
-        let updated = fields?.appending(fragment)
-        if fragment.isComplete { return (Self(), updated?.message) }
-        return (Self(pending: Pending(identifier: fragment.identifier, fields: updated)), nil)
+        var next = identifier == fragment.identifier ? self : Self()
+        next.identifier = fragment.identifier
+        next.fields = next.fields?.appending(fragment)
+        if fragment.isComplete { return (Self(), next.fields?.message) }
+        return (next, nil)
     }
 }

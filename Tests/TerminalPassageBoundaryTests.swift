@@ -1,58 +1,49 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
-    @Test(arguments: ["Keep Selection", "Share Selection…", "Ask About Selection…"])
-    func terminalPassageCannotEndHalfwayThroughAnEmoji(_ command: String) async throws {
-        try await withEvidenceSplit { split in
-            let line = "run 7 🐇"
-            try await split.displayEvidence(line, until: line)
-            let view = split.human.terminal
-            let range = NSRange(location: 0, length: line.utf16.count - 1)
-            view.setAccessibilitySelectedTextRange(range)
-            try #require(view.selectedRange() == range)
-            let readers = split.fixture.app.delegate.readers
-            try split.fixture.perform(command)
-            try #require(readers.drafts.isEmpty && readers.windows.isEmpty)
-            try await verifyPartialCharacter(
-                in: split.window, view: view, range: range, split: split)
+    enum PassageSource: CaseIterable {
+        static let line = "run 7 🐇"
+        case keep, share, ask, askFromKeep
+        var command: String {
+            switch self {
+            case .keep: "Keep Selection"
+            case .share: "Share Selection…"
+            case .ask, .askFromKeep: "Ask About Selection…"
+            }
         }
     }
 
-    @Test
-    func keptPassageCannotSilentlyLosePartOfAnEmoji() async throws {
+    @Test(arguments: PassageSource.allCases)
+    func passagesRequireWholeCharacters(_ source: PassageSource) async throws {
         try await withEvidenceSplit { split in
-            let line = "run 7 🐇"
+            let line = PassageSource.line
             try await split.displayEvidence(line, until: line)
-            let kept = try split.keepOutput()
-            defer { kept.close() }
-            try await checkEmoji(in: kept, line: line, split: split)
-            _ = try kept.choosePassage(line)
-            let draft = try split.askFromKeep(kept)
-            #expect(draft.excerpt.text.utf8.elementsEqual(line.utf8))
+            let kept = source == .askFromKeep ? try split.keepOutput() : nil
+            defer { kept?.close() }
+            let view: NSTextView = kept?.reading.textView ?? split.source
+            try await rejectPartialEmoji(source.command, in: view, split: split, kept: kept)
+            if let kept {
+                _ = try kept.choosePassage(line)
+                let draft = try split.askFromKeep(kept)
+                #expect(draft.excerpt.text.utf8.elementsEqual(line.utf8))
+            }
         }
     }
 
-    private func checkEmoji(in kept: TerminalReadingWindow, line: String, split: SharingSplit)
-        async throws
-    {
-        let view = kept.reading.textView
-        let range = NSRange(location: 0, length: line.utf16.count - 1)
+    private func rejectPartialEmoji(
+        _ command: String, in view: NSTextView, split: SharingSplit, kept: TerminalReadingWindow?
+    ) async throws {
+        let window: NSWindow = kept ?? split.window
+        let range = NSRange(location: 0, length: PassageSource.line.utf16.count - 1)
         view.setAccessibilitySelectedTextRange(range)
         try #require(view.selectedRange() == range)
-        try split.fixture.perform("Ask About Selection…")
-        try #require(split.fixture.app.delegate.readers.drafts.isEmpty)
-        try await verifyPartialCharacter(in: kept, view: view, range: range, split: split)
-    }
-
-    private func verifyPartialCharacter(
-        in window: NSWindow, view: NSTextView, range: NSRange, split: SharingSplit
-    ) async throws {
+        let readers = split.app.delegate.readers
+        try split.fixture.perform(command)
+        try #require(readers.drafts.isEmpty)
+        if kept == nil { try #require(readers.windows.isEmpty) }
         try split.checkUndisclosed()
         try await dismissReadingWarning(window, message: "whole characters")
         #expect(view.selectedRange() == range)

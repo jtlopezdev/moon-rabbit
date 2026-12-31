@@ -1,14 +1,9 @@
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func aboutMoonRabbitShowsPublicReleaseInformation() throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
+        let app = AppFixture(.waitingForInput).scoped()
         let menus = try #require(app.application.mainMenu)
         let applicationMenu = try #require(menus.items.first?.submenu)
         let item = try #require(applicationMenu.item(withTitle: "About Moon Rabbit"))
@@ -53,13 +48,10 @@ extension TerminalWindowTests {
 
     @Test
     func desktopAttentionOffersAnExplicitOptIn() async throws {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
-        let probe = NotificationProbe(authorization: .notDetermined)
-        probe.install(in: app)
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
+        let probe = NotificationProbe(in: app.delegate, authorization: .notDetermined)
         let controller = try #require(app.delegate.controllers.first)
-        controller.terminal.send(txt: "blocked\n")
-        try await waitFor("background alert to check permission") { probe.authorizationChecks == 1 }
+        try await controller.terminal.sendLine("blocked", until: probe.authorizationChecks == 1)
         await drainTerminalCallbacks()
         #expect(probe.posted.isEmpty)
         #expect(probe.requested.isEmpty)
@@ -74,8 +66,7 @@ extension TerminalWindowTests {
     @Test(arguments: [false, true])
     func desktopNotificationPermissionExplainsUnsuccessfulRequests(requestFails: Bool) async throws
     {
-        let app = AppFixture(ProgramBadgeFixture.shell)
-        defer { app.close() }
+        let app = AppFixture(ProgramBadgeFixture.shell).scoped()
         let error = CocoaError(.featureUnsupported)
         let probe = NotificationProbe {
             if requestFails { throw error }
@@ -86,13 +77,12 @@ extension TerminalWindowTests {
         let terminal = controller.terminal
         let window = try #require(controller.window)
         try await ProgramBadgeFixture.writeLine("ready", in: terminal)
-        try app.type("o", keyCode: UInt16(kVK_ANSI_O), in: terminal)
+        try app.type(.o, in: terminal)
         try requestDesktopNotifications(in: app)
         try await dismissPermissionResult(error: requestFails ? error : nil, in: window)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
-        try app.type("k", keyCode: UInt16(kVK_ANSI_K), in: terminal)
-        try app.type("\r", keyCode: UInt16(kVK_Return), in: terminal)
+        try app.type(.k, .enter, in: terminal)
         try await ProgramBadgeFixture.expectReplies(["ready", "ok"], in: terminal)
     }
 
@@ -155,8 +145,7 @@ extension TerminalWindowTests {
             return
         }
         let controller = try #require(app.delegate.controllers.first)
-        controller.terminal.send(txt: "blocked\n")
-        try await waitFor("attention that requires quit confirmation") { controller.needsInput }
+        try await controller.terminal.sendLine("blocked", until: controller.needsInput)
         try #require(app.delegate.requestTermination { _ in } == .terminateLater)
     }
 

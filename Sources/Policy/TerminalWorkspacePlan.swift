@@ -46,10 +46,6 @@ struct TerminalWorkspaceSnapshot: Codable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case version, groups, frontGroup
-    }
-
     static let currentVersion = 2
 
     let version: Int
@@ -57,7 +53,7 @@ struct TerminalWorkspaceSnapshot: Codable {
     let frontGroup: Int
 
     init(groups: [Group], frontGroup: Int = 0) {
-        self.init(groupSlots: groups.map(Optional.some), frontGroup: frontGroup)
+        self.init(groupSlots: groups.lazy.map(Optional.some), frontGroup: frontGroup)
     }
 
     // Closing every window removes the preference. An existing record with no
@@ -69,15 +65,17 @@ struct TerminalWorkspaceSnapshot: Codable {
         self = snapshot
     }
 
-    private init(groupSlots: [Group?], frontGroup: Int) {
-        let groups = groupSlots.enumerated().compactMap {
-            index, group -> (index: Int, group: Group)? in
-            guard let group, !group.directories.isEmpty else { return nil }
-            return (index, group)
+    private init(groupSlots: some Sequence<Group?>, frontGroup: Int) {
+        var surviving = [Group]()
+        var selected = 0
+        for (index, group) in groupSlots.enumerated() {
+            guard let group, !group.directories.isEmpty else { continue }
+            if index == frontGroup { selected = surviving.count }
+            surviving.append(group)
         }
         version = Self.currentVersion
-        self.groups = groups.map(\.group)
-        self.frontGroup = groups.firstIndex { $0.index == frontGroup } ?? 0
+        groups = surviving
+        self.frontGroup = selected
     }
 
     init(from decoder: any Decoder) throws {
@@ -88,7 +86,7 @@ struct TerminalWorkspaceSnapshot: Codable {
         case Self.currentVersion:
             let groups = try fields.decode([DecodedWorkspaceValue<Group>].self, forKey: .groups)
             let frontGroup = (try? fields.decode(Int.self, forKey: .frontGroup)) ?? 0
-            self.init(groupSlots: groups.map(\.value), frontGroup: frontGroup)
+            self.init(groupSlots: groups.lazy.map(\.value), frontGroup: frontGroup)
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .version, in: fields, debugDescription: "Unsupported workspace version")
@@ -107,10 +105,6 @@ private struct DecodedWorkspaceValue<Value: Decodable>: Decodable {
 }
 
 extension TerminalWorkspaceSnapshot.Split {
-    private enum CodingKeys: String, CodingKey {
-        case direction, directory, selectsSecondary, dividerFraction
-    }
-
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -122,38 +116,27 @@ extension TerminalWorkspaceSnapshot.Split {
 }
 
 extension TerminalWorkspaceSnapshot.Group {
-    private enum CodingKeys: String, CodingKey {
-        case directories, selectedTab, customTabTitles, splits, frame
-    }
-
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let directories = try fields.decode(
             [DecodedWorkspaceValue<String>].self, forKey: .directories
         )
         .map(\.value)
+
+        func tabEntries<Value: Decodable>(_ key: CodingKeys) -> [Int: Value] {
+            let entries =
+                (try? fields.decode([String: DecodedWorkspaceValue<Value>].self, forKey: key))
+                ?? [:]
+            return Dictionary(
+                uniqueKeysWithValues: directories.indices.compactMap { index in
+                    entries[String(index)]?.value.map { (index, $0) }
+                })
+        }
         self.init(
             directories: directories,
             selectedTab: (try? fields.decode(Int.self, forKey: .selectedTab)) ?? 0,
-            customTabTitles: Self.tabEntries(
-                String.self, for: .customTabTitles, in: fields,
-                indices: directories.indices),
-            splits: Self.tabEntries(
-                TerminalWorkspaceSnapshot.Split.self, for: .splits, in: fields,
-                indices: directories.indices),
+            customTabTitles: tabEntries(.customTabTitles), splits: tabEntries(.splits),
             frame: try? fields.decode(CGRect.self, forKey: .frame))
-    }
-
-    private static func tabEntries<Value: Decodable>(
-        _: Value.Type, for key: CodingKeys, in fields: KeyedDecodingContainer<CodingKeys>,
-        indices: Range<Int>
-    ) -> [Int: Value] {
-        let entries =
-            (try? fields.decode([String: DecodedWorkspaceValue<Value>].self, forKey: key)) ?? [:]
-        return Dictionary(
-            uniqueKeysWithValues: indices.compactMap { index in
-                entries[String(index)]?.value.map { (index, $0) }
-            })
     }
 }
 
@@ -175,31 +158,6 @@ struct TerminalWorkspacePlan {
         let tabs: [Tab]
         let selectedTab: Int
         let frame: CGRect?
-
-        init(
-            snapshot: TerminalWorkspaceSnapshot.Group, defaultPlan: ShellLaunchPlan,
-            availableDirectories: Set<String>
-        ) {
-            func launchPlan(in directory: String?) -> ShellLaunchPlan {
-                let available = directory.flatMap { availableDirectories.contains($0) ? $0 : nil }
-                return defaultPlan.inheriting(available)
-            }
-            tabs = snapshot.directories.enumerated().map { index, directory in
-                let split = snapshot.splits?[index].map { saved in
-                    Split(
-                        direction: saved.direction, launchPlan: launchPlan(in: saved.directory),
-                        selectsSecondary: saved.selectsSecondary,
-                        dividerFraction: saved.dividerFraction)
-                }
-                return Tab(
-                    launchPlan: launchPlan(in: directory),
-                    customTitle: snapshot.customTabTitles?[index], split: split)
-            }
-            selectedTab =
-                snapshot.directories.indices.contains(snapshot.selectedTab)
-                ? snapshot.selectedTab : 0
-            frame = snapshot.frame
-        }
     }
 
     let groups: [Group]
@@ -210,9 +168,25 @@ struct TerminalWorkspacePlan {
         availableDirectories: Set<String>
     ) {
         guard !snapshot.groups.isEmpty else { return nil }
-        groups = snapshot.groups.map {
-            Group(
-                snapshot: $0, defaultPlan: defaultPlan, availableDirectories: availableDirectories)
+        func launch(_ directory: String?) -> ShellLaunchPlan {
+            guard let directory, availableDirectories.contains(directory) else {
+                return defaultPlan
+            }
+            return defaultPlan.inheriting(directory)
+        }
+        func split(_ saved: TerminalWorkspaceSnapshot.Split) -> Split {
+            Split(
+                direction: saved.direction, launchPlan: launch(saved.directory),
+                selectsSecondary: saved.selectsSecondary, dividerFraction: saved.dividerFraction)
+        }
+        groups = snapshot.groups.map { group in
+            let tabs = group.directories.enumerated().map { index, directory in
+                Tab(
+                    launchPlan: launch(directory), customTitle: group.customTabTitles?[index],
+                    split: group.splits?[index].map(split))
+            }
+            let selected = tabs.indices.contains(group.selectedTab) ? group.selectedTab : 0
+            return Group(tabs: tabs, selectedTab: selected, frame: group.frame)
         }
         frontGroup = snapshot.frontGroup
     }

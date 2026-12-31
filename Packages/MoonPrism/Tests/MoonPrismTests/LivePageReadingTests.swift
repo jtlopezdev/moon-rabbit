@@ -1,14 +1,11 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
-import MoonPrism
-import Testing
-
 struct LivePageReadingTests {
     @Test
     func onlyWrittenColumnsCanCreateAReading() throws {
         for visibility in ["\u{1b}[?25h", "\u{1b}[?25l"] {
-            var grid = try live("\u{1b}[2;4H" + visibility)
+            var grid = try terminal(8, 4, showing: "\u{1b}[2;4H" + visibility)
             guard case .empty = grid.captureViewport(byteLimit: .min) else {
                 Issue.record("A blank viewport must be empty at every budget")
                 return
@@ -21,9 +18,9 @@ struct LivePageReadingTests {
     @Test
     func keepsPrintedEndingsAndMasksWideAndNarrowGlyphs() throws {
         let sample = "e\u{301}界  \u{1b}[3;3H\u{1b}[8m界x\u{1b}[28mZ \u{1b}[4;7H"
-        let grid = try live(sample)
+        let grid = try terminal(8, 4, showing: sample)
         expectReading(grid, "e\u{301}界  \n\n     Z ")
-        let masked = try live("A\u{1b}[8m界")
+        let masked = try terminal(8, 4, showing: "A\u{1b}[8m界")
         expectReading(masked, "A  ")
     }
 
@@ -34,7 +31,7 @@ struct LivePageReadingTests {
             let show = "\u{1b}[28m"
             let mask = String(repeating: " ", count: width)
             for text in [hide + base + show + suffix, base + hide + suffix + show] {
-                let grid = try live(text + "X", rows: 1)
+                let grid = try terminal(8, 1, showing: text + "X")
                 let cells = grid.viewport()[0]
                 #expect(cells.prefix(width).allSatisfy { $0.style.concealed })
                 #expect(!cells[width].style.concealed)
@@ -46,7 +43,7 @@ struct LivePageReadingTests {
 
     @Test
     func viewportJoinsOnlyVisibleSoftWrapsAcrossHistory() throws {
-        var grid = try live("12345678AB\r\nnext\r\nlive", rows: 3)
+        var grid = try terminal(8, 3, showing: "12345678AB\r\nnext\r\nlive")
         expectReading(grid, "AB\nnext\nlive")
         grid.scroll(by: 1)
         expectReading(grid, "12345678AB\nnext")
@@ -62,28 +59,18 @@ struct LivePageReadingTests {
 
     @Test
     func unoccupiedWideGlyphMarginsDoNotBecomeSpaces() throws {
-        let grid = try live("abc界X\r\nabc 界", columns: 4)
+        let grid = try terminal(4, 4, showing: "abc界X\r\nabc 界")
         expectReading(grid, "abc界X\nabc 界")
     }
 
     @Test
     func excludesHiddenColumnsAndClippedWideGlyphs() throws {
-        var grid = try live("main\u{1b}[?1049hA界more")
-        let narrow = try #require(LiveSize(columns: 2, rows: 4))
-        #expect(grid.resize(narrow) == true)
+        var grid = try terminal(8, 4, showing: "main\u{1b}[?1049hA界more")
+        #expect(grid.resize(try liveSize(2, 4)) == true)
         expectReading(grid, "A")
         #expect(grid.export().hasPrefix("A界more"))
-        let full = try #require(LiveSize(columns: 8, rows: 4))
-        #expect(grid.resize(full) == true)
+        #expect(grid.resize(try liveSize(8, 4)) == true)
         expectReading(grid, "A界more")
-    }
-
-    private func live(_ sample: String, columns: Int = 8, rows: Int = 4) throws -> LiveSession {
-        let size = try #require(LiveSize(columns: columns, rows: rows))
-        var grid = LiveSession(size: size)
-        try #require(grid.start() == true)
-        #expect(grid.receive(Array(sample.utf8)[...]).isEmpty)
-        return grid
     }
 
     private func expectReading(_ grid: LiveSession, _ expected: String) {

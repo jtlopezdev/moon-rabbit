@@ -3,10 +3,7 @@
 
 import AppKit
 
-enum PrismViewColor: Equatable {
-    case indexed(UInt8)
-    case rgb(UInt8, UInt8, UInt8)
-
+extension PrismColor {
     var color: TerminalContrast {
         switch self {
         case .indexed(let index): TerminalContrast(Self.palette(Int(index)))
@@ -30,25 +27,32 @@ enum PrismViewColor: Equatable {
     }
 }
 
-struct PrismViewCell: Equatable {
-    let text: String
-    var width = 1
-    var foreground: PrismViewColor?
-    var background: PrismViewColor?
-    var bold = false
-    var italic = false
-    var underline = false
-    var inverse = false
-    var hyperlink: String?
+extension PrismStyle {
+    var visibleLink: String? { concealed ? nil : hyperlink }
+    var drawsUnderline: Bool { underline || visibleLink != nil }
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.width == rhs.width && lhs.sharesStyle(with: rhs)
-            && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+    func matches(_ other: Self) -> Bool {
+        foreground == other.foreground && background == other.background
+            && bold == other.bold && italic == other.italic
+            && drawsUnderline == other.drawsUnderline && inverse == other.inverse
+            && (visibleLink ?? "").utf8.elementsEqual((other.visibleLink ?? "").utf8)
+    }
+}
+
+extension PrismCell {
+    fileprivate var ink: String { style.concealed ? (width == 2 ? "  " : " ") : text }
+
+    // String equality folds canonically equivalent spellings. A repaint
+    // must preserve the exact bytes that Copy and accessibility will read.
+    func matches(_ other: Self) -> Bool {
+        width == other.width && style.matches(other.style)
+            && ink.utf8.elementsEqual(other.ink.utf8)
     }
 
     // Keep the literal cell on its one-unit placeholder. AppKit otherwise
     // starts a new physical line before the rest of the terminal row.
     func displayText(attributes: inout [NSAttributedString.Key: Any]) -> String {
+        let text = ink
         if text.isEmpty { return String(repeating: " ", count: width) }
         switch text {
         case "\u{2028}", "\u{2029}":
@@ -58,15 +62,8 @@ struct PrismViewCell: Equatable {
         }
     }
 
-    func sharesStyle(with other: Self) -> Bool {
-        foreground == other.foreground && background == other.background
-            && bold == other.bold && italic == other.italic
-            && underline == other.underline && inverse == other.inverse
-            && (hyperlink ?? "").utf8.elementsEqual((other.hyperlink ?? "").utf8)
-    }
-
     var hasInk: Bool {
-        !text.isEmpty || background != nil || underline || inverse
+        !ink.isEmpty || style.background != nil || style.drawsUnderline || style.inverse
     }
 }
 
@@ -131,19 +128,19 @@ struct PrismViewPaint {
         fill = TerminalContrast(dark ? palette.background.dark : palette.background.light)
     }
 
-    func colors(for glyph: PrismViewCell) -> (text: NSColor, backing: NSColor) {
+    func colors(for glyph: PrismStyle) -> (text: NSColor, backing: NSColor) {
         var text = glyph.foreground?.color ?? ink
         var backing = glyph.background?.color ?? fill
         if glyph.inverse { swap(&text, &backing) }
         return (text.readable(on: backing), backing.prismColor)
     }
 
-    func text(_ lines: [[PrismViewCell]], breaks: inout [Int])
+    func text(_ lines: [[PrismCell]], breaks: inout [Int])
         -> NSAttributedString
     {
         let output = NSMutableAttributedString()
         let newline = NSAttributedString(
-            string: "\n", attributes: attributes(for: PrismViewCell(text: "")))
+            string: "\n", attributes: attributes(for: PrismStyle()))
         for (index, line) in lines.enumerated() {
             if index > 0 {
                 breaks.append(output.length)
@@ -154,19 +151,20 @@ struct PrismViewPaint {
         return output
     }
 
-    private func append(_ line: [PrismViewCell], to output: NSMutableAttributedString) {
+    private func append(_ line: [PrismCell], to output: NSMutableAttributedString) {
         guard let end = line.lastIndex(where: \.hasInk) else { return }
-        var current = line[0]
+        var current = line[0].style
         var run = ""
         for glyph in line[...end] where glyph.width > 0 {
-            let simple = glyph.text.utf8.count <= 1 && glyph.width == 1
-            if !simple || !glyph.sharesStyle(with: current) {
+            let text = glyph.ink
+            let simple = text.utf8.count <= 1 && glyph.width == 1
+            if !simple || !glyph.style.matches(current) {
                 append(run, style: current, to: output)
-                current = glyph
+                current = glyph.style
                 run = ""
             }
             if simple {
-                run += glyph.text.isEmpty ? " " : glyph.text
+                run += text.isEmpty ? " " : text
             } else {
                 output.append(measured(glyph))
             }
@@ -175,7 +173,7 @@ struct PrismViewPaint {
     }
 
     private func append(
-        _ run: String, style: PrismViewCell, to output: NSMutableAttributedString
+        _ run: String, style: PrismStyle, to output: NSMutableAttributedString
     ) {
         guard !run.isEmpty else { return }
         output.append(NSAttributedString(string: run, attributes: attributes(for: style)))
@@ -183,8 +181,8 @@ struct PrismViewPaint {
 
     // Fallback fonts need not measure exactly two Latin cells. Advance the
     // next glyph to the terminal's column, even for a composed character.
-    private func measured(_ glyph: PrismViewCell) -> NSAttributedString {
-        var attributes = attributes(for: glyph)
+    private func measured(_ glyph: PrismCell) -> NSAttributedString {
+        var attributes = attributes(for: glyph.style)
         let text = glyph.displayText(attributes: &attributes)
         if glyph.width == 1 { fitSymbol(text, attributes: &attributes) }
         let sample = NSAttributedString(string: text, attributes: attributes)
@@ -211,7 +209,7 @@ struct PrismViewPaint {
         attributes[.baselineOffset] = (face.capHeight - CTFontGetCapHeight(fitted)) / 2
     }
 
-    private func attributes(for glyph: PrismViewCell) -> [NSAttributedString.Key: Any] {
+    private func attributes(for glyph: PrismStyle) -> [NSAttributedString.Key: Any] {
         let colors = colors(for: glyph)
         var face = font
         if glyph.bold { face = NSFontManager.shared.convert(face, toHaveTrait: .boldFontMask) }
@@ -221,10 +219,28 @@ struct PrismViewPaint {
         var attributes: [NSAttributedString.Key: Any] = [
             .font: face, .paragraphStyle: paragraph, .ligature: 0,
             .foregroundColor: colors.text, .backgroundColor: colors.backing,
-            .underlineStyle: glyph.underline ? NSUnderlineStyle.single.rawValue : 0,
+            .underlineStyle: glyph.drawsUnderline ? NSUnderlineStyle.single.rawValue : 0,
         ]
         // A private attribute keeps AppKit from handling URLs outside our checks.
-        attributes[.terminalHyperlink] = glyph.hyperlink
+        attributes[.terminalHyperlink] = glyph.visibleLink
         return attributes
+    }
+}
+
+extension Array where Element == [PrismCell] {
+    /// Always retire the previous cells, even if only concealed content changed.
+    /// Return whether AppKit needs to rebuild the attributed text.
+    mutating func replaceFrame(with next: Self) -> Bool {
+        let unchanged = elementsEqual(next) { old, new in
+            guard old.count == new.count else { return false }
+            // Most rows share immutable engine storage between frames.
+            return old.withUnsafeBufferPointer { lhs in
+                new.withUnsafeBufferPointer { rhs in
+                    lhs.baseAddress == rhs.baseAddress || lhs.elementsEqual(rhs) { $0.matches($1) }
+                }
+            }
+        }
+        self = next
+        return !unchanged
     }
 }

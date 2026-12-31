@@ -1,19 +1,15 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
 import Carbon.HIToolbox
 import MoonPrism
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func livePrismViewIsReadableAndAcceptsRealKeystrokes() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 220))
-        let window = try focusedPrismWindow(for: view)
-        defer { window.close() }
+        let (view, window) = try focusedPrismWindow(320, 220)
         #expect(view.accessibilityLabel() == "Terminal")
         #expect(view.isSelectable && !view.isEditable)
         let engine = LiveSession(size: try #require(LiveSize(columns: 80, rows: 24)))
@@ -31,14 +27,13 @@ extension TerminalWindowTests {
 
     @Test
     func livePrismClipboardCarriesOnlyVisibleText() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 420, height: 200))
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let view = PrismTerminalView(420, 200)
+        let board = privatePasteboard()
         view.clipboard = board
-        let blank = PrismViewCell(text: "")
-        let pair = [PrismViewCell(text: "界", width: 2), PrismViewCell(text: "", width: 0)]
-        let line = [blank] + pair + [PrismViewCell(text: " "), blank]
-        view.show([line, [PrismViewCell(text: "X")]], cursor: nil)
+        let blank = prismCell("")
+        let pair = [prismCell("界", width: 2), prismCell("", width: 0)]
+        let line = [blank] + pair + [prismCell(" "), blank]
+        view.show([line, [prismCell("X")]], cursor: nil)
         #expect(view.string == " 界 \nX")
         view.selectAll(nil)
         view.copy(nil)
@@ -67,40 +62,35 @@ extension TerminalWindowTests {
         for (key, code) in [
             ("c", kVK_ANSI_C), (" ", kVK_Space), ("?", kVK_ANSI_Slash), ("\u{3}", kVK_ANSI_C),
         ] {
-            view.keyDown(with: try prismKey(key, code: code, flags: .control))
+            try view.press(key, code: code, flags: .control)
         }
-        view.keyDown(with: try prismKey("", code: kVK_ANSI_A))
+        try view.press("", code: kVK_ANSI_A)
         #expect(input == [[3], [0], [127], [3]])
         input.removeAll()
         try #require(engine.start() == true)
-        view.keyDown(with: try prismKey("\u{f700}", code: kVK_UpArrow))
+        try view.press("\u{f700}", code: kVK_UpArrow)
         _ = engine.receive([27, 91, 63, 49, 104])
-        try sendModifiedKeys(to: view)
-        let expected = [
-            "\u{1b}[A", "\u{1b}OA", "\u{1b}[1;6A", "\u{1b}OP", "\u{1b}[24;3~", "\u{1b}[3~",
-            "\t", "\u{1b}[Z", "é", "\u{1b}d",
-        ]
+        let keys = Self.applicationKeys
+        for (key, code, flags, _) in keys { try view.press(key, code: code, flags: flags) }
+        view.optionAsMetaKey = false
+        try view.press("é", code: kVK_ANSI_E, flags: .option)
+        view.optionAsMetaKey = true
+        try view.press("d", code: kVK_ANSI_D, flags: .option)
+        let expected = ["\u{1b}[A"] + keys.map(\.response) + ["é", "\u{1b}d"]
         #expect(input == expected.map { Array($0.utf8) })
     }
 
-    private func sendModifiedKeys(to view: PrismTerminalView) throws {
-        view.keyDown(with: try prismKey("\u{f700}", code: kVK_UpArrow))
-        view.keyDown(
-            with: try prismKey("\u{f700}", code: kVK_UpArrow, flags: [.control, .shift]))
-        view.keyDown(with: try prismKey("\u{f704}", code: kVK_F1))
-        view.keyDown(with: try prismKey("\u{f70f}", code: kVK_F12, flags: .option))
-        view.keyDown(with: try prismKey("\u{f728}", code: kVK_ForwardDelete))
-        view.keyDown(with: try prismKey("\t", code: kVK_Tab))
-        view.keyDown(with: try prismKey("\t", code: kVK_Tab, flags: .shift))
-        view.optionAsMetaKey = false
-        view.keyDown(with: try prismKey("é", code: kVK_ANSI_E, flags: .option))
-        view.optionAsMetaKey = true
-        view.keyDown(with: try prismKey("d", code: kVK_ANSI_D, flags: .option))
-    }
+    private static let applicationKeys: [(String, Int, NSEvent.ModifierFlags, response: String)] = [
+        ("\u{f700}", kVK_UpArrow, [], "\u{1b}OA"),
+        ("\u{f700}", kVK_UpArrow, [.control, .shift], "\u{1b}[1;6A"),
+        ("\u{f704}", kVK_F1, [], "\u{1b}OP"), ("\u{f70f}", kVK_F12, .option, "\u{1b}[24;3~"),
+        ("\u{f728}", kVK_ForwardDelete, [], "\u{1b}[3~"),
+        ("\t", kVK_Tab, [], "\t"), ("\t", kVK_Tab, .shift, "\u{1b}[Z"),
+    ]
 
     @Test
     func livePrismWheelAndShiftPagesMoveHistoryWithoutTyping() throws {
-        let view = PrismTerminalView(frame: CGRect(x: 0, y: 0, width: 320, height: 140))
+        let view = PrismTerminalView(320, 140)
         var lines = [Int]()
         var bytes = [LiveInput]()
         var samples = [LiveWheelSample]()
@@ -116,8 +106,8 @@ extension TerminalWindowTests {
                 wheel3: 0))
         wheel.flags = []
         view.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
-        view.keyDown(with: try prismKey("\u{f72c}", code: kVK_PageUp, flags: .shift))
-        view.keyDown(with: try prismKey("\u{f72d}", code: kVK_PageDown, flags: .shift))
+        try view.press("\u{f72c}", code: kVK_PageUp, flags: .shift)
+        try view.press("\u{f72d}", code: kVK_PageDown, flags: .shift)
         let sample = try #require(samples.first)
         #expect(samples.count == 1 && sample.delta == 3 * sample.unitsPerLine)
         #expect(sample.phase == .unphased && sample.target == .cell(column: 0, row: 0))
@@ -147,12 +137,8 @@ extension TerminalWindowTests {
 
     @Test
     func prismEncodesCursorKeysAtAdmission() async throws {
-        let probe = ShellProbe(makeSession: startupSession)
-        let session = try #require(probe.session as? PrismSession)
-        defer { session.close() }
-        session.launch(cursorKeyProbe)
-        let view = session.terminal
-        try await waitFor("cursor fixture") { view.string.contains("ready") }
+        let (probe, session) = try ShellProbe.prism()
+        let view = try await session.launch(cursorKeyProbe, until: "ready", for: "cursor fixture")
         let admit = try #require(view.onInput)
         let arrow = try prismKey("\u{f700}", code: kVK_UpArrow)
         let modes = ["h", "h", "l"]
@@ -165,33 +151,20 @@ extension TerminalWindowTests {
         for mode in modes {
             // The PTY changes DECCKM after AppKit identifies the key but before admission.
             view.onInput = { [weak session] key in
-                session?.dataReceived(slice: Array("\u{1b}[?1\(mode)".utf8)[...])
+                session?.receive("\u{1b}[?1\(mode)")
                 admit(key)
             }
             view.keyDown(with: arrow)
         }
-        try await probe.waitForEnd()
-        #expect(probe.endings == [.exited(7)])
-    }
-
-    private var cursorKeyProbe: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty raw -echo min 0 time 20 || exit 1
-            printf ready
-            actual=$(/bin/dd bs=1 count=9 2>/dev/null)
-            [ "$actual" = "$(printf '\033OA\033OA\033[A')" ] || exit 2
-            exit 7
-            """#)
-    }
-
-    func prismKey(
-        _ key: String, code: Int, flags: NSEvent.ModifierFlags = [], window: NSWindow? = nil
-    ) throws -> NSEvent {
-        try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                windowNumber: window?.windowNumber ?? 0, context: nil, characters: key,
-                charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code)))
+        try await probe.expectEnd(.exited(7))
     }
 }
+
+private let cursorKeyProbe = shellFixture(
+    #"""
+    /bin/stty raw -echo min 0 time 20 || exit 1
+    printf ready
+    actual=$(/bin/dd bs=1 count=9 2>/dev/null)
+    [ "$actual" = "$(printf '\033OA\033OA\033[A')" ] || exit 2
+    exit 7
+    """#)

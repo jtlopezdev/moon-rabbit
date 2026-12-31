@@ -1,16 +1,10 @@
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
 extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases)
     func tabTitleRetainsContrastWhenDimmedAcrossAppearances(_ theme: TerminalTheme) async throws {
-        let app = AppFixture(shellFixture("IFS= read -r line"))
-        defer { app.close() }
-        let controller = try #require(app.delegate.controllers.first)
-        let window = try #require(controller.window)
+        let (controller, window) = try AppFixture(.waitingForInput).scoped().firstWindow()
         controller.simulateTerminalTitle("M")
         await drainTerminalCallbacks()
         let title = try #require(window.tab.attributedTitle)
@@ -48,9 +42,7 @@ extension TerminalWindowTests {
         // Require at least 5% of this fixed sample, so a few bright edges cannot pass.
         return ratios[ratios.count * 95 / 100]
     }
-}
 
-extension TerminalWindowTests {
     @Test(arguments: TerminalTheme.allCases, [false, true])
     func terminalRendersStyledTextAtMinimumContrast(_ theme: TerminalTheme, dark: Bool) async throws
     {
@@ -88,9 +80,9 @@ extension TerminalWindowTests {
         // Use the normal frame preparation path without waiting for a visible display link.
         let viewState = try #require(terminal.captureFrameViewState())
         _ = terminal.prepareFrame(viewState: viewState)
-        let metal = try resolvedMetalRuns(in: terminal, viewState: viewState, rows: styles.count)
+        let metal = try terminal.resolvedMetalRuns(viewState: viewState, rows: styles.count)
         let selection = try contrastColor(#require(metal[selected].selectionBackground))
-        let pixels = try styles.indices.map { try renderedContrast(in: terminal, line: $0) }
+        let pixels = try styles.indices.map { try terminal.renderedContrast(line: $0) }
         for (line, style) in styles.enumerated() {
             let sample = "\(theme.title), \(dark ? "dark" : "light"), \(style)"
             #expect(pixels[line].ratio >= TerminalContrast.textMinimum, "Core Graphics: \(sample)")
@@ -119,12 +111,26 @@ extension TerminalWindowTests {
         #expect(text.ratio(against: caret) >= TerminalContrast.textMinimum)
     }
 
-    private func resolvedMetalRuns(
-        in terminal: LocalProcessTerminalView, viewState: FrameViewState, rows: Int
-    ) throws -> [PlainRunStyle] {
+    private var contrastShell: String {
+        #"""
+        printf '\033[32m M\033[0m\n'
+        printf '\033[38;5;21m M\033[0m\n'
+        printf '\033[38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
+        printf '\033[2;38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
+        printf '\033[7;38;2;110;112;115;48;2;110;111;115m M\033[0m\n'
+        printf ' M\n M\ncontrast-ready'
+        IFS= read -r line
+        """#
+    }
+}
+
+extension LocalProcessTerminalView {
+    fileprivate func resolvedMetalRuns(viewState: FrameViewState, rows: Int) throws
+        -> [PlainRunStyle]
+    {
         let builder = SnapshotTextBuilder()
         var runs: [PlainRunStyle] = []
-        terminal.withSnapshotForDrawing(viewState: viewState) { snapshot, context in
+        withSnapshotForDrawing(viewState: viewState) { snapshot, context in
             runs = (snapshot.yDisp..<(snapshot.yDisp + rows)).compactMap { row in
                 guard let line = snapshot.row(atAbsolute: row),
                     let plain = builder.plainRow(row: line, absoluteRow: row, context: context),
@@ -137,29 +143,15 @@ extension TerminalWindowTests {
         return runs
     }
 
-    private var contrastShell: String {
-        #"""
-        printf '\033[32m M\033[0m\n'
-        printf '\033[38;5;21m M\033[0m\n'
-        printf '\033[38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
-        printf '\033[2;38;2;100;110;120;48;2;100;110;120m M\033[0m\n'
-        printf '\033[7;38;2;110;112;115;48;2;110;111;115m M\033[0m\n'
-        printf ' M\n M\ncontrast-ready'
-        IFS= read -r line
-        """#
-    }
-
-    func renderedTerminal(
-        _ terminal: LocalProcessTerminalView, crop: NSRect, scale: CGFloat = 1
-    ) throws -> NSBitmapImageRep {
-        let backing = try #require(terminal.layer?.backgroundColor)
+    func renderedTerminal(crop: NSRect, scale: CGFloat = 1) throws -> NSBitmapImageRep {
+        let backing = try #require(layer?.backgroundColor)
         let width = Int((crop.width * scale).rounded())
         let height = Int((crop.height * scale).rounded())
         return try bitmap(width: width, height: height) {
             let context = NSGraphicsContext.current?.cgContext
             context?.scaleBy(x: scale, y: scale)
             context?.translateBy(x: -crop.minX, y: -crop.minY)
-            terminal.draw(crop)
+            draw(crop)
             // SwiftTerm clears the draw region. Composite the view's layer behind it.
             context?.setBlendMode(.destinationOver)
             context?.setFillColor(backing)
@@ -167,16 +159,16 @@ extension TerminalWindowTests {
         }
     }
 
-    private func renderedContrast(in terminal: LocalProcessTerminalView, line: Int) throws -> (
+    fileprivate func renderedContrast(line: Int) throws -> (
         ratio: Double, background: TerminalContrast
     ) {
-        let window = try #require(terminal.window)
-        let range = terminal.accessibilityRange(forLine: line)
-        try #require(terminal.accessibilityString(for: range) == " M\n")
-        let space = try contrastCell(at: range.location, in: terminal, window: window)
-        let glyph = try contrastCell(at: range.location + 1, in: terminal, window: window)
+        let window = try #require(self.window)
+        let range = accessibilityRange(forLine: line)
+        try #require(accessibilityString(for: range) == " M\n")
+        let space = try window.contrastCell(at: range.location, in: self)
+        let glyph = try window.contrastCell(at: range.location + 1, in: self)
         let crop = space.union(glyph).integral
-        let pixels = try renderedTerminal(terminal, crop: crop)
+        let pixels = try renderedTerminal(crop: crop)
         let fill = try #require(
             pixels.colorAt(x: Int(space.midX - crop.minX), y: pixels.pixelsHigh / 2))
         let background = try contrastColor(fill)
@@ -189,54 +181,58 @@ extension TerminalWindowTests {
         #expect(ratios[ratios.count * 5 / 100] == 1, "Missing background on line \(line)")
         return (ratios[ratios.count * 95 / 100], background)
     }
+}
 
-    private func contrastCell(at index: Int, in terminal: NSView, window: NSWindow) throws -> NSRect
-    {
+extension NSWindow {
+    fileprivate func contrastCell(at index: Int, in terminal: NSView) throws -> NSRect {
         let frame = terminal.accessibilityFrame(for: NSRange(location: index, length: 1))
         try #require(!frame.isEmpty)
-        return terminal.convert(window.convertFromScreen(frame), from: nil)
+        return terminal.convert(convertFromScreen(frame), from: nil)
     }
+}
 
-    func glyphContrasts(
-        in pixels: NSBitmapImageRep, columns: Range<Int>, against background: TerminalContrast
-    ) throws -> [Double] {
-        try #require(pixels.pixelsHigh > 2 && !columns.isEmpty)
-        // Every pixel counts. Repeated colors against this backing need only one sRGB conversion.
-        var byColor = [NSColor: Double]()
-        var ratios = [Double]()
-        let rows = 1..<(pixels.pixelsHigh - 1)
-        ratios.reserveCapacity(columns.count * rows.count)
-        for x in columns {
-            for y in rows {
-                let pixel = pixels.colorAt(x: x, y: y)
-                if let pixel, let ratio = byColor[pixel] {
-                    ratios.append(ratio)
-                } else {
-                    let color = try #require(pixel, "Missing pixel at \(x), \(y)")
-                    let ratio = try contrastColor(color).ratio(against: background)
-                    byColor[color] = ratio
-                    ratios.append(ratio)
-                }
+@MainActor
+func glyphContrasts(
+    in pixels: NSBitmapImageRep, columns: Range<Int>, against background: TerminalContrast
+) throws -> [Double] {
+    try #require(pixels.pixelsHigh > 2 && !columns.isEmpty)
+    // Every pixel counts. Repeated colors against this backing need only one sRGB conversion.
+    var byColor = [NSColor: Double]()
+    var ratios = [Double]()
+    let rows = 1..<(pixels.pixelsHigh - 1)
+    ratios.reserveCapacity(columns.count * rows.count)
+    for x in columns {
+        for y in rows {
+            let pixel = pixels.colorAt(x: x, y: y)
+            if let pixel, let ratio = byColor[pixel] {
+                ratios.append(ratio)
+            } else {
+                let color = try #require(pixel, "Missing pixel at \(x), \(y)")
+                let ratio = try contrastColor(color).ratio(against: background)
+                byColor[color] = ratio
+                ratios.append(ratio)
             }
         }
-        return ratios
     }
+    return ratios
+}
 
-    func contrastColor(_ pixel: NSColor) throws -> TerminalContrast {
-        let color = try #require(pixel.usingColorSpace(.sRGB))
+@MainActor
+func contrastColor(_ pixel: NSColor) throws -> TerminalContrast {
+    let color = try #require(pixel.usingColorSpace(.sRGB))
+    return TerminalContrast(
+        red: Double(color.redComponent), green: Double(color.greenComponent),
+        blue: Double(color.blueComponent))
+}
+
+@MainActor
+private func contrastColor(_ color: PlainColor) throws -> TerminalContrast {
+    switch color {
+    case .rgb(let value):
         return TerminalContrast(
-            red: Double(color.redComponent), green: Double(color.greenComponent),
-            blue: Double(color.blueComponent))
-    }
-
-    private func contrastColor(_ color: PlainColor) throws -> TerminalContrast {
-        switch color {
-        case .rgb(let value):
-            return TerminalContrast(
-                red: Double(value & 255) / 255, green: Double((value >> 8) & 255) / 255,
-                blue: Double((value >> 16) & 255) / 255)
-        case .color(let native):
-            return try contrastColor(native)
-        }
+            red: Double(value & 255) / 255, green: Double((value >> 8) & 255) / 255,
+            blue: Double((value >> 16) & 255) / 255)
+    case .color(let native):
+        return try contrastColor(native)
     }
 }

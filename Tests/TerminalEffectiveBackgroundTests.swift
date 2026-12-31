@@ -1,16 +1,12 @@
-import AppKit
 import SwiftTerm
-import Testing
 
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func focusingASplitUsesItsEffectiveColorEvenWhenItsBackingLayerIsClear() async throws {
-        let app = try HostedCommandWindow(backgroundChangeFixture)
-        defer { app.close() }
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(backgroundChangeFixture)
+            .openWindow()
         let left = controller.terminal
         try app.split(.right)
         let right = controller.terminal
@@ -19,9 +15,7 @@ extension TerminalWindowTests {
         left.backgroundOpacity = 0.5
         left.send(txt: "color\n")
         let color = NSColor(srgbRed: 36 / 255, green: 104 / 255, blue: 172 / 255, alpha: 0.5)
-        try await waitFor("the inactive pane to receive the shell background") {
-            left.nativeBackgroundColor.usingColorSpace(.sRGB) == color
-        }
+        try await eventually(left.nativeBackgroundColor.usingColorSpace(.sRGB), equals: color)
         await drainTerminalCallbacks()
         #expect(window.firstResponder === right)
         #expect(window.backgroundColor == initial)
@@ -73,13 +67,11 @@ extension TerminalWindowTests {
         }
         await drainTerminalCallbacks()
     }
-
-    private var backgroundChangeFixture: ShellLaunchPlan {
-        shellFixture(
-            #"""
-            IFS= read -r line || exit
-            printf '\033]11;#2468AC\007'
-            IFS= read -r line
-            """#)
-    }
 }
+
+private let backgroundChangeFixture = shellFixture(
+    #"""
+    IFS= read -r line || exit
+    printf '\033]11;#2468AC\007'
+    IFS= read -r line
+    """#)

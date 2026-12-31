@@ -1,31 +1,24 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Testing
-
 @testable import MoonRabbit
 
 extension TerminalWindowTests {
     @Test
     func textPresentationSymbolLeavesTheFortiethCellVisible() async throws {
-        let fixture = SelectionFixture(plan: symbolOutput())
-        defer { fixture.close() }
+        let fixture = SelectionFixture(plan: symbolOutput).scoped()
         let app = fixture.app
         let owner = try #require(app.delegate.controllers.first?.window)
         let tab = try await openProgramBadgeTestTab(from: owner, in: app)
         let window = try #require(tab.terminalWindow)
-        app.delegate.windowSelection = {
-            TerminalWindowSelection(key: window, main: window, ordered: [window])
-        }
+        app.delegate.selectWindow(window)
         window.setContentSize(NSSize(width: 720, height: 482))
         window.appearance = NSAppearance(named: .darkAqua)
         window.setCustomTabTitle("Terminal")
-        try app.press("d", keyCode: 2, in: window)
+        try app.press(.splitRight, in: window)
         let pane = tab.prism
-        try await waitFor("the split to receive the sample rows") {
-            pane.string.contains("X Rate limiting is the likely cause. The")
-        }
+        try await pane.waitForText(
+            "X Rate limiting is the likely cause. The", for: "the split to receive the sample rows")
         try #require(tab.terminalPanes.count == 2 && window.tabGroup?.windows.count == 2)
         try checkSymbolLine(in: pane, board: fixture.board)
         try captureReview(window, name: "forty-columns")
@@ -43,19 +36,9 @@ extension TerminalWindowTests {
         #expect(board.string(forType: .string) == line)
     }
 
-    private func symbolOutput() -> ShellLaunchPlan {
-        shellFixture(
-            #"""
-            /bin/stty raw -echo || exit 1
-            printf '\033[2J\033[H⏺ Rate limiting is the likely cause. The\r\n'
-            printf 'X Rate limiting is the likely cause. The\r\n'
-            IFS= read -r finish
-            """#)
-    }
-
     @Test
     func repeatedOneCellSymbolsKeepEveryRowInsideTheViewport() throws {
-        let pane = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 327, height: 340))
+        let pane = PrismTerminalView(327, 340)
         let layout = try #require(pane.layoutManager)
         let container = try #require(pane.textContainer)
         for size: CGFloat in [9, 13, 18, 24, 32] {
@@ -63,10 +46,7 @@ extension TerminalWindowTests {
             pane.applyFont(font)
             let cell = PrismViewPaint(font: font, theme: .moonRabbit, dark: true).cell
             let count = pane.columns - 1
-            let line =
-                Array(repeating: PrismViewCell(text: "⏺"), count: count) + [
-                    PrismViewCell(text: "e")
-                ]
+            let line = prismLine(String(repeating: "⏺", count: count) + "e")
             pane.show(Array(repeating: line, count: pane.rows), cursor: (pane.rows - 1, count))
             layout.ensureLayout(for: container)
             let last = layout.glyphIndexForCharacter(at: pane.string.utf16.count - 1)
@@ -81,7 +61,7 @@ extension TerminalWindowTests {
 
     @Test
     func explicitEmojiAndTextVariantsKeepTheirOriginalCellsAndScalars() throws {
-        let pane = PrismTerminalView(frame: NSRect(x: 0, y: 0, width: 330, height: 50))
+        let pane = PrismTerminalView(330, 50)
         let face = TerminalFontPreference.systemFont
         let cell = ("M" as NSString).size(withAttributes: [.font: face]).width
         let layout = try #require(pane.layoutManager)
@@ -90,8 +70,8 @@ extension TerminalWindowTests {
             ("⏺", 1), ("❤", 1), ("⏺\u{fe0e}", 1), ("⏺\u{fe0f}", 2), ("e\u{301}", 1),
             ("界", 2), ("👩‍💻", 2),
         ] {
-            let first = PrismViewCell(text: symbol, width: width)
-            pane.show([[first, PrismViewCell(text: "A")]], cursor: nil)
+            let first = prismCell(symbol, width: width)
+            pane.show([[first, prismCell("A")]], cursor: nil)
             layout.ensureLayout(for: container)
             let index = layout.glyphIndexForCharacter(at: symbol.utf16.count)
             let x = layout.location(forGlyphAt: index).x
@@ -122,3 +102,11 @@ extension TerminalWindowTests {
         #expect(pane.bounds.contains(rect))
     }
 }
+
+private let symbolOutput = shellFixture(
+    #"""
+    /bin/stty raw -echo || exit 1
+    printf '\033[2J\033[H⏺ Rate limiting is the likely cause. The\r\n'
+    printf 'X Rate limiting is the likely cause. The\r\n'
+    IFS= read -r finish
+    """#)

@@ -1,10 +1,6 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import AppKit
-import Carbon.HIToolbox
-import Testing
-
 @testable import MoonRabbit
 @testable import SwiftTerm
 
@@ -13,97 +9,74 @@ extension TerminalWindowTests {
     func findPreviousWrapsToTheExactCellOnTheLastScreenRow() async throws {
         // Cursor movement puts a Prepend character and its following letter in separate cells.
         let script = "printf '\\033[999;1H\u{d4e}\\033[999;2Hq AB🙂B'; IFS= read -r line"
-        let fixture = FindCellFixture(script)
-        defer { fixture.close() }
-        let terminal = try fixture.terminal()
+        let (app, terminal, board) = try openCopyTerminal(script)
         let rows = terminal.terminalDimensions.rows
         let line = "\u{d4e}q AB🙂B"
-        try await waitFor("the last screen row") {
-            terminal.visibleRowsText((rows - 1)..<rows) == [line]
-        }
+        try await eventually(terminal.visibleRowsText((rows - 1)..<rows), equals: [line])
         let value = try #require(terminal.accessibilityValue() as? String)
         let row = (value as NSString).range(of: line)
         try #require(row.location != NSNotFound)
-        let field = try enterFindQuery("B", in: terminal, app: fixture.app)
+        let field = try enterFindQuery("B", in: terminal, app: app)
         let first = (line as NSString).range(of: "B")
         let last = (line as NSString).range(of: "B", options: .backwards)
-        expectSelectedCells("B", at: row.location + first.location, in: terminal)
+        terminal.expectSelectedCells("B", at: row.location + first.location)
         try chooseFindItem("Find Previous", in: field)
-        expectSelectedCells("B", at: row.location + last.location, in: terminal)
+        terminal.expectSelectedCells("B", at: row.location + last.location)
         #expect(terminal.searchMatchSummary("B").index == 2)
-        try closeFindAndCopy("B", field: field, in: fixture)
+        try closeFindAndCopy("B", field: field, app: app, board: board)
     }
 
     @Test(arguments: ["a", "界"])
     func findAndCopySkipOnlyTheSpacerBeforeAWrappedWideCharacter(_ last: String) async throws {
-        let fixture = FindCellFixture(
+        let (app, terminal, board) = try openCopyTerminal(
             #"/bin/stty -echo || exit 1; printf 'ready'; IFS= read -r text; printf '\r\033[2K%s' "$text"; IFS= read -r line"#
         )
-        defer { fixture.close() }
-        let terminal = try fixture.terminal()
-        try await waitFor("the shell to accept the line") {
-            terminal.visibleRowsText(0..<1) == ["ready"]
-        }
+        try await eventually(terminal.visibleRowsText(0..<1), equals: ["ready"])
         let target = last + "界next"
         let padding = String(repeating: "x", count: terminal.terminalDimensions.cols - 2)
         terminal.send(txt: padding + target + "\n")
-        try await waitFor("the wide cell to wrap") {
-            terminal.visibleRowsText(1..<2) == ["界next"]
-        }
+        try await eventually(terminal.visibleRowsText(1..<2), equals: ["界next"])
         #expect(terminal.accessibilityValue() as? String == padding + target)
-        let field = try enterFindQuery(target, in: terminal, app: fixture.app)
-        expectSelectedCells(target, at: padding.utf16.count, in: terminal)
-        try closeFindAndCopy(target, field: field, in: fixture)
-    }
-
-    private func expectSelectedCells(
-        _ text: String, at offset: Int, in terminal: LocalProcessTerminalView
-    ) {
-        let expected = NSRange(location: offset, length: text.utf16.count)
-        #expect(terminal.accessibilitySelectedTextRange() == expected)
-        #expect(terminal.accessibilityString(for: expected) == text)
-        #expect(terminal.accessibilitySelectedText() == text)
-        #expect(terminal.getSelection() == text)
+        let field = try enterFindQuery(target, in: terminal, app: app)
+        terminal.expectSelectedCells(target, at: padding.utf16.count)
+        try closeFindAndCopy(target, field: field, app: app, board: board)
     }
 
     private func closeFindAndCopy(
-        _ text: String, field: NSSearchField, in fixture: FindCellFixture
+        _ text: String, field: NSSearchField, app: AppFixture, board: NSPasteboard
     ) throws {
-        let terminal = try fixture.terminal()
+        let terminal = try #require(app.delegate.controllers.first?.terminal)
         let window = try #require(terminal.window)
         let editor = try #require(field.currentEditor())
         let selection = terminal.accessibilitySelectedTextRange()
-        try fixture.app.type("\u{1B}", keyCode: UInt16(kVK_Escape), in: editor)
+        try app.type(.escape, in: editor)
         #expect(window.firstResponder === terminal)
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
         #expect(terminal.accessibilitySelectedTextRange() == selection)
         #expect(terminal.accessibilitySelectedText() == text)
-        try expectFreshCopy(text, in: window, app: fixture.app, board: fixture.board)
+        try app.expectFreshCopy(text, in: window, board: board)
     }
-}
 
-extension TerminalWindowTests {
     // The two grids look alike. Only the explicit CRLF belongs in the selected text.
     @Test(arguments: [false, true])
     func selectionAcrossRowsKeepsOnlyExplicitLineBreaks(explicitBreak: Bool) async throws {
-        let fixture = FindCellFixture(rowBoundaryScript(explicitBreak: explicitBreak))
-        defer { fixture.close() }
-        let terminal = try fixture.terminal()
+        let (app, terminal, board) = try openCopyTerminal(
+            rowBoundaryScript(explicitBreak: explicitBreak))
         let window = try #require(terminal.window)
         window.makeKeyAndOrderFront(nil)
         try terminal.setUseMetal(false)
-        try #require(terminal.selectionPasteboard === fixture.board)
-        try #require(fixture.board.setString("untouched", forType: .string))
-        let previous = fixture.board.changeCount
-        let padding = try await fillFirstRow(in: terminal)
+        try #require(terminal.selectionPasteboard === board)
+        try #require(board.setString("untouched", forType: .string))
+        let previous = board.changeCount
+        let padding = try await terminal.fillFirstRow()
         let expected = explicitBreak ? "D\nE" : "DE"
-        let controller = try #require(fixture.app.delegate.controllers.first)
+        let controller = try #require(app.delegate.controllers.first)
         let export = controller.activePane.session.scrollbackExportData()
         #expect(export.starts(with: (padding + expected + "F\n").utf8))
-        try dragAcrossRows(in: terminal, expected: expected, offset: padding.utf16.count)
-        try #require(fixture.board.changeCount == previous)
+        try terminal.dragAcrossRows(expected: expected, offset: padding.utf16.count)
+        try #require(board.changeCount == previous)
         try #require(window.firstResponder === terminal)
-        try expectFreshCopy(expected, in: window, app: fixture.app, board: fixture.board)
+        try app.expectFreshCopy(expected, in: window, board: board)
     }
 
     private func rowBoundaryScript(explicitBreak: Bool) -> String {
@@ -119,59 +92,61 @@ extension TerminalWindowTests {
             IFS= read -r waiting
             """#
     }
+}
 
-    private func fillFirstRow(in terminal: LocalProcessTerminalView) async throws -> String {
-        try await waitFor("the shell to accept the padding") {
-            terminal.visibleRowsText(0..<1) == ["ready"]
-        }
-        let columns = terminal.terminalDimensions.cols
-        try #require(columns >= 5 && terminal.terminalDimensions.rows >= 4)
+extension LocalProcessTerminalView {
+    fileprivate func expectSelectedCells(_ text: String, at offset: Int) {
+        let expected = NSRange(location: offset, length: text.utf16.count)
+        #expect(accessibilitySelectedTextRange() == expected)
+        #expect(accessibilityString(for: expected) == text)
+        #expect(accessibilitySelectedText() == text)
+        #expect(getSelection() == text)
+    }
+
+    fileprivate func fillFirstRow() async throws -> String {
+        try await eventually(visibleRowsText(0..<1), equals: ["ready"])
+        let columns = terminalDimensions.cols
+        try #require(columns >= 5 && terminalDimensions.rows >= 4)
         let padding = String(repeating: "x", count: columns - 1)
-        terminal.send(txt: padding + "\n")
-        try await waitFor("the row boundary and color markers") {
-            terminal.visibleRowsText(3..<4) == ["done"]
-        }
-        try #require(terminal.visibleRowsText(0..<2) == [padding + "D", "EF"])
+        send(txt: padding + "\n")
+        try await eventually(visibleRowsText(3..<4), equals: ["done"])
+        try #require(visibleRowsText(0..<2) == [padding + "D", "EF"])
         return padding
     }
 
-    private func dragAcrossRows(
-        in terminal: LocalProcessTerminalView, expected: String, offset: Int
-    ) throws {
-        let window = try #require(terminal.window)
-        let cell = try #require(terminal.cellDimension)
+    fileprivate func dragAcrossRows(expected: String, offset: Int) throws {
+        let window = try #require(self.window)
+        let cell = try #require(cellDimension)
         func center(_ column: Int, _ row: Int) -> NSPoint {
             NSPoint(
                 x: (CGFloat(column) + 0.5) * cell.width,
-                y: terminal.bounds.maxY - (CGFloat(row) + 0.5) * cell.height)
+                y: bounds.maxY - (CGFloat(row) + 0.5) * cell.height)
         }
-        let before = try boundarySamples(in: terminal, cell: cell)
-        try terminal.dragSelection(from: center(offset, 0), to: center(1, 1))
-        let after = try boundarySamples(in: terminal, cell: cell)
+        let before = try boundarySamples(cell: cell)
+        try dragSelection(from: center(offset, 0), to: center(1, 1))
+        let after = try boundarySamples(cell: cell)
         try #require(before.count == after.count)
         #expect(before.indices.filter { before[$0] != after[$0] } == [offset, offset + 1])
-        expectSelectedCells(expected, at: offset, in: terminal)
+        expectSelectedCells(expected, at: offset)
         let next = offset + expected.utf16.count - 1
         for (point, index) in [(center(offset, 0), offset), (center(0, 1), next)] {
-            let screen = window.convertPoint(toScreen: terminal.convert(point, to: nil))
+            let screen = window.convertPoint(toScreen: convert(point, to: nil))
             let character = NSRange(location: index, length: 1)
-            #expect(terminal.accessibilityRange(for: screen) == character)
-            let frame = terminal.accessibilityFrame(for: character)
+            #expect(accessibilityRange(for: screen) == character)
+            let frame = accessibilityFrame(for: character)
             #expect(frame.midX == screen.x && frame.midY == screen.y && frame.size == cell)
         }
     }
 
-    private func boundarySamples(in terminal: LocalProcessTerminalView, cell: CGSize) throws
-        -> [NSColor]
-    {
-        let state = try #require(terminal.captureFrameViewState())
-        _ = terminal.prepareFrame(viewState: state)
-        let scale = try #require(terminal.window?.backingScaleFactor)
-        let columns = terminal.terminalDimensions.cols
+    fileprivate func boundarySamples(cell: CGSize) throws -> [NSColor] {
+        let state = try #require(captureFrameViewState())
+        _ = prepareFrame(viewState: state)
+        let scale = try #require(window?.backingScaleFactor)
+        let columns = terminalDimensions.cols
         let crop = NSRect(
-            x: 0, y: terminal.bounds.maxY - 3 * cell.height,
+            x: 0, y: bounds.maxY - 3 * cell.height,
             width: CGFloat(columns) * cell.width, height: 3 * cell.height)
-        let pixels = try renderedTerminal(terminal, crop: crop, scale: scale)
+        let pixels = try renderedTerminal(crop: crop, scale: scale)
         let width = pixels.pixelsWide / columns
         let height = pixels.pixelsHigh / 3
         // Independent red/green markers under both ends verify the sample coordinates.
@@ -188,26 +163,5 @@ extension TerminalWindowTests {
             let x = index % columns * width + width / 2
             return try #require(pixels.colorAt(x: x, y: index / columns * height + 1))
         }
-    }
-}
-
-@MainActor
-private struct FindCellFixture {
-    let app: AppFixture
-    let board = NSPasteboard.withUniqueName()
-
-    init(_ script: String) {
-        app = AppFixture(shellFixture(script)) { [board] in
-            SwiftTermSession(frame: $0, clipboardPasteboard: board)
-        }
-    }
-
-    func terminal() throws -> LocalProcessTerminalView {
-        try #require(app.delegate.controllers.first?.terminal)
-    }
-
-    func close() {
-        app.close()
-        board.releaseGlobally()
     }
 }
