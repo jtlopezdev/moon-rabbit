@@ -107,9 +107,11 @@ extension TerminalWindowTests {
     }
 
     private func sendOptionMetaShortcut(to window: NSWindow) throws {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            window.sendEvent(try optionMetaEvent(type, in: window))
-        }
+        // Give the installed menu first refusal, including the layout's composed character.
+        let down = try optionMetaEvent(.keyDown, in: window)
+        let menu = try #require(NSApp.mainMenu)
+        if !menu.performKeyEquivalent(with: down) { window.sendEvent(down) }
+        window.sendEvent(try optionMetaEvent(.keyUp, in: window))
     }
 
     private func optionMetaEvent(_ type: NSEvent.EventType, in window: NSWindow) throws -> NSEvent {
