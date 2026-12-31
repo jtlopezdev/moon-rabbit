@@ -175,8 +175,8 @@ private struct CommandPasteboards {
 
 extension NSMenu {
     func choose(_ title: String, at location: SourceLocation = #_sourceLocation) throws {
-        let item = try #require(item(withTitle: title), sourceLocation: location)
-        performActionForItem(at: index(of: item))
+        let command = try #require(item(withTitle: title), sourceLocation: location)
+        performActionForItem(at: index(of: command))
     }
 
     func commandItem(
