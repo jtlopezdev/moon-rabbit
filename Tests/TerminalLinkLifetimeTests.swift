@@ -12,17 +12,19 @@ extension TerminalWindowTests {
 
     @Test(arguments: LinkAnswer.allCases)
     func linkConfirmationFollowsSessionLifetime(answer: LinkAnswer) async throws {
-        let (app, controller, window) = try AppFixture(.waitingForInput).openWindow()
+        let target = try #require(URL(string: "https://example.org/item"))
+        let link = "\u{1b}]8;;\(target.absoluteString)\u{7}item\u{1b}]8;;\u{7}"
+        let (app, controller, window) = try AppFixture(.prompt("'%s' '\(link)'")).openWindow()
         let terminal = controller.terminal
         try #require(terminal.window === window)
-        let target = try #require(URL(string: "https://example.org/item"))
+        // Capture consent only after exec, when the child itself has printed the link.
+        try await terminal.expectVisibleLine("item")
         var opened: [URL] = []
         terminal.session.links.open = { opened.append($0) }
-        terminal.feed(text: "\u{1b}]8;;\(target.absoluteString)\u{7}item\u{1b}]8;;\u{7}")
         try #require(terminal.session.links.link(at: 2) == .labeled(target))
         try clickTerminalLink(in: terminal, window: window)
         if answer != .closeImmediately {
-            try await waitFor("the link confirmation to appear") { window.attachedSheet != nil }
+            try await eventually(window.attachedSheet?.isVisible == true)
         }
         if answer == .closeImmediately || answer == .closeWhileVisible {
             return await closeLink(in: controller, window: window, opened: opened)
@@ -30,8 +32,9 @@ extension TerminalWindowTests {
         let sheet = try #require(window.attachedSheet)
         defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
         try await answerLink(answer, in: sheet, app: app, opened: opened)
-        try await waitFor("the link confirmation to close") { window.attachedSheet == nil }
-        await drainTerminalCallbacks()
+        try await waitFor("the link confirmation to finish") {
+            window.attachedSheet == nil && !terminal.session.links.hasPendingConsent
+        }
         #expect(opened == (answer == .open ? [target] : []))
         #expect(window.accessibilityFocusedUIElement as? NSView === terminal)
     }
