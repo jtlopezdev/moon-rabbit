@@ -14,48 +14,47 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
     var origin: Origin
     var joined: Bool { origin == .wrapped }
     var anchors = [LiveCommandAnchor]()
-    private var storage: [LiveCell]
-    private var fragment: Range<Int>?
+    private var head: LiveCellRun
+    private var tail: LiveCellRun?
 
     init(origin: Origin = .independent, cells: [LiveCell] = []) {
         self.origin = origin
-        storage = cells
+        head = LiveCellRun(cells)
     }
 
-    private var cells: ArraySlice<LiveCell> { storage[fragment ?? storage.indices] }
-
-    // Row columns always start at zero, including after a split.
     var startIndex: Int { 0 }
-    var endIndex: Int { fragment?.count ?? storage.count }
-    subscript(column: Int) -> LiveCell { cells[cells.startIndex + column] }
+    var endIndex: Int { head.count + (tail?.count ?? 0) }
 
-    // Swift String equality can fold different UTF-8 spellings. Shared
-    // immutable cells give a stricter, sufficient comparison. Neither
-    // address escapes the two overlapping reads.
+    subscript(column: Int) -> LiveCell {
+        if let tail, column >= head.count { return tail[column - head.count] }
+        return head[column]
+    }
+
     func sharesLayout(with other: Self) -> Bool {
-        guard joined == other.joined, fragment == other.fragment, count == other.count
-        else { return false }
-        return sharesBuffer(with: other)
+        guard joined == other.joined, head.sharesLayout(with: other.head) else { return false }
+        if let tail, let next = other.tail { return tail.sharesLayout(with: next) }
+        return tail == nil && other.tail == nil
     }
 
     mutating func detach() {
-        if joined { origin = cells.isEmpty ? .independent : .detached }
+        if joined { origin = isEmpty ? .independent : .detached }
     }
 
     // A wide glyph clipped by the alternate page's right edge contributes
     // neither half. Preserve a visible trailing continuation for the reader.
-    private func visiblePrefix(_ columns: Int) -> ArraySlice<LiveCell> {
-        let clipped = cells.count > columns && self[columns].width == 0
-        return cells.prefix(clipped ? columns - 1 : columns)
+    private func visiblePrefix(_ columns: Int) -> Slice<Self> {
+        let clipped = self.count > columns && self[columns].width == 0
+        return prefix(clipped ? columns - 1 : columns)
     }
 
     func visible(_ columns: Int, padded: Bool = true) -> [LiveCell] {
-        if count == storage.count && (count == columns || (!padded && count < columns)) {
-            return storage
+        if tail == nil, count == head.storage.count,
+            count == columns || (!padded && count < columns)
+        {
+            return head.storage
         }
-        if !padded { return Array(visiblePrefix(columns)) }
         var view = Array(visiblePrefix(columns))
-        view += repeatElement(LiveCell(), count: columns - view.count)
+        if padded { view += repeatElement(LiveCell(), count: columns - view.count) }
         return view
     }
 
@@ -75,10 +74,12 @@ extension LiveRowGrid {
         let end = index + cell.width
         breakWide(at: index)
         breakWide(at: end)
-        if end > storage.count { storage += repeatElement(LiveCell(), count: end - storage.count) }
-        storage[index] = cell
-        if cell.width == 2 { storage[index + 1] = LiveCell(width: 0, style: cell.style) }
-        if end < storage.count { trim() }
+        if end > head.storage.count {
+            head.storage += repeatElement(LiveCell(), count: end - head.storage.count)
+        }
+        head.storage[index] = cell
+        if cell.width == 2 { head.storage[index + 1] = LiveCell(width: 0, style: cell.style) }
+        if end < head.storage.count { trim() }
     }
 
     // The whole range is replaced. Only a wide glyph crossing either edge
@@ -90,27 +91,31 @@ extension LiveRowGrid {
         breakWide(at: end)
         // Reserve once for a fresh row. Subsequent short runs should get
         // the array's amortized growth instead of reallocating at each end.
-        if storage.isEmpty { storage.reserveCapacity(end) }
-        if index > storage.count {
-            storage += repeatElement(LiveCell(), count: index - storage.count)
+        if head.storage.isEmpty { head.storage.reserveCapacity(end) }
+        if index > head.storage.count {
+            head.storage += repeatElement(LiveCell(), count: index - head.storage.count)
         }
         var column = index
         for byte in bytes {
             let cell = LiveCell(text: String(Unicode.Scalar(byte)), style: style)
-            if column == storage.count { storage.append(cell) } else { storage[column] = cell }
+            if column == head.storage.count {
+                head.storage.append(cell)
+            } else {
+                head.storage[column] = cell
+            }
             column += 1
         }
-        if end < storage.count { trim() }
+        if end < head.storage.count { trim() }
     }
 
     mutating func erase(_ range: Range<Int>) {
         eraseAnchors(range)
-        guard !range.isEmpty, range.lowerBound < cells.count else { return }
+        guard !range.isEmpty, range.lowerBound < self.count else { return }
         makeEditable()
         breakWide(at: range.lowerBound)
         breakWide(at: range.upperBound)
-        for index in range.lowerBound..<Swift.min(storage.count, range.upperBound) {
-            storage[index] = LiveCell()
+        for index in range.lowerBound..<Swift.min(head.storage.count, range.upperBound) {
+            head.storage[index] = LiveCell()
         }
         trim()
     }
@@ -118,121 +123,127 @@ extension LiveRowGrid {
     // Insertion moves both halves together unless the glyph straddles
     // the edit or the right edge. Deletion treats either half as a hit.
     mutating func shift(_ count: Int, at column: Int, columns: Int) {
-        guard column < cells.count else { return }
+        guard column < self.count else { return }
         makeEditable()
         // Editing a line at a smaller width discards its hidden suffix.
         // In particular a deletion cannot pull hidden letters into view.
         clip(to: columns)
         breakWide(at: column)
         if count > 0 {
-            storage.insert(contentsOf: repeatElement(LiveCell(), count: count), at: column)
+            head.storage.insert(contentsOf: repeatElement(LiveCell(), count: count), at: column)
         } else {
-            let end = Swift.min(storage.count, column - count)
+            let end = Swift.min(head.storage.count, column - count)
             breakWide(at: end)
-            storage.removeSubrange(column..<end)
+            head.storage.removeSubrange(column..<end)
         }
         clip(to: columns)
         trim()
     }
 
     private mutating func clip(to columns: Int) {
-        guard storage.count > columns else { return }
+        guard head.storage.count > columns else { return }
         breakWide(at: columns)
-        storage.removeSubrange(columns...)
+        head.storage.removeSubrange(columns...)
     }
 
     private mutating func trim() {
-        while let last = storage.last, last.width == 1 && last.text.isEmpty { storage.removeLast() }
+        while let last = head.storage.last, last.width == 1 && last.text.isEmpty {
+            head.storage.removeLast()
+        }
     }
 
     private mutating func breakWide(at index: Int) {
-        guard index < storage.count, storage[index].width == 0 else { return }
-        storage[index - 1] = LiveCell()
-        storage[index] = LiveCell()
+        guard index < head.storage.count, head.storage[index].width == 0 else { return }
+        head.storage[index - 1] = LiveCell()
+        head.storage[index] = LiveCell()
     }
 
     func append(to output: inout String) {
-        output += projected(cells)
+        output += projected(count)
     }
 
     func textRow(_ columns: Int) -> LiveTextRow {
         var visible = visiblePrefix(columns)
-        if cells.count > columns {
+        if self.count > columns {
             // Offscreen ink can leave unwritten cells at the visible edge.
             // Keep printed spaces, masks and visible wide continuations.
             while let cell = visible.last, cell.width == 1 && cell.text.isEmpty {
                 visible.removeLast()
             }
         }
-        let text = projected(visible)
+        let text = projected(visible.count)
         return (text, columns - visible.count, joined, visible.first?.width == 2)
     }
 
-    // Build one row at a time. A short log entry is usually one byte per
-    // cell. Keep each longer glyph's exact spelling and mask by cell width.
-    private func projected(_ prefix: ArraySlice<LiveCell>) -> String {
+    private func projected(_ length: Int) -> String {
         var bytes = [UInt8]()
-        bytes.reserveCapacity(prefix.count)
-        for cell in prefix where cell.width != 0 {
-            if cell.style.concealed {
-                bytes.append(0x20)
-                if cell.width == 2 { bytes.append(0x20) }
-            } else if cell.text.utf8.count <= 1 {
-                bytes.append(cell.text.utf8.first ?? 0x20)
-            } else {
-                bytes.append(contentsOf: cell.text.utf8)
-            }
-        }
+        bytes.reserveCapacity(length)
+        head.project(length, into: &bytes)
+        if length > head.count { tail?.project(length - head.count, into: &bytes) }
         return String(decoding: bytes, as: UTF8.self)
     }
 }
 
-// Reflow can divide a row without copying its glyphs. A fragment indexes
-// only its own columns, even when its siblings have since been evicted.
+// A freshly printed soft wrap has independent allocations on either side.
+// Share up to two runs, never a chain of rows. Further unrelated joins
+// append to a flat row, as do ordinary edits.
 extension LiveRowGrid {
     func portion(_ range: Range<Int>) -> Self {
-        var part = Self(cells: storage)
-        let start = cells.startIndex + range.lowerBound
-        part.fragment = start..<(start + range.count)
+        var part = Self()
+        let cut = head.count
+        if let tail, range.lowerBound >= cut {
+            part.head = tail.portion((range.lowerBound - cut)..<(range.upperBound - cut))
+        } else {
+            part.head = head.portion(range.lowerBound..<Swift.min(cut, range.upperBound))
+            if range.upperBound > cut { part.tail = tail?.portion(0..<(range.upperBound - cut)) }
+        }
         return part
     }
 
     mutating func append(_ part: Self) {
         guard !part.isEmpty else { return }
         if isEmpty {
-            storage = part.storage
-            fragment = part.fragment
-        } else if cells.endIndex == part.cells.startIndex && sharesBuffer(with: part) {
-            fragment = cells.startIndex..<part.cells.endIndex
-        } else {
-            makeEditable()
-            storage.append(contentsOf: part.cells)
+            head = part.head
+            tail = part.tail
+            return
         }
+        append(part.head)
+        if let next = part.tail { append(next) }
     }
 
-    private func sharesBuffer(with other: Self) -> Bool {
-        storage.withUnsafeBufferPointer { current in
-            other.storage.withUnsafeBufferPointer { current.baseAddress == $0.baseAddress }
+    private mutating func append(_ part: LiveCellRun) {
+        if tail == nil {
+            if !head.extend(part) { tail = part }
+        } else if tail?.extend(part) != true {
+            makeEditable()
+            head.storage.append(contentsOf: part.cells)
         }
     }
 
     mutating func splitWideHead() -> Self? {
-        guard cells.last?.width == 2 else { return nil }
-        let head = portion((count - 1)..<count)
-        fragment = cells.startIndex..<(cells.endIndex - 1)
-        return head
+        guard last?.width == 2 else { return nil }
+        let glyph = portion((count - 1)..<count)
+        let prefix = portion(0..<(count - 1))
+        head = prefix.head
+        tail = prefix.tail
+        return glyph
     }
 
-    // Bound the stored slots a surviving fragment can pin after eviction
-    // to four times its length, even on repeated narrowing.
     mutating func compact() {
-        if storage.count > 4 * count { makeEditable() }
+        head.compact()
+        tail?.compact()
+    }
+
+    mutating func prepareForDisplay() {
+        if tail != nil { makeEditable() }
     }
 
     private mutating func makeEditable() {
-        guard let fragment else { return }
-        if fragment != storage.indices { storage = Array(storage[fragment]) }
-        self.fragment = nil
+        head.makeEditable()
+        if let tail {
+            head.storage.append(contentsOf: tail.cells)
+            self.tail = nil
+        }
     }
 }
 

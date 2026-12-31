@@ -49,7 +49,12 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
         let index = slot(count)
         let page = index / Self.pageSize
         let cell = index % Self.pageSize
-        if page == pages.count { pages.append([]) }
+        if page == pages.count {
+            pages.append([])
+            // Keep a short history cheap. Once past a page, allocate each
+            // new page just once during sustained output or reflow.
+            if page > 0 { pages[page].reserveCapacity(Swift.min(Self.pageSize, limit - index)) }
+        }
         if cell == pages[page].count {
             pages[page].append(row)
         } else {
