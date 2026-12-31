@@ -78,7 +78,7 @@ extension TerminalWindowTests {
         controller.terminal.send(txt: "work\n")
         try whileHoldingMainActor("a new job to take the terminal") {
             session.foregroundActivity() == .job
-                && agentSmokeTranscript(controller).contains("close-ready")
+                && controller.terminal.parsedText.contains("close-ready")
         }
     }
 
@@ -130,7 +130,7 @@ extension TerminalWindowTests {
                 return false
             }
             // A group can become foreground before its child has finished exec.
-            let rows = terminal.visibleLines
+            let rows = terminal.parsedText.split(separator: "\n")
             return rows.filter { $0.contains("close-ready") }.count == 2
         }
     }

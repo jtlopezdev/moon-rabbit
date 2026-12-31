@@ -141,15 +141,31 @@ extension TerminalWindowTests {
 
     @Test
     func closingSessionRevokesQueuedClipboardWritesWhileChildIsStillRunning() async throws {
-        let pasteboard = privatePasteboard()
-        let app = AppFixture.clipboard(
-            clipboardWriteFixture(ignoresTermination: true), board: pasteboard
+        let gate = DispatchGroup()
+        let process = TerminalProcess { gate.notify(queue: .global(), execute: $0) }
+        let plan = clipboardWriteFixture(ignoresTermination: true)
+        let app = try HostedCommandWindow(
+            plan,
+            makeSession: { frame in
+                let session = PrismSession(frame: frame, process: process)
+                session.clipboard = PrismClipboard(session: session, isTargetWindow: { _ in true })
+                return session
+            }
         ).scoped()
-        let (controller, window) = try app.firstWindow()
-        let terminal = controller.terminal
-        defer {
-            if terminal.process.running { terminal.send(txt: "exit\n") }
+
+        // Hold escalation until the queued delivery has had a chance to run.
+        gate.enter()
+        do {
+            defer { gate.leave() }
+            try await verifyRevokedWrite(in: app)
         }
+        try await eventually(!process.running)
+    }
+
+    private func verifyRevokedWrite(in app: HostedCommandWindow) async throws {
+        let controller = app.controller
+        let terminal = controller.terminal
+        let pasteboard = terminal.clipboard
         try await terminal.requestClipboardWrite("original")
         try #require(pasteboard.string(forType: .string) == "original")
         let shell = terminal.process.shellPid
@@ -157,11 +173,12 @@ extension TerminalWindowTests {
 
         controller.closeSession()
         try #require(terminal.process.running && shell > 0 && terminal.process.shellPid == shell)
-        try #require(window.firstResponder === terminal && controller.terminal === terminal)
+        try #require(app.window.firstResponder === terminal && controller.terminal === terminal)
         await drainTerminalCallbacks()
         #expect(pasteboard.string(forType: .string) == "original")
 
-        try await terminal.sendLine("exit", until: !terminal.process.running)
+        #expect(terminal.process.shellPid == shell)
+        #expect(!terminal.session.send([13]))
     }
 
     private func clipboardWriteFixture(ignoresTermination: Bool = false) -> ShellLaunchPlan {
@@ -220,7 +237,7 @@ extension PrismTerminalView {
     fileprivate func queueClipboardWrite(_ text: String) throws {
         let marker = sendClipboardWrite(text)
         try whileHoldingMainActor("the child's write to queue before close") {
-            transcript.contains(marker)
+            parsedText.contains(marker)
         }
     }
 }

@@ -61,8 +61,10 @@ extension TerminalWindowTests {
 }
 
 extension TerminalWindowTests {
-    @Test(arguments: [false, true])
-    func offscreenAnchorEditsRetireEdgeSelection(pending: Bool) throws {
+    enum AnchorEdit: CaseIterable { case rendered, beforeTick, beforeRelease }
+
+    @Test(arguments: AnchorEdit.allCases)
+    func offscreenAnchorEditsRetireEdgeSelection(timing: AnchorEdit) throws {
         let fixture = try PrismDragFixture().scoped()
         let view = fixture.view
         fixture.session.launch(.waitingForInput)
@@ -77,7 +79,8 @@ extension TerminalWindowTests {
             // only that row, leaving every visible character intact.
             let edit = "\u{1b}[\(view.rows - 1);1H!"
             fixture.session.dataReceived(slice: Array(edit.utf8)[...])
-            if !pending { fixture.session.render() }
+            if timing == .beforeRelease { return }
+            if timing == .rendered { fixture.session.render() }
             view.advanceSelection()
             #expect(fixture.top == top)
             #expect(view.accessibilitySelectedText() == nil)
