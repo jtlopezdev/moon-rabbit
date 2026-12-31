@@ -8,7 +8,7 @@ import AppKitTesting
 extension TerminalHostedAccessibilityTests {
     @Test
     func hostedPromptPreviewTracksOnlyTheDraft() throws {
-        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇").scoped()
+        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇")
         let reader = fixture.window
         let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: reader).scoped()
@@ -44,7 +44,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedCopyReferenceFollowsTheSelectedLines() throws {
-        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇\nlast").scoped()
+        let fixture = KeptTextFixture(sharing: "first\nCafé 🐇\nlast")
         let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: fixture.window).scoped()
         try host.resize(to: fixture.window.contentMinSize)
@@ -64,7 +64,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedLongQuestionStaysIntactInThePreviewAndClipboard() throws {
-        let fixture = KeptTextFixture(sharing: "🐇").scoped()
+        let fixture = KeptTextFixture(sharing: "🐇")
         let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: fixture.window).scoped()
         try host.resize(to: fixture.window.contentMinSize)
@@ -85,7 +85,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedSharedFindUsesTheSourceWithoutChangingThePrompt() throws {
-        let fixture = KeptTextFixture(sharing: "first\nsecond\nfirst").scoped()
+        let fixture = KeptTextFixture(sharing: "first\nsecond\nfirst")
         let reader = fixture.window
         let draft = try #require(fixture.window.reading.sharing)
         let host = try AppKitHost(window: reader).scoped()

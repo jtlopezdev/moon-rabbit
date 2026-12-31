@@ -13,10 +13,11 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
 
     private let launchPlan: ShellLaunchPlan
     private let makeSession: TerminalSessionFactory
-    private let closeConfirmation: TerminalCloseConfirmation
-    private let directoryTitlePolling: TerminalDirectoryTitlePolling
-    private let workspace: TerminalWorkspaceRestoration
-    private let termination: TerminalApplicationTermination
+    let closeConfirmation: TerminalCloseConfirmation
+    let directoryTitlePolling: TerminalDirectoryTitlePolling
+    let workspace: TerminalWorkspaceStore
+    let children = TerminalChildShutdowns()
+    let scrollbackExports = TerminalScrollbackExports()
     private var lifecycle = Lifecycle.launching([])
     private(set) var notifications: TerminalNotifications?
     var panePicker: TerminalPanePicker?
@@ -34,7 +35,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     private(set) var controllers: [TerminalWindowController] = []
     var isRunning: Bool { if case .running = lifecycle { true } else { false } }
     var pendingClosePrompt: TerminalClosePrompt? { closeConfirmation.pendingPrompt }
-    var scrollbackExports: TerminalScrollbackExports { termination.exports }
+
     init(
         launchPlan: ShellLaunchPlan,
         closeConfirmation: TerminalCloseConfirmation = TerminalCloseConfirmation(),
@@ -51,9 +52,8 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
             return session
         }
         self.closeConfirmation = closeConfirmation
-        termination = TerminalApplicationTermination(confirmation: closeConfirmation)
         self.directoryTitlePolling = directoryTitlePolling
-        workspace = TerminalWorkspaceRestoration(defaults: defaults)
+        workspace = TerminalWorkspaceStore(defaults: defaults)
         themePreference = TerminalThemePreference(defaults: defaults)
     }
 
@@ -64,8 +64,8 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         application.mainMenu = makeMenu(windowMenu: windowMenu)
         application.windowsMenu = windowMenu
         observeTabMenus()
-        if !openTerminalFolders(pendingURLs, from: launchPlan, open: openWindow) {
-            workspace.reopen(from: launchPlan, make: makeTerminalTab, open: openTerminalTab)
+        if !openTerminalFolders(pendingURLs, from: launchPlan) {
+            reopen(from: launchPlan)
         }
         application.activate()
     }
@@ -73,7 +73,7 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         switch lifecycle {
         case .launching(let pendingURLs): lifecycle = .launching(pendingURLs + urls)
-        case .running: openTerminalFolders(urls, from: launchPlan, open: openWindow)
+        case .running: openTerminalFolders(urls, from: launchPlan)
         case .closingChildren, .terminating: break
         }
     }
@@ -118,7 +118,8 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         let snapshot: TerminalWorkspaceSnapshot?
         switch lifecycle {
         case .running:
-            snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
+            snapshot = TerminalWorkspaceSnapshot.capture(
+                in: NSApplication.shared, controllers: controllers)
         case .closingChildren(let captured): snapshot = captured
         case .launching, .terminating: return
         }
@@ -131,9 +132,10 @@ final class TerminalApplicationDelegate: NSObject, NSApplicationDelegate {
         for controller in controllers { controller.closeSession() }
     }
 
-    private func beginClosingChildren() {
+    func beginClosingChildren() {
         guard isRunning else { return }
-        let snapshot = workspace.snapshot(in: NSApplication.shared, controllers: controllers)
+        let snapshot = TerminalWorkspaceSnapshot.capture(
+            in: NSApplication.shared, controllers: controllers)
         lifecycle = .closingChildren(snapshot)
         secureKeyboard?.suspend()
         for controller in controllers { controller.closeSession() }
@@ -179,18 +181,14 @@ extension TerminalApplicationDelegate {
         -> NSApplication.TerminateReply
     {
         panePicker?.dismiss(restoringFocus: true)
-        return termination.request(
-            protectedSessions: { [weak self] in protectedQuitWork(in: self?.controllers ?? []) },
-            in: { [weak self] in self?.availableSheetWindow },
-            prepare: { [weak self] in self?.beginClosingChildren() },
-            reply: { [weak self] approved in
-                if !approved { self?.resumeAfterIncompleteQuit() }
-                reply(approved)
-            })
+        return advanceQuit(approved: .init()) { [weak self] approved in
+            if !approved { self?.resumeAfterIncompleteQuit() }
+            reply(approved)
+        }
     }
 
     @discardableResult
-    private func openWindow(
+    func openWindow(
         tabOf source: TerminalWindowController?, plan: ShellLaunchPlan
     ) -> TerminalWindowController {
         let controller = makeTerminalTab(source)
@@ -200,18 +198,11 @@ extension TerminalApplicationDelegate {
 
     func makeTerminalTab(_ source: TerminalWindowController?) -> TerminalWindowController {
         let session = makeSession(TerminalWindow.defaultContentRect)
-        let controller = TerminalWindowController(
-            session: session, theme: themePreference.selected, closeConfirmation: closeConfirmation,
-            isUnoccluded: directoryTitlePolling.isUnoccluded,
-            notify: { [weak self] pane, event in self?.receivePaneNotification(event, from: pane) })
-        controller.terminalAttention = terminalAttention
-        if copyActivity != nil { connectEvidence(to: controller) }
-        controller.onKeyboardFocusChanged = { [weak self] excluded in
-            self?.secureKeyboard?.refresh(excluding: excluded)
-            self?.refreshPanePicker()
+        let controller = TerminalWindowController(session: session, appDelegate: self)
+        if copyActivity != nil {
+            controller.draftPairing = TerminalDraftPairing(controller)
+            controller.terminalWindow?.titlebar.enableSharing(in: self)
         }
-        controller.onClose = { [weak self] closed in self?.removeController(closed) }
-        controller.onChildTermination = { [weak termination] in termination?.track($0) }
         controllers.append(controller)
         if let source, let window = controller.window {
             source.window?.addTabbedWindow(window, ordered: .above)
@@ -219,7 +210,7 @@ extension TerminalApplicationDelegate {
         return controller
     }
 
-    private func openTerminalTab(
+    func openTerminalTab(
         _ controller: TerminalWindowController, startup: TerminalWorkspacePlan.Tab
     ) {
         controller.open(startup.launchPlan, restoring: startup.split.map { ($0, makeSession) })
@@ -232,7 +223,12 @@ extension TerminalApplicationDelegate {
         }
     }
 
-    private func removeController(_ controller: TerminalWindowController) {
+    func keyboardFocusChanged(excluding window: TerminalWindow? = nil) {
+        secureKeyboard?.refresh(excluding: window)
+        refreshPanePicker()
+    }
+
+    func removeController(_ controller: TerminalWindowController) {
         if isRunning { controller.terminalWindow?.sharingSidebar?.detachAll() }
         controllers.removeAll { $0 === controller }
         if controllers.isEmpty { directoryTitlePolling.stop() }

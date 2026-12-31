@@ -103,12 +103,10 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-struct ReadingFixture: TestFixture {
-    let suite = UUID().uuidString
-    let defaults: UserDefaults
+struct ReadingFixture {
     let activity: TerminalCopyActivity
     let app: AppFixture
-    let board = NSPasteboard.withUniqueName()
+    let board = privatePasteboard()
     var edit: NSMenu { app.application.mainMenu?.item(withTitle: "Edit")?.submenu ?? NSMenu() }
 
     init() {
@@ -119,8 +117,7 @@ struct ReadingFixture: TestFixture {
             IFS= read -r reply && [ "$reply" = next ] || exit 2
             printf '\033[2J\033[Hdone'
             """#)
-        defaults = AppFixture.isolatedDefaults(suiteName: suite)
-        activity = TerminalCopyActivity(defaults: defaults, pasteboard: board)
+        activity = TerminalCopyActivity(defaults: privateDefaults().defaults, pasteboard: board)
         activity.isPaused = false
         let find = NSPasteboard.withUniqueName()
         let delegate = TerminalApplicationDelegate(
@@ -132,7 +129,7 @@ struct ReadingFixture: TestFixture {
             return session
         }
         delegate.copyActivity = activity
-        app = AppFixture(unlaunched: delegate, findPasteboard: find)
+        app = AppFixture(unlaunched: delegate, findPasteboard: find).scoped()
         app.finishLaunching()
     }
 
@@ -144,7 +141,7 @@ struct ReadingFixture: TestFixture {
     }
 
     func start() async throws -> (ReadingFixture, SwiftTermSession) {
-        (self, try await scoped().ready())
+        (self, try await ready())
     }
 
     func ready() async throws -> SwiftTermSession {
@@ -163,13 +160,6 @@ struct ReadingFixture: TestFixture {
         edit.performActionForItem(at: edit.index(of: item))
         try #require(app.delegate.readers.windows.count == count + 1)
         return try #require(app.delegate.readers.windows.last)
-    }
-
-    func close() {
-        for window in app.delegate.readers.windows { window.close() }
-        app.close()
-        board.releaseGlobally()
-        defaults.removePersistentDomain(forName: suite)
     }
 }
 

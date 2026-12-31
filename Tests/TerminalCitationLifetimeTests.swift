@@ -40,7 +40,7 @@ extension TerminalWindowTests {
         reader.close()
         if otherOpen {
             _ = try openNextReading("cache miss", in: split.human, fixture: split.fixture)
-            try split.perform(.control("Show Terminal"))
+            try split.click("Show Terminal")
         }
         try await split.recipient.presentUpdate("\u{1b}[2J\u{1b}[H[\(id):2] earlier reply")
         try #require(split.window.makeFirstResponder(split.human.view))

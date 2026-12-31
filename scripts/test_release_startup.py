@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Lopez
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from io import StringIO
 import subprocess
 from unittest.mock import patch
@@ -15,24 +15,17 @@ from script_fixture import ScriptCase, fixture
 
 class ReleaseStartupTests(ScriptCase):
     def rejected_cli(self, *apps):
-        with (
-            patch("sys.argv", ["startup", *apps]),
-            patch("check_release_startup.check_app") as check,
-            redirect_stderr(StringIO()) as error,
-            self.assertRaises(SystemExit) as failure,
-        ):
-            main()
+        with patch("check_release_startup.check_app") as check:
+            _, error = self.cli(main, "startup", *apps, exits=True, status=2)
         check.assert_not_called()
-        return failure.exception.code, error.getvalue()
+        return error
 
     def test_desktop_opt_in_is_required_before_launch(self):
         with patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": ""}):
-            _, error = self.rejected_cli("Moon Rabbit.app")
-            self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", error)
+            self.assertIn("MOON_RABBIT_ALLOW_DESKTOP", self.rejected_cli("Moon Rabbit.app"))
 
     def test_only_one_app_can_be_checked(self):
-        code, _ = self.rejected_cli("First.app", "Second.app")
-        self.assertEqual(code, 2)
+        self.rejected_cli("First.app", "Second.app")
 
     def run_fixture(self, output="", returncode=0):
         root = self.temporary().resolve()
@@ -46,13 +39,11 @@ class ReleaseStartupTests(ScriptCase):
         executable = fixture(app / "Contents/MacOS/Moon Rabbit")
         output = f"{STARTUP_CONFIRMED}\n{STARTUP_ISOLATED}\n"
         with (
-            patch("sys.argv", ["startup", str(app)]),
             patch.dict("os.environ", {"MOON_RABBIT_ALLOW_DESKTOP": "1"}),
             patch("check_release_startup.compile_fixture"),
             patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=output)) as run,
-            redirect_stdout(StringIO()),
         ):
-            main()
+            self.cli(main, "startup", app)
         run.assert_called_once()
         command = run.call_args.args[0]
         directory = run.call_args.kwargs["cwd"]

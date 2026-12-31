@@ -6,14 +6,14 @@
 extension TerminalWindowTests {
     @Test
     func pairedControlsRetainContrastAndVisibleHitTargets() async throws {
-        let split = try makeSharingSplit(shell: demoShell, reader: demoJob)
+        let split = try makeSharingSplit(shell: Self.demoShell, reader: .demo)
         let window = split.window
         window.setContentSize(NSSize(width: 1060, height: 772))
         window.setCustomTabTitle("moon-rabbit")
         try await split.prepareReview()
         let draft = try #require(window.sharingSidebar?.current?.sharing)
         try split.comparePaneSizes()
-        try split.perform(.control("Exact prompt"))
+        try split.click("Exact prompt")
         try split.checkReviewControls(appearance: .darkAqua)
         try captureReview(window, name: "paired-prompt")
         try #require(!draft.disclosure.scroll.isHidden)
@@ -21,33 +21,16 @@ extension TerminalWindowTests {
         try await split.checkCompactControls(draft: draft)
     }
 
-    private func demoShell(in home: URL) throws -> ShellLaunchPlan {
-        let plan = try SharingSplit.shell(in: home)
-        let script = #"""
-            bindkey -e
-            printf '\033[35;1mmoon-rabbit\033[0m  main\n'
-            printf '❯ make test-policy\nBuild complete\n\n'
-            printf '\033[31;1m× AttentionEpisodesTests\033[0m\n'
-            printf '  Two identical blocked reports\n  Expected 1 badge, got 2\n'
-            printf 'Test run failed\n\n'
-            PROMPT='%F{5}❯%f '
-            """#
-        try script.write(to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
-        return plan
-    }
+    private static let demoShell = #"""
+        bindkey -e
+        printf '\033[35;1mmoon-rabbit\033[0m  main\n'
+        printf '❯ make test-policy\nBuild complete\n\n'
+        printf '\033[31;1m× AttentionEpisodesTests\033[0m\n'
+        printf '  Two identical blocked reports\n  Expected 1 badge, got 2\n'
+        printf 'Test run failed\n\n'
+        PROMPT='%F{5}❯%f '
+        """#
 
-    private func demoJob(in home: URL) -> ShellLaunchPlan {
-        let script = #"""
-            /bin/stty raw -echo || exit 1
-            exec 3>bytes
-            printf '\033[?2004h\033[35;1mAgent session\033[0m\r\n'
-            printf 'Ready for a question\r\n\r\n› '
-            while IFS= read -r -k 1 byte; do printf '%s' "$byte" >&3; done
-            """#
-        return ShellLaunchPlan(
-            executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
-            directory: home.path)
-    }
 }
 
 extension SharingSplit {
@@ -102,12 +85,12 @@ extension SharingSplit {
         }
         for title in ["Review Draft", "Copy for Agent"] {
             let control = try self.control(title)
-            try checkSharedInk(control.convert(control.bounds, to: root), in: root)
+            try root.checkDraftInk(control)
         }
         let collapse = try self.control("Show Terminal")
         try #require(collapse.imagePosition != .imageOnly)
         try #require(collapse.visibleRect.width >= collapse.intrinsicContentSize.width)
-        try checkSharedInk(collapse.convert(collapse.bounds, to: root), in: root)
+        try root.checkDraftInk(collapse)
     }
 
     fileprivate func checkDisclosureScope(root: NSView) throws {
@@ -131,9 +114,10 @@ extension SharingSplit {
         root.layoutSubtreeIfNeeded()
         try expectDraftTarget(button, in: root)
         try expectDraftTarget(control("Cancel Review"), in: root)
-        try checkSharedInk(button.convert(button.bounds, to: root), in: root)
+        try root.checkDraftInk(button)
         try captureReview(window, name: "paired-confirm")
-        try perform(.expect(.undisclosed), .click(button))
+        try checkUndisclosed()
+        button.performClick(nil)
         root.layoutSubtreeIfNeeded()
         try expectDraftTarget(control("Show Draft"), in: root)
         try #require(draft.lastQueued?.prompt == draft.prompt)

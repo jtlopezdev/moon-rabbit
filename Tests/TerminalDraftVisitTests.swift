@@ -8,22 +8,27 @@ import Carbon.HIToolbox
 extension TerminalWindowTests {
     @Test
     func eachUploadNeedsItsOwnReviewAndCheckReturnsToThePendingQuestion() async throws {
-        let split = try makeSharingSplit(shell: uploadShell)
+        let split = try makeSharingSplit(shell: Self.uploadShell)
         let first = try await split.beginUploads()
-        var bytes = Data()
-        try await split.submitUpload(first, bytes: &bytes)
-        try split.perform(.control("Last paste"))
+        try await split.submitReviewed(first)
+        try split.click("Last paste")
         try first.verifyVisiblePrompt()
-        try split.perform(.control("Done"))
+        try split.click("Done")
         let other = try await split.successfulUpload()
         try await split.checkFirstReply(first, pending: other)
-        try await verifyPastedBytes(bytes, at: split.bytes)
-        try await split.typeMissingFact(bytes: &bytes)
-        try split.perform(.control("Show Draft"))
+        try await split.expectInput()
+        try split.app.type(
+            "\u{f702}", keyCode: UInt16(kVK_LeftArrow), in: split.destination, modifiers: .shift)
+        try await split.expectInput("\u{1b}[1;2D")
+        split.destination.sendText("12 seconds")
+        try await split.expectInput("12 seconds")
+        try split.sendReturn()
+        try await split.expectInput()
+        try split.click("Show Draft")
         try #require(other.reader?.sidebar?.current?.sharing === other && other.lastQueued == nil)
-        try await split.submitUpload(other, bytes: &bytes)
+        try await split.submitReviewed(other)
         try await split.checkSecondReply(other)
-        try await verifyPastedBytes(bytes, at: split.bytes)
+        try await split.expectInput()
         try await split.finishUploadCommand()
     }
 
@@ -40,7 +45,7 @@ extension TerminalWindowTests {
         try #require(old.representedObject == nil && !old.isEnabled)
         try #require(draft.lastQueued?.prompt == first)
         fixture.app.delegate.insertSharedSelection(old)
-        let expected = "\u{1b}[200~\(first)\u{1b}[201~"
+        let expected = bracketed(first)
         try await verifyPastedBytes(Data(expected.utf8), at: bytes)
         try fixture.inspectPastPrompt(draft, session: session)
         #expect(session.process.sendCount == 1 && fixture.board.changeCount == before)
@@ -69,23 +74,22 @@ extension TerminalWindowTests {
 }
 
 extension SharingSplit {
-    func submitUpload(_ draft: TerminalSelectionSharing, bytes: inout Data) async throws {
+    func submitReviewed(_ draft: TerminalSelectionSharing) async throws {
         let pane = destination
-        try perform(.control("Exact prompt"))
+        try click("Exact prompt")
         try draft.verifyVisiblePrompt()
         let preview = draft.prompt
         let before = recipientWrites
         let button = try review()
-        try #require(try Data(contentsOf: self.bytes) == bytes)
+        try #require(try Data(contentsOf: bytes) == expectedInput)
         try #require(recipientWrites == before)
         try #require(button.accessibilityPerformPress())
-        bytes.append(contentsOf: "\u{1b}[200~\(preview)\u{1b}[201~".utf8)
         try #require(draft.lastQueued?.prompt.utf8.elementsEqual(preview.utf8) == true)
         try #require(!button.accessibilityPerformPress())
-        try await verifyReviewedPaste(bytes, writes: before + 1)
-        try perform(.expect(.focused(pane)), .type(.enter, in: pane))
-        bytes.append(13)
-        try await verifyPastedBytes(bytes, at: self.bytes)
+        try await expectInput(bracketed(preview), writes: before + 1)
+        try #require(window.firstResponder === pane)
+        try sendReturn()
+        try await expectInput()
     }
 
     fileprivate func checkFirstReply(
@@ -96,7 +100,8 @@ extension SharingSplit {
         let token = "(\(draft.excerpt.id):1–2)."
         let reply = "\u{1b}[2J\u{1b}[HRequested 30 seconds \(token)\r\nHow long did it wait?"
         try await recipient.presentUpdate(reply)
-        try perform(.expect(.focused(editor)), .control("Show Terminal"))
+        try #require(window.firstResponder === editor)
+        try click("Show Terminal")
         pane.selectOccurrence(token)
         try app.pressSelectionButton("Show lines 1–2", in: window)
         let reader = try #require(draft.reader)
@@ -124,19 +129,6 @@ extension SharingSplit {
         try #require(window.firstResponder === reader.textView)
         try #require(destination.rows == 24)
         try captureReview(window, name: stage + "-return")
-    }
-
-    fileprivate func typeMissingFact(bytes: inout Data) async throws {
-        let pane = destination
-        try app.type("\u{f702}", keyCode: UInt16(kVK_LeftArrow), in: pane, modifiers: .shift)
-        bytes.append(contentsOf: "\u{1b}[1;2D".utf8)
-        try await verifyPastedBytes(bytes, at: self.bytes)
-        pane.sendText("12 seconds")
-        bytes.append(contentsOf: "12 seconds".utf8)
-        try await verifyPastedBytes(bytes, at: self.bytes)
-        try app.type(.enter, in: pane)
-        bytes.append(13)
-        try await verifyPastedBytes(bytes, at: self.bytes)
     }
 
     fileprivate func checkSecondReply(_ draft: TerminalSelectionSharing) async throws {
@@ -209,7 +201,7 @@ extension SelectionFixture {
         try #require(menu.items.first?.isEnabled == true)
         menu.performActionForItem(at: 0)
         #expect(draft.lastQueued?.prompt.utf8.elementsEqual(second.utf8) == true)
-        let expected = starting + "\u{1b}[200~\(second)\u{1b}[201~"
+        let expected = starting + bracketed(second)
         try await verifyPastedBytes(Data(expected.utf8), at: bytes)
         let button = try #require(alertButton("Last paste", in: reader.view))
         #expect(button.isHiddenOrHasHiddenAncestor)

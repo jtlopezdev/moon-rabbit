@@ -26,24 +26,23 @@ final class TerminalDraftRecipient {
 @MainActor
 final class TerminalDraftPairing {
     weak var controller: TerminalWindowController?
-    private(set) weak var application: TerminalApplicationDelegate?
+    var application: TerminalApplicationDelegate? { controller?.appDelegate }
     var launching: Task<Void, Never>?
     private(set) var recipient: TerminalDraftRecipient?
     private(set) var generation: UInt64 = 0
 
-    init(_ controller: TerminalWindowController, application: TerminalApplicationDelegate) {
-        self.controller = controller
-        self.application = application
-    }
+    init(_ controller: TerminalWindowController) { self.controller = controller }
 
-    var canAct: Bool {
+    var canAct: Bool { controller?.canFocusOtherPane == true && isActiveTab }
+
+    var isActiveTab: Bool {
         guard let controller, let application, application.isRunning,
-            application.pendingClosePrompt == nil, controller.canFocusOtherPane,
-            let host = controller.terminalWindow, host.canPresentSheet,
-            (host.tabGroup?.selectedWindow ?? host) === host
+            application.pendingClosePrompt == nil,
+            let host = controller.terminalWindow, host.canPresentSheet
         else { return false }
         let selection = application.windowSelection()
         return selection.key === host && application.activeController(in: selection) === controller
+            && (host.tabGroup?.selectedWindow ?? host) === host
     }
 
     func candidate() -> TerminalDraftRecipient? {

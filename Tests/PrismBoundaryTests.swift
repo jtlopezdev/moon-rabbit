@@ -38,7 +38,7 @@ extension TerminalWindowTests {
         defer { close(fd) }
         let probe = ShellProbe(makeSession: startupSession)
         defer { probe.session.close() }
-        probe.session.launch(shellFixture("[ ! -e /dev/fd/\(fd) ] || exit 8; exit 19"))
+        probe.session.runShell("[ ! -e /dev/fd/\(fd) ] || exit 8; exit 19")
         try await probe.expectEnd(.exited(19))
     }
 

@@ -63,10 +63,7 @@ extension PrismTerminalView {
     }
 
     func turnWheel(_ delta: Int32) throws {
-        let wheel = try #require(
-            CGEvent(
-                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: delta, wheel2: 0,
-                wheel3: 0))
+        let wheel = try prismWheel(.line, delta)
         if let window, let screen = NSScreen.screens.first {
             let local = NSPoint(x: bounds.midX, y: bounds.midY)
             let point = window.convertPoint(toScreen: convert(local, to: nil))
@@ -74,6 +71,15 @@ extension PrismTerminalView {
         }
         scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
     }
+}
+
+func prismWheel(
+    _ units: CGScrollEventUnit, _ delta: Int32, sourceLocation: SourceLocation = #_sourceLocation
+) throws -> CGEvent {
+    try #require(
+        CGEvent(
+            scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
+            wheel1: delta, wheel2: 0, wheel3: 0), sourceLocation: sourceLocation)
 }
 
 extension PrismTerminalView {

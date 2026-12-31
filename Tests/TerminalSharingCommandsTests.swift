@@ -15,24 +15,19 @@ extension TerminalWindowTests {
         let reader = try #require(fixture.app.delegate.readers.drafts.first)
         let sharing = try #require(reader.sharing)
         let editor = try sharing.editQuestion("Why?")
-        try copyUsingShortcut(in: window, app: fixture.app)
+        let copy = try fixture.app.keyEvent(
+            "\r", keyCode: UInt16(kVK_Return), in: window, modifiers: .command)
+        try #require(window.performKeyEquivalent(with: copy))
         #expect(fixture.board.string(forType: .string) == sharing.excerpt.prompt(question: "Why?"))
         #expect(session.process.sendCount == before)
         try fixture.app.type(.escape, in: editor)
         let citation = "\(sharing.excerpt.id):1-2"
-        try #require(session.send(Array("go\n\(citation)\n".utf8)))
-        try await expectOutput(citation, in: session.terminal.string)
+        try await session.printCitation(citation)
         session.terminal.selectOccurrence(citation)
         try fixture.app.press(.followReference, in: window)
         #expect(reader.textView.selectedRange().length == sharing.excerpt.text.utf16.count)
         #expect(reader.hostWindow?.firstResponder === reader.textView)
         #expect(session.process.sendCount == before + 1)
-    }
-
-    private func copyUsingShortcut(in window: NSWindow, app: AppFixture) throws {
-        let copy = try app.keyEvent(
-            "\r", keyCode: UInt16(kVK_Return), in: window, modifiers: .command)
-        try #require(window.performKeyEquivalent(with: copy))
     }
 
     @Test
@@ -44,15 +39,15 @@ extension TerminalWindowTests {
             IFS= read -r word && printf '\033[2J\033[H(%s). ' "$word"
             IFS= read -r finish
             """#)
-        let (fixture, session) = try await SelectionFixture(plan: plan).select("first\nsecond")
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
+        let (fixture, session, view, reader, id) = try await SelectionFixture(plan: plan)
+            .shareSelection("first\nsecond")
         try #require(session.send(Array("\(id):2\n".utf8)))
-        let view = session.terminal
         try await waitFor("the reference in a sentence") { view.string.hasPrefix("(\(id):2).") }
         let before = session.process.sendCount
         try inspectSentence(in: view, reader: reader, id: id, fixture: fixture)
-        try commandClickReference(in: view)
+        let host = try #require(view.window)
+        let point = view.convert(NSPoint(x: 25, y: 8), to: nil)
+        view.mouseDown(with: try host.citationEvent(.leftMouseDown, at: point))
         #expect(reader.textView.selectedRange() == NSRange(location: 6, length: 6))
         #expect(reader.status.stringValue == "Showing line 2")
         reader.close()
@@ -66,8 +61,7 @@ extension TerminalWindowTests {
     ) throws {
         let window = try #require(view.window as? TerminalWindow)
         let sentence = "(\(id):2)."
-        let selected = (view.string as NSString).range(of: sentence)
-        view.setSelectedRange(selected)
+        let selected = view.selectOccurrence(sentence)
         let button = try #require(window.titlebar.ask)
         try #require(button.title == "Show line 2" && button.toolTip?.contains("⌘-click") == true)
         view.copy(nil)
@@ -79,16 +73,6 @@ extension TerminalWindowTests {
         view.selectOccurrence(id)
         #expect(button.title == "Show excerpt")
         view.setSelectedRange(NSRange(location: 0, length: 0))
-    }
-
-    private func commandClickReference(in view: PrismTerminalView) throws {
-        let window = try #require(view.window)
-        let click = try #require(
-            NSEvent.mouseEvent(
-                with: .leftMouseDown, location: view.convert(NSPoint(x: 25, y: 8), to: nil),
-                modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
-        view.mouseDown(with: click)
     }
 
     @Test
@@ -171,8 +155,7 @@ extension TerminalWindowTests {
         let id = try #require(first.sharing?.excerpt.id)
         #expect(second.sharing?.excerpt.id != id)
         let citation = "\(id):2"
-        try #require(session.send(Array("go\n\(citation)\n".utf8)))
-        try await expectOutput(citation, in: session.terminal.string)
+        try await session.printCitation(citation)
         session.terminal.selectOccurrence(citation)
         try fixture.perform("Reveal Evidence")
         #expect(

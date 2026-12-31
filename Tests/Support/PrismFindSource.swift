@@ -52,7 +52,7 @@ final class FindInterruption {
             ) {
                 [self] scroll, retrying in
                 if !retrying || repeatOnRetry {
-                    session.dataReceived(slice: Array(output.utf8)[...])
+                    session.receive(output)
                 }
                 guard let decision = source.commit(scroll, retrying) else { return nil }
                 movements.append(scroll)

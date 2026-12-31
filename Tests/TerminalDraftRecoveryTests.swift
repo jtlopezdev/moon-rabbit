@@ -27,19 +27,18 @@ extension TerminalWindowTests {
     func delayedCitationChoosesTheSubmittedRunAndKeepsTheNextOneLocal(direction: SplitDirection)
         async throws
     {
-        let split = try makeSharingSplit(direction: direction, reader: delayedAnswer)
-        split.window.setContentSize(NSSize(width: 720, height: 482))
-        try await split.pair()
+        let split = try await pairedSplit(
+            size: NSSize(width: 720, height: 482), direction: direction, reader: .delayed)
         let draft = try split.ask()
         let reader = try #require(draft.reader)
-        let submitted = try await split.submitOnlyAfterReview(draft)
+        try await split.submitOnlyAfterReview(draft)
         let runs = try await SharingRerun(
             reader, source: split.source, app: split.app)
-        try await verifyPastedBytes(submitted, at: split.bytes)
+        try await split.expectInput()
         try await split.releaseReply(to: runs)
         try runs.showCurrentDraft(beside: split.destination)
         try await runs.followReply(in: split.destination)
-        try await verifyPastedBytes(submitted, at: split.bytes)
+        try await split.expectInput()
         let human = SharingSplit.command + "xx\r" + SharingRerun.command + SharingRerun.partial
         try #require(try Data(contentsOf: split.input) == Data(human.utf8))
         try await runs.finishCommand(in: split.source)
@@ -47,25 +46,6 @@ extension TerminalWindowTests {
         #expect(
             split.clipboardUnchanged
                 && split.fixture.activity.runtime.events.isEmpty)
-    }
-
-    func delayedAnswer(in home: URL) -> ShellLaunchPlan {
-        let script = #"""
-            /bin/stty raw -echo || exit 1
-            exec 3>bytes
-            printf '\033[?2004hinput-ready\r\n'
-            while IFS= read -r -k 1 byte; do
-                printf '%s' "$byte" >&3
-                if [[ $byte == $'\r' ]]; then
-                    printf 'submitted\r\n'
-                    while [[ ! -f reply ]]; do /bin/sleep 0.02; done
-                    /bin/cat reply
-                fi
-            done
-            """#
-        return ShellLaunchPlan(
-            executable: "/bin/zsh", arguments: ["-f", "-c", script], argumentZero: "zsh",
-            directory: home.path)
     }
 }
 
@@ -93,22 +73,22 @@ extension SharingSplit {
         _ = try visibleText("observed 7 s", in: pane)
     }
 
-    fileprivate func submitOnlyAfterReview(_ draft: TerminalSelectionSharing) async throws -> Data {
+    fileprivate func submitOnlyAfterReview(_ draft: TerminalSelectionSharing) async throws {
         let preview = try draft.promptView()
         let prompt = draft.prompt
         try #require(preview.string.utf8.elementsEqual(prompt.utf8))
-        let paste = Data("\u{1b}[200~\(prompt)\u{1b}[201~".utf8)
         try checkUndisclosed()
         let submit = try review()
         try checkUndisclosed()
         try #require(try Data(contentsOf: input) == Data(SharingSplit.command.utf8))
-        try perform(.click(submit), .click(submit), .expect(.writes(1)))
-        try await verifyPastedBytes(paste, at: bytes)
+        submit.performClick(nil)
+        submit.performClick(nil)
+        try #require(recipientWrites == 1)
+        try await expectInput(bracketed(prompt))
         try #require(!destination.string.contains("submitted"))
         try #require(clipboardUnchanged)
-        try app.type(.enter, in: destination)
+        try sendReturn()
         try await expectOutput("submitted", in: destination.string)
-        return paste + Data([13])
     }
 
     fileprivate func releaseReply(to runs: SharingRerun) async throws {

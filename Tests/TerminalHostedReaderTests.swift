@@ -9,7 +9,7 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedSharedSelectionAtMinimumSize() throws {
         let excerpt = SharedExcerpt(id: "MR12345678", text: "first\nsecond")
-        let reader = KeptTextFixture(sharing: excerpt.text).scoped()
+        let reader = KeptTextFixture(sharing: excerpt.text)
         let board = reader.board
         try #require(board.setString("sentinel", forType: .string))
         let before = HostedPasteboardState(board)
@@ -50,7 +50,7 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedSharedSelectionReportsCopyFailure() throws {
         let excerpt = SharedExcerpt(id: "MR12345678", text: "first")
-        let reader = KeptTextFixture(sharing: excerpt.text, rejectCopy: true).scoped()
+        let reader = KeptTextFixture(sharing: excerpt.text, rejectCopy: true)
         let host = try AppKitHost(window: reader.window).scoped()
         try host.resize(to: reader.window.contentMinSize)
         try host.button("Copy for Agent").press(requiringCenterHit: true)
@@ -68,7 +68,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedKeptSelectionWrap() throws {
-        let reader = KeptTextFixture("314159", title: "Kept Selection").scoped()
+        let reader = KeptTextFixture("314159", title: "Kept Selection")
         let panel = try PreparedWindow(reader.window)
         defer { panel.host.close() }
         let board = reader.board
@@ -88,7 +88,7 @@ extension TerminalHostedAccessibilityTests {
     @Test
     func hostedKeptSearchAndCopy() throws {
         let value = "review 🐇 target 314159"
-        let reader = KeptTextFixture(value).scoped()
+        let reader = KeptTextFixture(value)
         let host = try AppKitHost(window: reader.window).scoped()
         let text = try host.textArea("Kept visible text")
         let before = HostedPasteboardState(reader.board)
@@ -132,7 +132,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedFindFeedbackInNarrowSplit() async throws {
-        let fixture = try HostedTerminal().scoped()
+        let fixture = try HostedTerminal()
         let right = try await fixture.split()
         try fixture.host.resize(to: NSSize(width: 260, height: 450))
         let field = try fixture.openFind()

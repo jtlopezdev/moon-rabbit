@@ -15,7 +15,7 @@ extension TerminalWindowTests {
                 changes.append(session.attention.statuses.map(\.state))
             }
         }
-        session.runShell("IFS= read -r line")
+        session.launch(.waitingForInput)
         let bytes = "\u{1b}]7501;state=blocked\u{7}\u{1b}c\u{1b}]7501;state=done\u{7}"
         // Keep the main actor until all three records have been queued.
         session.receive(bytes)
@@ -28,8 +28,8 @@ extension TerminalWindowTests {
 
     @Test
     func prismCloseDiscardsQueuedResetAndLaterReports() async {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        session.runShell("IFS= read -r line")
+        let session = PrismSession()
+        session.launch(.waitingForInput)
         session.attention.receive(status: "state=blocked", job: nil)
         var changes = 0
         session.onEvent = { event in
@@ -127,8 +127,7 @@ extension TerminalWindowTests {
             return !next.isShell && next != first
         }
         let working = "\u{1b}]7501;state=working:app=codex\u{7}"
-        session.receive(working)
-        await drainTerminalCallbacks()
+        await session.deliver(working)
         #expect(session.attentionEpisodes[.needsInput] == nil)
     }
 

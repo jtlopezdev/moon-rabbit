@@ -9,11 +9,11 @@ extension PrismTerminalView {
         // sharing for an existing selection that the user actually clicked.
         guard let window, event.window === window, window.firstResponder === self,
             let controller = window.windowController as? TerminalWindowController,
-            let commands = controller.selectionMenuItems
+            let application = controller.draftPairing?.application
         else { return super.menu(for: event) }
         let ranges = selectedRanges
         let selected = clickedSelection(event, ranges: ranges)
-        var items = selected ? commands(self) : []
+        var items = selected ? TerminalSelectionMenu(application, for: self)?.items() ?? [] : []
         if let item = TerminalDraftMenu.contextualItem(controller.draftPairing) {
             items.append(item)
         }

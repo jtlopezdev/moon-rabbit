@@ -116,7 +116,7 @@ extension TerminalWindowTests {
     @Test
     func prismViewReadingUsesLogicalTextAndUTF16Ranges() throws {
         let view = PrismTerminalView(260, 120)
-        let lines = ["a🙂", "b", "c"].map(prismLine)
+        let lines = ["a🙂", "b", "c"].map { prismLine($0) }
         view.show(lines, cursor: nil, joins: [false, true, false])
         view.select(1..<7)
         let expected = NSRange(1..<6)
@@ -137,8 +137,7 @@ extension TerminalWindowTests {
     @Test
     func prismFindFieldNavigatesAndDismissesWithoutTerminalInput() async throws {
         let view = PrismTerminalView(124, 180)
-        let board = privatePasteboard()
-        view.findPasteboard = board
+        view.findPasteboard = privatePasteboard()
         try focusedPrismWindow(for: view)
         view.showRows("one TWO one")
         view.searchRows(("one TWO one", 0, false, false))

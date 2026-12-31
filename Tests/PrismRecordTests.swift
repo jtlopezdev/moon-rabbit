@@ -12,10 +12,15 @@ struct PrismRecordTests {
     func titleAndStatusBurstsAdvanceBeforeDrawing() async throws {
         let output = PrismOutput()
         defer { output.close() }
-        let done = DispatchSemaphore(value: 0)
         var received = [String]()
         var sampled = [TerminalForegroundJob?]()
-        let deliver: PrismOutput.Delivery = { record in
+        let jobs: [TerminalForegroundJob?] = (1...130).map {
+            $0 == 67
+                ? nil : TerminalForegroundJob(shellPID: getpid(), shellGroup: 1, group: Int32($0))
+        }
+        let pending = Mutex(jobs[...])
+        let read: @Sendable () -> TerminalForegroundJob? = { pending.withLock { $0.removeFirst() } }
+        output.start(login: nil, read: read) { record in
             switch record {
             case .title(let text, let job), .status(let text, let job):
                 received.append(text)
@@ -23,53 +28,26 @@ struct PrismRecordTests {
             default: Issue.record("Unexpected effect")
             }
         }
-        let jobs = observeJobs(output, deliver: deliver)
-        sendBurst(output, done: done)
-        try requireBeforeDrawing(done)
+        try publishReports(beforeDrawing: output)
         #expect(received.isEmpty)
         try await waitFor("all titles and reports") { received.count == jobs.count * 2 }
         #expect(received == (1...130).flatMap { ["title\($0)", "status\($0)"] })
         #expect(sampled == jobs.flatMap { [$0, $0] })
     }
 
-    private func observeJobs(_ output: PrismOutput, deliver: @escaping PrismOutput.Delivery)
-        -> [TerminalForegroundJob?]
-    {
-        let index = Mutex(0)
-        let jobs: [TerminalForegroundJob?] = (1...130).map {
-            $0 == 67
-                ? nil : TerminalForegroundJob(shellPID: getpid(), shellGroup: 1, group: Int32($0))
-        }
-        output.start(
-            login: nil,
-            read: {
-                index.withLock { i in
-                    defer { i += 1 }
-                    return jobs[i]
-                }
-            }, deliver: deliver)
-        return jobs
-    }
-
-    private func sendBurst(
-        _ output: PrismOutput, done: DispatchSemaphore
-    ) {
+    private func publishReports(beforeDrawing output: PrismOutput) throws {
+        let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             for byte in UInt8(1)...130 {
-                output.receive(
-                    [byte],
-                    consume: { _, origin in
-                        [
-                            .title("title\(byte)", origin.job),
-                            PrismRecord(.text(code: 7501, text: "status\(byte)"), origin: origin),
-                        ]
-                    })
+                output.receive([byte]) { _, origin in
+                    [
+                        .title("title\(byte)", origin.job),
+                        PrismRecord(.text(code: 7501, text: "status\(byte)"), origin: origin),
+                    ]
+                }
             }
             done.signal()
         }
-    }
-
-    private func requireBeforeDrawing(_ done: DispatchSemaphore) throws {
         try #require(done.wait(timeout: .now() + 3) == .success)
     }
 

@@ -55,7 +55,7 @@ extension TerminalWindowTests {
     func accessibilityMapsWrappedTextToScreenCells() async throws {
         let terminal = try HostedSwiftTerm(
             #"/bin/stty -echo || exit 1; printf 'ready> '; IFS= read -r text; printf '\r\033[2K%s\nend> ' "$text"; IFS= read -r line"#
-        ).scoped().terminal
+        ).terminal
         try await expectOutput("ready>", in: terminal.transcript)
         let viewport = try #require(terminal.terminalContentSnapshot(region: .viewport))
         let line = "🌙" + String(repeating: "a", count: viewport.dimensions.cols + 1)
@@ -70,7 +70,7 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityReflectsScrollbackAndAlternateScreenChanges() async throws {
-        let terminal = try HostedSwiftTerm(accessibilityScreenFixture).scoped().terminal
+        let terminal = try HostedSwiftTerm(accessibilityScreenFixture).terminal
         try await expectOutput("live>", in: terminal.transcript)
         #expect((terminal.accessibilityValue() as? String)?.hasSuffix("live> ") == true)
 
@@ -98,7 +98,7 @@ extension TerminalWindowTests {
     @Test
     func accessibilityLocatesBidirectionalTextInVisualOrder() async throws {
         let text = "start אבג end"
-        let terminal = try HostedSwiftTerm("printf '%s' '\(text)'; IFS= read -r line").scoped()
+        let terminal = try HostedSwiftTerm("printf '%s' '\(text)'; IFS= read -r line")
             .terminal
         try await expectOutput(text, in: terminal.transcript)
 
@@ -115,7 +115,7 @@ extension TerminalWindowTests {
     func accessibilityMasksConcealedTerminalText() async throws {
         let terminal = try HostedSwiftTerm(
             #"printf 'before \033[8m🌙x\033[28m after'; IFS= read -r line"#
-        ).scoped().terminal
+        ).terminal
         try await expectOutput("after", in: terminal.transcript)
         #expect(terminal.accessibilityValue() as? String == "before     after")
         terminal.selectAll(nil)
@@ -124,7 +124,7 @@ extension TerminalWindowTests {
 
     @Test
     func accessibilityReportsNativeBlockSelectionAsSeparateRanges() async throws {
-        let terminal = try HostedSwiftTerm(#"printf 'abcde\nABCDE'; IFS= read -r line"#).scoped()
+        let terminal = try HostedSwiftTerm(#"printf 'abcde\nABCDE'; IFS= read -r line"#)
             .terminal
         try await expectOutput("ABCDE", in: terminal.transcript)
 

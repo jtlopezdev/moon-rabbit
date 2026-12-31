@@ -72,37 +72,27 @@ struct PrismOutputBufferTests {
         var received = [String]()
         var jobs = [TerminalForegroundJob?]()
         var finished = false
-        output.start(
-            login: nil, read: { burst.read() },
-            deliver: { record in
-                if case .clipboard(let text, let origin) = record {
-                    received.append(text)
-                    jobs.append(origin.job)
-                }
-            })
-        try sendBurst(output, sampled: burst.sampled) {
-            finished = true
+        output.start(login: nil, read: burst.read) { record in
+            if case .clipboard(let text, let origin) = record {
+                received.append(text)
+                jobs.append(origin.job)
+            }
         }
+        let finish: @MainActor @Sendable () -> Void = { finished = true }
+        DispatchQueue.global().async {
+            for byte in UInt8(0)...65 {
+                output.receive([byte]) { _, origin in [.clipboard(String(byte), origin)] }
+            }
+            output.afterDelivery(finish)
+        }
+        // The producer samples a 65th watch before the UI can drain the first 64.
+        try burst.requireBeforeDrawing()
         #expect(received.isEmpty)
         output.stop()
         try await waitFor("output ahead of the final status") { finished }
         #expect(received == (0...64).map(String.init))
         #expect(jobs == (0...64).map { $0.isMultiple(of: 2) ? burst.job : nil })
         #expect(burst.count == 65)
-    }
-
-    private func sendBurst(
-        _ output: PrismOutput, sampled: DispatchSemaphore,
-        finished: @escaping @MainActor @Sendable () -> Void
-    ) throws {
-        DispatchQueue.global().async {
-            for byte in UInt8(0)...65 {
-                output.receive([byte]) { _, origin in [.clipboard(String(byte), origin)] }
-            }
-            output.afterDelivery(finished)
-        }
-        // The producer samples a 65th watch before the UI can drain the first 64.
-        try #require(sampled.wait(timeout: .now() + 5) == .success)
     }
 
     @Test
@@ -119,7 +109,6 @@ struct PrismOutputBufferTests {
             received += part
             sizes.append(part.count)
             return []
-
         }
         #expect(sizes == Array(repeating: 65_536, count: 17) + [1])
         #expect(received.elementsEqual(bytes))
@@ -127,24 +116,24 @@ struct PrismOutputBufferTests {
 }
 
 private final class ForegroundBurst: Sendable {
-    let sampled = DispatchSemaphore(value: 0)
+    private let sampled = DispatchSemaphore(value: 0)
     let job = TerminalForegroundJob(shellPID: getpid(), shellGroup: 1, group: 1)
     private let reads = Mutex(0)
     let consumed = Mutex<[UInt8]>([])
 
-    // An await before this barrier would let the UI drain and mask a stalled producer.
+    // Do not await until the producer reaches the barrier. A UI drain could mask a stall.
     @MainActor
-    func checkBeforeDrawing(_ finished: DispatchSemaphore, closing output: PrismOutput?) throws {
-        try #require((output == nil ? finished : sampled).wait(timeout: .now() + 5) == .success)
-        if let output {
-            output.close()
-            #expect(finished.wait(timeout: .now() + 5) == .success)
-        }
+    func requireBeforeDrawing(
+        _ barrier: DispatchSemaphore? = nil, at location: SourceLocation = #_sourceLocation
+    ) throws {
+        let signal = barrier ?? sampled
+        try #require(signal.wait(timeout: .now() + 5) == .success, sourceLocation: location)
     }
 
-    func produce(
+    @MainActor
+    func produceBeforeDrawing(
         _ output: PrismOutput, clipboard: Bool, draw: @escaping @MainActor @Sendable () -> Void
-    ) -> DispatchSemaphore {
+    ) throws {
         let finished = DispatchSemaphore(value: 0)
         DispatchQueue.global().async { [self] in
             for byte in UInt8(0)..<69 {
@@ -157,7 +146,11 @@ private final class ForegroundBurst: Sendable {
             }
             finished.signal()
         }
-        return finished
+        try requireBeforeDrawing(clipboard ? sampled : finished)
+        if clipboard {
+            output.close()
+            #expect(finished.wait(timeout: .now() + 5) == .success)
+        }
     }
 
     var count: Int { reads.withLock { $0 } }
@@ -177,15 +170,12 @@ extension PrismOutputBufferTests {
     func producerProgressBeforeDrawing(clipboard: Bool, sampled: Int) async throws {
         let output = PrismOutput()
         let burst = ForegroundBurst()
-        output.start(
-            login: nil, read: { burst.read() },
-            deliver: { _ in
-                if !clipboard { Issue.record("Unexpected host effect") }
-            })
+        output.start(login: nil, read: burst.read) { _ in
+            if !clipboard { Issue.record("Unexpected host effect") }
+        }
         defer { if !clipboard { output.stop() } }
         var draws = 0
-        let finished = burst.produce(output, clipboard: clipboard) { draws += 1 }
-        try burst.checkBeforeDrawing(finished, closing: clipboard ? output : nil)
+        try burst.produceBeforeDrawing(output, clipboard: clipboard) { draws += 1 }
         if clipboard {
             #expect(burst.count == sampled)
         } else {

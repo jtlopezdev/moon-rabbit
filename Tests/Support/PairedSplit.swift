@@ -11,13 +11,6 @@ func visibleDraftButton(_ title: String, in view: NSView) -> NSButton? {
 }
 
 extension SharingSplit {
-    func pair(ready: String = "input-ready") async throws {
-        try await eventually(self.recipient.terminal.string.contains(ready))
-        try fixture.chooseRecipient()
-        try #require(controller.draftPairing?.recipient?.pane?.session === recipient)
-        try await begin(ready: ready)
-    }
-
     func control(_ title: String) throws -> NSButton {
         let sidebar = try #require(window.sharingSidebar)
         let host: NSView = sidebar.panel ?? sidebar
@@ -28,10 +21,7 @@ extension SharingSplit {
 
     func menu(for title: String) throws -> NSMenu {
         let popup = try #require(try control(title) as? NSPopUpButton)
-        let menu = try #require(popup.menu)
-        try #require(menu.delegate?.menuNeedsUpdate?(menu) != nil)
-        menu.update()
-        return menu
+        return try #require(popup.menu).updatedDraftMenu()
     }
 
     func destinationMenu() throws -> NSMenu {
@@ -42,10 +32,7 @@ extension SharingSplit {
     }
 
     func disconnect() throws {
-        let menu = try destinationMenu()
-        let disconnect = try #require(menu.item(withTitle: "Disconnect"))
-        try #require(disconnect.isEnabled)
-        menu.performActionForItem(at: menu.index(of: disconnect))
+        try destinationMenu().chooseEnabled("Disconnect")
     }
 
     func review() throws -> NSButton {
@@ -63,12 +50,13 @@ extension SharingSplit {
 
 extension TerminalWindowTests {
     func pairedSplit(
-        size: NSSize? = nil, reader: (@MainActor (URL) -> ShellLaunchPlan)? = nil,
+        size: NSSize? = nil, direction: SplitDirection = .right, reader: DraftReader = .raw,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws -> SharingSplit {
-        let split = try makeSharingSplit(reader: reader, sourceLocation: sourceLocation)
+        let split = try makeSharingSplit(
+            direction: direction, reader: reader, sourceLocation: sourceLocation)
         if let size { split.window.setContentSize(size) }
-        try await split.pair()
+        try await split.begin(paired: true)
         return split
     }
 
@@ -78,50 +66,34 @@ extension TerminalWindowTests {
         let split = try await pairedSplit(sourceLocation: sourceLocation)
         let reader = try split.fixture.shareAndResume()
         let id = try #require(reader.sharing?.excerpt.id, sourceLocation: sourceLocation)
-        try split.perform(.control("Show Terminal"))
+        try split.click("Show Terminal")
         return (split, reader, id)
     }
 }
 
-/// Retain the exact button when testing stale actions. Resolve named controls
-/// only after the preceding gesture, when the sidebar may have changed.
-enum DraftAction {
-    case click(NSButton)
-    case press(NSButton)
-    case control(String)
-    case type(ViewKey, in: NSView)
-    case expect(DraftExpectation)
-}
-
-enum DraftExpectation {
-    case focused(NSView)
-    case undisclosed
-    case writes(Int)
-}
-
 extension SharingSplit {
-    func perform(_ actions: DraftAction..., at location: SourceLocation = #_sourceLocation) throws {
-        for action in actions { try apply(action, location) }
+    /// Resolve the button after each sidebar transition. For stale actions
+    /// reject(_:) uses the exact button captured during the previous review.
+    func click(_ labels: String...) throws {
+        for label in labels { try control(label).performClick(nil) }
     }
 
-    private func apply(_ action: DraftAction, _ location: SourceLocation) throws {
-        switch action {
-        case .click(let button): button.performClick(nil)
-        case .press(let button):
-            try #require(button.accessibilityPerformPress(), sourceLocation: location)
-        case .control(let name): try control(name).performClick(nil)
-        case .type(let key, let view): try fixture.app.type(key, in: view)
-        case .expect(let state): try verify(state, location)
-        }
+    func insertReviewed(_ prompt: String) async throws {
+        let insert = try review()
+        try checkUndisclosed()
+        insert.performClick(nil)
+        try await expectInput(bracketed(prompt), writes: 1)
     }
 
-    private func verify(_ state: DraftExpectation, _ location: SourceLocation) throws {
-        switch state {
-        case .focused(let view):
-            try #require(window.firstResponder === view, sourceLocation: location)
-        case .undisclosed: try checkUndisclosed(sourceLocation: location)
-        case .writes(let count):
-            try #require(recipient.process.sendCount == count, sourceLocation: location)
-        }
+    func reject(_ button: NSButton, at location: SourceLocation = #_sourceLocation) throws {
+        button.performClick(nil)
+        try checkUndisclosed(sourceLocation: location)
+    }
+
+    func escape(_ view: NSView, to focus: NSView, at location: SourceLocation = #_sourceLocation)
+        throws
+    {
+        try app.type(.escape, in: view)
+        try #require(window.firstResponder === focus, sourceLocation: location)
     }
 }

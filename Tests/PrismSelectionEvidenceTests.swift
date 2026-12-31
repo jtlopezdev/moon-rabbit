@@ -55,7 +55,7 @@ extension TerminalWindowTests {
         let view = session.terminal
         let size = view.frame.size
         let rows = String(repeating: "row\n", count: view.rows + 10)
-        session.launch(shellFixture("printf '\(rows)'"))
+        session.runShell("printf '\(rows)'")
         try await probe.waitForEnd()
         view.select(0..<3)
         let first = try #require(session.selectionEvidence())
@@ -107,14 +107,8 @@ extension TerminalWindowTests {
 struct PrismSelectionOwnershipTests {
     private func wrappedPage() -> PrismTerminalView {
         let view = PrismTerminalView(400, 180)
-        view.show(page(underline: false), cursor: nil, joins: [false, true], revision: 1)
+        view.showRows("A🦊", "B A🦊B", joins: [false, true], revision: 1)
         return view
-    }
-
-    private func page(underline: Bool) -> [[PrismCell]] {
-        ["A🦊", "B A🦊B"].map { row in
-            row.map { prismCell(String($0), underline: underline) }
-        }
     }
 
     @Test
@@ -123,12 +117,17 @@ struct PrismSelectionOwnershipTests {
         let storage = try #require(view.textStorage)
         try #require(view.string == "A🦊\nB A🦊B")
         view.select(0..<5)
-        let edit = SelectionEdit(view)
-        let token = storage.whenEdited { edit.moveSelection() }
+        var masks = [NSTextStorageEditActions]()
+        let newer = NSRange(6..<10)
+        let token = storage.whenEdited {
+            guard let current = view.textStorage else { return }
+            masks.append(current.editedMask)
+            view.setSelectedRange(newer, affinity: .upstream, stillSelecting: true)
+        }
         defer { NotificationCenter.default.removeObserver(token) }
-        view.show(page(underline: true), cursor: nil, joins: [false, true], revision: 2)
-        #expect(edit.masks == [.editedAttributes])
-        #expect(view.selectedRange() == edit.newer)
+        view.showRows("A🦊", "B A🦊B", underline: true, joins: [false, true], revision: 2)
+        #expect(masks == [.editedAttributes])
+        #expect(view.selectedRange() == newer)
         #expect(view.selectionAffinity == .upstream)
         #expect(view.accessibilitySelectedTextRange() == NSRange(5..<9))
         let style = storage.attribute(.underlineStyle, at: 6, effectiveRange: nil) as? Int
@@ -143,7 +142,7 @@ struct PrismSelectionOwnershipTests {
         view.setSelectedRanges([NSValue(range: caret)], affinity: affinity, stillSelecting: true)
         try #require(view.selectionAffinity == affinity)
         for underline in [true, false] {
-            view.show(page(underline: underline), cursor: nil, joins: [false, true], revision: 2)
+            view.showRows("A🦊", "B A🦊B", underline: underline, joins: [false, true], revision: 2)
             #expect(view.selectedRange() == caret)
             #expect(view.selectionAffinity == affinity)
             #expect(view.accessibilitySelectedTextRange() == NSRange(3..<3))
@@ -156,7 +155,7 @@ struct PrismSelectionOwnershipTests {
     func aChangedWrapOrDifferentSourceStillRetiresTheSelection() {
         let view = wrappedPage()
         view.select(0..<5)
-        view.show(page(underline: true), cursor: nil, joins: [false, false], revision: 2)
+        view.showRows("A🦊", "B A🦊B", underline: true, joins: [false, false], revision: 2)
         #expect(view.selectedRange().length == 0)
         view.showRows("\u{2028}", revision: 3)
         view.select(0..<1)
@@ -165,21 +164,6 @@ struct PrismSelectionOwnershipTests {
         #expect(view.string == original)
         #expect(view.selectedRange().length == 0)
         #expect(view.accessibilityValue() == "\u{2029}")
-    }
-}
-
-@MainActor
-private final class SelectionEdit {
-    let view: PrismTerminalView
-    let newer = NSRange(6..<10)
-    var masks = [NSTextStorageEditActions]()
-
-    init(_ view: PrismTerminalView) { self.view = view }
-
-    func moveSelection() {
-        guard let storage = view.textStorage else { return }
-        masks.append(storage.editedMask)
-        view.setSelectedRange(newer, affinity: .upstream, stillSelecting: true)
     }
 }
 

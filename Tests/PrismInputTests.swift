@@ -27,7 +27,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismBracketsPasteAndRejectsControlTextAndStaleDeliveries() async throws {
-        let (probe, session) = try ShellProbe.prism { PrismSession(frame: $0) }
+        let (probe, session) = try ShellProbe.prism(makeSession: PrismSession.init)
         session.runShell(
             #"""
             /bin/stty -echo
@@ -67,7 +67,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismRunsInteractiveZshWithoutUserConfiguration() async throws {
-        let (probe, session) = try ShellProbe.prism { PrismSession(frame: $0) }
+        let (probe, session) = try ShellProbe.prism(makeSession: PrismSession.init)
         session.launch(
             ShellLaunchPlan(
                 executable: "/bin/zsh", arguments: ["-f", "-i"], argumentZero: "zsh",
@@ -85,12 +85,9 @@ extension TerminalWindowTests {
 extension TerminalWindowTests {
     @Test
     func prismResizeChangesTheActualChildAndItsNextReply() async throws {
-        let app = try HostedCommandWindow(
-            sizeProbe,
-            makeSession: { PrismSession(frame: $0) }
-        ).scoped()
-        let controller = app.controller
-        let window = app.window
+        let (app, controller, window) = try HostedCommandWindow(
+            sizeProbe, makeSession: PrismSession.init
+        ).openWindow()
         let view = try #require(controller.terminalView as? PrismTerminalView)
         try await eventually(window.title == "Geometry" && view.string.contains("size:"))
         let initial = "\(view.rows) \(view.columns)"
@@ -142,7 +139,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismFailedLaunchEndsOnce() async throws {
-        let probe = ShellProbe(makeSession: { PrismSession(frame: $0) })
+        let probe = ShellProbe(makeSession: PrismSession.init)
         defer { probe.session.close() }
         let missing = "/private/tmp/missing-" + UUID().uuidString
         probe.session.launch(shellFixture("echo impossible").startingIn(missing))
@@ -153,7 +150,7 @@ extension TerminalWindowTests {
 
     @Test
     func prismScrollbackAndSelectionSurviveAnExitedChild() async throws {
-        let (probe, session) = try ShellProbe.prism(scoped: false) { PrismSession(frame: $0) }
+        let (probe, session) = try ShellProbe.prism(scoped: false, makeSession: PrismSession.init)
         let view = session.terminal
         let script = #"""
             printf 'first\r\n'

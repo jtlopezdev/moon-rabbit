@@ -49,7 +49,7 @@ extension CodexPairFixture {
     func ordinaryRequest(_ request: String = "private turn") async throws {
         let pane = try #require(client)
         pane.paste(request)
-        try await verifyPaste(request)
+        try await verifyWrite(bracketed(request))
         try await sendReturn(to: pane)
         let file = home.appending(path: "turn-03")
         try await eventually((try? Data(contentsOf: file)) == Data(request.utf8))

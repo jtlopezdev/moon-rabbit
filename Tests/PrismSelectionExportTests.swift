@@ -161,7 +161,7 @@ extension TerminalWindowTests {
 
     @Test
     func livePrismCopyRejectsAClosedDocumentWithoutARecorder() {
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession()
         let board = privatePasteboard()
         let view = session.terminal
         view.clipboard = board

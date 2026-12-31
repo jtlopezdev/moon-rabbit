@@ -7,22 +7,16 @@ extension TerminalWindowTests {
     @Test
     func sharingPreviewRetainsContrast() throws {
         let source = "The quick brown fox jumps over 1234"
-        let fixture = KeptTextFixture(sharing: source).scoped()
+        let fixture = KeptTextFixture(sharing: source)
         let reader = fixture.window
         let draft = try #require(reader.reading.sharing)
         draft.question.stringValue = "Why does the test fail?"
         let content = try #require(reader.contentView)
         let button = try #require(alertButton("Copy for Agent", in: content))
-        for name in [NSAppearance.Name.aqua, .darkAqua] {
-            let appearance = try #require(NSAppearance(named: name))
-            reader.appearance = appearance
-            content.layoutSubtreeIfNeeded()
-            content.displayIfNeeded()
+        try reader.drawDraft(in: content) { _ in
             let line = NSRect(x: 0, y: 0, width: reader.reading.textView.bounds.width, height: 35)
             try checkSharedInk(reader.reading.textView.convert(line, to: content), in: content)
-            try checkSharedInk(
-                draft.question.convert(draft.question.bounds, to: content), in: content)
-            try checkSharedInk(button.convert(button.bounds, to: content), in: content)
+            try content.checkDraftInk(draft.question, button)
         }
     }
 
@@ -36,10 +30,7 @@ extension TerminalWindowTests {
         let reader = try fixture.open("Ask About Selection…")
         let window = try #require(reader.hostWindow)
         let content = try #require(window.contentView)
-        for name in [NSAppearance.Name.aqua, .darkAqua] {
-            window.appearance = NSAppearance(named: name)
-            content.layoutSubtreeIfNeeded()
-            content.displayIfNeeded()
+        try window.drawDraft(in: content) { _ in
             try #require(view.selectedRange().length == sample.utf16.count)
             let screen = view.firstRect(forCharacterRange: view.selectedRange(), actualRange: nil)
             let rect = content.convert(window.convertFromScreen(screen), from: nil)
@@ -88,4 +79,24 @@ func checkSharedInk(_ area: NSRect, in content: NSView) throws {
     let ratios = try glyphContrasts(in: pixels, columns: columns, against: background)
     let strokes = ratios.count { $0 >= TerminalContrast.textMinimum }
     #expect(strokes * 100 >= ratios.count, "Missing or faint text in \(area)")
+}
+
+extension NSWindow {
+    func drawDraft(in root: NSView, check: (NSAppearance.Name) throws -> Void) throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let requested = try #require(NSAppearance(named: name))
+            appearance = requested
+            root.layoutSubtreeIfNeeded()
+            root.displayIfNeeded()
+            try check(name)
+        }
+    }
+}
+
+extension NSView {
+    func checkDraftInk(_ controls: NSView...) throws {
+        for control in controls {
+            try checkSharedInk(control.convert(control.bounds, to: self), in: self)
+        }
+    }
 }

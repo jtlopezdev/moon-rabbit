@@ -8,11 +8,7 @@ extension TerminalWindowTests {
 
     @Test(arguments: MenuChange.allCases)
     func citationMenuRevalidatesItsOffer(_ change: MenuChange) async throws {
-        let fixture = SelectionFixture().scoped()
-        let session = try await fixture.ready()
-        let reader = try fixture.shareAndResume()
-        let id = try #require(reader.sharing?.excerpt.id)
-        let view = session.terminal
+        let (fixture, session, view, reader, id) = try await SelectionFixture().shareSelection()
         let token = "\(id):2"
         try await session.presentUpdate("\u{1b}[2J\u{1b}[H\(token)\r\nWorking 1")
         view.selectOccurrence(token)

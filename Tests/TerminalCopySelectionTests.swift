@@ -9,7 +9,7 @@ import SwiftTerm
 extension TerminalWindowTests {
     @Test(arguments: [2, 80], [false, true])
     func ordinaryCopyDistinguishesTheWrapGapFromASpace(columns: Int, literal: Bool) throws {
-        let fixture = try CopySelectionFixture().scoped()
+        let fixture = try CopySelectionFixture()
         let view = fixture.view
         view.resize(cols: columns, rows: 2)
         let prefix = String(repeating: "x", count: columns - 2)
@@ -35,7 +35,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyRechecksMissingAndEmptySelectionsAfterValidation() throws {
-        let fixture = try CopySelectionFixture().scoped()
+        let fixture = try CopySelectionFixture()
         let view = fixture.view
         view.feed(text: "alpha beta")
         try fixture.validateCopyOfAlpha()
@@ -63,8 +63,8 @@ extension TerminalWindowTests {
 
     @Test
     func copyCannotBorrowAnotherDocumentAfterClose() throws {
-        let fixture = try CopySelectionFixture().scoped()
-        let other = try CopySelectionFixture().scoped()
+        let fixture = try CopySelectionFixture()
+        let other = try CopySelectionFixture()
         let view = fixture.view
         view.feed(text: "closed")
         view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 6, row: 0))
@@ -85,7 +85,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyWritesTheCurrentSpellingOncePerDispatch() throws {
-        let fixture = try CopySelectionFixture().scoped()
+        let fixture = try CopySelectionFixture()
         let view = fixture.view
         view.feed(text: "old")
         view.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 3, row: 0))
@@ -106,7 +106,7 @@ extension TerminalWindowTests {
 
     @Test
     func copyIncludesTheFullSelectionOutsideTheViewport() throws {
-        let fixture = try CopySelectionFixture().scoped()
+        let fixture = try CopySelectionFixture()
         let view = fixture.view
         view.resize(cols: 80, rows: 24)
         let line = String(repeating: "x", count: 70)
@@ -124,23 +124,22 @@ extension TerminalWindowTests {
 }
 
 @MainActor
-private struct CopySelectionFixture: TestFixture {
-    let suite = UUID().uuidString
+private struct CopySelectionFixture {
     let activity: TerminalCopyActivity
-    let board = NSPasteboard.withUniqueName()
-    let find = NSPasteboard.withUniqueName()
+    let board = privatePasteboard()
+    let find = privatePasteboard()
     let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
     let session: SwiftTermSession
     let view: SystemAppearanceTerminalView
-    let host: AppKitHost
 
     init() throws {
-        activity = TerminalCopyActivity(defaults: AppFixture.isolatedDefaults(suiteName: suite))
+        activity = TerminalCopyActivity(defaults: privateDefaults().defaults)
         activity.isPaused = false
         session = SwiftTermSession(
-            frame: TerminalWindow.defaultContentRect, clipboardPasteboard: board)
+            frame: TerminalWindow.defaultContentRect, clipboardPasteboard: board
+        ).scoped()
         view = session.terminal
-        host = try AppKitHost(view, size: TerminalWindow.defaultContentRect.size)
+        _ = try AppKitHost(view, size: TerminalWindow.defaultContentRect.size).scoped()
         view.copyActivity = activity
         view.findPasteboard = find
         try #require(view.selectionPasteboard === board && board.name != .general)
@@ -170,13 +169,5 @@ private struct CopySelectionFixture: TestFixture {
         }
         try view.dragSelection(from: center(5), to: center(6), modifiers: .option)
         try #require(view.selectionActive && view.getSelection() == "")
-    }
-
-    func close() {
-        host.close()
-        session.close()
-        board.releaseGlobally()
-        find.releaseGlobally()
-        UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 }

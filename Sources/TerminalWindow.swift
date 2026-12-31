@@ -26,7 +26,6 @@ final class TerminalWindow: NSWindow {
         split.primaryExtent.flatMap(split.geometry.fraction(of:))
     }
     var onFirstResponderChanged: ((NSResponder?) -> Void)?
-    var onReveal: (() -> Void)?
     var onTabSelected: (() -> Void)?
     private weak var observedTabGroup: NSWindowTabGroup?
     private var tabSelectionObservation: NSKeyValueObservation?

@@ -22,17 +22,11 @@ extension TerminalWindowTests {
         try await pair.inspect(.check, .run(1, "c2", 8, statement, then: (true, 1)))
         let view = try await pair.inspect(.next, .failure)
         _ = try visibleText("    self.assertEqual(next_delay(2, 25), 25)", in: view)
-        try await checkFollowUp(pair, source: draft, failure: failure)
-    }
-
-    private func checkFollowUp(
-        _ pair: CodexPairFixture, source: TerminalSelectionSharing, failure: String
-    ) async throws {
         let second = try pair.askSelection()
-        try #require(second !== source)
+        try #require(second !== draft)
         try #require(second.excerpt.text == failure)
         try #require(!second.prompt.contains("self.assert") && !second.prompt.contains("retry.py"))
-        try #require(second.lastQueued == nil && source.lastQueued != nil)
+        try #require(second.lastQueued == nil && draft.lastQueued != nil)
         try #require(second.question.currentEditor() != nil && pair.panel?.visit == nil)
         try await pair.verifyInput()
     }
@@ -125,9 +119,7 @@ extension CodexPairFixture {
         let menu = try #require((visibleDraftButton("1 line", in: host) as? NSPopUpButton)?.menu)
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.update()
-        let item = try #require(menu.item(withTitle: "Show in Check"))
-        try #require(item.isEnabled)
-        menu.performActionForItem(at: menu.index(of: item))
+        try menu.chooseEnabled("Show in Check")
     }
 
     func inspectSelectionQuote(_ draft: TerminalSelectionSharing) async throws {

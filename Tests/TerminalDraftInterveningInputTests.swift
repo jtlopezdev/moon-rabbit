@@ -16,13 +16,12 @@ extension TerminalWindowTests {
         try split.checkUndisclosed()
         let path = try #require(file.destination).appending(path: "Screenshot.png").path
         try file.finishWriting()
-        let drop = Data("\u{1b}[200~'\(path)' \u{1b}[201~".utf8)
-        try await split.verifyReviewedPaste(drop, writes: 1)
+        try await split.expectInput(bracketed("'\(path)' "), writes: 1)
         try #require(split.recipient.targets.snapshot() === target)
         try #require(confirm.accessibilityPerformPress())
         try #require(split.recipientWrites == 1 && draft.lastQueued == nil)
         try split.app.type(.x, in: pane)
-        try await verifyPastedBytes(drop + Data([120]), at: split.bytes)
+        try await split.expectInput("x")
         try #require(split.clipboardUnchanged)
     }
 
@@ -30,7 +29,7 @@ extension TerminalWindowTests {
     func aReportedWheelExpiresApprovalAndCannotStandInForReturn() async throws {
         let home = try temporaryHome()
         let session = PrismSession(frame: TerminalWindow.defaultContentRect)
-        let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
+        let plan = sharedForegroundReader(DraftReader.raw.launch(in: home))
         let app = AppFixture(plan) { _ in session }.scoped()
         try await expectOutput("input-ready", in: session.terminal.string)
         session.receiveFrames("\u{1b}[?1049h\u{1b}[?1000;1006h")
@@ -55,7 +54,7 @@ extension TerminalWindowTests {
         session.scroll(by: 1)
         #expect(observed.isEmpty)
         session.wheel(.init(lines: 1, column: 0, row: 0))
-        let expected = report + Data("\u{1b}[200~fresh\u{1b}[201~".utf8) + report
+        let expected = report + Data(bracketed("fresh").utf8) + report
         try await verifyPastedBytes(expected, at: bytes)
         try #require(observed == [false])
         try app.type(.enter, in: session.terminal)

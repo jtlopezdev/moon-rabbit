@@ -15,24 +15,9 @@ extension TerminalWindowTests {
             try await waitFor("previous result in history") { view.string.hasPrefix("new") }
             try await view.whileFinding(split.findEvidence("old", forward: true)) { gate, _ in
                 split.findEvidence("old", forward: false)
-                try interruptFind(change, in: split)
+                try change.apply(to: split)
                 try await verifyInterruption(gate, in: split, change: change)
             }
-        }
-    }
-
-    private func interruptFind(_ change: FindChange, in split: HostedFindSplit) throws {
-        let source = split.human
-        let view = source.terminal
-        switch change {
-        case .selection: view.setAccessibilitySelectedTextRange(NSRange(0..<3))
-        case .focus, .roundTrip:
-            try split.app.focusOtherPane()
-            try #require(split.window.firstResponder === split.recipient.terminal)
-            if change == .roundTrip {
-                try split.app.focusOtherPane()
-            }
-        case .session(let event): event.apply(to: source)
         }
     }
 
@@ -107,6 +92,18 @@ extension TerminalWindowTests {
 enum FindChange: Equatable {
     case selection, focus, roundTrip
     case session(SessionChange)
+
+    @MainActor
+    func apply(to split: HostedFindSplit) throws {
+        switch self {
+        case .selection: split.human.terminal.setAccessibilitySelectedTextRange(NSRange(0..<3))
+        case .focus, .roundTrip:
+            try split.app.focusOtherPane()
+            try #require(split.window.firstResponder === split.recipient.terminal)
+            if self == .roundTrip { try split.app.focusOtherPane() }
+        case .session(let event): event.apply(to: split.human)
+        }
+    }
 
     enum SessionChange: CaseIterable {
         case clear, scroll, resize, close

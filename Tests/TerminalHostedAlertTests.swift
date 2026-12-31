@@ -99,7 +99,7 @@ extension TerminalHostedAccessibilityTests {
 
     @Test
     func hostedClipboardDenialsPreserveTheBoardAndShellInput() async throws {
-        let fixture = try HostedTerminal(setup: Self.clipboardScript).scoped()
+        let fixture = try HostedTerminal(setup: Self.clipboardScript)
         let board = privatePasteboard()
         try #require(board.setString("dummy\n", forType: .string))
         let before = HostedPasteboardState(board)

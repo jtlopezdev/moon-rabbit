@@ -9,7 +9,7 @@ extension TerminalWindowTests {
     ) async throws {
         let home = try makeLoginHistoryHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession()
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
         let app = try HostedCommandWindow(plan, makeSession: { _ in session })
         defer { app.close() }
@@ -63,7 +63,7 @@ extension TerminalWindowTests {
     @Test(arguments: [true, false])
     func prismSharedInsertionRefusesShellAndUnbracketedJobs(shell: Bool) async throws {
         let home = try temporaryHome()
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession()
         let reader = rawInputReader(in: home, bracketed: shell)
         let plan = shell ? reader : sharedForegroundReader(reader)
         let app = try HostedCommandWindow(plan, makeSession: { _ in session }).scoped()
@@ -137,7 +137,7 @@ extension TerminalWindowTests {
     @Test
     func prismSharedInsertionRefusesSheetAndClosedSession() async throws {
         let home = try temporaryHome()
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession()
         let plan = sharedForegroundReader(rawInputReader(in: home, bracketed: true))
         _ = AppFixture(plan) { _ in session }.scoped()
         try await session.terminal.waitForText("input-ready", for: "the raw reader")
@@ -163,7 +163,7 @@ extension TerminalWindowTests {
     @Test
     func prismSharedInsertionRejectsReplacedJob() async throws {
         let home = try temporaryHome()
-        let session = PrismSession(frame: TerminalWindow.defaultContentRect)
+        let session = PrismSession()
         let plan = sharedForegroundReader(
             rawInputReader(in: home, bracketed: true), replacing: true)
         let app = try HostedCommandWindow(plan, makeSession: { _ in session }).scoped()

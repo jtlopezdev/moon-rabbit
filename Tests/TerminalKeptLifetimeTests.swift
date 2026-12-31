@@ -75,7 +75,7 @@ extension TerminalWindowTests {
         try #require(newer.excerpt.text == "retry later")
         #expect(older.lastQueued == nil && older.question.stringValue == "Why?")
         try #require(split.panel?.approval == nil)
-        try split.perform(.click(oldButton), .expect(.undisclosed))
+        try split.reject(oldButton)
         await drainTerminalCallbacks()
         try split.checkUndisclosed()
         #expect(
@@ -105,8 +105,7 @@ extension SharingSplit {
         throws
     {
         let view = kept.reading.textView
-        let selection = (view.string as NSString).range(of: "three")
-        view.setSelectedRange(selection)
+        let selection = view.selectOccurrence("three")
         let app = self.app.delegate
         app.askAboutSelection(item)
         let reader = try #require(app.readers.drafts.last)
