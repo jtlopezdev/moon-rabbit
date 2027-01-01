@@ -173,9 +173,11 @@ public struct LiveSession: Sendable {
         guard phase == .running else { return [] }
         var effects = [LiveEffect]()
         var remaining = bytes
-        while !remaining.isEmpty {
-            if remaining.count > 1, parser.isGround, terminal.consumeText(&remaining) { continue }
-            for token in parser.accept(remaining.removeFirst()) {
+        while let byte = remaining.first {
+            if byte < 128, remaining.count > 1, parser.isGround, terminal.consumeText(&remaining) {
+                continue
+            }
+            parser.accept(remaining.removeFirst()) { token in
                 if let effect = terminal.apply(token) { effects.append(effect) }
             }
         }
@@ -204,7 +206,7 @@ public struct LiveSession: Sendable {
 
     public mutating func end(_ reason: LiveEnd) -> Bool {
         guard phase == .running else { return false }
-        for token in parser.finish() { _ = terminal.apply(token) }
+        if let token = parser.finish() { _ = terminal.apply(token) }
         phase = .ended(reason)
         return true
     }

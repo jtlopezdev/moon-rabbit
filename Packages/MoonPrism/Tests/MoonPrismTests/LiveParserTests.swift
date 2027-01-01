@@ -5,10 +5,19 @@
 
 private let esc = "\u{1b}"
 
+extension LiveParser {
+    mutating func tokens(for byte: UInt8) -> [LiveToken] {
+        var result = [LiveToken]()
+        accept(byte) { result.append($0) }
+        return result
+    }
+}
+
 private func parse(_ bytes: [UInt8]) -> [LiveToken] {
     var parser = LiveParser()
-    let tokens = bytes.flatMap { parser.accept($0) }
-    return tokens + parser.finish()
+    var tokens = bytes.flatMap { parser.tokens(for: $0) }
+    if let final = parser.finish() { tokens.append(final) }
+    return tokens
 }
 
 private func parse(_ text: String) -> [LiveToken] {
@@ -26,22 +35,23 @@ private func parse(_ text: String) -> [LiveToken] {
     var prefix = [LiveToken]()
     for index in 0...bytes.count {
         var copy = parser
-        let suffix = bytes[index...].flatMap { copy.accept($0) }
-        #expect(prefix + suffix + copy.finish() == expected)
-        if index < bytes.count { prefix += parser.accept(bytes[index]) }
+        var suffix = bytes[index...].flatMap { copy.tokens(for: $0) }
+        if let final = copy.finish() { suffix.append(final) }
+        #expect(prefix + suffix == expected)
+        if index < bytes.count { prefix += parser.tokens(for: bytes[index]) }
     }
 }
 
 @Test func liveUTF8RecoveryKeepsTheNextInstructionAndDoesNotInventBytes() {
     var parser = LiveParser()
-    #expect(parser.accept(0xf0).isEmpty)
-    #expect(parser.accept(0x9f).isEmpty)
+    #expect(parser.tokens(for: 0xf0).isEmpty)
+    #expect(parser.tokens(for: 0x9f).isEmpty)
     var copy = parser
-    #expect(copy.finish() == [.print("�")])
-    #expect(copy.finish().isEmpty)
-    #expect(parser.accept(27) == [.print("�")])
-    #expect(parser.accept(91).isEmpty)
-    #expect(parser.accept(109) == [.csi(prefix: nil, parameters: [], final: 109)])
+    #expect(copy.finish() == .print("�"))
+    #expect(copy.finish() == nil)
+    #expect(parser.tokens(for: 27) == [.print("�")])
+    #expect(parser.tokens(for: 91).isEmpty)
+    #expect(parser.tokens(for: 109) == [.csi(prefix: nil, parameters: [], final: 109)])
     let malformed: [[UInt8]] = [
         [0xc2, 0xc3, 0xb3], [0x80, 0xff], [0xe0, 0x80, 0x80], [0xed, 0xa0, 0x80],
         [0xe1, 0x80, 0x78], [0xf4, 0x90, 0x80, 0x80], [0xf5, 0xbf, 0x80, 0xbf],

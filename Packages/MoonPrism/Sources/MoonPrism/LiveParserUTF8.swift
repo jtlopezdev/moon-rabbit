@@ -16,8 +16,8 @@ struct LiveParserUTF8: Sendable {
         pending && !(low...high).contains(byte)
     }
 
-    mutating func decode(_ byte: UInt8) -> [LiveToken] {
-        if byte < 128 { return [.print(Unicode.Scalar(byte))] }
+    mutating func decode(_ byte: UInt8) -> LiveToken? {
+        if byte < 128 { return .print(Unicode.Scalar(byte)) }
         if !pending { return start(byte) }
         low = 0x80
         high = 0xbf
@@ -25,11 +25,11 @@ struct LiveParserUTF8: Sendable {
         remaining -= 1
         // In UTF-8 mode the C1 control range is neither a glyph nor an
         // alternative way to introduce terminal commands.
-        guard !pending, value >= 0xa0, let scalar = Unicode.Scalar(value) else { return [] }
-        return [.print(scalar)]
+        guard !pending, value >= 0xa0, let scalar = Unicode.Scalar(value) else { return nil }
+        return .print(scalar)
     }
 
-    private mutating func start(_ byte: UInt8) -> [LiveToken] {
+    private mutating func start(_ byte: UInt8) -> LiveToken? {
         switch byte {
         case 0xc2...0xdf:
             remaining = 1
@@ -45,8 +45,8 @@ struct LiveParserUTF8: Sendable {
             low = byte == 0xf0 ? 0x90 : 0x80
             high = byte == 0xf4 ? 0x8f : 0xbf
         default:
-            return [.print("\u{fffd}")]
+            return .print("\u{fffd}")
         }
-        return []
+        return nil
     }
 }

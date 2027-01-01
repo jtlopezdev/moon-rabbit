@@ -12,7 +12,7 @@ struct LiveCSIParameterTests {
         #expect(full.utf8.count == 512)
         let input = "\(csi)=c\(csi)\(full)M\(csi)\(full)0M!"
         var parser = LiveParser()
-        let tokens = input.utf8.flatMap { parser.accept($0) }
+        let tokens = input.utf8.flatMap { parser.tokens(for: $0) }
         #expect(
             tokens == [
                 .csi(prefix: 61, parameters: [], final: 99),
