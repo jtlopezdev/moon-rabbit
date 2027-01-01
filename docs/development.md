@@ -15,6 +15,15 @@ Run `make tools` once to install the pinned SwiftLint binary under `.build/` and
 
 Bare `scripts/check` runs the tooling, source and conditional build steps. Both app builds stop at `build-for-testing`. GitHub Quality runs the full native suite, measures app coverage and runs Release probes on its own desktops. A local pass does not establish app coverage or native focus behavior.
 
+### Ship it with Codex
+
+“Ship it” covers the agreed change through merge into `main`. For a draft or review-only request, leave the PR open with auto-merge off.
+
+1. **Check the change.** Inspect the full diff against `main`, leave unrelated work out and run `make check` plus any focused tests. Push the topic branch and open or update its PR. Describe the behavior, test results and anything still awaiting CI. Apply [one release label](releases.md#classify-pull-requests-while-reviewing-them).
+2. **Get a review.** Opening a ready PR or marking a draft ready triggers Codex review when [automatic review](https://chatgpt.com/settings/code-review) is enabled. Check the bot’s summary for the current commit. If no review starts, comment `@codex review`. Wait for a completed review even when there are no findings.
+3. **Address findings and failures.** Investigate review threads and failed checks. Fix confirmed issues, explain any disagreements and rerun affected tests. Disable auto-merge before pushing a fix or updating from `main`. Repeat the review for the new commit.
+4. **Merge and verify.** Once findings are addressed, confirm the PR still points to the reviewed commit. Enable squash auto-merge if checks are pending, or squash merge that commit if GitHub allows it. Respect required checks and approvals. Monitor the PR until GitHub reports it merged and return the PR link and merge commit. If blocked, report the outstanding requirement.
+
 ### When a test needs the desktop
 
 Prefer the hidden host and CI. For a specific keyboard, pointer, focus or accessibility issue that needs local reproduction, run `make desktop-plan`. It only reads Git and lists matching audit methods with the files that selected them. For example, changing `Sources/TerminalPanePickerCell.swift` qualifies the picker audit. When the desktop is free and you want that interaction, run **`make test-desktop TEST=testSwitchPaneAccessibility`**. The test can move the pointer and type into the active app. Run one at a time.
