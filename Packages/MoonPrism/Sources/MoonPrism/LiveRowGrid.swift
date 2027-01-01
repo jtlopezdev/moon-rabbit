@@ -104,7 +104,9 @@ extension LiveRowGrid {
         if range.upperBound == Int.max {
             head.storage.removeSubrange(start...)
             if background != nil || !fills.isEmpty {
-                fills = background.map { [LiveFill(columns: start..<columns, color: $0)] } ?? []
+                var next = LiveFills()
+                next.add(start..<columns, color: background)
+                fills = next
             }
             return trim()
         }
@@ -140,7 +142,7 @@ extension LiveRowGrid {
             end -= 1
         }
         guard end < head.backingCount else { return }
-        var next = [LiveFill]()
+        var next = LiveFills()
         next.add(head.storage[end...])
         next.add(fills, in: head.backingCount..<Int.max)
         head.storage.removeSubrange(end...)
@@ -228,7 +230,7 @@ extension LiveRowGrid {
     }
 
     mutating func prepareForHistory() {
-        if let end = extras?.fills.last?.columns.upperBound, end <= count { fills = [] }
+        if let end = extras?.fills.last?.columns.upperBound, end <= count { fills = LiveFills() }
         head.prepareForHistory(mayContainWide: mayContainWide)
     }
 
