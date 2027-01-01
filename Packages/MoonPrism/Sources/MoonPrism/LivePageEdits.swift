@@ -142,3 +142,21 @@ extension LivePage {
         }
     }
 }
+
+extension LivePage {
+    // Positive offsets scroll upward. The caller limits the displacement
+    // to the region and handles the joins at its outer edges.
+    mutating func shiftRegion(from start: Int, by offset: Int, fillingWith blank: LiveRowGrid) {
+        let amount = abs(offset)
+        let blanks = repeatElement(blank, count: amount)
+        let end = bottom + 1
+        if offset > 0 {
+            lines.removeSubrange(start..<(start + amount))
+            lines.insert(contentsOf: blanks, at: end - amount)
+        } else {
+            lines.removeSubrange((end - amount)..<end)
+            if amount < end - start { lines[start].detach() }
+            lines.insert(contentsOf: blanks, at: start)
+        }
+    }
+}

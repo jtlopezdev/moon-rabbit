@@ -192,7 +192,9 @@ extension LivePage {
 
     mutating func retainTopRows(_ amount: Int) {
         let total = historyCount + amount
-        for var line in lines.prefix(amount).suffix(retained.limit) {
+        // Only the newest rows of a large scroll can survive eviction.
+        for index in max(0, amount - retained.limit)..<amount {
+            var line = lines[index]
             line.prepareForHistory()
             retained.append(line)
         }
@@ -228,17 +230,15 @@ extension LivePage {
     {
         interrupt()
         let size = bottom - start + 1
-        let amount = abs(min(size, max(-size, count)))
-        guard amount > 0 else { return }
+        let offset = min(size, max(-size, count))
+        guard offset != 0 else { return }
         let blank = LiveRowGrid.blank(columns: columns, background: background)
-        let blanks = repeatElement(blank, count: amount)
-        if count > 0 {
-            lines.removeSubrange(start..<(start + amount))
-            lines.insert(contentsOf: blanks, at: bottom + 1 - amount)
+        // A one-line scroll across the whole page needs no interior splice.
+        if keep && offset == 1 {
+            lines.removeFirst()
+            lines.append(blank)
         } else {
-            lines.removeSubrange((bottom + 1 - amount)...bottom)
-            if amount < size { lines[start].detach() }
-            lines.insert(contentsOf: blanks, at: start)
+            shiftRegion(from: start, by: offset, fillingWith: blank)
         }
         if !keep { lines[start].detach() }
         if bottom + 1 < rows { lines[bottom + 1].detach() }
