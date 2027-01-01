@@ -75,6 +75,7 @@ struct LiveClippedTextTests {
         #expect(prefix == Array(page.viewport()[0].prefix(prefix.count)))
         #expect(prefix.count == (visible.isEmpty ? 1 : 2))
         #expect(first.text == visible)
+        #expect(page.document.text(in: 0..<2)?.text == visible + "\nBC")
         #expect(first.unused == (startsWide ? 0 : 2 - visible.count))
         #expect(first.startsWide == startsWide)
         #expect(!first.joined)

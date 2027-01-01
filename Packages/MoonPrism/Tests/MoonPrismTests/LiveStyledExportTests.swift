@@ -37,11 +37,27 @@ struct LiveStyledExportTests {
         let twoBlocks = expected + "!\n" + expected
         #expect(twoBlocks.utf8.count == 32_768)
         #expect(hard.export().utf8.elementsEqual((twoBlocks + "\n").utf8))
+        try checkPhysicalRanges(hard.document, expected: twoBlocks)
         hard = session
         hard.expectOutput("\r\n😀")
         #expect(hard.export().utf8.elementsEqual((expected + "!\n😀\n").utf8))
         session.expectOutput("😀\r\n")
         #expect(session.export().utf8.elementsEqual((expected + "!😀\n\n").utf8))
+        let physical = try #require(session.document.text(in: session.document.rows))
+        #expect(physical.text.utf8.elementsEqual((expected + "!\n😀\n").utf8))
+        #expect(physical.joins == Array(repeating: false, count: 64) + [true, false])
+    }
+
+    private func checkPhysicalRanges(_ document: LiveDocument, expected twoBlocks: String) throws {
+        let blocks = try #require(document.text(in: document.rows))
+        #expect(blocks.text.utf8.elementsEqual(twoBlocks.utf8))
+        #expect(blocks.joins == Array(repeating: false, count: 128))
+        let middle = try #require(document.text(in: 1..<127))
+        let body = twoBlocks.split(separator: "\n").dropFirst().dropLast().joined(separator: "\n")
+        #expect(middle.text.utf8.elementsEqual(body.utf8))
+        #expect(middle.joins == Array(repeating: false, count: 126))
+        let empty = try #require(document.text(in: 128..<128))
+        #expect(empty.text.isEmpty && empty.joins.isEmpty)
     }
 
     @Test
@@ -50,7 +66,13 @@ struct LiveStyledExportTests {
         let row = ">" + String(repeating: glyph, count: 128)
         #expect(row.utf8.count == 16_385)
         let session = try terminal(129, 1, history: 2, showing: "\u{1b}[3m" + row + "界\r\n")
-        #expect(session.textRows().map(\.joined) == [false, true, false])
+        let rows = session.textRows()
+        try #require(rows.count == 3)
+        #expect(rows[0].text.utf8.elementsEqual(row.utf8))
+        #expect(rows.suffix(2).map(\.text) == ["界", ""])
+        #expect(rows.map(\.unused) == [0, 127, 129])
+        #expect(rows.map(\.startsWide) == [false, true, false])
+        #expect(rows.map(\.joined) == [false, true, false])
         #expect(session.export().utf8.elementsEqual((row + "界\n\n").utf8))
     }
 }

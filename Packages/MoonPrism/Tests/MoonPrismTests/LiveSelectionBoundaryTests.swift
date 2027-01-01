@@ -22,11 +22,27 @@ struct LiveSelectionBoundaryTests {
         }
         var ranges = original
         for (width, height) in [(2, 1), (7, 4), (3, 2), (3, 1), (5, 6), (40, 2)] {
+            let saved = session
+            let prior = ranges
             #expect(session.resize(try liveSize(width, height), preserving: &ranges) == true)
             let actual = ranges.compactMap { session.document.text(for: $0).map { Array($0.utf8) } }
             #expect(actual == bytes)
+            try checkSingleSelections(prior, in: saved, resizingTo: session.size, expected: ranges)
         }
         #expect(ranges == original)
+    }
+
+    private func checkSingleSelections(
+        _ spans: [LiveSelection], in session: LiveSession, resizingTo size: LiveSize,
+        expected: [LiveSelection]
+    ) throws {
+        try #require(spans.count == expected.count)
+        for (span, moved) in zip(spans, expected) {
+            var branch = session
+            var single = [span]
+            try #require(branch.resize(size, preserving: &single))
+            #expect(single == [moved])
+        }
     }
 
     @Test

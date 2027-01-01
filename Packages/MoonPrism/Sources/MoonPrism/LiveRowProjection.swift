@@ -25,17 +25,29 @@ extension LiveRowGrid {
         return ReadingRow(cells: sample, continuesPrevious: joined)
     }
 
-    func textRow(_ columns: Int) -> LiveTextRow {
+    func visibleTextColumns(_ columns: Int) -> Int {
+        guard count > columns else { return count }
+        // Offscreen ink can leave unwritten cells at the visible edge.
+        // Keep printed spaces, masks and visible wide continuations.
         var visible = visiblePrefix(columns)
-        if self.count > columns {
-            // Offscreen ink can leave unwritten cells at the visible edge.
-            // Keep printed spaces, masks and visible wide continuations.
-            while let cell = visible.last, cell.width == 1 && cell.text.isEmpty {
-                visible.removeLast()
-            }
+        while let cell = visible.last, cell.width == 1 && cell.text.isEmpty {
+            visible.removeLast()
         }
-        let text = projected(visible.count)
-        return (text, columns - visible.count, joined, visible.first?.width == 2)
+        return visible.count
+    }
+
+    func textRow(_ columns: Int) -> LiveTextRow {
+        var bytes = [UInt8]()
+        return textRow(columns, into: &bytes)
+    }
+
+    func textRow(_ columns: Int, into bytes: inout [UInt8]) -> LiveTextRow {
+        let length = visibleTextColumns(columns)
+        bytes.removeAll(keepingCapacity: true)
+        bytes.reserveCapacity(length)
+        project(length, into: &bytes)
+        let text = String(decoding: bytes, as: UTF8.self)
+        return (text, columns - length, joined, length > 0 && self[0].width == 2)
     }
 }
 
@@ -72,33 +84,52 @@ extension LivePage {
     }
 
     func textRows() -> [LiveTextRow] {
-        (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
+        textRows(in: 0..<(historyCount + rows))
+    }
+
+    func textRows(in range: Range<Int>) -> [LiveTextRow] {
+        var bytes = [UInt8]()
+        return range.map { physicalRow(at: $0).textRow(columns, into: &bytes) }
     }
 
     func export() -> String {
-        let count = historyCount + rows
+        let range = 0..<(historyCount + rows)
+        var result = projectText(
+            in: range, length: { $0.count },
+            beginRow: { index, joined, bytes in
+                if index > 0 && !joined { bytes.append(10) }
+            })
+        if !result.isEmpty { result.append("\n") }
+        return result
+    }
+
+    func projectText(
+        in range: Range<Int>, length: (LiveRowGrid) -> Int,
+        beginRow: (Int, Bool, inout [UInt8]) -> Void
+    ) -> String {
+        let batchSize = 16_384
         var result = ""
         var bytes = [UInt8]()
-        bytes.reserveCapacity(columns)
-        for index in 0..<count {
-            let line = physicalRow(at: index)
-            if index > 0 && !line.joined { bytes.append(10) }
-            line.project(line.count, into: &bytes)
+        bytes.reserveCapacity(min(batchSize, columns * range.count))
+        for index in range {
+            let row = physicalRow(at: index)
+            beginRow(index, row.joined, &bytes)
+            row.project(length(row), into: &bytes)
             // Flush only between complete rows so UTF-8 stays intact even
             // when a long grapheme takes the batch past its target size.
-            if bytes.count >= 16_384 {
+            if bytes.count >= batchSize {
                 if result.isEmpty {
-                    // Only large exports need a sizing pass. Count used cells,
-                    // allow a newline per row and leave room for multibyte text.
-                    let cells = ((index + 1)..<count).reduce(0) { $0 + physicalRow(at: $1).count }
-                    result.reserveCapacity(bytes.count + cells + cells / 8 + count - index)
+                    // Use the same column limits as the projection. Only export
+                    // includes cells hidden by a narrower alternate page.
+                    let remaining = (index + 1)..<range.upperBound
+                    let cells = remaining.reduce(0) { $0 + length(physicalRow(at: $1)) }
+                    result.reserveCapacity(bytes.count + cells + cells / 8 + remaining.count + 1)
                 }
                 result += String(decoding: bytes, as: UTF8.self)
                 bytes.removeAll(keepingCapacity: true)
             }
         }
         result += String(decoding: bytes, as: UTF8.self)
-        if !result.isEmpty { result.append("\n") }
         return result
     }
 }

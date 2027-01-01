@@ -18,8 +18,8 @@ struct LivePage: Sendable {
     // A reader points into history. Keep the column when widening joins the
     // first visible glyph to an earlier row, so narrowing can find it again.
     private(set) var reader: Cursor?
-    // Only the visible history prefix is immutable between scrolls. Leave
-    // the live suffix and the original selection buffers independent of it.
+    // Cache just the visible history prefix. Retained rows always fit
+    // the page after reflow. Only live rows can need clipping.
     private var historyView = [[LiveCell]]()
     var lines: [LiveRowGrid]
     var unused: Int
@@ -65,9 +65,15 @@ extension LivePage {
         let row = old - movement
         guard row < historyCount else { return followOutput() }
         reader = Cursor(row: row, column: 0, pending: false)
-        historyView = (row..<min(historyCount, row + rows)).map { index in
+        let range = row..<min(historyCount, row + rows)
+        if !range.overlaps(old..<(old + historyView.count)) {
+            historyView.removeAll(keepingCapacity: true)
+            historyView.reserveCapacity(range.count)
+            return extendHistoryView()
+        }
+        historyView = range.map { index in
             if historyView.indices.contains(index - old) { return historyView[index - old] }
-            return retained[index].visible(columns, padded: false)
+            return retained[index].storedCells()
         }
     }
 
@@ -87,14 +93,14 @@ extension LivePage {
             {
                 return previous.historyView[offset]
             }
-            return next.visible(columns, padded: false)
+            return next.storedCells()
         }
     }
 
     private mutating func extendHistoryView() {
         guard let reader else { return }
         for index in (reader.row + historyView.count)..<min(historyCount, reader.row + rows) {
-            historyView.append(retained[index].visible(columns, padded: false))
+            historyView.append(retained[index].storedCells())
         }
     }
 

@@ -11,7 +11,21 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         case independent, wrapped, detached
     }
 
-    var anchors = [LiveCommandAnchor]()
+    // Most physical rows have no shell markers. Keep the empty case nil so
+    // reflow can copy those rows without retaining an array for each one.
+    private var storedAnchors: [LiveCommandAnchor]?
+    var hasAnchors: Bool { storedAnchors != nil }
+    var anchors: [LiveCommandAnchor] {
+        get { storedAnchors ?? [] }
+        _modify {
+            // Release our reference before an in-place edit, as for cell storage.
+            var current = storedAnchors ?? []
+            storedAnchors = nil
+            defer { storedAnchors = current.isEmpty ? nil : current }
+            yield &current
+        }
+    }
+
     // Keep the small fields beside the run bounds to avoid padding per row.
     private var head: LiveCellRun
     // Keep this conservative across partial edits and slices.
@@ -53,7 +67,7 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
     }
 
     func storedCells() -> [LiveCell] {
-        if tail == nil, count == head.backingCount { return head.storage }
+        if tail == nil, head.coversStorage { return head.storage }
         var view = [LiveCell]()
         view.reserveCapacity(count)
         view.append(contentsOf: head.cells)
@@ -148,13 +162,6 @@ extension LiveRowGrid {
         head.storage[index] = LiveCell()
     }
 
-    func projected(_ length: Int) -> String {
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(length)
-        project(length, into: &bytes)
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
     func project(_ length: Int, into bytes: inout [UInt8]) {
         head.project(length, into: &bytes)
         if length > head.count { tail?.project(length - head.count, into: &bytes) }
@@ -241,5 +248,3 @@ extension LiveRowGrid {
         }
     }
 }
-
-typealias LivePageHistory = RetainedRows<LiveRowGrid>

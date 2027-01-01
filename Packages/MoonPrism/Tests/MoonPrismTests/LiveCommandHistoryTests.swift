@@ -54,6 +54,25 @@ struct LiveCommandHistoryTests {
     }
 
     @Test
+    func replacingTheLastCommandKeepsOnlyItsSuccessorThroughReflow() throws {
+        var session = try terminal(8, 2)
+        session.read("a" + mark("P") + "b" + mark("C") + mark("D;7"))
+        let saved = session
+        session.read("\r\u{1b}[K")
+        #expect(session.commands.isEmpty)
+        session.read("abcdef" + mark("P") + "g" + mark("C") + mark("D;9") + "\r\nX\r\nY")
+        for (width, row, column) in [(4, 1, 2), (8, 0, 6), (4, 1, 2)] {
+            try #require(session.resize(try liveSize(width, 2)))
+            let commands = session.commands
+            #expect(commands.map(\.row) == [row])
+            #expect(commands.map(\.column) == [column])
+            #expect(commands.map(\.status) == [9])
+        }
+        #expect(saved.commands.map(\.column) == [1])
+        #expect(saved.commands.map(\.status) == [7])
+    }
+
+    @Test
     func historyFollowsReflowEvictionAndReset() throws {
         var session = try terminal(8, 2, history: 2)
         session.read("012345" + mark("P") + "é" + mark("C") + mark("D;1") + "\r\n")
@@ -118,6 +137,9 @@ struct LiveCommandHistoryTests {
         #expect(!session.hasPrompt)
     }
 
+}
+
+extension LiveCommandHistoryTests {
     @Test(arguments: [("click_events=1", "\u{1b}[<0;2;1M"), ("cl=line", "\u{1b}[D\u{1b}[D")])
     func clicksOnlyTargetTheCurrentEditableLine(mode: String, bytes: String) throws {
         let parent = try terminal(8, 3)

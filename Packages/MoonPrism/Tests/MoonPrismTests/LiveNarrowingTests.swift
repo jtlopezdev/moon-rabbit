@@ -99,6 +99,23 @@ struct LiveNarrowingTests {
     }
 
     @Test
+    func restoringAcrossTheRingBoundaryLeavesSnapshotsAndSuffixesInOrder() {
+        var history = RetainedRows<Int>(limit: 131)
+        for row in 0..<137 { history.append(row) }
+        let saved = history
+        #expect(history.takeNewest(0, replacingWith: -1).isEmpty)
+        #expect(history.takeNewest(11, replacingWith: -1) == Array(126..<137))
+        #expect(Array(history) == Array(6..<126))
+        for row in 200..<211 { history.append(row) }
+        #expect(Array(history.withLimit(14)) == Array(123..<126) + Array(200..<211))
+        #expect(Array(history.withLimit(150)) == Array(6..<126) + Array(200..<211))
+        #expect(history.withLimit(0).isEmpty)
+        #expect(Array(saved) == Array(6..<137))
+        #expect(history.takeNewest(131, replacingWith: -1) == Array(6..<126) + Array(200..<211))
+        #expect(history.isEmpty)
+    }
+
+    @Test
     func traversalSkipsVacatedSlotsAndUnusedSpaceBeyondTheRingLimit() {
         var history = RetainedRows<Int>(limit: 135)
         for row in 0..<135 { history.append(row) }

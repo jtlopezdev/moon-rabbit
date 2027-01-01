@@ -100,13 +100,16 @@ struct LiveCellRun: Sendable {
     // Nil denotes a whole row. Rejoining every fragment still records
     // the wrap boundary change for callers comparing layouts.
     private var fragment: Range<Int>? {
-        get { bounds.map { Int($0.lowerBound)..<Int($0.upperBound) } }
-        set { bounds = newValue.map { UInt16($0.lowerBound)..<UInt16($0.upperBound) } }
+        bounds.map { Int($0.lowerBound)..<Int($0.upperBound) }
     }
 
     init(_ storage: [LiveCell]) { buffer = .live(storage) }
 
-    var count: Int { fragment?.count ?? backingCount }
+    var count: Int {
+        guard let bounds else { return backingCount }
+        return Int(bounds.upperBound) - Int(bounds.lowerBound)
+    }
+    var coversStorage: Bool { bounds == nil || count == backingCount }
     var cells: ArraySlice<LiveCell> { storage[fragment ?? storage.indices] }
 
     subscript(column: Int) -> LiveCell { storage[(fragment?.lowerBound ?? 0) + column] }
@@ -121,8 +124,8 @@ struct LiveCellRun: Sendable {
 
     func portion(_ range: Range<Int>) -> Self {
         var part = self
-        let start = (fragment?.lowerBound ?? 0) + range.lowerBound
-        part.fragment = start..<(start + range.count)
+        let base = Int(bounds?.lowerBound ?? 0)
+        part.bounds = UInt16(base + range.lowerBound)..<UInt16(base + range.upperBound)
         return part
     }
 
@@ -142,7 +145,7 @@ struct LiveCellRun: Sendable {
     }
 
     // A small surviving fragment must not pin a much larger evicted row.
-    var isSmallFragment: Bool { backingCount > 4 * count }
+    var isSmallFragment: Bool { bounds != nil && backingCount > 4 * count }
 
     // Only slices can be adjacent. A whole nonempty allocation has
     // no space before or after its initialized cells.
@@ -170,11 +173,11 @@ struct LiveCellRun: Sendable {
 
     mutating func makeEditable() {
         guard let fragment else { return }
-        if fragment != storage.indices {
+        if !coversStorage {
             storage = Array(storage[fragment])
             smallGrowths = 0
         }
-        self.fragment = nil
+        bounds = nil
     }
 
     // Read fields directly from the slice. Copying a whole cell or keeping
