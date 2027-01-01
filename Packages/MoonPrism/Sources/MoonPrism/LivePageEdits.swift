@@ -43,7 +43,7 @@ extension LivePage {
         while !remaining.isEmpty {
             wrapIfNeeded(width: 1)
             let segment = remaining.prefix(columns - column)
-            lines[row].putASCII(segment, at: column, style: style)
+            lines[row].putASCII(segment, at: column, style: style, columns: columns)
             let next = column + segment.count
             didPrint(lastColumn: next - 1, next: next, wrap: true)
             remaining.removeFirst(segment.count)

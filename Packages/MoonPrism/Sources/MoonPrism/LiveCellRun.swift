@@ -182,11 +182,17 @@ extension Array where Element == LiveCell {
     }
 
     mutating func write(
-        _ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle
+        _ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle, columns: Int
     ) {
-        // Reserve once for a fresh row. Subsequent short runs should get
-        // the array's amortized growth instead of reallocating at each end.
-        if isEmpty { reserveCapacity(index + bytes.count) }
+        let end = index + bytes.count
+        if isEmpty {
+            // A snapshot can still share a cleared row's large allocation.
+            reserveCapacity(end)
+        } else if end > capacity {
+            // Skip intermediate allocations on long runs. Grow geometrically
+            // on small appends without requesting space past the margin.
+            reserveCapacity(Swift.max(end, Swift.min(2 * capacity, columns)))
+        }
         if index > count {
             self += repeatElement(LiveCell(), count: index - count)
         }
