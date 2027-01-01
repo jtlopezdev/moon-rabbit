@@ -59,10 +59,10 @@ extension LiveDocument {
     }
 }
 
-// Reflow retains a suffix of the used logical lines. Walk both grids from
-// the bottom, matching hard returns. Within each line, count the UTF-16
-// units after the insertion point. This identifies a specific occurrence
-// even when the beginning of that line was evicted and every glyph repeats.
+// Reflow preserves the sequence of stored columns, including wide tails
+// but excluding wrap padding. Measure from the end so dropping a prefix
+// cannot retarget an endpoint to another occurrence of the same text.
+// Only the two endpoint rows need conversion to and from UTF-16.
 private struct LiveSelectionReflow {
     private var source: Line
     private var target: Line
@@ -108,8 +108,9 @@ private struct LiveSelectionReflow {
             return LivePosition(row: target.document.used + (point.row - old.used), offset: 0)
         }
         source.seek(point.row) { target.previousLine() }
-        let distance = source.suffix + old.length(point.row) - point.offset
-        return target.locate(distance)
+        let line = old.page.physicalRow(at: point.row)
+        let anchor = line.anchor(atUTF16Offset: point.offset)
+        return target.locate(source.suffix + line.count - anchor.column, within: anchor.within)
     }
 
     private struct Line {
@@ -123,8 +124,7 @@ private struct LiveSelectionReflow {
             suffix = 0
         }
 
-        // Skip complete logical lines by their wrap flags alone. Only
-        // project text on the line that contains this insertion point.
+        // Skip complete logical lines by their wrap flags alone.
         mutating func seek(_ destination: Int, crossing: () -> Void) {
             var end = row + 1
             while row > destination {
@@ -135,17 +135,18 @@ private struct LiveSelectionReflow {
                 }
                 row -= 1
             }
-            for index in (row + 1)..<end { suffix += document.length(index) }
+            for index in (row + 1)..<end { suffix += document.page.physicalRow(at: index).count }
         }
 
-        mutating func locate(_ distance: Int) -> LivePosition? {
+        mutating func locate(_ distance: Int, within: Int) -> LivePosition? {
             while row >= 0 {
-                let length = document.length(row)
-                if distance <= suffix + length {
-                    return LivePosition(row: row, offset: suffix + length - distance)
+                let line = document.page.physicalRow(at: row)
+                if distance <= suffix + line.count {
+                    let column = suffix + line.count - distance
+                    return LivePosition(row: row, offset: line.utf16Offset(at: column) + within)
                 }
                 guard document.continues(row) else { return nil }
-                suffix += length
+                suffix += line.count
                 row -= 1
             }
             return nil
@@ -157,5 +158,50 @@ private struct LiveSelectionReflow {
             guard point.offset == 0, document.continues(point.row) else { return point }
             return LivePosition(row: point.row - 1, offset: document.length(point.row - 1))
         }
+    }
+}
+
+extension LiveRowGrid {
+    // Valid insertion points can be inside a combining sequence or between
+    // the two spaces masking a wide glyph. Keep that displacement intact.
+    fileprivate func anchor(atUTF16Offset offset: Int) -> (column: Int, within: Int) {
+        var remaining = offset
+        let column = head.columns(consuming: &remaining)
+        guard column == head.count, let tail else { return (column, remaining) }
+        let extra = tail.columns(consuming: &remaining)
+        return (column + extra, remaining)
+    }
+
+    fileprivate func utf16Offset(at column: Int) -> Int {
+        let units = head.utf16Length(column)
+        guard column > head.count, let tail else { return units }
+        return units + tail.utf16Length(column - head.count)
+    }
+}
+
+extension LiveCellRun {
+    fileprivate func columns(consuming remaining: inout Int) -> Int {
+        let slice = cells
+        for index in slice.indices {
+            let units = slice[index].projectedUnits
+            if remaining < units { return index - slice.startIndex }
+            remaining -= units
+        }
+        return slice.count
+    }
+
+    fileprivate func utf16Length(_ columns: Int) -> Int {
+        let slice = cells.prefix(columns)
+        var units = 0
+        for index in slice.indices { units += slice[index].projectedUnits }
+        return units
+    }
+}
+
+extension LiveCell {
+    // Match text projection for continuations, masks and unwritten gaps.
+    fileprivate var projectedUnits: Int {
+        if width == 0 || style.concealed { return width }
+        return text.utf8.count <= 1 ? 1 : text.utf16.count
     }
 }

@@ -27,10 +27,10 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
     }
 
     // Keep the small fields beside the run bounds to avoid padding per row.
-    private var head: LiveCellRun
+    private(set) var head: LiveCellRun
     // Keep this conservative across partial edits and slices.
     private var mayContainWide: Bool
-    private var tail: LiveCellRun?
+    private(set) var tail: LiveCellRun?
     var origin: Origin
     var joined: Bool { origin == .wrapped }
 
