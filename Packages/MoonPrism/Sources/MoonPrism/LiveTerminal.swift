@@ -11,7 +11,7 @@ struct LiveTerminal: Sendable {
     var mouse = LiveMouse()
     var history = LiveCommandHistory()
     var tabs = LiveTabStops()
-    private var hyperlink: String?
+    private var hyperlink: LiveHyperlink?
     var applicationCursor = false
     var bracketedPaste = false
     var focusReporting = false
@@ -40,7 +40,7 @@ struct LiveTerminal: Sendable {
     // OSC 8 is independent of SGR resets and saved cursor rendition.
     private var printStyle: LiveStyle {
         var printed = style
-        printed.hyperlink = hyperlink
+        printed.link = hyperlink
         return printed
     }
 
@@ -83,7 +83,7 @@ extension LiveTerminal {
         case .text(0, let text), .text(2, let text): return .title(text)
         case .text(8, let text):
             let destination = text.firstIndex(of: ";").map { text[text.index(after: $0)...] }
-            hyperlink = destination.flatMap { $0.isEmpty ? nil : String($0) }
+            hyperlink = destination.flatMap { $0.isEmpty ? nil : LiveHyperlink(String($0)) }
             return nil
         case .text(133, let text): return promptBoundary(text)
         default: return hostReport(packet, bell: bell)

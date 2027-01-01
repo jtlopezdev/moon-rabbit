@@ -44,6 +44,37 @@ extension LiveRowGrid {
 }
 
 extension LivePage {
+    var viewportJoins: [Bool] {
+        visibleRows.map { physicalRow(at: $0).joined }
+    }
+
+    func sharesRows(_ rows: Range<Int>, with old: Self) -> Bool {
+        rows.allSatisfy { row in
+            physicalRow(at: visibleRows.lowerBound + row).sharesLayout(
+                with: old.physicalRow(at: old.visibleRows.lowerBound + row))
+        }
+    }
+
+    var viewportClips: [LiveRowClip] {
+        let below = visibleRows.upperBound
+        let continues = below < historyCount + rows && physicalRow(at: below).joined
+        var previousHidden = true
+        return visibleRows.map { index in
+            let line = physicalRow(at: index)
+            let start = line.origin == .detached || (line.joined && previousHidden)
+            previousHidden = line.count > columns
+            let end = previousHidden || (index + 1 == below && continues)
+            return (start, end)
+        }
+    }
+
+    func captureViewport(byteLimit: Int) -> ReadingCapture {
+        let sample = visibleRows.lazy.map { index in
+            physicalRow(at: index).reading(columns)
+        }
+        return Reading.capture(rows: sample, byteLimit: byteLimit)
+    }
+
     func textRows() -> [LiveTextRow] {
         (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
     }

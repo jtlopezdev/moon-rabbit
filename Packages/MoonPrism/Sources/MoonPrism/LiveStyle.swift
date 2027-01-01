@@ -23,10 +23,26 @@ public enum LiveColor: Sendable, Equatable {
     }
 }
 
+// Cells under the same OSC 8 command can share one immutable destination.
+// Independent commands with the same destination still compare by value.
+final class LiveHyperlink: Sendable, Equatable {
+    let destination: String
+
+    init(_ destination: String) { self.destination = destination }
+
+    static func == (lhs: LiveHyperlink, rhs: LiveHyperlink) -> Bool {
+        lhs === rhs || lhs.destination == rhs.destination
+    }
+}
+
 /// Graphic rendition applies to subsequent writes. A nil color uses the default.
 public struct LiveStyle: Sendable, Equatable {
+    var link: LiveHyperlink?
     /// OSC 8 destination at print time. This is untrusted metadata, never display text.
-    public internal(set) var hyperlink: String?
+    public internal(set) var hyperlink: String? {
+        get { link?.destination }
+        set { link = newValue.map(LiveHyperlink.init) }
+    }
     public internal(set) var foreground: LiveColor?
     public internal(set) var background: LiveColor?
     public internal(set) var bold = false
