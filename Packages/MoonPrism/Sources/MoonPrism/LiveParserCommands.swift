@@ -31,15 +31,28 @@ extension LiveToken {
         var fields = bytes[...]
         var prefix: UInt8?
         if let first = fields.first, first >= 60 { prefix = fields.popFirst() }
-        var parameters = [Int]()
-        if !fields.isEmpty {
-            for field in fields.split(separator: 59, omittingEmptySubsequences: false) {
-                guard let values = parameter(field, final: final) else { return nil }
-                parameters.append(contentsOf: values)
-                guard parameters.count <= 64 else { return nil }
-            }
-        }
+        guard let parameters = parameters(fields, final: final) else { return nil }
         return .csi(prefix: prefix, parameters: parameters, final: final)
+    }
+
+    private static func parameters(_ fields: ArraySlice<UInt8>, final: UInt8) -> [Int]? {
+        guard !fields.isEmpty else { return [] }
+        var result = [Int]()
+        var start = fields.startIndex
+        // Treat the end as a separator so a trailing empty field contributes zero.
+        for end in fields.startIndex...fields.endIndex
+        where end == fields.endIndex || fields[end] == 59 {
+            let field = fields[start..<end]
+            if let value = number(field) {
+                result.append(value)
+            } else {
+                guard let values = subparameters(field, final: final) else { return nil }
+                result.append(contentsOf: values)
+            }
+            guard result.count <= 64 else { return nil }
+            start = end + 1
+        }
+        return result
     }
 
     static func number(_ digits: ArraySlice<UInt8>) -> Int? {
@@ -52,9 +65,8 @@ extension LiveToken {
         return value
     }
 
-    private static func parameter(_ field: ArraySlice<UInt8>, final: UInt8) -> [Int]? {
-        if !field.contains(58) { return number(field).map { [$0] } }
-        guard final == 109 else { return nil }
+    private static func subparameters(_ field: ArraySlice<UInt8>, final: UInt8) -> [Int]? {
+        guard final == 109, field.contains(58) else { return nil }
         var values = [Int]()
         for part in field.split(separator: 58, omittingEmptySubsequences: false) {
             guard let value = number(part) else { return nil }

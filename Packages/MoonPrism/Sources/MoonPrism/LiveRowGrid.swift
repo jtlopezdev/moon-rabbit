@@ -89,14 +89,16 @@ extension LiveRowGrid {
 
     // The whole range is replaced. Only a wide glyph crossing either edge
     // can leave a stray half outside the write.
-    mutating func putASCII(_ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle) {
+    mutating func putASCII(
+        _ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle, columns: Int
+    ) {
         makeEditable()
         let end = index + bytes.count
         if index < head.backingCount {
             breakWide(at: index)
             breakWide(at: end)
         }
-        head.storage.write(bytes, at: index, style: style)
+        head.storage.write(bytes, at: index, style: style, columns: columns)
         if end < head.storage.count { head.storage.trimUnwrittenCells() }
     }
 
