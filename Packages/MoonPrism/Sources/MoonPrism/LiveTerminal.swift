@@ -110,7 +110,7 @@ extension LiveTerminal {
         guard !alternate, let marker = LiveParserPrompt(text) else { return nil }
         if marker.startsLine && (page.column != 0 || page.pending) {
             page.move(row: page.row, column: 0)
-            page.lineFeed()
+            page.lineFeed(background: style.background)
         }
         history.record(marker, in: &page)
         guard page.prompt.opens(marker, at: page.historyCount + page.row) else { return nil }
@@ -131,7 +131,7 @@ extension LiveTerminal {
         switch code {
         case 8, 13: page.move(row: page.row, column: code == 8 ? page.column - 1 : 0)
         case 9: tab(by: 1)
-        default: page.lineFeed()
+        default: page.lineFeed(background: style.background)
         }
     }
 
@@ -153,9 +153,9 @@ extension LiveTerminal {
     }
 
     private mutating func index(_ action: Unicode.Scalar) {
-        if action == "M" { return page.reverseIndex() }
+        if action == "M" { return page.reverseIndex(background: style.background) }
         let column = action == "E" ? 0 : page.column
-        page.lineFeed()
+        page.lineFeed(background: style.background)
         page.move(row: page.row, column: column)
     }
 

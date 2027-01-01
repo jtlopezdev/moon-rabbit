@@ -11,20 +11,7 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         case independent, wrapped, detached
     }
 
-    // Most physical rows have no shell markers. Keep the empty case nil so
-    // reflow can copy those rows without retaining an array for each one.
-    private var storedAnchors: [LiveCommandAnchor]?
-    var hasAnchors: Bool { storedAnchors != nil }
-    var anchors: [LiveCommandAnchor] {
-        get { storedAnchors ?? [] }
-        _modify {
-            // Release our reference before an in-place edit, as for cell storage.
-            var current = storedAnchors ?? []
-            storedAnchors = nil
-            defer { storedAnchors = current.isEmpty ? nil : current }
-            yield &current
-        }
-    }
+    var extras: LiveRowExtras?
 
     // Keep the small fields beside the run bounds to avoid padding per row.
     private(set) var head: LiveCellRun
@@ -40,14 +27,6 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         head = LiveCellRun(cells)
     }
 
-    // If the whole allocation fits, any slice of it fits too. Check the
-    // exact width for larger backings and rows built from two buffers.
-    func fitsWithoutReflow(_ columns: Int) -> Bool {
-        if joined { return false }
-        if tail == nil, head.backingCount <= columns { return true }
-        return count <= columns
-    }
-
     var startIndex: Int { 0 }
     var endIndex: Int { head.count + (tail?.count ?? 0) }
 
@@ -56,23 +35,8 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         return head[column]
     }
 
-    func sharesLayout(with other: Self) -> Bool {
-        guard joined == other.joined, head.sharesLayout(with: other.head) else { return false }
-        if let tail, let next = other.tail { return tail.sharesLayout(with: next) }
-        return tail == nil && other.tail == nil
-    }
-
     mutating func detach() {
         if joined { origin = isEmpty ? .independent : .detached }
-    }
-
-    func storedCells() -> [LiveCell] {
-        if tail == nil, head.coversStorage { return head.storage }
-        var view = [LiveCell]()
-        view.reserveCapacity(count)
-        view.append(contentsOf: head.cells)
-        if let tail { view.append(contentsOf: tail.cells) }
-        return view
     }
 
     // The caller supplies a boundary strictly inside the row.
@@ -93,8 +57,9 @@ extension LiveRowGrid {
         if index == head.backingCount {
             return head.write(endingAt: end, columns: columns) { $0.appendGlyph(cell) }
         }
-        breakWide(at: index)
-        breakWide(at: end)
+        fillGap(to: index)
+        breakWide(at: index, background: cell.style.background)
+        breakWide(at: end, background: cell.style.background)
         if end > head.storage.count {
             head.write(endingAt: end, columns: columns) { cells in
                 cells += repeatElement(LiveCell(), count: end - cells.count)
@@ -102,7 +67,7 @@ extension LiveRowGrid {
         }
         head.storage[index] = cell
         if cell.width == 2 { head.storage[index + 1] = LiveCell(width: 0, style: cell.style) }
-        if end < head.storage.count { head.storage.trimUnwrittenCells() }
+        if end < head.storage.count { trim() }
     }
 
     // The whole range is replaced. Only a wide glyph crossing either edge
@@ -112,59 +77,85 @@ extension LiveRowGrid {
     ) {
         makeEditable()
         let end = index + bytes.count
+        if index > head.backingCount { fillGap(to: index) }
         if index < head.backingCount {
-            breakWide(at: index)
-            breakWide(at: end)
+            breakWide(at: index, background: style.background)
+            breakWide(at: end, background: style.background)
         }
         head.write(endingAt: end, columns: columns) { $0.write(bytes, at: index, style: style) }
-        if end < head.storage.count { head.storage.trimUnwrittenCells() }
+        if end < head.storage.count { trim() }
     }
 
-    mutating func erase(_ range: Range<Int>) {
+    private mutating func fillGap(to index: Int) {
+        let start = head.backingCount
+        guard start < index, !fills.isEmpty else { return }
+        head.storage += repeatElement(LiveCell(), count: index - start)
+        fills.paint(start..<index, in: &head.storage)
+    }
+
+    mutating func erase(_ range: Range<Int>, columns: Int, background: LiveColor?) {
+        guard !range.isEmpty else { return }
         eraseAnchors(range)
-        guard !range.isEmpty, range.lowerBound < self.count else { return }
+        if range.lowerBound >= count {
+            return paintPadding(range, columns: columns, color: background)
+        }
         makeEditable()
-        breakWide(at: range.lowerBound)
-        breakWide(at: range.upperBound)
-        head.storage.eraseCells(in: range.clamped(to: indices))
-        head.storage.trimUnwrittenCells()
+        let start = cut(at: range.lowerBound)
+        if range.upperBound == Int.max {
+            head.storage.removeSubrange(start...)
+            if background != nil || !fills.isEmpty {
+                fills = background.map { [LiveFill(columns: start..<columns, color: $0)] } ?? []
+            }
+            return trim()
+        }
+        paintPadding(range, columns: columns, color: background)
+        var end = Swift.min(count, range.upperBound)
+        if end < count, cut(at: end) != end { end += 1 }
+        head.storage.eraseCells(in: start..<end, background: background)
+        trim()
     }
 
-    // Insertion moves both halves together unless the glyph straddles
-    // the edit or the right edge. Deletion treats either half as a hit.
-    mutating func shift(_ count: Int, at column: Int, columns: Int) {
+    mutating func shift(_ count: Int, at column: Int, columns: Int, background: LiveColor?) {
+        shiftPadding(count, at: column, columns: columns, color: background)
         guard column < self.count else { return }
         makeEditable()
-        // Editing a line at a smaller width discards its hidden suffix.
-        // In particular a deletion cannot pull hidden letters into view.
         clip(to: columns)
-        breakWide(at: column)
+        breakWide(at: column, background: background)
         if count > 0 {
-            head.storage.insert(contentsOf: repeatElement(LiveCell(), count: count), at: column)
+            var blank = LiveCell()
+            blank.style.background = background
+            head.storage.insert(contentsOf: repeatElement(blank, count: count), at: column)
         } else {
             let end = Swift.min(head.storage.count, column - count)
-            breakWide(at: end)
+            breakWide(at: end, background: background)
             head.storage.removeSubrange(column..<end)
         }
-        clip(to: columns)
-        head.storage.trimUnwrittenCells()
+        clip(to: columns, background: background)
+        trim()
     }
 
-    private mutating func clip(to columns: Int) {
+    private mutating func trim() {
+        var end = head.backingCount
+        while end > 0, head.storage[end - 1].width == 1, head.storage[end - 1].text.isEmpty {
+            end -= 1
+        }
+        guard end < head.backingCount else { return }
+        var next = [LiveFill]()
+        next.add(head.storage[end...])
+        next.add(fills, in: head.backingCount..<Int.max)
+        head.storage.removeSubrange(end...)
+        if !next.isEmpty || !fills.isEmpty { fills = next }
+    }
+
+    private mutating func clip(to columns: Int, background: LiveColor? = nil) {
         guard head.storage.count > columns else { return }
-        breakWide(at: columns)
+        breakWide(at: columns, background: background)
         head.storage.removeSubrange(columns...)
     }
 
-    private mutating func breakWide(at index: Int) {
+    private mutating func breakWide(at index: Int, background: LiveColor? = nil) {
         guard index < head.storage.count, head.storage[index].width == 0 else { return }
-        head.storage[index - 1] = LiveCell()
-        head.storage[index] = LiveCell()
-    }
-
-    func project(_ length: Int, into bytes: inout [UInt8]) {
-        head.project(length, into: &bytes)
-        if length > head.count { tail?.project(length - head.count, into: &bytes) }
+        head.storage.eraseCells(in: (index - 1)..<(index + 1), background: background)
     }
 }
 
@@ -237,6 +228,7 @@ extension LiveRowGrid {
     }
 
     mutating func prepareForHistory() {
+        if let end = extras?.fills.last?.columns.upperBound, end <= count { fills = [] }
         head.prepareForHistory(mayContainWide: mayContainWide)
     }
 

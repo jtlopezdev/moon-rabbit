@@ -86,8 +86,11 @@ public struct LiveSession: Sendable {
     public func viewport() -> [[LiveCell]] { terminal.page.cells(padded: true) }
 
     /// Same rows as viewport(), omitting padding after each stored prefix.
-    /// Columns beyond that prefix have the default style, including at the cursor.
+    /// Read viewportBackgrounds for colored padding outside the text.
     public var viewportContent: [[LiveCell]] { terminal.page.cells(padded: false) }
+
+    /// Erased padding in row and column order, separate from printable text.
+    public var viewportBackgrounds: [LiveBackgroundRun] { terminal.page.viewportBackgrounds }
 
     /// A read-only snapshot of the current page, including scrollback.
     public var document: LiveDocument { terminal.page.document }

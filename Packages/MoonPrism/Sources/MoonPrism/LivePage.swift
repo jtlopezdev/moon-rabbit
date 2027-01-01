@@ -145,13 +145,6 @@ extension LivePage {
         move(row: 0, column: 0)
     }
 
-    mutating func save() { saved = cursor }
-
-    mutating func restore() {
-        move(row: saved.row, column: saved.column)
-        pending = saved.pending
-    }
-
     mutating func interrupt() {
         pending = false
         lastPrint = nil
@@ -159,12 +152,14 @@ extension LivePage {
 
     mutating func occupy(_ index: Int) { unused = min(unused, rows - index - 1) }
 
-    mutating func lineFeed() { advance(joined: false) }
+    mutating func lineFeed(background: LiveColor? = nil) {
+        advance(joined: false, background: background)
+    }
 
-    mutating func advance(joined: Bool) {
+    mutating func advance(joined: Bool, background: LiveColor?) {
         interrupt()
         if row == bottom {
-            scroll(1)
+            scroll(1, background: background)
         } else if row + 1 < rows {
             row += 1
         } else {
@@ -174,16 +169,16 @@ extension LivePage {
         occupy(row)
     }
 
-    mutating func reverseIndex() {
+    mutating func reverseIndex(background: LiveColor? = nil) {
         interrupt()
         if row == top {
-            scroll(-1)
+            scroll(-1, background: background)
         } else {
             row = max(0, row - 1)
         }
     }
 
-    mutating func scroll(_ lines: Int) {
+    mutating func scroll(_ lines: Int, background: LiveColor? = nil) {
         let keep = top == 0 && bottom == rows - 1
         if keep && lines > 0 {
             let amount = min(lines, rows)
@@ -192,7 +187,7 @@ extension LivePage {
         } else if keep {
             movePrompt(from: top, by: -max(-rows, lines))
         }
-        shift(from: top, by: lines, keep: keep)
+        shift(from: top, by: lines, keep: keep, background: background)
     }
 
     mutating func retainTopRows(_ amount: Int) {
@@ -211,11 +206,11 @@ extension LivePage {
         }
     }
 
-    mutating func editLines(_ count: Int) {
+    mutating func editLines(_ count: Int, background: LiveColor? = nil) {
         guard (top...bottom).contains(row) else { return }
         let offset = min(rows, max(-rows, count))
         movePrompt(from: row, by: offset)
-        shift(from: row, by: -offset, keep: false)
+        shift(from: row, by: -offset, keep: false, background: background)
         column = 0
     }
 
@@ -229,12 +224,14 @@ extension LivePage {
         prompt.row = affected.contains(moved) ? moved : nil
     }
 
-    private mutating func shift(from start: Int, by count: Int, keep: Bool) {
+    private mutating func shift(from start: Int, by count: Int, keep: Bool, background: LiveColor?)
+    {
         interrupt()
         let size = bottom - start + 1
         let amount = abs(min(size, max(-size, count)))
         guard amount > 0 else { return }
-        let blanks = repeatElement(LiveRowGrid(), count: amount)
+        let blank = LiveRowGrid.blank(columns: columns, background: background)
+        let blanks = repeatElement(blank, count: amount)
         if count > 0 {
             lines.removeSubrange(start..<(start + amount))
             lines.insert(contentsOf: blanks, at: bottom + 1 - amount)

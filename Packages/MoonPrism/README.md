@@ -45,6 +45,10 @@ The [live decoder](Sources/MoonPrism/LiveParser.swift) accepts UTF-8 with replac
 
 [DEC Special Graphics](Tests/MoonPrismTests/LiveGraphicsTests.swift) maps printable ASCII to Unicode at print time. Both banks start as ASCII. `ESC ( 0` designates graphics in G0 and `ESC ) 0` in G1. Use `B` in place of `0` to restore ASCII. SI selects G0 (the default) and SO selects G1. Saved cursor rendition includes both banks and their selection. SGR reset leaves them unchanged. UTF-8 text outside ASCII and control-string payloads are never translated.
 
+[Background-color erase](Tests/MoonPrismTests/LiveBackgroundEraseTests.swift) uses the current SGR background alone for erased cells and blanks introduced by scrolling or inserting and deleting cells and lines. `viewport()` includes the resulting colors. Hosts using `viewportContent` can paint `viewportBackgrounds` in viewport coordinates after drawing the text. These runs add no characters to a reading, export or selection. A later write beyond a gap makes the intervening blanks part of the text.
+
+An untouched row retains its original paint bounds when a narrower viewport clips it. During reflow, trailing paint moves with the final fragment and stops at its new right margin. It never creates a row. [Repainting padding](Tests/MoonPrismTests/LiveBackgroundEditTests.swift) preserves the backing text and its selection. Reprinting the same text replaces the original cells.
+
 [Horizontal tabs](Tests/MoonPrismTests/LiveTabTests.swift) start with stops every eight columns, at 9, 17 and so on. HT advances one stop. CSI Ps I advances Ps stops and CSI Ps Z goes back Ps stops. Counting excludes the current column. A missing or zero count means one. Movement stays on the current row, stops at the page edge and cancels pending wrap without writing cells.
 
 ESC H sets a stop at the cursor. CSI g or CSI 0 g clears that stop and CSI 3 g clears all stops. Both pages share the stops. Narrowing hides stops beyond the right edge until the page widens. A full reset restores the defaults.
