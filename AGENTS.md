@@ -36,3 +36,7 @@
 - When investigating performance, reproduce the problem in a real workflow and compare optimized Release builds on the same workload.
 
 The [README](README.md#development-checks) gives the required checks and coverage thresholds.
+
+## Shipping a change
+
+When the user says “ship it” for the current change, follow the [pull request workflow](docs/development.md#ship-it-with-codex) through a verified squash merge into `main`. A request to open a PR stops short of merging. Signing and publishing a release each require explicit authorization.
