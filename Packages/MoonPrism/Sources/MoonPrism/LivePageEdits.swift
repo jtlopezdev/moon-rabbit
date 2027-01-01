@@ -26,7 +26,7 @@ extension LivePage {
         cell.style.concealed = cell.style.concealed || concealed
         let width = min(columns, LiveGlyph.width(cell.text))
         if width == cell.width {
-            lines[last.row].put(cell, at: last.column)
+            lines[last.row].put(cell, at: last.column, columns: columns)
         } else {
             move(row: last.row, column: last.column)
             if insert { editCells(-cell.width) } else { eraseCells(cell.width) }
@@ -61,7 +61,7 @@ extension LivePage {
         if wrap { wrapIfNeeded(width: cell.width) }
         column = min(column, columns - cell.width)
         if insert { editCells(cell.width) }
-        lines[row].put(cell, at: column)
+        lines[row].put(cell, at: column, columns: columns)
         didPrint(lastColumn: column, next: column + cell.width, wrap: wrap)
     }
 

@@ -33,6 +33,8 @@ struct LiveCellRun: Sendable {
     }
 
     private var buffer: Buffer
+    // Keep this hint in the padding before the fragment bounds.
+    private var smallGrowths: UInt8 = 0
     var storage: [LiveCell] {
         _read {
             switch buffer {
@@ -41,13 +43,38 @@ struct LiveCellRun: Sendable {
             }
         }
         _modify {
-            var cells = storage
-            // Release our reference before yielding so an unshared array
-            // can still be edited in place. Other snapshots keep their copy.
-            buffer = .live([])
+            var cells = takeStorage()
             defer { buffer = .live(cells) }
             yield &cells
         }
+    }
+
+    // Release our reference so an unshared array can be edited in place.
+    // Other snapshots keep their copy. The caller restores the result.
+    private mutating func takeStorage() -> [LiveCell] {
+        let cells = storage
+        buffer = .live([])
+        return cells
+    }
+
+    mutating func write(endingAt end: Int, columns: Int, _ edit: (inout [LiveCell]) -> Void) {
+        var cells = takeStorage()
+        let capacity = cells.capacity
+        if cells.isEmpty {
+            // A short replacement should not carry an erased line's large
+            // allocation into history, even when no snapshot shares it.
+            smallGrowths = 0
+            if capacity > 2 * end { cells = [] }
+            cells.reserveCapacity(end)
+        } else if end > capacity {
+            // Leave little slack for a short suffix. If the row keeps growing,
+            // return to doubling to amortize streams of small writes.
+            let growth = smallGrowths < 2 && capacity >= 8 ? capacity / 8 : capacity
+            smallGrowths = end >= 2 * capacity ? 0 : min(2, smallGrowths + 1)
+            cells.reserveCapacity(max(end, min(capacity + growth, columns)))
+        }
+        edit(&cells)
+        buffer = .live(cells)
     }
 
     var backingCount: Int {
@@ -143,7 +170,10 @@ struct LiveCellRun: Sendable {
 
     mutating func makeEditable() {
         guard let fragment else { return }
-        if fragment != storage.indices { storage = Array(storage[fragment]) }
+        if fragment != storage.indices {
+            storage = Array(storage[fragment])
+            smallGrowths = 0
+        }
         self.fragment = nil
     }
 
@@ -181,30 +211,17 @@ extension Array where Element == LiveCell {
         if cell.width == 2 { append(LiveCell(width: 0, style: cell.style)) }
     }
 
-    mutating func write(
-        _ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle, columns: Int
-    ) {
-        let end = index + bytes.count
-        if isEmpty {
-            // A snapshot can still share a cleared row's large allocation.
-            reserveCapacity(end)
-        } else if end > capacity {
-            // Skip intermediate allocations on long runs. Grow geometrically
-            // on small appends without requesting space past the margin.
-            reserveCapacity(Swift.max(end, Swift.min(2 * capacity, columns)))
-        }
+    mutating func write(_ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle) {
         if index > count {
             self += repeatElement(LiveCell(), count: index - count)
         }
-        var column = index
-        for byte in bytes {
-            let cell = LiveCell(text: String(Unicode.Scalar(byte)), style: style)
-            if column == count {
-                append(cell)
-            } else {
-                self[column] = cell
-            }
-            column += 1
+        let overlap = Swift.min(bytes.count, count - index)
+        for offset in 0..<overlap {
+            let byte = bytes[bytes.startIndex + offset]
+            self[index + offset] = LiveCell(text: String(Unicode.Scalar(byte)), style: style)
+        }
+        for byte in bytes.dropFirst(overlap) {
+            append(LiveCell(text: String(Unicode.Scalar(byte)), style: style))
         }
     }
 }

@@ -72,15 +72,19 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
 }
 
 extension LiveRowGrid {
-    mutating func put(_ cell: LiveCell, at index: Int) {
+    mutating func put(_ cell: LiveCell, at index: Int, columns: Int) {
         makeEditable()
         if cell.width == 2 { mayContainWide = true }
-        if index == head.backingCount { return head.storage.appendGlyph(cell) }
         let end = index + cell.width
+        if index == head.backingCount {
+            return head.write(endingAt: end, columns: columns) { $0.appendGlyph(cell) }
+        }
         breakWide(at: index)
         breakWide(at: end)
         if end > head.storage.count {
-            head.storage += repeatElement(LiveCell(), count: end - head.storage.count)
+            head.write(endingAt: end, columns: columns) { cells in
+                cells += repeatElement(LiveCell(), count: end - cells.count)
+            }
         }
         head.storage[index] = cell
         if cell.width == 2 { head.storage[index + 1] = LiveCell(width: 0, style: cell.style) }
@@ -98,7 +102,7 @@ extension LiveRowGrid {
             breakWide(at: index)
             breakWide(at: end)
         }
-        head.storage.write(bytes, at: index, style: style, columns: columns)
+        head.write(endingAt: end, columns: columns) { $0.write(bytes, at: index, style: style) }
         if end < head.storage.count { head.storage.trimUnwrittenCells() }
     }
 
@@ -147,9 +151,13 @@ extension LiveRowGrid {
     func projected(_ length: Int) -> String {
         var bytes = [UInt8]()
         bytes.reserveCapacity(length)
+        project(length, into: &bytes)
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    func project(_ length: Int, into bytes: inout [UInt8]) {
         head.project(length, into: &bytes)
         if length > head.count { tail?.project(length - head.count, into: &bytes) }
-        return String(decoding: bytes, as: UTF8.self)
     }
 }
 

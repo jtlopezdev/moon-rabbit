@@ -32,10 +32,9 @@ struct LivePageLayout {
         }
         output = LivePageHistory(limit: limit)
         var projected: Cursor?
-        for index in history.indices {
-            let line = history[index]
+        history.forEachRow { index, line in
             let tracked = index == reader?.row || index == prompt || !line.anchors.isEmpty
-            if !tracked, appendHistory(line) { continue }
+            if !tracked, appendHistory(line) { return }
             append(line, startsPrompt: index == prompt) { piece in
                 if let reader { projected = piece.project(reader, on: index) ?? projected }
             }
