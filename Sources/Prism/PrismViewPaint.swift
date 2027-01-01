@@ -4,6 +4,8 @@
 import AppKit
 
 extension PrismColor {
+    var fill: NSColor { color.prismColor }
+
     var color: TerminalContrast {
         switch self {
         case .indexed(let index): TerminalContrast(Self.palette(Int(index)))
@@ -62,9 +64,7 @@ extension PrismCell {
         }
     }
 
-    var hasInk: Bool {
-        !ink.isEmpty || style.background != nil || style.drawsUnderline || style.inverse
-    }
+    var hasInk: Bool { !ink.isEmpty || style.drawsUnderline || style.inverse }
 }
 
 extension NSTextStorage {
@@ -128,9 +128,11 @@ struct PrismViewPaint {
         fill = TerminalContrast(dark ? palette.background.dark : palette.background.light)
     }
 
-    func colors(for glyph: PrismStyle) -> (text: NSColor, backing: NSColor) {
+    func colors(for glyph: PrismStyle, over margin: PrismColor? = nil)
+        -> (text: NSColor, backing: NSColor)
+    {
         var text = glyph.foreground?.color ?? ink
-        var backing = glyph.background?.color ?? fill
+        var backing = (glyph.background ?? margin)?.color ?? fill
         if glyph.inverse { swap(&text, &backing) }
         return (text.readable(on: backing), backing.prismColor)
     }

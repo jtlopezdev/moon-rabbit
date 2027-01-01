@@ -13,6 +13,7 @@ typealias PrismPosition = LivePosition
 typealias PrismHistorySelection = LiveSelection
 typealias PrismDocument = LiveDocument
 typealias PrismCell = LiveCell
+typealias PrismBackgroundRun = LiveBackgroundRun
 typealias PrismColor = LiveColor
 typealias PrismStyle = LiveStyle
 
