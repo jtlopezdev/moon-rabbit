@@ -20,9 +20,11 @@ struct LiveTerminal: Sendable {
     var insert = false
     var wrap = true
     var style = LiveStyle()
-    private var saved = LiveStyle()
-    private var otherSaved = LiveStyle()
-    private var normalStyle = LiveStyle()
+    private var graphics = LiveGraphicSets()
+    private static let initialRendition = (LiveStyle(), LiveGraphicSets())
+    private var saved = LiveTerminal.initialRendition
+    private var otherSaved = LiveTerminal.initialRendition
+    private var normalRendition = LiveTerminal.initialRendition
 
     init(size: LiveSize, historyLimit: Int) {
         self.historyLimit = historyLimit
@@ -51,7 +53,7 @@ struct LiveTerminal: Sendable {
             _ = control(bytes.removeFirst())
             return true
         }
-        guard wrap, !insert else { return false }
+        guard wrap, !insert, !graphics.active else { return false }
         let run = bytes.prefix { (32...126).contains($0) }
         guard !run.isEmpty else { return false }
         page.printASCII(run, style: printStyle)
@@ -62,9 +64,9 @@ struct LiveTerminal: Sendable {
     mutating func apply(_ token: LiveToken) -> LiveEffect? {
         switch token {
         case .print(let scalar):
-            page.print(scalar, style: printStyle, wrap: wrap, insert: insert)
+            page.print(graphics.translate(scalar), style: printStyle, wrap: wrap, insert: insert)
         case .control(let code): return control(code)
-        case .escape(let code): return escape(code)
+        case .escape(let code, let bank): return applyEscape(code, bank: bank)
         case .csi(let prefix, let parameters, let final, let intermediate):
             return command(
                 LiveCommand(
@@ -114,11 +116,24 @@ extension LiveTerminal {
     private mutating func control(_ code: UInt8) -> LiveEffect? {
         switch code {
         case 7: return .bell
-        case 8, 13: page.move(row: page.row, column: code == 8 ? page.column - 1 : 0)
-        case 9: tab(by: 1)
-        case 10...12: page.lineFeed()
+        case 8...13: moveCursor(code)
+        case 14, 15: graphics.shifted = code == 14
         default: break
         }
+        return nil
+    }
+
+    private mutating func moveCursor(_ code: UInt8) {
+        switch code {
+        case 8, 13: page.move(row: page.row, column: code == 8 ? page.column - 1 : 0)
+        case 9: tab(by: 1)
+        default: page.lineFeed()
+        }
+    }
+
+    private mutating func applyEscape(_ code: UInt8, bank: LiveGraphicSets.Bank?) -> LiveEffect? {
+        guard let bank else { return escape(code) }
+        graphics.designate(bank, graphics: code == 48)
         return nil
     }
 
@@ -149,10 +164,10 @@ extension LiveTerminal {
     mutating func remember(saving: Bool) {
         if saving {
             page.save()
-            saved = style
+            saved = (style, graphics)
         } else {
             page.restore()
-            style = saved
+            (style, graphics) = saved
         }
     }
 
@@ -160,7 +175,7 @@ extension LiveTerminal {
         guard alternate != enabled else { return }
         mouse.cancel()
         let clear = enabled ? mode == 1049 : mode == 1047
-        if enabled { normalStyle = style }
+        if enabled { normalRendition = (style, graphics) }
         page.prompt.submitted()
         page.followOutput()
         swap(&page, &other)
@@ -170,12 +185,12 @@ extension LiveTerminal {
                 columns: page.columns, rows: page.rows, historyLimit: 0, alternate: true)
             if enabled {
                 page = blank
-                saved = LiveStyle()
+                saved = Self.initialRendition
             } else {
                 other = blank
-                otherSaved = LiveStyle()
+                otherSaved = Self.initialRendition
             }
         }
-        if !enabled { style = normalStyle }
+        if !enabled { (style, graphics) = normalRendition }
     }
 }

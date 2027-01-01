@@ -65,7 +65,11 @@ private func parse(_ text: String) -> [LiveToken] {
 }
 
 @Test func liveParserCancelsOrExecutesControlsWithoutPrintingEscapeTails() {
-    #expect(parse("\(esc)(B\(esc))0\(esc)%G\(esc)#8!") == [.print("!")])
+    #expect(
+        parse("\(esc)(B\(esc))0\(esc)%G\(esc)#8!") == [
+            .escape(66, bank: .g0), .escape(48, bank: .g1), .print("!"),
+        ])
+    #expect(parse("\(esc)(%0\(esc)*0\(esc)(A\(esc))\u{18}B") == [.print("B")])
     #expect(parse("\(esc)[1\(esc)[;9H") == [.csi(prefix: nil, parameters: [0, 9], final: 72)])
     #expect(parse("\(esc)[>0;1;c") == [.csi(prefix: 62, parameters: [0, 1, 0], final: 99)])
     #expect(
