@@ -73,6 +73,14 @@ private struct LiveSelectionReflow {
     }
 
     mutating func move(_ ranges: [LiveSelection]) -> [LiveSelection] {
+        // A single selection already gives us the two endpoints in order.
+        if ranges.count == 1 {
+            let range = ranges[0]
+            guard let last = place(range.last), let first = place(range.first),
+                let selection = selection(from: first, to: last)
+            else { return [] }
+            return [selection]
+        }
         // Walk once, even for disjoint or overlapping ranges. Restore the
         // caller's order after mapping the unique insertion points.
         var moved = [LivePosition: LivePosition]()
@@ -83,10 +91,14 @@ private struct LiveSelectionReflow {
         }
         return ranges.compactMap { range in
             guard let first = moved[range.first], let last = moved[range.last] else { return nil }
-            let end = target.trailing(last)
-            guard first < end else { return nil }
-            return target.document.selection(from: first, to: end)
+            return selection(from: first, to: last)
         }
+    }
+
+    private func selection(from first: LivePosition, to last: LivePosition) -> LiveSelection? {
+        let end = target.trailing(last)
+        guard first < end else { return nil }
+        return target.document.selection(from: first, to: end)
     }
 
     private mutating func place(_ point: LivePosition) -> LivePosition? {

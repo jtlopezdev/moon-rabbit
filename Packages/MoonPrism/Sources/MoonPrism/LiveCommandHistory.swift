@@ -32,6 +32,10 @@ extension LiveCommandAnchor.Kind {
 
 extension LiveRowGrid {
     mutating func mark(_ anchor: LiveCommandAnchor) {
+        guard hasAnchors else {
+            anchors = [anchor]
+            return
+        }
         anchors.removeAll { $0.kind == anchor.kind && $0.column == anchor.column }
         anchors.append(anchor)
     }

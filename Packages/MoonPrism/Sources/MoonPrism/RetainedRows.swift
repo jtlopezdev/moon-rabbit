@@ -92,16 +92,19 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
             result.pages = pages
             result.count = count
         } else {
-            for row in suffix(limit) { result.append(row) }
+            let first = Swift.max(0, count - limit)
+            for position in first..<count { result.append(self[position]) }
         }
         return result
     }
 
     mutating func takeNewest(_ amount: Int, replacingWith blank: Row) -> [Row] {
-        let rows = Array(suffix(amount))
+        var rows = [Row]()
+        rows.reserveCapacity(amount)
         // Vacated slots can be in the middle of a page. Release their text.
         for position in (count - amount)..<count {
             let index = slot(position)
+            rows.append(pages[index / Self.pageSize][index % Self.pageSize])
             pages[index / Self.pageSize][index % Self.pageSize] = blank
         }
         count -= amount

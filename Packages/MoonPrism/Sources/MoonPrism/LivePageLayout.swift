@@ -1,6 +1,8 @@
 // Copyright (c) 2026 James Lopez
 // SPDX-License-Identifier: MPL-2.0
 
+typealias LivePageHistory = RetainedRows<LiveRowGrid>
+
 // Stream rows into a bounded destination. Narrowing very wide lines
 // must not allocate a row for each evicted character.
 struct LivePageLayout {
@@ -33,7 +35,7 @@ struct LivePageLayout {
         output = LivePageHistory(limit: limit)
         var projected: Cursor?
         history.forEachRow { index, line in
-            let tracked = index == reader?.row || index == prompt || !line.anchors.isEmpty
+            let tracked = index == reader?.row || index == prompt || line.hasAnchors
             if !tracked, appendHistory(line) { return }
             append(line, startsPrompt: index == prompt) { piece in
                 if let reader { projected = piece.project(reader, on: index) ?? projected }

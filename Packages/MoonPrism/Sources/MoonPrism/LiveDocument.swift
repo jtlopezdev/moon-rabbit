@@ -37,7 +37,7 @@ public struct LiveDocument: Sendable {
 
     /// Text and layout metadata for only the currently displayed rows.
     public var viewportTextRows: [LiveTextRow] {
-        viewport.map { page.physicalRow(at: $0).textRow(page.columns) }
+        page.textRows(in: viewport)
     }
 
     /// A full history ring can advance without changing the row numbers.
@@ -58,8 +58,15 @@ public struct LiveDocument: Sendable {
     /// joins to distinguish layout from hard breaks without styling cells.
     public func text(in range: Range<Int>) -> (text: String, joins: [Bool])? {
         guard range.lowerBound >= 0, range.upperBound <= rows.upperBound else { return nil }
-        let text = range.lazy.map { line($0) }.joined(separator: "\n")
-        return (text, range.map { page.physicalRow(at: $0).joined })
+        var joins = [Bool]()
+        joins.reserveCapacity(range.count)
+        let text = page.projectText(
+            in: range, length: { $0.visibleTextColumns(page.columns) },
+            beginRow: { index, joined, bytes in
+                if index != range.lowerBound { bytes.append(10) }
+                joins.append(joined)
+            })
+        return (text, joins)
     }
 
     private func line(_ row: Int) -> String {
