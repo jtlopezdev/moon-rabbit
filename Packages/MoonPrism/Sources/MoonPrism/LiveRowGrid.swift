@@ -11,13 +11,14 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         case independent, wrapped, detached
     }
 
-    // Partial edits keep the flag. A false positive costs one width lookup.
+    var anchors = [LiveCommandAnchor]()
+    // Keep the small fields beside the run bounds to avoid padding per row.
+    private var head: LiveCellRun
+    // Keep this conservative across partial edits and slices.
     private var mayContainWide: Bool
+    private var tail: LiveCellRun?
     var origin: Origin
     var joined: Bool { origin == .wrapped }
-    var anchors = [LiveCommandAnchor]()
-    private var head: LiveCellRun
-    private var tail: LiveCellRun?
 
     init(origin: Origin = .independent, cells: [LiveCell] = []) {
         self.origin = origin
@@ -29,7 +30,7 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
     // exact width for larger backings and rows built from two buffers.
     func fitsWithoutReflow(_ columns: Int) -> Bool {
         if joined { return false }
-        if tail == nil, head.storage.count <= columns { return true }
+        if tail == nil, head.backingCount <= columns { return true }
         return count <= columns
     }
 
@@ -52,7 +53,7 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
     }
 
     func storedCells() -> [LiveCell] {
-        if tail == nil, count == head.storage.count { return head.storage }
+        if tail == nil, count == head.backingCount { return head.storage }
         var view = [LiveCell]()
         view.reserveCapacity(count)
         view.append(contentsOf: head.cells)
@@ -62,7 +63,11 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
 
     // The caller supplies a boundary strictly inside the row.
     func cut(at end: Int) -> Int {
-        mayContainWide && self[end].width == 0 ? end - 1 : end
+        guard mayContainWide else { return end }
+        if let tail, end >= head.count {
+            return tail.isContinuation(at: end - head.count) ? end - 1 : end
+        }
+        return head.isContinuation(at: end) ? end - 1 : end
     }
 }
 
@@ -70,6 +75,7 @@ extension LiveRowGrid {
     mutating func put(_ cell: LiveCell, at index: Int) {
         makeEditable()
         if cell.width == 2 { mayContainWide = true }
+        if index == head.backingCount { return head.storage.appendGlyph(cell) }
         let end = index + cell.width
         breakWide(at: index)
         breakWide(at: end)
@@ -78,7 +84,7 @@ extension LiveRowGrid {
         }
         head.storage[index] = cell
         if cell.width == 2 { head.storage[index + 1] = LiveCell(width: 0, style: cell.style) }
-        if end < head.storage.count { trim() }
+        if end < head.storage.count { head.storage.trimUnwrittenCells() }
     }
 
     // The whole range is replaced. Only a wide glyph crossing either edge
@@ -86,25 +92,12 @@ extension LiveRowGrid {
     mutating func putASCII(_ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle) {
         makeEditable()
         let end = index + bytes.count
-        breakWide(at: index)
-        breakWide(at: end)
-        // Reserve once for a fresh row. Subsequent short runs should get
-        // the array's amortized growth instead of reallocating at each end.
-        if head.storage.isEmpty { head.storage.reserveCapacity(end) }
-        if index > head.storage.count {
-            head.storage += repeatElement(LiveCell(), count: index - head.storage.count)
+        if index < head.backingCount {
+            breakWide(at: index)
+            breakWide(at: end)
         }
-        var column = index
-        for byte in bytes {
-            let cell = LiveCell(text: String(Unicode.Scalar(byte)), style: style)
-            if column == head.storage.count {
-                head.storage.append(cell)
-            } else {
-                head.storage[column] = cell
-            }
-            column += 1
-        }
-        if end < head.storage.count { trim() }
+        head.storage.write(bytes, at: index, style: style)
+        if end < head.storage.count { head.storage.trimUnwrittenCells() }
     }
 
     mutating func erase(_ range: Range<Int>) {
@@ -113,10 +106,8 @@ extension LiveRowGrid {
         makeEditable()
         breakWide(at: range.lowerBound)
         breakWide(at: range.upperBound)
-        for index in range.lowerBound..<Swift.min(head.storage.count, range.upperBound) {
-            head.storage[index] = LiveCell()
-        }
-        trim()
+        head.storage.eraseCells(in: range.clamped(to: indices))
+        head.storage.trimUnwrittenCells()
     }
 
     // Insertion moves both halves together unless the glyph straddles
@@ -136,19 +127,13 @@ extension LiveRowGrid {
             head.storage.removeSubrange(column..<end)
         }
         clip(to: columns)
-        trim()
+        head.storage.trimUnwrittenCells()
     }
 
     private mutating func clip(to columns: Int) {
         guard head.storage.count > columns else { return }
         breakWide(at: columns)
         head.storage.removeSubrange(columns...)
-    }
-
-    private mutating func trim() {
-        while let last = head.storage.last, last.width == 1 && last.text.isEmpty {
-            head.storage.removeLast()
-        }
     }
 
     private mutating func breakWide(at index: Int) {
@@ -227,6 +212,10 @@ extension LiveRowGrid {
 
     mutating func prepareForDisplay() {
         if tail != nil || head.isSmallFragment { makeEditable() }
+    }
+
+    mutating func prepareForHistory() {
+        head.prepareForHistory(mayContainWide: mayContainWide)
     }
 
     private mutating func makeEditable() {

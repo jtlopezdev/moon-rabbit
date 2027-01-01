@@ -42,8 +42,16 @@ struct LivePage: Sendable {
 
 extension LivePage {
     private var firstVisible: Int { reader?.row ?? historyCount }
-    private var visibleRows: Range<Int> { firstVisible..<(firstVisible + rows) }
+    var visibleRows: Range<Int> { firstVisible..<(firstVisible + rows) }
     var scrolledBack: Int { historyCount - firstVisible }
+
+    // Selections and Find read the original rows. A long-lived document
+    // must not keep an extra screen of display arrays alive.
+    var document: LiveDocument {
+        var snapshot = self
+        snapshot.historyView = []
+        return LiveDocument(page: snapshot)
+    }
 
     mutating func followOutput() {
         reader = nil
@@ -63,12 +71,24 @@ extension LivePage {
         }
     }
 
-    // Reflow can change every cut. A height change preserves the overlap
-    // after accounting for evictions and rows restored to the live grid.
-    mutating func resizeHistoryView(reflow: Bool) {
-        guard reader != nil else { return }
-        historyView = reflow ? [] : Array(historyView.prefix(min(rows, scrolledBack)))
-        extendHistoryView()
+    mutating func resizeHistoryView(from previous: Self?) {
+        guard let reader else { return }
+        let count = min(rows, scrolledBack)
+        guard let previous else {
+            historyView = Array(historyView.prefix(count))
+            return extendHistoryView()
+        }
+        // Reflow can shift the reader and change any cut. Reuse only
+        // complete, unchanged history rows at the same viewport offset.
+        historyView = (0..<count).map { offset in
+            let next = retained[reader.row + offset]
+            if previous.historyView.indices.contains(offset),
+                next.sharesLayout(with: previous.retained[previous.firstVisible + offset])
+            {
+                return previous.historyView[offset]
+            }
+            return next.visible(columns, padded: false)
+        }
     }
 
     private mutating func extendHistoryView() {
@@ -92,7 +112,9 @@ extension LivePage {
     }
 
     func cells(padded: Bool) -> [[LiveCell]] {
-        if padded { return visibleRows.map { physicalRow(at: $0).visible(columns) } }
+        if padded || (reader != nil && historyView.isEmpty) {
+            return visibleRows.map { physicalRow(at: $0).visible(columns, padded: padded) }
+        }
         var cells = historyView
         if cells.count == rows { return cells }
         cells.reserveCapacity(rows)
@@ -100,37 +122,6 @@ extension LivePage {
             cells.append(line.visible(columns, padded: false))
         }
         return cells
-    }
-
-    var viewportJoins: [Bool] {
-        visibleRows.map { physicalRow(at: $0).joined }
-    }
-
-    func sharesRows(_ rows: Range<Int>, with old: Self) -> Bool {
-        rows.allSatisfy { row in
-            physicalRow(at: firstVisible + row).sharesLayout(
-                with: old.physicalRow(at: old.firstVisible + row))
-        }
-    }
-
-    var viewportClips: [LiveRowClip] {
-        let below = visibleRows.upperBound
-        let continues = below < historyCount + rows && physicalRow(at: below).joined
-        var previousHidden = true
-        return visibleRows.map { index in
-            let line = physicalRow(at: index)
-            let start = line.origin == .detached || (line.joined && previousHidden)
-            previousHidden = line.count > columns
-            let end = previousHidden || (index + 1 == below && continues)
-            return (start, end)
-        }
-    }
-
-    func captureViewport(byteLimit: Int) -> ReadingCapture {
-        let sample = visibleRows.lazy.map { index in
-            physicalRow(at: index).reading(columns)
-        }
-        return Reading.capture(rows: sample, byteLimit: byteLimit)
     }
 }
 
@@ -200,7 +191,10 @@ extension LivePage {
 
     mutating func retainTopRows(_ amount: Int) {
         let total = historyCount + amount
-        for line in lines.prefix(amount).suffix(retained.limit) { retained.append(line) }
+        for var line in lines.prefix(amount).suffix(retained.limit) {
+            line.prepareForHistory()
+            retained.append(line)
+        }
         prompt.dropFirst(total - historyCount)
         if let reader {
             let dropped = total - historyCount

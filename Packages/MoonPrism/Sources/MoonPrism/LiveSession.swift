@@ -90,7 +90,7 @@ public struct LiveSession: Sendable {
     public var viewportContent: [[LiveCell]] { terminal.page.cells(padded: false) }
 
     /// A read-only snapshot of the current page, including scrollback.
-    public var document: LiveDocument { LiveDocument(page: terminal.page) }
+    public var document: LiveDocument { terminal.page.document }
 
     public var viewportJoins: [Bool] { terminal.page.viewportJoins }
 

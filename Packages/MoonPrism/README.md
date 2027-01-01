@@ -206,6 +206,12 @@ The [drag tests](Tests/MoonPrismTests/LiveDragTests.swift) move a cut a few colu
 
 The [viewport tests](Tests/MoonPrismTests/LiveHistoryViewTests.swift) compare repeated reads against the document and expected styled cells. Scroll one line to reuse overlapping rows, edit the visible live suffix, then evict rows while the reader stays at the top. The unpadded view keeps at most one screen of history. The original rows still determine whether a selection survives.
 
+The [view reuse tests](Tests/MoonPrismTests/LiveViewReuseTests.swift) hold a previous frame through a resize. Reflow can change physical row numbers above the reader. At each visible offset, both runs must still have the same buffers and slice bounds before the session can reuse the old display cells. A `LiveDocument` snapshot keeps the source rows and reader position without retaining those display arrays.
+
+The [storage tests](Tests/MoonPrismTests/LiveCellStorageTests.swift) follow a selection as two branches independently move the same live row into history. Larger arrays get an immutable owner that keeps their cell count close at hand for resizing. The branches can have different owners while still sharing the original array. Repainting even the same bytes on one branch must leave the other branch intact and stop a selection from rebasing onto the replacement. Cells printed under one OSC 8 command share its destination, including across separate input reads.
+
+The [continuation tests](Tests/MoonPrismTests/LiveContinuationTests.swift) exercise cuts through wide glyphs. For large rows, the owner also remembers which columns might continue a wide glyph. Positions 32 cells apart share a bit. A clear bit skips a read of the original array. A set bit always requires checking the cell itself.
+
 ## Keep and follow
 
 The same two deletions move the watched text and then destroy its first letter. The reader keeps both letters. You can copy this example under [MIT-0](LICENSES/MIT-0.txt).

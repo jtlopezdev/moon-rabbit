@@ -5,12 +5,18 @@
 /// spaces. Width zero marks the second column of a wide grapheme.
 public struct LiveCell: Sendable, Equatable {
     public internal(set) var text: String
-    public internal(set) var width: Int
     public internal(set) var style: LiveStyle
+    // Zero for a continuation, one or two for a glyph. This fits alongside
+    // the style flags without a machine word in every screen and history cell.
+    private var columns: UInt8
+    public internal(set) var width: Int {
+        get { Int(columns) }
+        set { columns = UInt8(newValue) }
+    }
 
     init(text: String = "", width: Int = 1, style: LiveStyle = LiveStyle()) {
         self.text = text
-        self.width = width
+        columns = UInt8(width)
         self.style = style
     }
 }

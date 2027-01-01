@@ -4,24 +4,93 @@
 /// A contiguous part of one row allocation. Indices in a wrapped row are
 /// local to the row, even if this run starts halfway through its backing.
 struct LiveCellRun: Sendable {
-    var storage: [LiveCell]
+    // A fresh wrap can involve thousands of separate cell arrays. Keep the
+    // count and reference ownership together so reflow can move these runs
+    // without visiting each large array's header.
+    private final class RetainedBuffer: Sendable {
+        let storage: [LiveCell]
+        let count: UInt32
+        let continuations: UInt32
+
+        init(_ storage: [LiveCell], mayContainWide: Bool) {
+            self.storage = storage
+            count = UInt32(storage.count)
+            // Masked shifts fold positions modulo 32. A clear bit rules
+            // out a continuation. A set bit still needs an exact check.
+            var mask: UInt32 = 0
+            if mayContainWide {
+                for index in storage.indices where storage[index].width == 0 {
+                    mask |= 1 &<< index
+                }
+            }
+            continuations = mask
+        }
+    }
+
+    private enum Buffer: Sendable {
+        case live([LiveCell])
+        case retained(RetainedBuffer)
+    }
+
+    private var buffer: Buffer
+    var storage: [LiveCell] {
+        _read {
+            switch buffer {
+            case .live(let cells): yield cells
+            case .retained(let row): yield row.storage
+            }
+        }
+        _modify {
+            var cells = storage
+            // Release our reference before yielding so an unshared array
+            // can still be edited in place. Other snapshots keep their copy.
+            buffer = .live([])
+            defer { buffer = .live(cells) }
+            yield &cells
+        }
+    }
+
+    var backingCount: Int {
+        switch buffer {
+        case .live(let cells): cells.count
+        case .retained(let row): Int(row.count)
+        }
+    }
+
+    // The extra allocation pays off on large rows. Avoid it for short
+    // output, where even one object per row can dominate the text.
+    mutating func prepareForHistory(mayContainWide: Bool) {
+        guard case .live(let cells) = buffer,
+            cells.count * MemoryLayout<LiveCell>.stride >= 1_024
+        else { return }
+        // A slice can rejoin another slice later. Cover the whole backing.
+        buffer = .retained(RetainedBuffer(cells, mayContainWide: mayContainWide || bounds != nil))
+    }
 
     // The live grid is bounded by LiveSize.maximumColumns. Keep the
     // bounds small because every retained row carries room for two runs.
     private var bounds: Range<UInt16>?
-    // Nil denotes an editable row. Rejoining every fragment still records
+    // Nil denotes a whole row. Rejoining every fragment still records
     // the wrap boundary change for callers comparing layouts.
     private var fragment: Range<Int>? {
         get { bounds.map { Int($0.lowerBound)..<Int($0.upperBound) } }
         set { bounds = newValue.map { UInt16($0.lowerBound)..<UInt16($0.upperBound) } }
     }
 
-    init(_ storage: [LiveCell]) { self.storage = storage }
+    init(_ storage: [LiveCell]) { buffer = .live(storage) }
 
-    var count: Int { fragment?.count ?? storage.count }
+    var count: Int { fragment?.count ?? backingCount }
     var cells: ArraySlice<LiveCell> { storage[fragment ?? storage.indices] }
 
     subscript(column: Int) -> LiveCell { storage[(fragment?.lowerBound ?? 0) + column] }
+
+    func isContinuation(at column: Int) -> Bool {
+        let index = (fragment?.lowerBound ?? 0) + column
+        if case .retained(let row) = buffer, row.continuations & (1 &<< index) == 0 {
+            return false
+        }
+        return storage[index].width == 0
+    }
 
     func portion(_ range: Range<Int>) -> Self {
         var part = self
@@ -33,7 +102,10 @@ struct LiveCellRun: Sendable {
     // A buffer identity is stronger than Swift String equality, which can
     // fold different UTF-8 spellings. Neither address escapes the two reads.
     private func sharesBuffer(with other: Self) -> Bool {
-        storage.withUnsafeBufferPointer { current in
+        if case .retained(let a) = buffer, case .retained(let b) = other.buffer, a === b {
+            return true
+        }
+        return storage.withUnsafeBufferPointer { current in
             other.storage.withUnsafeBufferPointer { current.baseAddress == $0.baseAddress }
         }
     }
@@ -43,7 +115,7 @@ struct LiveCellRun: Sendable {
     }
 
     // A small surviving fragment must not pin a much larger evicted row.
-    var isSmallFragment: Bool { storage.count > 4 * count }
+    var isSmallFragment: Bool { backingCount > 4 * count }
 
     // Only slices can be adjacent. A whole nonempty allocation has
     // no space before or after its initialized cells.
@@ -66,7 +138,7 @@ struct LiveCellRun: Sendable {
     // steps and still use less than twice the row's width in total.
     mutating func compactTail(after head: Self) {
         guard isSmallFragment else { return }
-        if head.storage.count != head.count || storage.count >= head.count { makeEditable() }
+        if head.backingCount != head.count || backingCount >= head.count { makeEditable() }
     }
 
     mutating func makeEditable() {
@@ -86,6 +158,43 @@ struct LiveCellRun: Sendable {
             } else {
                 bytes.append(contentsOf: cell.text.utf8)
             }
+        }
+    }
+}
+
+extension Array where Element == LiveCell {
+    // Keep a single mutable access to the array over the whole edit.
+    mutating func eraseCells(in range: Range<Int>) {
+        for index in range { self[index] = LiveCell() }
+    }
+
+    mutating func trimUnwrittenCells() {
+        while let last, last.width == 1 && last.text.isEmpty { removeLast() }
+    }
+
+    mutating func appendGlyph(_ cell: LiveCell) {
+        append(cell)
+        if cell.width == 2 { append(LiveCell(width: 0, style: cell.style)) }
+    }
+
+    mutating func write(
+        _ bytes: ArraySlice<UInt8>, at index: Int, style: LiveStyle
+    ) {
+        // Reserve once for a fresh row. Subsequent short runs should get
+        // the array's amortized growth instead of reallocating at each end.
+        if isEmpty { reserveCapacity(index + bytes.count) }
+        if index > count {
+            self += repeatElement(LiveCell(), count: index - count)
+        }
+        var column = index
+        for byte in bytes {
+            let cell = LiveCell(text: String(Unicode.Scalar(byte)), style: style)
+            if column == count {
+                append(cell)
+            } else {
+                self[column] = cell
+            }
+            column += 1
         }
     }
 }
