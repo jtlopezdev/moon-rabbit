@@ -99,6 +99,24 @@ struct LiveNarrowingTests {
     }
 
     @Test
+    func traversalSkipsVacatedSlotsAndUnusedSpaceBeyondTheRingLimit() {
+        var history = RetainedRows<Int>(limit: 135)
+        for row in 0..<135 { history.append(row) }
+        #expect(history.takeNewest(4, replacingWith: -1) == Array(131..<135))
+        history = history.withLimit(131)
+        for row in 131..<140 { history.append(row) }
+        #expect(history.takeNewest(3, replacingWith: -1) == [137, 138, 139])
+        var positions = [Int]()
+        var rows = [Int]()
+        history.forEachRow { position, row in
+            positions.append(position)
+            rows.append(row)
+        }
+        #expect(positions == Array(0..<128))
+        #expect(rows == Array(9..<137))
+    }
+
+    @Test
     func fittingHistoryUsesTheWholeRowWidthAcrossBothKindsOfWrap() throws {
         var printed = try terminal(8, 1, history: 6, showing: "abcdefgh\r\nX")
         try #require(printed.resize(try liveSize(4, 1)))

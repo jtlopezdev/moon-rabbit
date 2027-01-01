@@ -67,6 +67,22 @@ struct RetainedRows<Row: Sendable>: Sendable, RandomAccessCollection {
         }
     }
 
+    // Visit consecutive slots in the same page together, including the
+    // partial pages on either side of a ring wrap.
+    func forEachRow(_ visit: (Int, Row) -> Void) {
+        var position = 0
+        while position < count {
+            let index = slot(position)
+            let page = pages[index / Self.pageSize]
+            let first = index % Self.pageSize
+            let length = Swift.min(count - position, limit - index, Self.pageSize - first)
+            for entry in first..<(first + length) {
+                visit(position, page[entry])
+                position += 1
+            }
+        }
+    }
+
     // A contiguous prefix has the same slots at either limit. Only an
     // already wrapped ring needs to be linearized to change its modulus.
     func withLimit(_ limit: Int) -> Self {

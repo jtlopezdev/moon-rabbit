@@ -25,10 +25,6 @@ extension LiveRowGrid {
         return ReadingRow(cells: sample, continuesPrevious: joined)
     }
 
-    func append(to output: inout String) {
-        output += projected(count)
-    }
-
     func textRow(_ columns: Int) -> LiveTextRow {
         var visible = visiblePrefix(columns)
         if self.count > columns {
@@ -80,12 +76,28 @@ extension LivePage {
     }
 
     func export() -> String {
+        let count = historyCount + rows
         var result = ""
-        for index in 0..<(historyCount + rows) {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(columns)
+        for index in 0..<count {
             let line = physicalRow(at: index)
-            if index > 0 && !line.joined { result.append("\n") }
-            line.append(to: &result)
+            if index > 0 && !line.joined { bytes.append(10) }
+            line.project(line.count, into: &bytes)
+            // Flush only between complete rows so UTF-8 stays intact even
+            // when a long grapheme takes the batch past its target size.
+            if bytes.count >= 16_384 {
+                if result.isEmpty {
+                    // Only large exports need a sizing pass. Count used cells,
+                    // allow a newline per row and leave room for multibyte text.
+                    let cells = ((index + 1)..<count).reduce(0) { $0 + physicalRow(at: $1).count }
+                    result.reserveCapacity(bytes.count + cells + cells / 8 + count - index)
+                }
+                result += String(decoding: bytes, as: UTF8.self)
+                bytes.removeAll(keepingCapacity: true)
+            }
         }
+        result += String(decoding: bytes, as: UTF8.self)
         if !result.isEmpty { result.append("\n") }
         return result
     }
