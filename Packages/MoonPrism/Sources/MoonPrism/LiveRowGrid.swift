@@ -156,14 +156,19 @@ extension LiveRowGrid {
 // so moving a cut through it need not copy the unchanged first run.
 extension LiveRowGrid {
     func portion(_ range: Range<Int>) -> Self {
+        assert(range.lowerBound >= 0 && range.upperBound <= count)
         var part = Self()
         part.mayContainWide = mayContainWide
+        guard let tail else {
+            part.head = head.portion(range)
+            return part
+        }
         let cut = head.count
-        if let tail, range.lowerBound >= cut {
+        if range.lowerBound >= cut {
             part.head = tail.portion((range.lowerBound - cut)..<(range.upperBound - cut))
         } else {
             part.head = head.portion(range.lowerBound..<Swift.min(cut, range.upperBound))
-            if range.upperBound > cut { part.tail = tail?.portion(0..<(range.upperBound - cut)) }
+            if range.upperBound > cut { part.tail = tail.portion(0..<(range.upperBound - cut)) }
         }
         return part
     }

@@ -147,16 +147,20 @@ struct LiveCellRun: Sendable {
         self.fragment = nil
     }
 
-    // Keep each glyph's original spelling and mask by cell width.
+    // Read fields directly from the slice. Copying a whole cell or keeping
+    // its UTF-8 view across append adds reference counting per glyph.
     func project(_ limit: Int, into bytes: inout [UInt8]) {
-        for cell in cells.prefix(limit) where cell.width != 0 {
-            if cell.style.concealed {
+        let visible = cells.prefix(limit)
+        for index in visible.indices {
+            let width = visible[index].width
+            guard width != 0 else { continue }
+            if visible[index].style.concealed {
                 bytes.append(0x20)
-                if cell.width == 2 { bytes.append(0x20) }
-            } else if cell.text.utf8.count <= 1 {
-                bytes.append(cell.text.utf8.first ?? 0x20)
+                if width == 2 { bytes.append(0x20) }
+            } else if visible[index].text.utf8.count <= 1 {
+                bytes.append(visible[index].text.utf8.first ?? 0x20)
             } else {
-                bytes.append(contentsOf: cell.text.utf8)
+                bytes.append(contentsOf: visible[index].text.utf8)
             }
         }
     }
