@@ -4,6 +4,27 @@
 @testable import MoonPrism
 
 struct LiveTextExtractionTests {
+    @Test(arguments: [8, 4])
+    func nestedSlicesUseRowOffsetsAcrossOneOrTwoBuffers(columns: Int) throws {
+        var session = try terminal(columns, 1, showing: "Xa界e\u{301} ZY\r\nQ")
+        if columns == 4 {
+            try #require(session.resize(try liveSize(8, 1)))
+        }
+        let row = try #require(session.document.page.retained.first)
+        let middle = row.portion(1..<7)
+        #expect(middle.cut(at: 2) == 1)
+        // In the joined row the buffer boundary is now at column three.
+        let slices = [
+            (0..<0, ""), (0..<3, "a界"), (1..<4, "界e\u{301}"),
+            (3..<6, "e\u{301} Z"), (4..<6, " Z"), (6..<6, ""),
+        ]
+        for (range, expected) in slices {
+            let part = middle.portion(range)
+            #expect(part.count == range.count)
+            #expect(part.textRow(8).text.utf8.elementsEqual(expected.utf8))
+        }
+    }
+
     @Test
     func wrappedFragmentKeepsPrintedSpacesButTrimsClippedGaps() throws {
         let head = String(repeating: "P", count: 20)
