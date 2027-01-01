@@ -171,6 +171,10 @@ public struct LiveSession: Sendable {
 
     public mutating func receive(_ bytes: ArraySlice<UInt8>) -> [LiveEffect] {
         guard phase == .running else { return [] }
+        if bytes.count == 1, let byte = bytes.first, (32...126).contains(byte), parser.isGround {
+            terminal.printScalar(Unicode.Scalar(byte))
+            return []
+        }
         var effects = [LiveEffect]()
         var remaining = bytes
         while let byte = remaining.first {

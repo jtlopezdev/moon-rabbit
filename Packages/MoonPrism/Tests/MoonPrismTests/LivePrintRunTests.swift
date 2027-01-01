@@ -5,6 +5,23 @@ struct LivePrintRunTests {
     private let csi = "\u{1b}["
 
     @Test
+    func oneByteSlicesRespectTheParserBeforePrintingGraphics() throws {
+        var session = try terminal(8, 1)
+        let bytes = Array("#\u{1b}(0\u{1b}]2;q\u{7}q\u{1b}[6n#".utf8)
+        let effects = bytes.indices.dropFirst().dropLast().flatMap { index in
+            session.receive(bytes[index...index])
+        }
+        #expect(effects == [.title("q"), .reply(csi + "1;2R")])
+        #expect(session.receive([0xf0, 0x9f]).isEmpty)
+        var branch = session
+        #expect(session.receive([0x71]).isEmpty)
+        #expect(session.export() == "─�─\n")
+        #expect(branch.receive([0x98, 0x80]).isEmpty)
+        #expect(branch.receive([0x7f]).isEmpty)
+        #expect(branch.export() == "─😀\n")
+    }
+
+    @Test
     func theLastGlyphCanStillCombineAndWrapAfterAReport() throws {
         let link = "https://example.org"
         let style = "\u{1b}]8;;\(link)\u{7}\(csi)31m"

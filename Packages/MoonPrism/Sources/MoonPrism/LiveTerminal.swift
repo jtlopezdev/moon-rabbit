@@ -61,10 +61,14 @@ struct LiveTerminal: Sendable {
         return true
     }
 
+    mutating func printScalar(_ scalar: Unicode.Scalar) {
+        page.print(graphics.translate(scalar), style: printStyle, wrap: wrap, insert: insert)
+    }
+
     mutating func apply(_ token: LiveToken) -> LiveEffect? {
         switch token {
         case .print(let scalar):
-            page.print(graphics.translate(scalar), style: printStyle, wrap: wrap, insert: insert)
+            printScalar(scalar)
         case .control(let code): return control(code)
         case .escape(let code, let bank): return applyEscape(code, bank: bank)
         case .csi(let prefix, let parameters, let final, let intermediate):
