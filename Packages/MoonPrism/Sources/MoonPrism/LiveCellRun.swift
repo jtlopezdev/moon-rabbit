@@ -42,17 +42,31 @@ struct LiveCellRun: Sendable {
         bounds == other.bounds && count == other.count && sharesBuffer(with: other)
     }
 
+    // A small surviving fragment must not pin a much larger evicted row.
+    var isSmallFragment: Bool { storage.count > 4 * count }
+
+    // Only slices can be adjacent. A whole nonempty allocation has
+    // no space before or after its initialized cells.
+    private func combinedBounds(with part: Self) -> Range<UInt16>? {
+        guard let bounds, let next = part.bounds, bounds.upperBound == next.lowerBound,
+            sharesBuffer(with: part)
+        else { return nil }
+        return bounds.lowerBound..<next.upperBound
+    }
+
+    func follows(_ previous: Self) -> Bool { previous.combinedBounds(with: self) != nil }
+
     mutating func extend(_ part: Self) -> Bool {
-        let next = part.fragment ?? part.storage.indices
-        let current = fragment ?? storage.indices
-        guard current.upperBound == next.lowerBound, sharesBuffer(with: part) else { return false }
-        fragment = current.lowerBound..<next.upperBound
+        guard let joined = combinedBounds(with: part) else { return false }
+        bounds = joined
         return true
     }
 
-    // A small surviving fragment must not pin a much larger evicted row.
-    mutating func compact() {
-        if storage.count > 4 * count { makeEditable() }
+    // A complete first run can keep a smaller allocation across drag
+    // steps and still use less than twice the row's width in total.
+    mutating func compactTail(after head: Self) {
+        guard isSmallFragment else { return }
+        if head.storage.count != head.count || storage.count >= head.count { makeEditable() }
     }
 
     mutating func makeEditable() {

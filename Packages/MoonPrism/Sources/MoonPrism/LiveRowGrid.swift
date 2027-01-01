@@ -51,19 +51,12 @@ struct LiveRowGrid: Sendable, RandomAccessCollection {
         if joined { origin = isEmpty ? .independent : .detached }
     }
 
-    // A wide glyph clipped by the alternate page's right edge contributes
-    // neither half. Preserve a visible trailing continuation for the reader.
-    func visiblePrefix(_ columns: Int) -> Slice<Self> {
-        prefix(count > columns ? cut(at: columns) : columns)
-    }
-
-    func visible(_ columns: Int, padded: Bool = true) -> [LiveCell] {
-        let fits = count == columns || (!padded && count < columns)
-        if fits, tail == nil, count == head.storage.count {
-            return head.storage
-        }
-        var view = Array(visiblePrefix(columns))
-        if padded { view += repeatElement(LiveCell(), count: columns - view.count) }
+    func storedCells() -> [LiveCell] {
+        if tail == nil, count == head.storage.count { return head.storage }
+        var view = [LiveCell]()
+        view.reserveCapacity(count)
+        view.append(contentsOf: head.cells)
+        if let tail { view.append(contentsOf: tail.cells) }
         return view
     }
 
@@ -174,8 +167,8 @@ extension LiveRowGrid {
 }
 
 // A freshly printed soft wrap has independent allocations on either side.
-// Share up to two runs, never a chain of rows. Further unrelated joins
-// append to a flat row, as do ordinary edits.
+// Keep at most two runs. Further unrelated joins extend the second run,
+// so moving a cut through it need not copy the unchanged first run.
 extension LiveRowGrid {
     func portion(_ range: Range<Int>) -> Self {
         var part = Self()
@@ -206,8 +199,8 @@ extension LiveRowGrid {
         if tail == nil {
             if !head.extend(part) { tail = part }
         } else if tail?.extend(part) != true {
-            makeEditable()
-            head.storage.append(contentsOf: part.cells)
+            tail?.makeEditable()
+            tail?.storage.append(contentsOf: part.cells)
         }
     }
 
@@ -220,13 +213,20 @@ extension LiveRowGrid {
         return glyph
     }
 
-    mutating func compact() {
-        head.compact()
-        tail?.compact()
+    // During a drag a small suffix often shares the preceding row's
+    // allocation. Copying it now would break the next contiguous join.
+    mutating func compact(after history: LivePageHistory) {
+        if head.isSmallFragment && !sharesPredecessor(in: history) { head.makeEditable() }
+        tail?.compactTail(after: head)
+    }
+
+    private func sharesPredecessor(in history: LivePageHistory) -> Bool {
+        guard joined, history.limit > 1, let previous = history.last else { return false }
+        return head.follows(previous.tail ?? previous.head)
     }
 
     mutating func prepareForDisplay() {
-        if tail != nil { makeEditable() }
+        if tail != nil || head.isSmallFragment { makeEditable() }
     }
 
     private mutating func makeEditable() {

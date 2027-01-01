@@ -18,6 +18,9 @@ struct LivePage: Sendable {
     // A reader points into history. Keep the column when widening joins the
     // first visible glyph to an earlier row, so narrowing can find it again.
     private(set) var reader: Cursor?
+    // Only the visible history prefix is immutable between scrolls. Leave
+    // the live suffix and the original selection buffers independent of it.
+    private var historyView = [[LiveCell]]()
     var lines: [LiveRowGrid]
     var unused: Int
     // A reflow can split the preceding glyph from the insertion cursor.
@@ -42,13 +45,37 @@ extension LivePage {
     private var visibleRows: Range<Int> { firstVisible..<(firstVisible + rows) }
     var scrolledBack: Int { historyCount - firstVisible }
 
-    mutating func followOutput() { reader = nil }
+    mutating func followOutput() {
+        reader = nil
+        historyView = []
+    }
 
     mutating func scrollViewport(by lines: Int) {
         let movement = min(max(lines, -scrolledBack), firstVisible)
         guard movement != 0 else { return }
-        let row = firstVisible - movement
-        reader = row == historyCount ? nil : Cursor(row: row, column: 0, pending: false)
+        let old = firstVisible
+        let row = old - movement
+        guard row < historyCount else { return followOutput() }
+        reader = Cursor(row: row, column: 0, pending: false)
+        historyView = (row..<min(historyCount, row + rows)).map { index in
+            if historyView.indices.contains(index - old) { return historyView[index - old] }
+            return retained[index].visible(columns, padded: false)
+        }
+    }
+
+    // Reflow can change every cut. A height change preserves the overlap
+    // after accounting for evictions and rows restored to the live grid.
+    mutating func resizeHistoryView(reflow: Bool) {
+        guard reader != nil else { return }
+        historyView = reflow ? [] : Array(historyView.prefix(min(rows, scrolledBack)))
+        extendHistoryView()
+    }
+
+    private mutating func extendHistoryView() {
+        guard let reader else { return }
+        for index in (reader.row + historyView.count)..<min(historyCount, reader.row + rows) {
+            historyView.append(retained[index].visible(columns, padded: false))
+        }
     }
 
     // The layout counts rows before eviction. A point lost above the retained
@@ -65,7 +92,14 @@ extension LivePage {
     }
 
     func cells(padded: Bool) -> [[LiveCell]] {
-        visibleRows.map { physicalRow(at: $0).visible(columns, padded: padded) }
+        if padded { return visibleRows.map { physicalRow(at: $0).visible(columns) } }
+        var cells = historyView
+        if cells.count == rows { return cells }
+        cells.reserveCapacity(rows)
+        for line in lines.prefix(rows - historyView.count) {
+            cells.append(line.visible(columns, padded: false))
+        }
+        return cells
     }
 
     var viewportJoins: [Bool] {
@@ -92,26 +126,11 @@ extension LivePage {
         }
     }
 
-    func textRows() -> [LiveTextRow] {
-        (0..<(historyCount + rows)).map { physicalRow(at: $0).textRow(columns) }
-    }
-
     func captureViewport(byteLimit: Int) -> ReadingCapture {
         let sample = visibleRows.lazy.map { index in
             physicalRow(at: index).reading(columns)
         }
         return Reading.capture(rows: sample, byteLimit: byteLimit)
-    }
-
-    func export() -> String {
-        var result = ""
-        for index in 0..<(historyCount + rows) {
-            let line = physicalRow(at: index)
-            if index > 0 && !line.joined { result.append("\n") }
-            line.append(to: &result)
-        }
-        if !result.isEmpty { result.append("\n") }
-        return result
     }
 }
 
@@ -183,7 +202,13 @@ extension LivePage {
         let total = historyCount + amount
         for line in lines.prefix(amount).suffix(retained.limit) { retained.append(line) }
         prompt.dropFirst(total - historyCount)
-        if let reader { placeReader(reader, dropping: total - historyCount) }
+        if let reader {
+            let dropped = total - historyCount
+            placeReader(reader, dropping: dropped)
+            let lost = max(0, dropped - reader.row)
+            if lost > 0 { historyView.removeFirst(min(historyView.count, lost)) }
+            extendHistoryView()
+        }
     }
 
     mutating func editLines(_ count: Int) {
