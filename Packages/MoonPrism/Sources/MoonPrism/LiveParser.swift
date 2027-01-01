@@ -39,54 +39,56 @@ struct LiveParser: Sendable {
     // An ASCII byte interrupting UTF-8 must first emit a replacement glyph.
     var isGround: Bool { phase == .ground && !utf8.pending }
 
-    mutating func accept(_ byte: UInt8) -> [LiveToken] {
+    // Each byte produces at most one token of its own. If it interrupts a
+    // scalar, deliver the replacement first, then process the byte normally.
+    mutating func accept(_ byte: UInt8, emit: (LiveToken) -> Void) {
         if utf8.interrupted(by: byte) {
             utf8 = LiveParserUTF8()
-            return [.print("\u{fffd}")] + acceptByte(byte)
+            emit(.print("\u{fffd}"))
         }
-        return acceptByte(byte)
+        if let token = acceptByte(byte) { emit(token) }
     }
 
-    mutating func finish() -> [LiveToken] {
+    mutating func finish() -> LiveToken? {
         defer { self = Self() }
-        return utf8.pending ? [.print("\u{fffd}")] : []
+        return utf8.pending ? .print("\u{fffd}") : nil
     }
 
-    private mutating func acceptByte(_ byte: UInt8) -> [LiveToken] {
+    private mutating func acceptByte(_ byte: UInt8) -> LiveToken? {
         if byte == 24 || byte == 26 {
             self = Self()
-            return []
+            return nil
         }
         if phase != .string && (byte < 32 || byte == 127) { return control(byte) }
         return dispatch(byte)
     }
 
-    private mutating func control(_ byte: UInt8) -> [LiveToken] {
+    private mutating func control(_ byte: UInt8) -> LiveToken? {
         switch byte {
-        case 0, 127: return []
+        case 0, 127: return nil
         case 27:
             phase = .escape
             payload = nil
-            return []
+            return nil
         default:
             // A control inside CSI executes immediately without ending CSI.
-            return [.control(byte)]
+            return .control(byte)
         }
     }
 
-    private mutating func dispatch(_ byte: UInt8) -> [LiveToken] {
+    private mutating func dispatch(_ byte: UInt8) -> LiveToken? {
         switch phase {
         case .ground: return utf8.decode(byte)
         case .escape: return escape(byte)
         case .csi, .modeQuery: return csi(byte)
         case .designation:
             phase = byte >= 48 ? .ground : .designation
-            return []
+            return nil
         case .string: return string(byte)
         }
     }
 
-    private mutating func escape(_ byte: UInt8) -> [LiveToken] {
+    private mutating func escape(_ byte: UInt8) -> LiveToken? {
         switch byte {
         case 32...47:
             // Consume intermediate bytes and their final together, e.g. ESC ( B.
@@ -101,41 +103,38 @@ struct LiveParser: Sendable {
             payload = byte == 93 ? [] : nil
         default:
             phase = .ground
-            return byte < 127 ? [.escape(byte)] : []
+            return byte < 127 ? .escape(byte) : nil
         }
-        return []
+        return nil
     }
 
-    private mutating func csi(_ byte: UInt8) -> [LiveToken] {
+    private mutating func csi(_ byte: UInt8) -> LiveToken? {
         // The '$' intermediate ends the parameters. Only a final 'p' can
         // complete this request. Never reinterpret '$h' as a mode change.
         if byte == 36, phase == .csi {
             phase = .modeQuery
-            return []
+            return nil
         }
         if (64...126).contains(byte) {
             defer {
                 phase = .ground
                 payload = nil
             }
-            guard let payload else { return [] }
-            let token =
-                phase == .modeQuery
-                ? LiveToken.modeQuery(payload, final: byte)
-                : LiveToken.command(payload, final: byte)
-            return token.map { [$0] } ?? []
+            guard let payload else { return nil }
+            if phase == .modeQuery { return LiveToken.modeQuery(payload, final: byte) }
+            return LiveToken.command(payload, final: byte)
         }
         if phase == .modeQuery || !(48...63).contains(byte) || payload?.count == 512 {
             payload = nil
         }
         payload?.append(byte)
-        return []
+        return nil
     }
 
-    private mutating func string(_ byte: UInt8) -> [LiveToken] {
+    private mutating func string(_ byte: UInt8) -> LiveToken? {
         // At excessive nesting there is no reliable ending left. Stay
         // discarded until CAN, SUB or end of stream resets the parser.
-        guard let current = openStrings.last else { return [] }
+        guard let current = openStrings.last else { return nil }
         if escaped && byte != 92 {
             payload = nil
             checkNestedString(byte)
@@ -144,9 +143,9 @@ struct LiveParser: Sendable {
             return endString(bell: byte == 7)
         }
         escaped = byte == 27
-        if escaped { return [] }
+        if escaped { return nil }
         collect(byte)
-        return []
+        return nil
     }
 
     private mutating func collect(_ byte: UInt8) {
@@ -173,18 +172,17 @@ struct LiveParser: Sendable {
         }
     }
 
-    private mutating func endString(bell: Bool) -> [LiveToken] {
+    private mutating func endString(bell: Bool) -> LiveToken? {
         escaped = false
         openStrings.removeLast()
-        guard openStrings.isEmpty else { return [] }
+        guard openStrings.isEmpty else { return nil }
         phase = .ground
         defer {
             payload = nil
             kitty = false
         }
-        guard let payload else { return [] }
-        if kitty { return [.osc(.kittyNotification(payload), bell: bell)] }
-        guard let token = LiveToken.operatingSystemCommand(payload, bell: bell) else { return [] }
-        return [token]
+        guard let payload else { return nil }
+        if kitty { return .osc(.kittyNotification(payload), bell: bell) }
+        return LiveToken.operatingSystemCommand(payload, bell: bell)
     }
 }
