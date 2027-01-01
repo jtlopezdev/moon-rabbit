@@ -86,8 +86,11 @@ public struct LiveSession: Sendable {
     public func viewport() -> [[LiveCell]] { terminal.page.cells(padded: true) }
 
     /// Same rows as viewport(), omitting padding after each stored prefix.
-    /// Columns beyond that prefix have the default style, including at the cursor.
+    /// Read viewportBackgrounds for colored padding outside the text.
     public var viewportContent: [[LiveCell]] { terminal.page.cells(padded: false) }
+
+    /// Erased padding in row and column order, separate from printable text.
+    public var viewportBackgrounds: [LiveBackgroundRun] { terminal.page.viewportBackgrounds }
 
     /// A read-only snapshot of the current page, including scrollback.
     public var document: LiveDocument { terminal.page.document }
@@ -171,6 +174,10 @@ public struct LiveSession: Sendable {
 
     public mutating func receive(_ bytes: ArraySlice<UInt8>) -> [LiveEffect] {
         guard phase == .running else { return [] }
+        if bytes.count == 1, let byte = bytes.first, (32...126).contains(byte), parser.isGround {
+            terminal.printScalar(Unicode.Scalar(byte))
+            return []
+        }
         var effects = [LiveEffect]()
         var remaining = bytes
         while let byte = remaining.first {

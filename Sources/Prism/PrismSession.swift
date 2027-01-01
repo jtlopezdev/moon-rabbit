@@ -174,7 +174,8 @@ extension PrismSession {
         guard !isClosed, previous == terminal.displayedRevision else { return }
         terminal.show(
             machine.viewportContent, cursor: machine.cursor,
-            joins: machine.viewportJoins, revision: frame.revision)
+            joins: machine.viewportJoins, backgrounds: machine.viewportBackgrounds,
+            revision: frame.revision)
     }
 
     func scroll(by lines: Int) {

@@ -35,7 +35,7 @@ struct LivePageLayout {
         output = LivePageHistory(limit: limit)
         var projected: Cursor?
         history.forEachRow { index, line in
-            let tracked = index == reader?.row || index == prompt || line.hasAnchors
+            let tracked = index == reader?.row || index == prompt || line.extras != nil
             if !tracked, appendHistory(line) { return }
             append(line, startsPrompt: index == prompt) { piece in
                 if let reader { projected = piece.project(reader, on: index) ?? projected }
@@ -58,9 +58,13 @@ struct LivePageLayout {
 
     private mutating func append(_ source: LiveRowGrid, emit: (Piece) -> Void) {
         guard !source.joined, source.count <= columns else {
-            return append(
+            append(
                 source.count, origin: source.origin, anchors: source.anchors,
                 take: source.portion, emit: emit)
+            if source.extras != nil || line.extras != nil {
+                line.carryPadding(from: source, columns: columns)
+            }
+            return
         }
         begin(source)
         emit(piece(source.indices, final: true))
@@ -127,7 +131,7 @@ extension LivePageLayout {
     // slices directly, or add a continuation to the open row.
     private mutating func appendHistory(_ source: LiveRowGrid) -> Bool {
         if source.joined {
-            guard total > 0 else { return false }
+            guard total > 0, line.extras == nil else { return false }
             let room = columns - line.count
             if source.count > room { return continueHistory(source, room: room) }
             line.append(source)
@@ -173,5 +177,15 @@ extension LivePageLayout {
         line = source.portion(start..<count)
         line.origin = .wrapped
         total += 1
+    }
+}
+
+extension LiveRowGrid {
+    // If the whole allocation fits, any slice of it fits too. Check the
+    // exact width for larger backings and rows built from two buffers.
+    func fitsWithoutReflow(_ columns: Int) -> Bool {
+        if joined { return false }
+        if tail == nil, head.backingCount <= columns { return true }
+        return count <= columns
     }
 }

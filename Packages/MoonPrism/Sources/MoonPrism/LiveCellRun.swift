@@ -201,12 +201,10 @@ struct LiveCellRun: Sendable {
 
 extension Array where Element == LiveCell {
     // Keep a single mutable access to the array over the whole edit.
-    mutating func eraseCells(in range: Range<Int>) {
-        for index in range { self[index] = LiveCell() }
-    }
-
-    mutating func trimUnwrittenCells() {
-        while let last, last.width == 1 && last.text.isEmpty { removeLast() }
+    mutating func eraseCells(in range: Range<Int>, background: LiveColor?) {
+        var blank = LiveCell()
+        blank.style.background = background
+        for index in range { self[index] = blank }
     }
 
     mutating func appendGlyph(_ cell: LiveCell) {

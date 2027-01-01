@@ -39,6 +39,8 @@ final class PrismTerminalView: NSTextView {
     private(set) var rows = 1
     private var theme = TerminalTheme.moonRabbit
     private var lines = [[PrismCell]]()
+    private var storedPrefix = false
+    private var backgrounds = [PrismBackgroundRun]()
     private var cursor: (row: Int, column: Int)?
     private var retainedGridHeight: CGFloat?
     private let selectionLayout = PrismSelectionLayout()
@@ -112,10 +114,11 @@ final class PrismTerminalView: NSTextView {
 
     func show(
         _ lines: [[PrismCell]], cursor: (row: Int, column: Int)?, joins: [Bool] = [],
-        revision: UInt64? = nil
+        backgrounds: [PrismBackgroundRun] = [], revision: UInt64? = nil
     ) {
         displayedRevision = nil
         self.cursor = cursor
+        self.backgrounds = backgrounds
         if composition.hasMarkedText() { composition.context.invalidateCharacterCoordinates() }
         let rewrapped = self.joins != joins
         if rewrapped {
@@ -124,7 +127,13 @@ final class PrismTerminalView: NSTextView {
             selectedReferenceWatch = nil
             projectSelection(NSRange(location: 0, length: 0))
         }
-        if self.lines.replaceFrame(with: lines) { refresh() }
+        // Equal cells can end in a soft-wrapped gap on the normal page
+        // and in clipped padding on the alternate page.
+        let stored = fileSession?.machine.alternate == false
+        if self.lines.replaceFrame(with: lines) || storedPrefix != stored {
+            storedPrefix = stored
+            refresh()
+        }
         displayedRevision = revision
         projectHistory()
         needsDisplay = true
@@ -133,8 +142,7 @@ final class PrismTerminalView: NSTextView {
     private func refresh() {
         selectionLayout.clearSelection()
         rowBreaks.removeAll(keepingCapacity: true)
-        let next = paint.text(
-            lines, breaks: &rowBreaks, stored: fileSession?.machine.alternate == false)
+        let next = paint.text(lines, breaks: &rowBreaks, stored: storedPrefix)
         defer { needsDisplay = true }
         if displaysSameText(as: next) {
             textStorage?.applyPrismAttributes(from: next)
@@ -168,6 +176,7 @@ extension PrismTerminalView {
         let ranges = selectedRange().length == 0 ? [] : selectedRanges
         selectionLayout.select(ranges, ink: theme.backgroundColor)
         super.draw(dirtyRect)
+        paint.drawMargins(backgrounds, in: dirtyRect)
         if composition.hasMarkedText() {
             composition.draw(at: cursorRect.origin, font: paint.font, theme: theme)
             return
@@ -175,12 +184,11 @@ extension PrismTerminalView {
         guard let cursor, lines.indices.contains(cursor.row) else { return }
         let row = lines[cursor.row]
         let style = row.indices.contains(cursor.column) ? row[cursor.column].style : PrismStyle()
-        paint.colors(for: style).text.setFill()
+        let run = backgrounds.first { $0.row == cursor.row && $0.columns.contains(cursor.column) }
+        paint.colors(for: style, over: run?.color).text.setFill()
         cursorRect.fill()
     }
-}
 
-extension PrismTerminalView {
     private func applySelectionPalette(_ theme: TerminalTheme) {
         selectionLayout.selectionFill = theme.foregroundColor
         selectedTextAttributes = [

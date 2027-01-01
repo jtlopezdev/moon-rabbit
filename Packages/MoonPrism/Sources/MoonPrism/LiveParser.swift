@@ -11,7 +11,7 @@ public enum LiveReport: Sendable, Equatable {
 enum LiveToken: Sendable, Equatable {
     case print(Unicode.Scalar)
     case control(UInt8)
-    case escape(UInt8)
+    case escape(UInt8, bank: LiveGraphicSets.Bank? = nil)
     case csi(prefix: UInt8?, parameters: [Int], final: UInt8, intermediate: UInt8? = nil)
     case osc(LiveReport, bell: Bool)
 
@@ -28,6 +28,7 @@ struct LiveParser: Sendable {
     }
 
     private var phase = Phase.ground
+    private var bank: LiveGraphicSets.Bank?
     private var utf8 = LiveParserUTF8()
     // nil means discard to the terminator. The rest of a rejected string
     // must never be reinterpreted as text or delivered as another command.
@@ -81,9 +82,7 @@ struct LiveParser: Sendable {
         case .ground: return utf8.decode(byte)
         case .escape: return escape(byte)
         case .csi, .modeQuery: return csi(byte)
-        case .designation:
-            phase = byte >= 48 ? .ground : .designation
-            return nil
+        case .designation: return designate(byte)
         case .string: return string(byte)
         }
     }
@@ -91,7 +90,7 @@ struct LiveParser: Sendable {
     private mutating func escape(_ byte: UInt8) -> LiveToken? {
         switch byte {
         case 32...47:
-            // Consume intermediate bytes and their final together, e.g. ESC ( B.
+            bank = LiveGraphicSets.Bank(rawValue: byte)
             phase = .designation
         case 91:
             phase = .csi
@@ -106,6 +105,17 @@ struct LiveParser: Sendable {
             return byte < 127 ? .escape(byte) : nil
         }
         return nil
+    }
+
+    private mutating func designate(_ byte: UInt8) -> LiveToken? {
+        // A second intermediate disqualifies the whole sequence, e.g. ESC ( % 0.
+        guard byte >= 48 else {
+            bank = nil
+            return nil
+        }
+        phase = .ground
+        guard let bank, byte == 48 || byte == 66 else { return nil }
+        return .escape(byte, bank: bank)
     }
 
     private mutating func csi(_ byte: UInt8) -> LiveToken? {

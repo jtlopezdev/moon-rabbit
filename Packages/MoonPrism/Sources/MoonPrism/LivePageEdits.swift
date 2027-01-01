@@ -29,7 +29,11 @@ extension LivePage {
             lines[last.row].put(cell, at: last.column, columns: columns)
         } else {
             move(row: last.row, column: last.column)
-            if insert { editCells(-cell.width) } else { eraseCells(cell.width) }
+            if insert {
+                editCells(-cell.width, background: cell.style.background)
+            } else {
+                eraseCells(cell.width, background: cell.style.background)
+            }
             cell.width = width
             put(cell, wrap: wrap, insert: insert)
         }
@@ -41,7 +45,7 @@ extension LivePage {
     mutating func printASCII(_ bytes: ArraySlice<UInt8>, style: LiveStyle) {
         var remaining = bytes
         while !remaining.isEmpty {
-            wrapIfNeeded(width: 1)
+            wrapIfNeeded(width: 1, background: style.background)
             let segment = remaining.prefix(columns - column)
             lines[row].putASCII(segment, at: column, style: style, columns: columns)
             let next = column + segment.count
@@ -50,17 +54,17 @@ extension LivePage {
         }
     }
 
-    private mutating func wrapIfNeeded(width: Int) {
+    private mutating func wrapIfNeeded(width: Int, background: LiveColor?) {
         if pending || column + width > columns {
-            advance(joined: true)
+            advance(joined: true, background: background)
             column = 0
         }
     }
 
     private mutating func put(_ cell: LiveCell, wrap: Bool, insert: Bool) {
-        if wrap { wrapIfNeeded(width: cell.width) }
+        if wrap { wrapIfNeeded(width: cell.width, background: cell.style.background) }
         column = min(column, columns - cell.width)
-        if insert { editCells(cell.width) }
+        if insert { editCells(cell.width, background: cell.style.background) }
         lines[row].put(cell, at: column, columns: columns)
         didPrint(lastColumn: column, next: column + cell.width, wrap: wrap)
     }
@@ -71,27 +75,36 @@ extension LivePage {
         column = min(columns - 1, next)
         pending = wrap && next == columns
     }
+}
 
-    mutating func editCells(_ count: Int) {
+extension LivePage {
+    mutating func save() { saved = cursor }
+
+    mutating func restore() {
+        move(row: saved.row, column: saved.column)
+        pending = saved.pending
+    }
+
+    mutating func editCells(_ count: Int, background: LiveColor? = nil) {
         let remaining = columns - column
         let delta = min(remaining, max(-remaining, count))
         lines[row].shiftAnchors(by: delta, from: column, columns: columns)
-        lines[row].shift(delta, at: column, columns: columns)
+        lines[row].shift(delta, at: column, columns: columns, background: background)
         breakAfter(row)
     }
 
-    mutating func eraseCells(_ count: Int) {
+    mutating func eraseCells(_ count: Int, background: LiveColor? = nil) {
         let end = column + min(columns - column, max(0, count))
-        lines[row].erase(column..<end)
+        lines[row].erase(column..<end, columns: columns, background: background)
         if end == columns { breakAfter(row) }
         interrupt()
     }
 
-    mutating func eraseLine(_ mode: Int) {
+    mutating func eraseLine(_ mode: Int, background: LiveColor? = nil) {
         switch mode {
-        case 0: lines[row].erase(column..<Int.max)
-        case 1: lines[row].erase(0..<(column + 1))
-        case 2: lines[row] = LiveRowGrid()
+        case 0: lines[row].erase(column..<Int.max, columns: columns, background: background)
+        case 1: lines[row].erase(0..<(column + 1), columns: columns, background: background)
+        case 2: lines[row] = LiveRowGrid.blank(columns: columns, background: background)
         default: return
         }
         if lines[row].isEmpty { lines[row].origin = .independent }
@@ -104,15 +117,20 @@ extension LivePage {
         if index + 1 < rows { lines[index + 1].detach() }
     }
 
-    mutating func eraseDisplay(_ mode: Int) {
+    mutating func eraseDisplay(_ mode: Int, background: LiveColor? = nil) {
         switch mode {
         case 0, 1:
-            eraseLine(mode)
+            eraseLine(mode, background: background)
             let range = mode == 0 ? (row + 1)..<rows : 0..<row
-            lines.replaceSubrange(range, with: repeatElement(LiveRowGrid(), count: range.count))
+            lines.replaceSubrange(
+                range,
+                with: repeatElement(
+                    LiveRowGrid.blank(columns: columns, background: background), count: range.count)
+            )
             if mode == 0 { unused = rows - row - 1 } else { lines[row].detach() }
         case 2:
-            lines = Array(repeating: LiveRowGrid(), count: rows)
+            lines = Array(
+                repeating: LiveRowGrid.blank(columns: columns, background: background), count: rows)
             unused = rows - 1
             interrupt()
         default:

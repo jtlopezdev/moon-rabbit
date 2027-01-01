@@ -142,9 +142,9 @@ extension LiveTerminal {
 
     private mutating func updatePage(_ value: LiveCommand) {
         switch value.action {
-        case "J": page.eraseDisplay(value.first)
-        case "K": page.eraseLine(value.first)
-        case "X": page.eraseCells(value.count)
+        case "J": page.eraseDisplay(value.first, background: style.background)
+        case "K": page.eraseLine(value.first, background: style.background)
+        case "X": page.eraseCells(value.count, background: style.background)
         case "r": setMargins(value)
         default: edit(value)
         }
@@ -160,9 +160,15 @@ extension LiveTerminal {
 
     private mutating func edit(_ value: LiveCommand) {
         switch value.action {
-        case "L", "M": page.editLines(value.action == "L" ? value.count : -value.count)
-        case "@", "P": page.editCells(value.action == "@" ? value.count : -value.count)
-        case "S", "T": page.scroll(value.action == "S" ? value.count : -value.count)
+        case "L", "M":
+            page.editLines(
+                value.action == "L" ? value.count : -value.count, background: style.background)
+        case "@", "P":
+            page.editCells(
+                value.action == "@" ? value.count : -value.count, background: style.background)
+        case "S", "T":
+            page.scroll(
+                value.action == "S" ? value.count : -value.count, background: style.background)
         default: position(value)
         }
     }

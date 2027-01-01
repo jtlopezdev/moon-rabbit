@@ -2,6 +2,27 @@
 // SPDX-License-Identifier: MPL-2.0
 
 extension LiveRowGrid {
+    func storedCells() -> [LiveCell] {
+        if tail == nil, head.coversStorage { return head.storage }
+        var view = [LiveCell]()
+        view.reserveCapacity(count)
+        view.append(contentsOf: head.cells)
+        if let tail { view.append(contentsOf: tail.cells) }
+        return view
+    }
+
+    func project(_ length: Int, into bytes: inout [UInt8]) {
+        head.project(length, into: &bytes)
+        if length > head.count { tail?.project(length - head.count, into: &bytes) }
+    }
+
+    func sharesLayout(with other: Self) -> Bool {
+        // Repainting empty padding preserves the identity of the stored text.
+        guard joined == other.joined, head.sharesLayout(with: other.head) else { return false }
+        if let tail, let next = other.tail { return tail.sharesLayout(with: next) }
+        return tail == nil && other.tail == nil
+    }
+
     // A wide glyph clipped by the alternate page's right edge contributes
     // neither half. Preserve a visible trailing continuation for the reader.
     func visiblePrefix(_ columns: Int) -> Slice<Self> {
@@ -12,7 +33,11 @@ extension LiveRowGrid {
         let fits = count == columns || (!padded && count < columns)
         if fits { return storedCells() }
         var view = Array(visiblePrefix(columns))
-        if padded { view += repeatElement(LiveCell(), count: columns - view.count) }
+        if padded {
+            let start = view.count
+            view += repeatElement(LiveCell(), count: columns - start)
+            if count < columns { fills.paint(start..<columns, in: &view) }
+        }
         return view
     }
 
