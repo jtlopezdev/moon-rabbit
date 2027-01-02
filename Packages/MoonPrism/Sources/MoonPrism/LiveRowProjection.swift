@@ -167,7 +167,12 @@ extension LivePage {
                     // Use the same column limits as the projection. Only export
                     // includes cells hidden by a narrower alternate page.
                     let remaining = (index + 1)..<range.upperBound
-                    let cells = remaining.reduce(0) { $0 + length(physicalRow(at: $1)) }
+                    // Measure in each buffer so this sizing pass needn't
+                    // return an owned copy of every remaining row.
+                    let cells = remaining.reduce(0) { sum, index in
+                        if index < historyCount { return sum + length(retained[index]) }
+                        return sum + length(lines[index - historyCount])
+                    }
                     result.reserveCapacity(bytes.count + cells + cells / 8 + remaining.count + 1)
                 }
                 result += String(decoding: bytes, as: UTF8.self)
