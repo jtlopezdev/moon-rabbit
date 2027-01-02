@@ -77,8 +77,28 @@ extension LiveRowGrid {
 }
 
 extension LivePage {
+    func cells(padded: Bool) -> [[LiveCell]] {
+        if padded || (reader != nil && historyView.isEmpty) {
+            return visibleRows.map { physicalRow(at: $0).visible(columns, padded: padded) }
+        }
+        var cells = historyView
+        if cells.count == rows { return cells }
+        cells.reserveCapacity(rows)
+        for line in lines.prefix(rows - historyView.count) {
+            cells.append(line.visible(columns, padded: false))
+        }
+        return cells
+    }
+
+    // Read the flag in place. A selection walk or a frame of wrap flags
+    // should not copy the rows and their cell buffers.
+    func joined(at index: Int) -> Bool {
+        if index < historyCount { return retained[index].joined }
+        return lines[index - historyCount].joined
+    }
+
     var viewportJoins: [Bool] {
-        visibleRows.map { physicalRow(at: $0).joined }
+        visibleRows.map { joined(at: $0) }
     }
 
     func sharesRows(_ rows: Range<Int>, with old: Self) -> Bool {
@@ -90,7 +110,7 @@ extension LivePage {
 
     var viewportClips: [LiveRowClip] {
         let below = visibleRows.upperBound
-        let continues = below < historyCount + rows && physicalRow(at: below).joined
+        let continues = below < historyCount + rows && joined(at: below)
         var previousHidden = true
         return visibleRows.map { index in
             let line = physicalRow(at: index)

@@ -190,3 +190,42 @@ extension LiveHistoryViewTests {
         try expectView(session, ["last", "new"])
     }
 }
+
+extension LiveHistoryViewTests {
+    @Test
+    func singleStepsAcrossTheLiveBoundaryKeepPaintAndHeldFramesSeparate() throws {
+        let csi = "\u{1b}["
+        let labels = ["A", "B", "C", "D", "E", "F", "G", "H", "I"]
+        let painted = labels.enumerated().map { index, text in
+            text + "\(csi)48;5;\(index)m\(csi)K\(csi)m"
+        }
+        var session = try terminal(6, 4, history: 5, showing: painted.joined(separator: "\r\n"))
+        let doc = session.document
+        let start = LivePosition(row: 2, offset: 0)
+        let span = try #require(doc.selection(from: start, to: .init(row: 4, offset: 1)))
+        session.scroll(by: 2)
+        let held = session
+        session.expectOutput("\(csi)HX")
+        let edited = ["A", "B", "C", "D", "E", "X", "G", "H", "I"]
+        for depth in [3, 4, 5, 4, 3, 2, 1, 0, 1, 2] {
+            let frame = session.viewportContent
+            let previous = session
+            session.scroll(by: depth - session.scrolledBack)
+            expectPaintedView(session, edited[(5 - depth)..<(9 - depth)])
+            #expect(session.document.rebased(span, from: doc) == span)
+            #expect(session.document.text(for: span) == "C\nD\nE")
+            #expect(previous.viewportContent == frame)
+        }
+        expectPaintedView(held, labels[3..<7])
+    }
+
+    private func expectPaintedView(_ session: LiveSession, _ expected: ArraySlice<String>) {
+        let labels = session.viewportContent.map { $0.map(\.text).joined() }
+        let runs = session.viewportBackgrounds
+        #expect(labels == Array(expected))
+        #expect(session.document.viewport == expected.indices)
+        #expect(runs.map(\.row) == [0, 1, 2, 3])
+        #expect(runs.map(\.color) == expected.indices.map { LiveColor.indexed(UInt8($0)) })
+        #expect(runs.allSatisfy { $0.columns == 1..<6 })
+    }
+}

@@ -5,17 +5,20 @@ extension LivePage {
     mutating func resize(columns: Int, rows: Int) {
         let changedWidth = columns != self.columns
         guard changedWidth || rows != self.rows else { return }
-        let previous = changedWidth && reader != nil ? self : nil
         if alternate || !changedWidth {
             resizePhysical(columns: columns, rows: rows)
+            resizeHistoryView(from: nil)
+        } else if var layout = LivePageLayout(reflowing: self, columns: columns, rows: rows) {
+            let previous = reader == nil ? nil : self
+            reflow(&layout)
+            resizeHistoryView(from: previous)
         } else {
-            reflow(columns: columns, rows: rows)
+            resizeFittingRows(columns: columns)
         }
         if let row = prompt.row, row >= historyCount + rows { prompt.row = nil }
         self.columns = columns
         top = 0
         bottom = rows - 1
-        resizeHistoryView(from: previous)
     }
 
     private mutating func resizePhysical(columns: Int, rows: Int) {
@@ -27,11 +30,13 @@ extension LivePage {
             }
             return change.place(location)
         }
-        var next = transferRows(for: change)
-        next += lines[change.kept]
-        next += repeatElement(LiveRowGrid(), count: change.fill)
-        unused = unused - (self.rows - change.kept.upperBound) + change.fill
-        lines = next
+        if rows != self.rows {
+            var next = transferRows(for: change)
+            next += lines[change.kept]
+            next += repeatElement(LiveRowGrid(), count: change.fill)
+            unused = unused - (self.rows - change.kept.upperBound) + change.fill
+            lines = next
+        }
         func project(_ point: Cursor) -> Cursor {
             let moved = change.place(point)
             return Cursor(
@@ -58,9 +63,21 @@ extension LivePage {
         pending = point.pending
     }
 
-    private mutating func reflow(columns: Int, rows: Int) {
-        var layout = LivePageLayout(
-            columns: columns, rows: rows, history: retained, reader: reader, prompt: prompt.row)
+    // The text, history and unpadded cells are unchanged. Project both
+    // insertion points through the same right-edge rule as ordinary reflow.
+    private mutating func resizeFittingRows(columns: Int) {
+        func project(_ point: Cursor) -> Cursor {
+            let piece = LivePageLayout.Piece(
+                source: lines[point.row].indices, row: point.row, column: 0,
+                columns: columns, final: true)
+            return piece.project(point, on: point.row) ?? point
+        }
+        place(project(cursor))
+        saved = project(saved)
+        placeReader(reader?.clipped(to: columns), dropping: 0)
+    }
+
+    private mutating func reflow(_ layout: inout LivePageLayout) {
         var current = cursor
         var previous = saved
         var printed: Cursor?
@@ -90,8 +107,10 @@ extension LivePage {
         unused = max(0, rows - layout.total)
         layout.finish()
         lines = layout.output.restore(rows - unused)
-        lines += fill.prefix(unused)
-        lines += repeatElement(LiveRowGrid(), count: rows - lines.count)
+        if unused > 0 {
+            lines += fill.prefix(unused)
+            lines += repeatElement(LiveRowGrid(), count: rows - lines.count)
+        }
         retained = layout.output.withLimit(retained.limit)
         prompt.dropFirst(layout.top - historyCount)
         placeReader(layout.reader, dropping: layout.top - historyCount)
@@ -105,5 +124,11 @@ extension RetainedRows where Row == LiveRowGrid {
         var rows = takeNewest(count, replacingWith: Row())
         for index in rows.indices { rows[index].prepareForDisplay() }
         return rows
+    }
+}
+
+extension Cursor {
+    func clipped(to columns: Int) -> Cursor {
+        Cursor(row: row, column: min(column, columns - 1), pending: false)
     }
 }

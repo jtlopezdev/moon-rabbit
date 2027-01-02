@@ -15,24 +15,38 @@ struct LivePageLayout {
     var top: Int { max(0, total - rows) }
     private var line = LiveRowGrid()
 
-    init(
-        columns: Int, rows: Int, history: LivePageHistory, reader: Cursor? = nil, prompt: Int? = nil
-    ) {
+    init(columns: Int, rows: Int, historyLimit: Int) {
         self.columns = columns
         self.rows = rows
-        let limit = min(history.limit, Int.max - rows) + rows
+        output = LivePageHistory(limit: min(historyLimit, Int.max - rows) + rows)
+    }
+
+    // Check the history just once. If the screen also fits and no unused
+    // space can pull history onto it, even a wrapped ring stays in place.
+    init?(reflowing page: LivePage, columns: Int, rows: Int) {
+        let history = page.retained
+        let fits = history.allSatisfy { $0.fitsWithoutReflow(columns) }
+        if fits, page.rows == rows, page.unused == 0,
+            page.lines.allSatisfy({ $0.fitsWithoutReflow(columns) })
+        {
+            return nil
+        }
+        self.init(columns: columns, rows: rows, historyLimit: history.limit)
+        let reader = page.reader
+        let prompt = page.prompt.row
         // Keep the last row open. A continuation on the screen can still extend it.
-        if !history.isEmpty && history.allSatisfy({ $0.fitsWithoutReflow(columns) }) {
-            output = history.withLimit(limit)
+        if fits, !history.isEmpty {
+            output = history.withLimit(output.limit)
             total = history.count
             line = output.takeNewest(1, replacingWith: LiveRowGrid())[0]
-            self.reader = reader.map {
-                Cursor(row: $0.row, column: min($0.column, columns - 1), pending: false)
-            }
+            self.reader = reader?.clipped(to: columns)
             promptRow = prompt.flatMap { history.indices.contains($0) ? $0 : nil }
-            return
+        } else {
+            rewrap(history, reader: reader, prompt: prompt)
         }
-        output = LivePageHistory(limit: limit)
+    }
+
+    private mutating func rewrap(_ history: LivePageHistory, reader: Cursor?, prompt: Int?) {
         var projected: Cursor?
         history.forEachRow { index, line in
             let tracked = index == reader?.row || index == prompt || line.extras != nil

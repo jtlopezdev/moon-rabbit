@@ -83,6 +83,7 @@ struct LiveDragTests {
             (4, ["abcd", "界ef", "X"], 1),
             (6, ["abcd界", "ef", "X"], 0),
             (8, ["abcd界ef", "X"], 0),
+            (9, ["abcd界ef", "X"], 0),
             (5, ["abcd", "界ef", "X"], 1),
         ]
         for (width, expected, top) in steps {
