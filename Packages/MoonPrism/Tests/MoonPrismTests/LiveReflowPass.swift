@@ -10,7 +10,7 @@ func checkReflowPass(_ source: [LiveCell], against view: [[LiveCell]]) {
         reads.append(index)
         return source[index]
     }
-    var layout = LivePageLayout(columns: 37, rows: 32, history: LivePageHistory(limit: 2))
+    var layout = LivePageLayout(columns: 37, rows: 32, historyLimit: 2)
     var projections = [Int]()
     func take(_ range: Range<Int>) -> LiveRowGrid {
         LiveRowGrid(cells: Array(checked[range]))

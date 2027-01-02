@@ -63,7 +63,7 @@ struct LiveNarrowingTests {
         for width in [120, 53, 86, 80, 4, 2, 7, 120] {
             let history = session.document.page.retained
             var general = LivePageLayout(
-                columns: width, rows: 1, history: LivePageHistory(limit: 260))
+                columns: width, rows: 1, historyLimit: 260)
             for row in history { general.append(row, startsPrompt: false) { _ in } }
             general.finish()
             try #require(session.resize(try liveSize(width, 1)))

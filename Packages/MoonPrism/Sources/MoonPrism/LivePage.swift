@@ -20,7 +20,7 @@ struct LivePage: Sendable {
     private(set) var reader: Cursor?
     // Cache just the visible history prefix. Retained rows always fit
     // the page after reflow. Only live rows can need clipping.
-    private var historyView = [[LiveCell]]()
+    private(set) var historyView = [[LiveCell]]()
     var lines: [LiveRowGrid]
     var unused: Int
     // A reflow can split the preceding glyph from the insertion cursor.
@@ -71,9 +71,24 @@ extension LivePage {
             historyView.reserveCapacity(range.count)
             return extendHistoryView()
         }
+        if abs(movement) == 1, range.count == rows, historyView.count == rows {
+            return stepHistoryView(to: range, from: old)
+        }
         historyView = range.map { index in
             if historyView.indices.contains(index - old) { return historyView[index - old] }
             return retained[index].storedCells()
+        }
+    }
+
+    // When both views are entirely in history, slide the cached rows
+    // by one slot. Remove first so we never grow beyond the viewport.
+    private mutating func stepHistoryView(to range: Range<Int>, from old: Int) {
+        if range.lowerBound > old {
+            historyView.removeFirst()
+            historyView.append(retained[range.upperBound - 1].storedCells())
+        } else {
+            historyView.removeLast()
+            historyView.insert(retained[range.lowerBound].storedCells(), at: 0)
         }
     }
 
@@ -115,19 +130,6 @@ extension LivePage {
 
     func physicalRow(at index: Int) -> LiveRowGrid {
         index < historyCount ? retained[index] : lines[index - historyCount]
-    }
-
-    func cells(padded: Bool) -> [[LiveCell]] {
-        if padded || (reader != nil && historyView.isEmpty) {
-            return visibleRows.map { physicalRow(at: $0).visible(columns, padded: padded) }
-        }
-        var cells = historyView
-        if cells.count == rows { return cells }
-        cells.reserveCapacity(rows)
-        for line in lines.prefix(rows - historyView.count) {
-            cells.append(line.visible(columns, padded: false))
-        }
-        return cells
     }
 }
 
