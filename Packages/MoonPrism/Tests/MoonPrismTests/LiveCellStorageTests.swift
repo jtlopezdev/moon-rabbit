@@ -110,3 +110,47 @@ struct LiveCellStorageTests {
         ]
     }
 }
+
+extension LiveCellStorageTests {
+    @Test
+    func hyperlinkChangesAndUnderlineResetsStayIndependentAcrossEveryCut() throws {
+        let open = "\u{1b}]8;;\(destination)\u{7}"
+        let close = "\u{1b}]8;;\u{7}"
+        let text = "\u{1b}[4ma\(open)b\u{1b}[24mc\u{1b}[4md\(close)e\(open)f\u{1b}[mg\(close)h"
+        let bytes = Array(text.utf8)
+        for cut in 0...bytes.count {
+            var session = try terminal(8, 1)
+            #expect(session.receive(bytes.prefix(cut)).isEmpty)
+            #expect(session.receive(bytes.dropFirst(cut)).isEmpty)
+            let row = session.viewportContent[0]
+            try #require(row.map(\.text).joined() == "abcdefgh" && row.count == 8)
+            let underlines = [true, true, false, true, true, true, false, false]
+            #expect(row.map(\.style.underline) == underlines)
+            let links = [
+                nil, destination, destination, destination, nil, destination, destination, nil,
+            ]
+            #expect(row.map(\.style.hyperlink) == links)
+            #expect(
+                row[1].style.link === row[2].style.link && row[2].style.link === row[3].style.link)
+            #expect(row[5].style.link === row[6].style.link)
+            #expect(row[1].style.link !== row[5].style.link)
+        }
+    }
+
+    @Test
+    func editingAnUnderlinedLinkOnACopyPreservesTheOtherAttribute() {
+        var style = LiveStyle()
+        style.underline = true
+        style.hyperlink = destination
+        let original = style
+        style.underline = false
+        #expect(style.link === original.link && !style.underline)
+        style.underline = true
+        #expect(style == original)
+        style.hyperlink = nil
+        #expect(style.underline && style.hyperlink == nil)
+        #expect(original.underline && original.hyperlink == destination)
+        style.underline = false
+        #expect(style == LiveStyle())
+    }
+}

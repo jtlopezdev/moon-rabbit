@@ -122,3 +122,51 @@ struct LiveViewportReflowTests {
         try expectFrame(saved, top: 11)
     }
 }
+
+extension LiveViewportReflowTests {
+    @Test
+    func jumpsAndHeldStepsKeepBothSidesOfAnInteriorWrap() throws {
+        let accent = "e" + String(repeating: "\u{301}", count: 9)
+        let middle = accent + "a界xy"
+        let linked = "\u{1b}]8;;/wide\u{7}界\u{1b}]8;;\u{7}"
+        let text = "012345\u{1b}[4m\(accent)a\(linked)\u{1b}[mxy6789\r\nabcdefghijklmnop\r\nQ\r\nR"
+        var session = try terminal(8, 2, showing: text)
+        let start = LivePosition(row: 0, offset: 6)
+        let span = try #require(
+            session.document.selection(from: start, to: .init(row: 1, offset: 3)))
+        var spans = [span]
+        // At six columns the middle row needs the last two cells of one
+        // original row and the first four of the next. Neither slice is whole.
+        try #require(session.resize(try liveSize(6, 2), preserving: &spans))
+        session.scroll(by: .max)
+        let held = session
+        expectMiddle(held, at: 1, text: middle)
+        session.scroll(by: -3)
+        #expect(session.viewportContent.map { $0.map(\.text).joined() } == ["abcdef", "ghijkl"])
+        session.scroll(by: 1)
+        let previous = session
+        session.scroll(by: 1)
+        #expect(previous.viewportContent.map { $0.map(\.text).joined() } == ["6789", "abcdef"])
+        expectMiddle(session, at: 0, text: middle)
+        let selected = try #require(spans.first.flatMap { session.document.text(for: $0) })
+        #expect(selected.utf8.elementsEqual(middle.utf8))
+        try #require(session.resize(try liveSize(8, 2), preserving: &spans))
+        #expect(spans == [span])
+        expectMiddle(held, at: 1, text: middle)
+    }
+
+    private func expectMiddle(
+        _ session: LiveSession, at index: Int, text: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let cells = session.viewportContent[index]
+        let links = [nil, nil, "/wide", "/wide", nil, nil]
+        let underlines = [true, true, true, true, false, false]
+        let actual = cells.map(\.text).joined()
+        #expect(actual.utf8.elementsEqual(text.utf8), sourceLocation: sourceLocation)
+        #expect(cells.map(\.width) == [1, 1, 2, 0, 1, 1], sourceLocation: sourceLocation)
+        #expect(cells.map(\.style.hyperlink) == links, sourceLocation: sourceLocation)
+        #expect(cells.map(\.style.underline) == underlines, sourceLocation: sourceLocation)
+        #expect(session.viewportJoins[index], sourceLocation: sourceLocation)
+    }
+}

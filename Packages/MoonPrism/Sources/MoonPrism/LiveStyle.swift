@@ -37,7 +37,32 @@ final class LiveHyperlink: Sendable, Equatable {
 
 /// Graphic rendition applies to subsequent writes. A nil color uses the default.
 public struct LiveStyle: Sendable, Equatable {
-    var link: LiveHyperlink?
+    // Rejoining wrapped rows copies every visible cell. Give Swift a
+    // reference-free case for both kinds of unlinked text so those copies
+    // can skip hyperlink retains. OSC 8 and SGR 4 still change independently.
+    private enum Decoration: Sendable, Equatable {
+        case plain
+        case underlined
+        case linked(LiveHyperlink, underline: Bool)
+
+        init(link: LiveHyperlink?, underline: Bool) {
+            if let link {
+                self = .linked(link, underline: underline)
+            } else {
+                self = underline ? .underlined : .plain
+            }
+        }
+    }
+
+    private var decoration = Decoration.plain
+    var link: LiveHyperlink? {
+        get {
+            guard case .linked(let value, _) = decoration else { return nil }
+            return value
+        }
+        set { decoration = Decoration(link: newValue, underline: underline) }
+    }
+
     /// OSC 8 destination at print time. This is untrusted metadata, never display text.
     public internal(set) var hyperlink: String? {
         get { link?.destination }
@@ -47,7 +72,16 @@ public struct LiveStyle: Sendable, Equatable {
     public internal(set) var background: LiveColor?
     public internal(set) var bold = false
     public internal(set) var italic = false
-    public internal(set) var underline = false
+    public internal(set) var underline: Bool {
+        get {
+            switch decoration {
+            case .plain: return false
+            case .underlined: return true
+            case .linked(_, let value): return value
+            }
+        }
+        set { decoration = Decoration(link: link, underline: newValue) }
+    }
     public internal(set) var inverse = false
     public internal(set) var concealed = false
 
